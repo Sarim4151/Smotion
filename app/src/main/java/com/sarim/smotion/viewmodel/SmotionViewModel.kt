@@ -13,6 +13,8 @@ import com.sarim.smotion.ai.LocalScriptBrain
 import android.content.Context
 import com.sarim.smotion.audio.AudioPackManager
 import com.sarim.smotion.audio.ElevenLabsVoiceClient
+import com.sarim.smotion.audio.LocalAiVoiceServerClient
+import com.sarim.smotion.audio.LocalTtsEngineOption
 import com.sarim.smotion.audio.LocalVoiceOption
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.SceneAudioPreviewPlayer
@@ -97,7 +99,12 @@ data class SmotionUiState(
     val elevenLabsApiKey: String = "",
     val elevenLabsVoiceId: String = "pNInz6obpgDQGcFmaJgB",
     val isGeneratingElevenLabs: Boolean = false,
+    val localTtsEngines: List<LocalTtsEngineOption> = emptyList(),
+    val selectedTtsEnginePkg: String? = null,
     val localVoices: List<LocalVoiceOption> = emptyList(),
+    val localAiVoiceServerUrl: String = "http://127.0.0.1:8880",
+    val localAiVoicePresetId: String = "am_michael",
+    val isGeneratingLocalAiServer: Boolean = false,
     val selectedLocalVoiceName: String? = null,
     val voiceSpeed: Float = 0.84f,
     val voicePitch: Float = 0.92f,
@@ -140,15 +147,19 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             pexelsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("pexels_key", "") ?: "",
             customFontName = CustomFontManager.loadSavedFontName(application),
             elevenLabsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("elevenlabs_key", "") ?: "",
-            elevenLabsVoiceId = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("elevenlabs_voice", "pNInz6obpgDQGcFmaJgB") ?: "pNInz6obpgDQGcFmaJgB"
+            elevenLabsVoiceId = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("elevenlabs_voice", "pNInz6obpgDQGcFmaJgB") ?: "pNInz6obpgDQGcFmaJgB",
+            localAiVoiceServerUrl = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("local_ai_voice_url", "http://127.0.0.1:8880") ?: "http://127.0.0.1:8880",
+            localAiVoicePresetId = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("local_ai_voice_preset", "am_michael") ?: "am_michael"
         )
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
 
     init {
         viewModelScope.launch {
-            val voices = OfflineNarratorDraft.listLocalHumanVoices(application)
-            _ui.update { it.copy(localVoices = voices) }
+            val engines = OfflineNarratorDraft.listInstalledTtsEngines(application)
+            val sherpaPkg = engines.firstOrNull { it.isSherpaOrNeural }?.packageName
+            val voices = OfflineNarratorDraft.listLocalHumanVoices(application, sherpaPkg)
+            _ui.update { it.copy(localTtsEngines = engines, selectedTtsEnginePkg = sherpaPkg, localVoices = voices) }
         }
     }
 
@@ -424,6 +435,73 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
 
+
+    fun selectLocalTtsEngine(packageName: String?) {
+        val ctx = getApplication<Application>()
+        _ui.update { it.copy(selectedTtsEnginePkg = packageName, selectedLocalVoiceName = null) }
+        viewModelScope.launch {
+            val voices = OfflineNarratorDraft.listLocalHumanVoices(ctx, packageName)
+            _ui.update { it.copy(localVoices = voices) }
+        }
+    }
+
+    fun updateLocalAiVoiceServerUrl(url: String) {
+        prefs.edit().putString("local_ai_voice_url", url.trim()).apply()
+        _ui.update { it.copy(localAiVoiceServerUrl = url.trim()) }
+    }
+
+    fun selectLocalAiVoicePreset(presetId: String) {
+        prefs.edit().putString("local_ai_voice_preset", presetId.trim()).apply()
+        _ui.update { it.copy(localAiVoicePresetId = presetId.trim()) }
+    }
+
+    fun generateLocalAiServerVoiceover() {
+        val st = _ui.value
+        if (st.scriptText.isBlank()) {
+            _ui.update { it.copy(errorMessage = "Enter a script first to generate Kokoro / Piper AI voiceover.") }
+            return
+        }
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isGeneratingLocalAiServer = true,
+                    errorMessage = null,
+                    plannerStatus = "Generating human-like Kokoro/Piper AI voiceover from local server..."
+                )
+            }
+            val result = LocalAiVoiceServerClient.synthesizeFromLocalServer(
+                context = ctx,
+                baseUrl = st.localAiVoiceServerUrl,
+                voiceId = st.localAiVoicePresetId,
+                scriptText = st.scriptText,
+                speed = st.voiceSpeed
+            )
+            if (result.uri != null) {
+                val dur = VoiceoverAligner.readAudioDurationMs(ctx, result.uri)
+                val label = LocalAiVoiceServerClient.KOKORO_PRESETS.firstOrNull { it.id == st.localAiVoicePresetId }?.label ?: st.localAiVoicePresetId
+                _ui.update {
+                    it.copy(
+                        isGeneratingLocalAiServer = false,
+                        voiceoverUri = result.uri,
+                        voiceoverName = "Local AI (Kokoro): $label",
+                        voiceoverDurationMs = dur,
+                        plannerStatus = "Local AI neural voiceover ready!"
+                    )
+                }
+                refreshWaveform(result.uri)
+                autoSave()
+            } else {
+                _ui.update {
+                    it.copy(
+                        isGeneratingLocalAiServer = false,
+                        errorMessage = result.error ?: "Local AI Voice Server failed."
+                    )
+                }
+            }
+        }
+    }
+
     fun updateElevenLabsApiKey(key: String) {
         prefs.edit().putString("elevenlabs_key", key.trim()).apply()
         _ui.update { it.copy(elevenLabsApiKey = key.trim()) }
@@ -514,6 +592,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             val wavUri = OfflineNarratorDraft.synthesizeDraftWav(
                 context = ctx,
                 scriptText = st.scriptText,
+                enginePackageName = st.selectedTtsEnginePkg,
                 voiceName = st.selectedLocalVoiceName,
                 speechRate = st.voiceSpeed,
                 pitch = st.voicePitch,

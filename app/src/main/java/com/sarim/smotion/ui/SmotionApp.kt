@@ -100,6 +100,7 @@ import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
 import com.sarim.smotion.viewmodel.SmotionUiState
 import com.sarim.smotion.audio.ElevenLabsVoiceClient
+import com.sarim.smotion.audio.LocalAiVoiceServerClient
 import com.sarim.smotion.viewmodel.SmotionViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -138,7 +139,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Smotion v7.3 • What, If & Why", fontWeight = FontWeight.ExtraBold)
+                        Text("Smotion v7.4 • What, If & Why", fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = when (ui.stage) {
                                 WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"
@@ -211,6 +212,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onVoiceSpeedChange = viewModel::updateVoiceSpeed,
                     onVoicePitchChange = viewModel::updateVoicePitch,
                     onSentencePauseChange = viewModel::updateSentencePauseMs,
+                    onSelectTtsEngine = viewModel::selectLocalTtsEngine,
+                    onLocalAiServerUrlChange = viewModel::updateLocalAiVoiceServerUrl,
+                    onSelectLocalAiPreset = viewModel::selectLocalAiVoicePreset,
+                    onGenerateLocalAiServer = viewModel::generateLocalAiServerVoiceover,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -333,6 +338,10 @@ private fun SetupStage(
     onVoiceSpeedChange: (Float) -> Unit,
     onVoicePitchChange: (Float) -> Unit,
     onSentencePauseChange: (Int) -> Unit,
+    onSelectTtsEngine: (String?) -> Unit,
+    onLocalAiServerUrlChange: (String) -> Unit,
+    onSelectLocalAiPreset: (String) -> Unit,
+    onGenerateLocalAiServer: () -> Unit,
     onStart: () -> Unit
 ) {
     if (ui.hasSavedProject) {
@@ -517,6 +526,23 @@ private fun SetupStage(
                 onValueChange = { onSentencePauseChange(it.toInt()) },
                 valueRange = 250f..900f
             )
+            if (ui.localTtsEngines.isNotEmpty()) {
+                Text("On-Device Voice Engine (Supports Sherpa-ONNX Kokoro/Piper APK)", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = ui.selectedTtsEnginePkg == null,
+                        onClick = { onSelectTtsEngine(null) },
+                        label = { Text("System Default") }
+                    )
+                    ui.localTtsEngines.forEach { eng ->
+                        FilterChip(
+                            selected = ui.selectedTtsEnginePkg == eng.packageName,
+                            onClick = { onSelectTtsEngine(eng.packageName) },
+                            label = { Text(eng.label) }
+                        )
+                    }
+                }
+            }
             if (ui.localVoices.isNotEmpty()) {
                 Text("Local Neural Voice", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -542,6 +568,34 @@ private fun SetupStage(
                 Text(
                     if (ui.isGeneratingDraftVoice) "Synthesizing Paced Local Neural Voice..."
                     else "Generate Local Human-Like Voice (Offline + Breath Pauses)"
+                )
+            }
+
+            Text("Local AI Voice Server (Kokoro-82M / Piper — 100% Free)", style = MaterialTheme.typography.labelLarge)
+            OutlinedTextField(
+                value = ui.localAiVoiceServerUrl,
+                onValueChange = onLocalAiServerUrlChange,
+                label = { Text("Local Kokoro/Piper Server URL (Termux 127.0.0.1:8880 or PC IP)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LocalAiVoiceServerClient.KOKORO_PRESETS.forEach { kp ->
+                    FilterChip(
+                        selected = ui.localAiVoicePresetId == kp.id,
+                        onClick = { onSelectLocalAiPreset(kp.id) },
+                        label = { Text(kp.label) }
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = onGenerateLocalAiServer,
+                enabled = !ui.isGeneratingLocalAiServer && !ui.isGeneratingDraftVoice && !ui.isGeneratingElevenLabs,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (ui.isGeneratingLocalAiServer) "Generating Kokoro / Piper AI Voice..."
+                    else "Generate via Local AI Voice Server (Kokoro-82M / Piper)"
                 )
             }
 

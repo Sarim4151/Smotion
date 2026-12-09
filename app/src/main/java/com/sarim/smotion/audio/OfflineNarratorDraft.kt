@@ -19,6 +19,12 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.tanh
 
+data class LocalTtsEngineOption(
+    val packageName: String,
+    val label: String,
+    val isSherpaOrNeural: Boolean
+)
+
 data class LocalVoiceOption(
     val name: String,
     val label: String,
@@ -35,15 +41,35 @@ data class LocalVoiceOption(
  */
 object OfflineNarratorDraft {
 
-    suspend fun listLocalHumanVoices(context: Context): List<LocalVoiceOption> = withContext(Dispatchers.IO) {
+    suspend fun listInstalledTtsEngines(context: Context): List<LocalTtsEngineOption> = withContext(Dispatchers.IO) {
+        val engine = initTtsEngine(context, null) ?: return@withContext emptyList()
+        try {
+            engine.engines.orEmpty()
+                .map { info ->
+                    val pkg = info.name ?: ""
+                    val rawLabel = info.label?.take(24) ?: pkg.substringAfterLast(".")
+                    val isSherpa = pkg.contains("sherpa", true) || pkg.contains("piper", true) || pkg.contains("kokoro", true)
+                    LocalTtsEngineOption(
+                        packageName = pkg,
+                        label = if (isSherpa) "★ $rawLabel (AI)" else rawLabel,
+                        isSherpaOrNeural = isSherpa
+                    )
+                }
+                .sortedByDescending { it.isSherpaOrNeural }
+        } finally {
+            runCatching { engine.shutdown() }
+        }
+    }
+
+    suspend fun listLocalHumanVoices(context: Context, enginePackageName: String? = null): List<LocalVoiceOption> = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { cont ->
             var ttsRef: TextToSpeech? = null
-            val tts = TextToSpeech(context.applicationContext) { status ->
+            val initListener = TextToSpeech.OnInitListener { status ->
                 val engine = ttsRef
                 if (status != TextToSpeech.SUCCESS || engine == null) {
                     runCatching { engine?.shutdown() }
                     if (cont.isActive) cont.resume(emptyList())
-                    return@TextToSpeech
+                    return@OnInitListener
                 }
                 val ranked = runCatching {
                     engine.voices
@@ -72,6 +98,11 @@ object OfflineNarratorDraft {
                 runCatching { engine.shutdown() }
                 if (cont.isActive) cont.resume(ranked)
             }
+            val tts = if (!enginePackageName.isNullOrBlank()) {
+                TextToSpeech(context.applicationContext, initListener, enginePackageName)
+            } else {
+                TextToSpeech(context.applicationContext, initListener)
+            }
             ttsRef = tts
             cont.invokeOnCancellation { runCatching { tts.shutdown() } }
         }
@@ -80,6 +111,7 @@ object OfflineNarratorDraft {
     suspend fun synthesizeDraftWav(
         context: Context,
         scriptText: String,
+        enginePackageName: String? = null,
         voiceName: String? = null,
         speechRate: Float = 0.84f,
         pitch: Float = 0.92f,
@@ -92,7 +124,7 @@ object OfflineNarratorDraft {
             .filter { it.isNotEmpty() }
         if (sentences.isEmpty()) return@withContext null
 
-        val engine = initTtsEngine(context) ?: return@withContext null
+        val engine = initTtsEngine(context, enginePackageName) ?: return@withContext null
         val tempFiles = mutableListOf<File>()
         try {
             engine.language = Locale.US
@@ -152,12 +184,17 @@ object OfflineNarratorDraft {
         }
     }
 
-    private suspend fun initTtsEngine(context: Context): TextToSpeech? = suspendCancellableCoroutine { cont ->
+    private suspend fun initTtsEngine(context: Context, enginePackageName: String?): TextToSpeech? = suspendCancellableCoroutine { cont ->
         var ref: TextToSpeech? = null
-        val tts = TextToSpeech(context.applicationContext) { status ->
+        val listener = TextToSpeech.OnInitListener { status ->
             if (cont.isActive) {
                 cont.resume(if (status == TextToSpeech.SUCCESS) ref else null)
             }
+        }
+        val tts = if (!enginePackageName.isNullOrBlank()) {
+            TextToSpeech(context.applicationContext, listener, enginePackageName)
+        } else {
+            TextToSpeech(context.applicationContext, listener)
         }
         ref = tts
         cont.invokeOnCancellation { runCatching { tts.shutdown() } }
