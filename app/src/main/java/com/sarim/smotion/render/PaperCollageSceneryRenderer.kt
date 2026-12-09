@@ -74,7 +74,7 @@ object PaperCollageSceneryRenderer {
                     newsprintInk = 0xFF18181B.toInt()
                 )
             }
-            VoxTheme.BLUEPRINT_TECH -> CollagePalette(
+            VoxTheme.COBALT_ZINE -> CollagePalette(
                 bgCenter = 0xFF12365E.toInt(),
                 bgEdge = 0xFF071A33.toInt(),
                 mountainBack = 0xFF1D4E89.toInt(),
@@ -86,6 +86,32 @@ object PaperCollageSceneryRenderer {
                 accentGold = 0xFFFDE047.toInt(),
                 newsprint = 0xFFEDF6FF.toInt(),
                 newsprintInk = 0xFF0B1F3A.toInt()
+            )
+            VoxTheme.MYTHOLOGY_GOLD -> CollagePalette(
+                bgCenter = 0xFF3E2716.toInt(), // Ancient golden-bronze temple twilight
+                bgEdge = 0xFF1A0F08.toInt(),
+                mountainBack = 0xFF5C3A1E.toInt(),
+                mountainMid = 0xFF432814.toInt(),
+                mountainFront = 0xFF26150A.toInt(),
+                snowCap = 0xFFFDE68A.toInt(),
+                accentRed = 0xFFDC2626.toInt(),
+                accentTeal = 0xFFD97706.toInt(),
+                accentGold = 0xFFFACC15.toInt(),
+                newsprint = 0xFFF6E7C1.toInt(),
+                newsprintInk = 0xFF29180B.toInt()
+            )
+            VoxTheme.COMIC_POP -> CollagePalette(
+                bgCenter = 0xFF2563EB.toInt(), // Vibrant superhero comic halftone blue
+                bgEdge = 0xFF1E3A8A.toInt(),
+                mountainBack = 0xFF0F172A.toInt(),
+                mountainMid = 0xFF1E293B.toInt(),
+                mountainFront = 0xFF090D16.toInt(),
+                snowCap = 0xFFFACC15.toInt(),
+                accentRed = 0xFFEF4444.toInt(),
+                accentTeal = 0xFF38BDF8.toInt(),
+                accentGold = 0xFFFACC15.toInt(),
+                newsprint = 0xFFFFFBEB.toInt(),
+                newsprintInk = 0xFF09090B.toInt()
             )
             else -> CollagePalette(
                 bgCenter = 0xFFECD06F.toInt(), // Rich warm parchment-mustard paper
@@ -141,6 +167,41 @@ object PaperCollageSceneryRenderer {
             seed = (seed * 1103515245 + 12345) and 0x7fffffff
             val fy = (seed % height).toFloat()
             canvas.drawCircle(fx, fy, (1.5f + (i % 3) * 0.8f) * unit, if (i % 2 == 0) fiberDark else fiberLight)
+        }
+
+        // 1b. Genre-specific atmospheric texture (Comic Ben-Day halftone dots & speed lines OR Mythology golden embers)
+        if (theme == VoxTheme.COMIC_POP) {
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26000000 }
+            val step = (38f * unit).coerceAtLeast(14f)
+            var gy = step * 0.5f
+            while (gy < h) {
+                var gx = step * 0.5f
+                while (gx < w) {
+                    canvas.drawCircle(gx, gy, 5.5f * unit, dotPaint)
+                    gx += step
+                }
+                gy += step
+            }
+            // Radial comic action lines around edges
+            val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x22FFFFFF; strokeWidth = 4f * unit }
+            for (k in 0 until 24) {
+                val ang = (k * 15.0 + posterStep * 1.2) * PI / 180.0
+                canvas.drawLine(
+                    w * 0.5f + cos(ang).toFloat() * min(w, h) * 0.36f,
+                    h * 0.45f + sin(ang).toFloat() * min(w, h) * 0.36f,
+                    w * 0.5f + cos(ang).toFloat() * max(w, h) * 0.90f,
+                    h * 0.45f + sin(ang).toFloat() * max(w, h) * 0.90f,
+                    rayPaint
+                )
+            }
+        } else if (theme == VoxTheme.MYTHOLOGY_GOLD) {
+            // Drifting golden embers & constellation stars
+            val ember = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x88FACC15.toInt() }
+            for (k in 0 until 28) {
+                val ex = ((k * 137 + scene.id * 43) % width).toFloat()
+                val ey = ((h - ((progress * h * 0.6f + k * 79f) % h))).coerceIn(0f, h)
+                canvas.drawCircle(ex, ey, (2.5f + (k % 3) * 1.6f) * unit, ember)
+            }
         }
 
         // 2. Vintage torn newspaper clipping peeking from the bottom-left / top-right corners
@@ -433,5 +494,107 @@ object PaperCollageSceneryRenderer {
     private fun drawPaperDot(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int, unit: Float) {
         canvas.drawCircle(cx + 2f * unit, cy + 4f * unit, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x40000000 })
         canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+    }
+
+    /**
+     * Vox-style tilted vintage newspaper clipping zoom-in with an animated sweeping yellow highlighter
+     * across the key fact/stat (adapts to Comic caption box in COMIC_POP and Scroll card in MYTHOLOGY_GOLD).
+     */
+    fun drawNewspaperClippingHighlighter(
+        canvas: Canvas,
+        rect: RectF,
+        factText: String,
+        sourceLabel: String,
+        theme: VoxTheme,
+        progress: Float,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val enter = (progress / 0.18f).coerceIn(0f, 1f)
+        val ease = 1f - (1f - enter) * (1f - enter) * (1f - enter)
+        val sweep = ((progress - 0.16f) / 0.45f).coerceIn(0f, 1f)
+
+        canvas.save()
+        val tilt = when (theme) {
+            VoxTheme.COMIC_POP -> -2.2f
+            VoxTheme.MYTHOLOGY_GOLD -> 1.2f
+            else -> -1.8f
+        }
+        canvas.translate(rect.centerX(), rect.centerY() + (1f - ease) * 45f * unit)
+        canvas.rotate(tilt)
+        canvas.scale(0.88f + 0.12f * ease, 0.88f + 0.12f * ease)
+
+        val halfW = rect.width() * 0.48f
+        val halfH = rect.height() * 0.46f
+        val card = RectF(-halfW, -halfH, halfW, halfH)
+
+        // Drop shadow
+        canvas.drawRoundRect(
+            RectF(card.left + 8f * unit, card.top + 10f * unit, card.right + 8f * unit, card.bottom + 10f * unit),
+            10f * unit, 10f * unit,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x58000000 }
+        )
+
+        val bgColor = when (theme) {
+            VoxTheme.MYTHOLOGY_GOLD -> 0xFFF6E7C1.toInt()
+            VoxTheme.COMIC_POP -> 0xFFFFFBEB.toInt()
+            else -> 0xFFF4ECDC.toInt()
+        }
+        canvas.drawRoundRect(card, 10f * unit, 10f * unit, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor })
+        canvas.drawRoundRect(
+            card, 10f * unit, 10f * unit,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (theme == VoxTheme.COMIC_POP) Color.BLACK else 0xFF292524.toInt()
+                style = Paint.Style.STROKE
+                strokeWidth = (if (theme == VoxTheme.COMIC_POP) 6f else 3.5f) * unit
+            }
+        )
+
+        // Top editorial masthead rule
+        val headerLabel = when (theme) {
+            VoxTheme.MYTHOLOGY_GOLD -> sourceLabel.ifBlank { "ANCIENT CHRONICLE" }.uppercase()
+            VoxTheme.COMIC_POP -> sourceLabel.ifBlank { "ISSUE #1 • FACT FILE" }.uppercase()
+            else -> sourceLabel.ifBlank { "DOCUMENTARY ARCHIVE" }.uppercase()
+        }
+        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF78716C.toInt()
+            textSize = 20f * unit
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.LEFT
+        }
+        canvas.drawText(headerLabel.take(36), card.left + 20f * unit, card.top + 32f * unit, metaPaint)
+        canvas.drawLine(
+            card.left + 18f * unit, card.top + 42f * unit,
+            card.right - 18f * unit, card.top + 42f * unit,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x44000000; strokeWidth = 2f * unit }
+        )
+
+        // Sweeping translucent yellow/gold highlighter band across the key text
+        val hlLeft = card.left + 22f * unit
+        val hlMaxW = card.width() - 44f * unit
+        val hlTop = card.centerY() - 22f * unit
+        val hlBot = card.centerY() + 28f * unit
+        if (sweep > 0.01f) {
+            val hlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (theme == VoxTheme.COMIC_POP) 0xCCEF4444.toInt() else 0xCCFACC15.toInt()
+            }
+            canvas.drawRoundRect(RectF(hlLeft, hlTop, hlLeft + hlMaxW * sweep, hlBot), 6f * unit, 6f * unit, hlPaint)
+        }
+
+        // Auto-fitted bold fact text
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme == VoxTheme.COMIC_POP && sweep > 0.4f) Color.WHITE else 0xFF18181B.toInt()
+            textAlign = Paint.Align.CENTER
+            typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        val cleanFact = factText.trim().ifBlank { "VERIFIED FACT" }
+        var sz = 36f * unit
+        textPaint.textSize = sz
+        while (textPaint.measureText(cleanFact) > card.width() - 48f * unit && sz > 20f * unit) {
+            sz -= 2f * unit
+            textPaint.textSize = sz
+        }
+        canvas.drawText(cleanFact.take(48), 0f, card.centerY() + sz * 0.34f, textPaint)
+        canvas.restore()
     }
 }

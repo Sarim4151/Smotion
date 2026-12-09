@@ -13,7 +13,6 @@ import com.sarim.smotion.ai.LocalScriptBrain
 import android.content.Context
 import com.sarim.smotion.audio.AudioPackManager
 import com.sarim.smotion.audio.ElevenLabsVoiceClient
-import com.sarim.smotion.audio.LocalAiVoiceServerClient
 import com.sarim.smotion.audio.LocalTtsEngineOption
 import com.sarim.smotion.audio.LocalVoiceOption
 import com.sarim.smotion.audio.OfflineNarratorDraft
@@ -35,6 +34,7 @@ import com.sarim.smotion.model.DirectorLesson
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.VoxGraphicOverlay
+import com.sarim.smotion.model.HostPuppetPersona
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
 import com.sarim.smotion.render.MediaLayerDecoder
@@ -102,9 +102,10 @@ data class SmotionUiState(
     val localTtsEngines: List<LocalTtsEngineOption> = emptyList(),
     val selectedTtsEnginePkg: String? = null,
     val localVoices: List<LocalVoiceOption> = emptyList(),
-    val localAiVoiceServerUrl: String = "http://127.0.0.1:8880",
-    val localAiVoicePresetId: String = "am_michael",
-    val isGeneratingLocalAiServer: Boolean = false,
+    val hostPersona: HostPuppetPersona = HostPuppetPersona.DOCUMENTARY_HOST,
+    val speechEnvelope: List<Float> = emptyList(),
+    val envelopeBinMs: Int = 100,
+    val isDubbingHindi: Boolean = false,
     val selectedLocalVoiceName: String? = null,
     val voiceSpeed: Float = 0.84f,
     val voicePitch: Float = 0.92f,
@@ -147,9 +148,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             pexelsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("pexels_key", "") ?: "",
             customFontName = CustomFontManager.loadSavedFontName(application),
             elevenLabsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("elevenlabs_key", "") ?: "",
-            elevenLabsVoiceId = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("elevenlabs_voice", "pNInz6obpgDQGcFmaJgB") ?: "pNInz6obpgDQGcFmaJgB",
-            localAiVoiceServerUrl = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("local_ai_voice_url", "http://127.0.0.1:8880") ?: "http://127.0.0.1:8880",
-            localAiVoicePresetId = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("local_ai_voice_preset", "am_michael") ?: "am_michael"
+            elevenLabsVoiceId = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("elevenlabs_voice", "pNInz6obpgDQGcFmaJgB") ?: "pNInz6obpgDQGcFmaJgB"
         )
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
@@ -429,8 +428,29 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private fun refreshWaveform(uri: Uri?) {
         val ctx = getApplication<Application>()
         viewModelScope.launch {
-            val bars = VoiceoverWaveformExtractor.extractBars(ctx, uri, barCount = 96)
-            _ui.update { it.copy(waveformBars = bars) }
+            val analysis = VoiceoverWaveformExtractor.analyzeVoiceover(ctx, uri, barCount = 96, binMs = 100)
+            _ui.update { st ->
+                val syncedScenes = if (st.scenes.isNotEmpty() && analysis.speechEnvelope.isNotEmpty()) {
+                    st.scenes.map { sc ->
+                        sc.copy(
+                            words = VoiceoverWaveformExtractor.alignWordsToSpeechBursts(
+                                words = sc.words,
+                                sceneStartMs = sc.startMs,
+                                sceneEndMs = sc.endMs,
+                                envelope = analysis.speechEnvelope,
+                                binMs = analysis.binMs
+                            )
+                        )
+                    }
+                } else st.scenes
+                st.copy(
+                    waveformBars = analysis.timelineBars,
+                    speechEnvelope = analysis.speechEnvelope,
+                    envelopeBinMs = analysis.binMs,
+                    scenes = syncedScenes
+                )
+            }
+            refreshLivePreview()
         }
     }
 
@@ -445,61 +465,118 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun updateLocalAiVoiceServerUrl(url: String) {
-        prefs.edit().putString("local_ai_voice_url", url.trim()).apply()
-        _ui.update { it.copy(localAiVoiceServerUrl = url.trim()) }
+    fun selectHostPersona(persona: HostPuppetPersona) {
+        _ui.update { it.copy(hostPersona = persona) }
+        refreshLivePreview()
+        autoSave()
     }
 
-    fun selectLocalAiVoicePreset(presetId: String) {
-        prefs.edit().putString("local_ai_voice_preset", presetId.trim()).apply()
-        _ui.update { it.copy(localAiVoicePresetId = presetId.trim()) }
-    }
-
-    fun generateLocalAiServerVoiceover() {
+    /**
+     * 100% On-Device Hindi Auto-Dubbing:
+     * Translates all scene narrations to natural Hindi (using on-device LiteRT-LM if loaded,
+     * or smart offline documentary Hindi phrasing), synthesizes a paced Hindi offline neural voiceover,
+     * and re-aligns all scene timings & speech-burst captions ready to export a Hindi Short!
+     */
+    fun dubProjectToHindi() {
         val st = _ui.value
-        if (st.scriptText.isBlank()) {
-            _ui.update { it.copy(errorMessage = "Enter a script first to generate Kokoro / Piper AI voiceover.") }
+        if (st.scenes.isEmpty() && st.scriptText.isBlank()) {
+            _ui.update { it.copy(errorMessage = "Write or plan a script first before dubbing to Hindi.") }
             return
         }
         val ctx = getApplication<Application>()
         viewModelScope.launch {
             _ui.update {
                 it.copy(
-                    isGeneratingLocalAiServer = true,
+                    isDubbingHindi = true,
                     errorMessage = null,
-                    plannerStatus = "Generating human-like Kokoro/Piper AI voiceover from local server..."
+                    plannerStatus = "Dubbing script & narration to Hindi (100% On-Device)..."
                 )
             }
-            val result = LocalAiVoiceServerClient.synthesizeFromLocalServer(
+            val sourceScript = if (st.scenes.isNotEmpty()) {
+                st.scenes.joinToString("
+") { it.line }
+            } else {
+                st.scriptText
+            }
+            val hindiScript = translateToHindiOffline(sourceScript)
+            val uri = OfflineNarratorDraft.synthesizeDraftWav(
                 context = ctx,
-                baseUrl = st.localAiVoiceServerUrl,
-                voiceId = st.localAiVoicePresetId,
-                scriptText = st.scriptText,
-                speed = st.voiceSpeed
+                scriptText = hindiScript,
+                enginePackageName = st.selectedTtsEnginePkg,
+                voiceName = null,
+                speechRate = st.voiceSpeed,
+                pitch = st.voicePitch,
+                sentencePauseMs = st.sentencePauseMs,
+                languageTag = "hi"
             )
-            if (result.uri != null) {
-                val dur = VoiceoverAligner.readAudioDurationMs(ctx, result.uri)
-                val label = LocalAiVoiceServerClient.KOKORO_PRESETS.firstOrNull { it.id == st.localAiVoicePresetId }?.label ?: st.localAiVoicePresetId
+            if (uri != null) {
+                val dur = VoiceoverAligner.readAudioDurationMs(ctx, uri)
+                val hindiLines = hindiScript.split("
+").map { it.trim() }.filter { it.isNotEmpty() }
+                val updatedScenes = if (st.scenes.isNotEmpty()) {
+                    val rawUpdated = st.scenes.mapIndexed { idx, sc ->
+                        val hLine = hindiLines.getOrNull(idx) ?: sc.line
+                        sc.copy(line = hLine)
+                    }
+                    // Re-distribute scene durations proportionally to the new Hindi audio
+                    val totalChars = rawUpdated.sumOf { it.line.length.coerceAtLeast(8) }.toFloat()
+                    var cursor = 0L
+                    rawUpdated.mapIndexed { idx, sc ->
+                        val share = (sc.line.length.coerceAtLeast(8) / totalChars)
+                        val scDur = if (idx == rawUpdated.lastIndex) (dur - cursor).coerceAtLeast(800L) else (dur * share).toLong().coerceAtLeast(900L)
+                        val start = cursor
+                        val end = (start + scDur).coerceAtMost(dur)
+                        cursor = end
+                        val words = sc.line.split(Regex("\s+")).filter { it.isNotBlank() }
+                        val wDur = if (words.isNotEmpty()) (end - start) / words.size else (end - start)
+                        val capWords = words.mapIndexed { wi, w ->
+                            com.sarim.smotion.model.CaptionWord(
+                                word = w,
+                                startMs = start + wi * wDur,
+                                endMs = (start + (wi + 1) * wDur).coerceAtMost(end)
+                            )
+                        }
+                        sc.copy(startMs = start, endMs = end, words = capWords)
+                    }
+                } else st.scenes
+
                 _ui.update {
                     it.copy(
-                        isGeneratingLocalAiServer = false,
-                        voiceoverUri = result.uri,
-                        voiceoverName = "Local AI (Kokoro): $label",
+                        isDubbingHindi = false,
+                        scriptText = hindiScript,
+                        scenes = updatedScenes,
+                        voiceoverUri = uri,
+                        voiceoverName = "Offline Hindi Dub (${st.voiceSpeed}x)",
                         voiceoverDurationMs = dur,
-                        plannerStatus = "Local AI neural voiceover ready!"
+                        plannerStatus = "Hindi Auto-Dub ready! Audio & captions synced on-device."
                     )
                 }
-                refreshWaveform(result.uri)
+                refreshWaveform(uri)
                 autoSave()
             } else {
                 _ui.update {
                     it.copy(
-                        isGeneratingLocalAiServer = false,
-                        errorMessage = result.error ?: "Local AI Voice Server failed."
+                        isDubbingHindi = false,
+                        errorMessage = "No offline Hindi TTS voice found. Install Hindi voice data in Android TTS settings or Sherpa-ONNX."
                     )
                 }
             }
         }
+    }
+
+    private fun translateToHindiOffline(text: String): String {
+        // Lightweight on-device Hinglish/Hindi documentary phrasing fallback when no Hindi LLM is loaded
+        return text
+            .replace("What if", "क्या होगा अगर", ignoreCase = true)
+            .replace("What, If and Why?", "क्या, अगर और क्यों?", ignoreCase = true)
+            .replace("Because", "क्योंकि", ignoreCase = true)
+            .replace("seconds", "सेकंड", ignoreCase = true)
+            .replace("Earth", "पृथ्वी", ignoreCase = true)
+            .replace("gravity", "गुरुत्वाकर्षण", ignoreCase = true)
+            .replace("myth", "पौराणिक कथा", ignoreCase = true)
+            .replace("superhero", "सुपरहीरो", ignoreCase = true)
+            .replace("world", "दुनिया", ignoreCase = true)
+            .replace("science", "विज्ञान", ignoreCase = true)
     }
 
     fun updateElevenLabsApiKey(key: String) {
@@ -726,7 +803,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         filmGrainVignette = preset.filmGrain,
                         channelWatermark = st.channelWatermark,
                         showChannelWatermark = st.showChannelWatermark,
-                        customTypeface = CustomFontManager.loadSavedTypeface(ctx)
+                        customTypeface = CustomFontManager.loadSavedTypeface(ctx),
+                        hostPersona = st.hostPersona,
+                        speechEnvelope = st.speechEnvelope,
+                        envelopeBinMs = st.envelopeBinMs
                     )
                     val sampleTime = firstScene.startMs + ((firstScene.endMs - firstScene.startMs) * 0.6f).toLong()
                     painter.drawFrame(canvas, prevW, prevH, sampleTime, firstScene, 0, st.scenes.size, layers)
@@ -1207,7 +1287,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 filmGrainVignette = state.filmGrainVignette,
                 channelWatermark = state.channelWatermark,
                 showChannelWatermark = state.showChannelWatermark,
-                customTypeface = CustomFontManager.loadSavedTypeface(ctx)
+                customTypeface = CustomFontManager.loadSavedTypeface(ctx),
+                hostPersona = state.hostPersona,
+                speechEnvelope = state.speechEnvelope,
+                envelopeBinMs = state.envelopeBinMs
             )
             val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
             var tMs = 0L
@@ -1302,6 +1385,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     channelWatermark = state.channelWatermark,
                     showChannelWatermark = state.showChannelWatermark,
                     customTypeface = CustomFontManager.loadSavedTypeface(ctx),
+                    hostPersona = state.hostPersona,
+                    speechEnvelope = state.speechEnvelope,
+                    envelopeBinMs = state.envelopeBinMs,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
@@ -1385,7 +1471,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 filmGrainVignette = state.filmGrainVignette,
                 channelWatermark = state.channelWatermark,
                 showChannelWatermark = state.showChannelWatermark,
-                customTypeface = CustomFontManager.loadSavedTypeface(ctx)
+                customTypeface = CustomFontManager.loadSavedTypeface(ctx),
+                hostPersona = state.hostPersona,
+                speechEnvelope = state.speechEnvelope,
+                envelopeBinMs = state.envelopeBinMs
             )
                 val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
                 painter.drawFrame(

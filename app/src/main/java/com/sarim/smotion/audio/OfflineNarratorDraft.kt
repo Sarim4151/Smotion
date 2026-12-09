@@ -115,7 +115,8 @@ object OfflineNarratorDraft {
         voiceName: String? = null,
         speechRate: Float = 0.84f,
         pitch: Float = 0.92f,
-        sentencePauseMs: Int = 520
+        sentencePauseMs: Int = 520,
+        languageTag: String = "en"
     ): Uri? = withContext(Dispatchers.IO) {
         val sentences = scriptText
             .replace("\r\n", "\n")
@@ -127,13 +128,14 @@ object OfflineNarratorDraft {
         val engine = initTtsEngine(context, enginePackageName) ?: return@withContext null
         val tempFiles = mutableListOf<File>()
         try {
-            engine.language = Locale.US
-            // Auto-select best local high-quality neural voice if user chose Auto
-            val chosenVoice = if (!voiceName.isNullOrBlank()) {
+            val targetLocale = if (languageTag.equals("hi", true)) Locale("hi", "IN") else Locale.US
+            engine.language = targetLocale
+            // Auto-select best local high-quality neural voice matching requested language
+            val chosenVoice = if (!voiceName.isNullOrBlank() && !languageTag.equals("hi", true)) {
                 engine.voices?.firstOrNull { it.name == voiceName }
             } else {
                 engine.voices
-                    ?.filter { it.locale?.language.equals("en", true) && !it.isNetworkConnectionRequired }
+                    ?.filter { it.locale?.language.equals(targetLocale.language, true) && !it.isNetworkConnectionRequired }
                     ?.maxByOrNull { it.quality * 100 - it.latency }
             }
             if (chosenVoice != null) {

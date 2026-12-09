@@ -96,11 +96,11 @@ import com.sarim.smotion.model.StoryAct
 import com.sarim.smotion.model.FreeMediaCandidate
 import com.sarim.smotion.model.StyleBakeOffItem
 import com.sarim.smotion.model.VaultAsset
+import com.sarim.smotion.model.HostPuppetPersona
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
 import com.sarim.smotion.viewmodel.SmotionUiState
 import com.sarim.smotion.audio.ElevenLabsVoiceClient
-import com.sarim.smotion.audio.LocalAiVoiceServerClient
 import com.sarim.smotion.viewmodel.SmotionViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -139,7 +139,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Smotion v7.4 • What, If & Why", fontWeight = FontWeight.ExtraBold)
+                        Text("Smotion v7.5 • What, If & Why", fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = when (ui.stage) {
                                 WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"
@@ -213,9 +213,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onVoicePitchChange = viewModel::updateVoicePitch,
                     onSentencePauseChange = viewModel::updateSentencePauseMs,
                     onSelectTtsEngine = viewModel::selectLocalTtsEngine,
-                    onLocalAiServerUrlChange = viewModel::updateLocalAiVoiceServerUrl,
-                    onSelectLocalAiPreset = viewModel::selectLocalAiVoicePreset,
-                    onGenerateLocalAiServer = viewModel::generateLocalAiServerVoiceover,
+                    onSelectHostPersona = viewModel::selectHostPersona,
+                    onDubHindi = viewModel::dubProjectToHindi,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -339,9 +338,8 @@ private fun SetupStage(
     onVoicePitchChange: (Float) -> Unit,
     onSentencePauseChange: (Int) -> Unit,
     onSelectTtsEngine: (String?) -> Unit,
-    onLocalAiServerUrlChange: (String) -> Unit,
-    onSelectLocalAiPreset: (String) -> Unit,
-    onGenerateLocalAiServer: () -> Unit,
+    onSelectHostPersona: (HostPuppetPersona) -> Unit,
+    onDubHindi: () -> Unit,
     onStart: () -> Unit
 ) {
     if (ui.hasSavedProject) {
@@ -571,32 +569,39 @@ private fun SetupStage(
                 )
             }
 
-            Text("Local AI Voice Server (Kokoro-82M / Piper — 100% Free)", style = MaterialTheme.typography.labelLarge)
-            OutlinedTextField(
-                value = ui.localAiVoiceServerUrl,
-                onValueChange = onLocalAiServerUrlChange,
-                label = { Text("Local Kokoro/Piper Server URL (Termux 127.0.0.1:8880 or PC IP)") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LocalAiVoiceServerClient.KOKORO_PRESETS.forEach { kp ->
-                    FilterChip(
-                        selected = ui.localAiVoicePresetId == kp.id,
-                        onClick = { onSelectLocalAiPreset(kp.id) },
-                        label = { Text(kp.label) }
-                    )
-                }
-            }
+            val localCtx = androidx.compose.ui.platform.LocalContext.current
             OutlinedButton(
-                onClick = onGenerateLocalAiServer,
-                enabled = !ui.isGeneratingLocalAiServer && !ui.isGeneratingDraftVoice && !ui.isGeneratingElevenLabs,
+                onClick = {
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://k2-fsa.github.io/sherpa/onnx/tts/apk-engine.html"))
+                        localCtx.startActivity(intent)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Download Free On-Device AI Voice APK (Sherpa-ONNX Kokoro / Piper)")
+            }
+
+            OutlinedButton(
+                onClick = onDubHindi,
+                enabled = !ui.isDubbingHindi && !ui.isGeneratingDraftVoice && !ui.isGeneratingElevenLabs,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    if (ui.isGeneratingLocalAiServer) "Generating Kokoro / Piper AI Voice..."
-                    else "Generate via Local AI Voice Server (Kokoro-82M / Piper)"
+                    if (ui.isDubbingHindi) "Dubbing Project to Hindi (On-Device)..."
+                    else "1-Tap Offline Hindi Auto-Dub (Audio + Captions)"
                 )
+            }
+
+            Text("Paper-Cutout Host Puppet (Lip-Synced On-Device)", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                HostPuppetPersona.entries.forEach { persona ->
+                    FilterChip(
+                        selected = ui.hostPersona == persona,
+                        onClick = { onSelectHostPersona(persona) },
+                        label = { Text(persona.label) }
+                    )
+                }
             }
 
             Text("ElevenLabs Studio Voice (Pro Human Realism)", style = MaterialTheme.typography.labelLarge)

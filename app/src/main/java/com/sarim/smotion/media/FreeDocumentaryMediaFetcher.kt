@@ -13,15 +13,17 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Zero-API-Key Free Documentary Media Auto-Fetcher:
- * - Searches Wikimedia Commons (90M+ public-domain & CC images: NASA, history, science diagrams)
- * - Searches Internet Archive public-domain imagery
- * - Optionally queries Pexels Photos API if the user adds a free Pexels API key
- * - Downloads & caches selected media locally so exported videos work 100% offline.
+ * 100% Free, Zero-API-Key Multi-Genre Online Media Auto-Fetcher (Android-Native):
+ * Covers Science, Space, Myths, Ancient History, Superheroes, Comics & Documentary topics via:
+ * 1. Wikimedia Commons (90M+ public-domain & CC photos, maps, diagrams, historical art)
+ * 2. The Metropolitan Museum of Art Open Access API v1.1 (Greek/Norse/Egyptian/Indian mythology art, sculptures, relics)
+ * 3. NASA Image and Video Library API (high-res planets, black holes, rockets, Earth from orbit)
+ * 4. Openverse API (CC0/CC-BY comics, illustrations, pop culture, modern photos)
+ * 5. Optional Pexels HD Photos (if user enters a free Pexels API key)
  */
 object FreeDocumentaryMediaFetcher {
 
-    private const val CACHE_DIR = "free_media_cache_v6"
+    private const val CACHE_DIR = "free_media_cache_v75"
 
     suspend fun searchFreeMedia(
         rawQuery: String,
@@ -30,33 +32,53 @@ object FreeDocumentaryMediaFetcher {
         val cleanQuery = cleanSearchQuery(rawQuery)
         if (cleanQuery.isBlank()) return@withContext emptyList()
 
+        val lower = rawQuery.lowercase()
+        val isMythOrHistory = listOf("myth", "god", "zeus", "odin", "egypt", "greek", "roman", "temple", "ancient", "king", "sword", "dragon", "shiva", "vishnu", "krishna", "viking", "history", "statue", "painting", "scroll").any { lower.contains(it) }
+        val isSpace = listOf("space", "planet", "earth", "mars", "moon", "galaxy", "rocket", "nasa", "black hole", "star", "orbit", "sun", "asteroid", "universe").any { lower.contains(it) }
+
         val results = mutableListOf<FreeMediaCandidate>()
-        // 1. Optional Pexels HD Photos if user supplied a free API key
+
+        // 1. Optional Pexels HD Photos if user supplied a free key
         if (pexelsApiKey.isNotBlank()) {
             results.addAll(searchPexels(cleanQuery, pexelsApiKey.trim()))
         }
-        // 2. Zero-API-Key Wikimedia Commons (best for science, NASA, history, maps)
-        results.addAll(searchWikimediaCommons(cleanQuery))
-        // 3. Zero-API-Key Internet Archive fallback
-        if (results.size < 4) {
-            results.addAll(searchInternetArchive(cleanQuery))
+
+        // 2. Topic-prioritized zero-key APIs
+        if (isMythOrHistory) {
+            results.addAll(searchMetMuseum(cleanQuery))
         }
-        results.distinctBy { it.downloadUrl }.take(8)
+        if (isSpace) {
+            results.addAll(searchNasaImages(cleanQuery))
+        }
+
+        // 3. Always query Wikimedia Commons + Openverse (covers comics, superheroes, science, everything!)
+        results.addAll(searchWikimediaCommons(cleanQuery))
+        results.addAll(searchOpenverse(cleanQuery))
+
+        // 4. Fallback to Met Museum / NASA if still sparse
+        if (!isMythOrHistory && results.size < 5) {
+            results.addAll(searchMetMuseum(cleanQuery))
+        }
+        if (!isSpace && results.size < 6) {
+            results.addAll(searchNasaImages(cleanQuery))
+        }
+
+        results.distinctBy { it.downloadUrl }.take(12)
     }
 
     suspend fun downloadToLocalCache(context: Context, candidate: FreeMediaCandidate): Uri? = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.filesDir, CACHE_DIR).apply { mkdirs() }
-            val safeId = candidate.id.replace(Regex("""[^a-zA-Z0-9_]"""), "_").take(40)
+            val safeId = candidate.id.replace(Regex("""[^a-zA-Z0-9_]"""), "_").take(42)
             val target = File(dir, "media_${safeId}.jpg")
             if (target.exists() && target.length() > 4096L) {
                 return@runCatching Uri.fromFile(target)
             }
             val conn = (URL(candidate.downloadUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6000
-                readTimeout = 10000
+                connectTimeout = 7000
+                readTimeout = 12000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "SmotionDocumentaryApp/6.0 (Android)")
+                setRequestProperty("User-Agent", "SmotionDocumentaryApp/7.5 (Android)")
             }
             if (conn.responseCode in 200..299) {
                 conn.inputStream.use { inp ->
@@ -69,6 +91,95 @@ object FreeDocumentaryMediaFetcher {
                 null
             }
         }.getOrNull()
+    }
+
+    private fun searchMetMuseum(query: String): List<FreeMediaCandidate> {
+        return runCatching {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val searchUrl = "https://collectionapi.metmuseum.org/public/collection/v1.1/search?hasImages=true&limit=6&q=$enc"
+            val body = httpGetText(searchUrl) ?: return@runCatching emptyList()
+            val ids = JSONObject(body).optJSONArray("objectIDs") ?: return@runCatching emptyList()
+            val out = mutableListOf<FreeMediaCandidate>()
+            val count = minOf(ids.length(), 4)
+            for (i in 0 until count) {
+                val objId = ids.optInt(i, -1)
+                if (objId <= 0) continue
+                val objBody = httpGetText("https://collectionapi.metmuseum.org/public/collection/v1/objects/$objId") ?: continue
+                val obj = JSONObject(objBody)
+                val imgUrl = obj.optString("primaryImageSmall").ifBlank { obj.optString("primaryImage") }
+                if (imgUrl.isBlank()) continue
+                val title = obj.optString("title", "Met Museum Artwork").ifBlank { "Met Museum Artwork" }
+                val culture = obj.optString("culture", "").ifBlank { obj.optString("objectDate", "Public Domain") }
+                out.add(
+                    FreeMediaCandidate(
+                        id = "met_$objId",
+                        title = title.take(54),
+                        sourceName = "The Met Museum",
+                        licenseLabel = "CC0 Open Access • ${culture.take(18)}",
+                        downloadUrl = imgUrl
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    private fun searchNasaImages(query: String): List<FreeMediaCandidate> {
+        return runCatching {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val apiUrl = "https://images-api.nasa.gov/search?media_type=image&page_size=5&q=$enc"
+            val body = httpGetText(apiUrl) ?: return@runCatching emptyList()
+            val items = JSONObject(body).optJSONObject("collection")?.optJSONArray("items")
+                ?: return@runCatching emptyList()
+            val out = mutableListOf<FreeMediaCandidate>()
+            for (i in 0 until minOf(items.length(), 4)) {
+                val item = items.optJSONObject(i) ?: continue
+                val data = item.optJSONArray("data")?.optJSONObject(0) ?: continue
+                val links = item.optJSONArray("links")?.optJSONObject(0) ?: continue
+                val href = links.optString("href", "")
+                if (href.isBlank()) continue
+                val nasaId = data.optString("nasa_id", "$i")
+                val title = data.optString("title", query)
+                out.add(
+                    FreeMediaCandidate(
+                        id = "nasa_$nasaId",
+                        title = title.take(54),
+                        sourceName = "NASA Library",
+                        licenseLabel = "Public Domain (NASA)",
+                        downloadUrl = href
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    private fun searchOpenverse(query: String): List<FreeMediaCandidate> {
+        return runCatching {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val apiUrl = "https://api.openverse.org/v1/images/?q=$enc&page_size=6"
+            val body = httpGetText(apiUrl) ?: return@runCatching emptyList()
+            val results = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
+            val out = mutableListOf<FreeMediaCandidate>()
+            for (i in 0 until minOf(results.length(), 4)) {
+                val r = results.optJSONObject(i) ?: continue
+                val id = r.optString("id", "$i")
+                val title = r.optString("title", query).ifBlank { query }
+                val imgUrl = r.optString("thumbnail").ifBlank { r.optString("url") }
+                if (imgUrl.isBlank()) continue
+                val lic = r.optString("license", "cc").uppercase()
+                out.add(
+                    FreeMediaCandidate(
+                        id = "ov_${id.take(18)}",
+                        title = title.take(54),
+                        sourceName = "Openverse",
+                        licenseLabel = "Open License ($lic)",
+                        downloadUrl = imgUrl
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
     }
 
     private fun searchWikimediaCommons(query: String): List<FreeMediaCandidate> {
@@ -113,33 +224,6 @@ object FreeDocumentaryMediaFetcher {
         }.getOrDefault(emptyList())
     }
 
-    private fun searchInternetArchive(query: String): List<FreeMediaCandidate> {
-        return runCatching {
-            val enc = URLEncoder.encode("($query) AND mediatype:image", "UTF-8")
-            val apiUrl = "https://archive.org/advancedsearch.php?q=$enc&fl[]=identifier&fl[]=title&rows=4&output=json"
-            val body = httpGetText(apiUrl) ?: return@runCatching emptyList()
-            val docs = JSONObject(body).optJSONObject("response")?.optJSONArray("docs")
-                ?: return@runCatching emptyList()
-            val out = mutableListOf<FreeMediaCandidate>()
-            for (i in 0 until docs.length()) {
-                val d = docs.getJSONObject(i)
-                val id = d.optString("identifier", "")
-                if (id.isBlank()) continue
-                val title = d.optString("title", id)
-                out.add(
-                    FreeMediaCandidate(
-                        id = "ia_$id",
-                        title = title.take(54),
-                        sourceName = "Internet Archive",
-                        licenseLabel = "Public Domain / Archive",
-                        downloadUrl = "https://archive.org/services/img/$id"
-                    )
-                )
-            }
-            out
-        }.getOrDefault(emptyList())
-    }
-
     private fun searchPexels(query: String, apiKey: String): List<FreeMediaCandidate> {
         return runCatching {
             val enc = URLEncoder.encode(query, "UTF-8")
@@ -174,7 +258,7 @@ object FreeDocumentaryMediaFetcher {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             connectTimeout = 5000
             readTimeout = 7000
-            setRequestProperty("User-Agent", "SmotionDocumentaryApp/6.0 (Android)")
+            setRequestProperty("User-Agent", "SmotionDocumentaryApp/7.5 (Android)")
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
         }
         return try {

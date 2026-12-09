@@ -307,6 +307,22 @@ enum class VoxTheme(
         accentHex = 0xFF38BDF8.toInt(),
         inkHex = 0xFFEFF6FF.toInt(),
         captionBgHex = 0xFF061121.toInt()
+    ),
+    MYTHOLOGY_GOLD(
+        label = "Mythology Parchment",
+        bgHex = 0xFF2B1D12.toInt(),
+        paperGridHex = 0xFF4A3423.toInt(),
+        accentHex = 0xFFF59E0B.toInt(),
+        inkHex = 0xFFFEF3C7.toInt(),
+        captionBgHex = 0xFF1A110A.toInt()
+    ),
+    COMIC_POP(
+        label = "Comic Halftone Pop",
+        bgHex = 0xFF1D4ED8.toInt(),
+        paperGridHex = 0xFF1E3A8A.toInt(),
+        accentHex = 0xFFFACC15.toInt(),
+        inkHex = 0xFFFFFFFF.toInt(),
+        captionBgHex = 0xFF111827.toInt()
     )
 }
 
@@ -351,7 +367,29 @@ enum class CreatorStylePreset(
         theme = VoxTheme.NEWSPRINT_RED,
         posterize12Fps = true,
         filmGrain = true
+    ),
+    MYTH_AND_LEGEND(
+        label = "Myths & Legends",
+        subtitle = "Ancient parchment + golden embers + marble ruins",
+        theme = VoxTheme.MYTHOLOGY_GOLD,
+        posterize12Fps = true,
+        filmGrain = true
+    ),
+    COMIC_SUPERHERO(
+        label = "Superheroes & Comics",
+        subtitle = "Ben-Day halftone dots + action lines + bold ink",
+        theme = VoxTheme.COMIC_POP,
+        posterize12Fps = true,
+        filmGrain = false
     )
+}
+
+enum class HostPuppetPersona(val key: String, val label: String) {
+    NONE("none", "No Puppet"),
+    DOCUMENTARY_HOST("doc_host", "Doc Narrator"),
+    MYTH_SAGE("myth_sage", "Myth Sage"),
+    COMIC_HERO("comic_hero", "Comic Hero"),
+    DETECTIVE("detective", "Detective")
 }
 
 enum class WorkflowStage {

@@ -11,7 +11,9 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.sarim.smotion.audio.VoiceoverWaveformExtractor
 import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.HostPuppetPersona
 import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
@@ -38,7 +40,10 @@ class VoxFramePainter(
     private val filmGrainVignette: Boolean = true,
     private val channelWatermark: String = "WHAT, IF AND WHY?",
     private val showChannelWatermark: Boolean = true,
-    private val customTypeface: Typeface? = null
+    private val customTypeface: Typeface? = null,
+    private val hostPersona: HostPuppetPersona = HostPuppetPersona.NONE,
+    private val speechEnvelope: List<Float> = emptyList(),
+    private val envelopeBinMs: Int = 100
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -201,8 +206,8 @@ class VoxFramePainter(
             scene.graphicOverlay
         }
         val hasOverlay = effectiveOverlay != VoxGraphicOverlay.NONE
-        val showTypographyFallback = mainBmp == null && bgBitmap == null && !hasBoard && !hasDiagram && !hasOverlay
-        val hasHero = mainBmp != null || showTypographyFallback
+        val showProceduralProp = mainBmp == null && !hasBoard && !hasDiagram
+        val hasHero = mainBmp != null || showProceduralProp
 
         val activeSlots = buildList {
             if (hasHero) add(FrameLayoutEngine.SlotType.HERO)
@@ -303,8 +308,17 @@ class VoxFramePainter(
                 canvas.scale(scale, scale)
                 canvas.drawBitmap(mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, bitmapPaint)
                 canvas.restore()
-            } else if (showTypographyFallback) {
-                drawTypographyCardInBounds(canvas, scene.line, heroRect, wiggleDeg, unit)
+            } else if (showProceduralProp) {
+                val propKind = PaperCutoutPropLibrary.resolvePropForScene(scene, theme)
+                PaperCutoutPropLibrary.drawPropCutout(
+                    canvas = canvas,
+                    bounds = heroRect,
+                    prop = propKind,
+                    progress = progress,
+                    wiggleDeg = wiggleDeg,
+                    unit = unit,
+                    accentHex = theme.accentHex
+                )
             }
         }
 
@@ -394,6 +408,20 @@ class VoxFramePainter(
         }
 
         // 9. Documentary Film Grain, Halftone Accent & Vignette finish
+        if (hostPersona != HostPuppetPersona.NONE) {
+            val amp = VoiceoverWaveformExtractor.amplitudeAt(speechEnvelope, timeMs, envelopeBinMs)
+            PaperHostPuppetRenderer.drawHostPuppet(
+                canvas = canvas,
+                width = width,
+                height = height,
+                persona = hostPersona,
+                timeMs = timeMs,
+                audioAmplitude = amp,
+                posterStep = posterStep,
+                unit = unit
+            )
+        }
+
         if (filmGrainVignette) {
             val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(

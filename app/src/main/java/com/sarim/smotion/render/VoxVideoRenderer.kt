@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import com.sarim.smotion.audio.AudioMixerTranscoder
 import com.sarim.smotion.model.AspectFormat
 import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.HostPuppetPersona
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.VoxTheme
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,9 @@ object VoxVideoRenderer {
         channelWatermark: String = "WHAT, IF AND WHY?",
         showChannelWatermark: Boolean = true,
         customTypeface: Typeface? = null,
+        hostPersona: HostPuppetPersona = HostPuppetPersona.NONE,
+        speechEnvelope: List<Float> = emptyList(),
+        envelopeBinMs: Int = 100,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -102,7 +106,10 @@ object VoxVideoRenderer {
             filmGrainVignette = filmGrainVignette,
             channelWatermark = channelWatermark,
             showChannelWatermark = showChannelWatermark,
-            customTypeface = customTypeface
+            customTypeface = customTypeface,
+            hostPersona = hostPersona,
+            speechEnvelope = speechEnvelope,
+            envelopeBinMs = envelopeBinMs
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
