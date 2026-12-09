@@ -48,6 +48,8 @@ import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.HostPuppetPersona
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
+import com.sarim.smotion.render.ComicAndMangaOverlaysRenderer
+import com.sarim.smotion.render.ComicPageGenerator
 import com.sarim.smotion.render.MediaLayerDecoder
 import com.sarim.smotion.render.VoxFramePainter
 import com.sarim.smotion.render.VoxVideoRenderer
@@ -152,6 +154,8 @@ data class SmotionUiState(
     val bibliographyText: String? = null,
     val selectedPantheon: MythologyArchiveAndLoreLibrary.Pantheon = MythologyArchiveAndLoreLibrary.Pantheon.GREEK,
     val mythToolStatus: String? = null,
+    val isGeneratingComicPage: Boolean = false,
+    val comicToolStatus: String? = null,
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
     val lastChaptersText: String? = null,
@@ -1385,6 +1389,105 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 scriptText = entry.mythVsScienceScript,
                 stage = WorkflowStage.SETUP,
                 mythToolStatus = "Loaded ${entry.pantheon.label} Myth vs. Science 3-Act script — tap Analyze Script!"
+            )
+        }
+    }
+
+    // --- v9.5 Comic Book Page Generator, Guided-View Pan, 10 Comic Visualizers & What-If Templates ---
+
+    fun generateFullComicPageForActiveScene() {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        if (st.scenes.isEmpty()) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(isGeneratingComicPage = true, comicToolStatus = "Drawing HD 4-Panel Comic Page...") }
+            val result = ComicPageGenerator.generateComicPagePng(
+                context = ctx,
+                projectTitle = st.projectTitle,
+                scenes = st.scenes,
+                activeSceneIndex = idx,
+                accentHex = st.theme.accentHex,
+                saveToDownloads = true
+            )
+            if (result == null) {
+                _ui.update { it.copy(isGeneratingComicPage = false, comicToolStatus = "Could not generate comic page.") }
+                return@launch
+            }
+            _ui.update { cur ->
+                val updated = cur.scenes.mapIndexed { i, s ->
+                    if (i == idx) {
+                        s.copy(
+                            guidedComicPanelPan = true,
+                            graphicOverlay = VoxGraphicOverlay.COMIC_GUIDED_PANEL_PAN,
+                            sfxCue = SceneSfxCue.COMIC_PAGE_SNAP
+                        )
+                    } else s
+                }
+                val dl = result.downloadsNote?.let { " • Saved to $it" }.orEmpty()
+                cur.copy(
+                    scenes = updated,
+                    isGeneratingComicPage = false,
+                    comicToolStatus = "Generated 4-Panel Comic Page + enabled Guided-View Pan!$dl"
+                )
+            }
+            attachMediaToActiveSlot(result.cacheUri)
+            refreshLivePreview()
+        }
+    }
+
+    fun toggleGuidedComicPanelPan(enabled: Boolean) {
+        val idx = _ui.value.activeSceneIndex
+        _ui.update { st ->
+            val updated = st.scenes.mapIndexed { i, s ->
+                if (i == idx) s.copy(guidedComicPanelPan = enabled) else s
+            }
+            st.copy(scenes = updated)
+        }
+        refreshLivePreview()
+    }
+
+    fun applyComicOverlayToActiveScene(overlay: VoxGraphicOverlay) {
+        val idx = _ui.value.activeSceneIndex
+        val defaultCallout = when (overlay) {
+            VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA -> "KRAKOOM!"
+            VoxGraphicOverlay.SUPERHERO_POWER_GRID -> "COSMIC TIER"
+            VoxGraphicOverlay.COMIC_VS_MOVIE_CARD -> "Comic Canon vs Movie Adaptation"
+            VoxGraphicOverlay.HERO_ALIGNMENT_CARD -> "Anti-Hero • Kryptonite / Sonic Weakness"
+            VoxGraphicOverlay.COMIC_ARC_TIMELINE -> "Origin #1 > Key Issue > Crisis > Aftermath"
+            else -> ""
+        }
+        val sfx = when (overlay) {
+            VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA -> SceneSfxCue.COMIC_PUNCH_IMPACT
+            VoxGraphicOverlay.MULTIVERSE_BRANCH_MAP -> SceneSfxCue.ENERGY_POWERUP_CHARGE
+            VoxGraphicOverlay.SUPERHERO_POWER_GRID -> SceneSfxCue.LASER_REPULSOR_BLAST
+            else -> SceneSfxCue.COMIC_PAGE_SNAP
+        }
+        _ui.update { st ->
+            val updated = st.scenes.mapIndexed { i, s ->
+                if (i == idx) {
+                    s.copy(
+                        graphicOverlay = overlay,
+                        graphicCalloutText = if (defaultCallout.isNotBlank()) defaultCallout else s.graphicCalloutText,
+                        sfxCue = sfx
+                    )
+                } else s
+            }
+            st.copy(
+                scenes = updated,
+                comicToolStatus = "Applied ${overlay.label} + ${sfx.label} SFX to Scene ${idx + 1}!"
+            )
+        }
+        refreshLivePreview()
+    }
+
+    fun loadComicScriptTemplate(template: ComicAndMangaOverlaysRenderer.ComicScriptTemplate) {
+        _ui.update {
+            it.copy(
+                projectTitle = template.title,
+                scriptText = template.script,
+                stage = WorkflowStage.SETUP,
+                comicToolStatus = "Loaded \"${template.label}\" 3-Act script — tap Analyze Script!"
             )
         }
     }

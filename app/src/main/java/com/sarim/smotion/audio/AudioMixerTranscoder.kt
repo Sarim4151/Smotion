@@ -143,6 +143,18 @@ object AudioMixerTranscoder {
                     SceneSfxCue.UNDERWORLD_DRONE -> {
                         addUnderworldDrone(mix, startSample, gain = 0.26f)
                     }
+                    SceneSfxCue.COMIC_PUNCH_IMPACT -> {
+                        addComicPunchImpact(mix, startSample, gain = 0.34f)
+                    }
+                    SceneSfxCue.LASER_REPULSOR_BLAST -> {
+                        addLaserRepulsorBlast(mix, startSample, gain = 0.28f)
+                    }
+                    SceneSfxCue.ENERGY_POWERUP_CHARGE -> {
+                        addEnergyPowerupCharge(mix, startSample, gain = 0.26f)
+                    }
+                    SceneSfxCue.COMIC_PAGE_SNAP -> {
+                        addComicPageSnap(mix, startSample, gain = 0.25f)
+                    }
                     SceneSfxCue.AUTO -> Unit
                 }
             }
@@ -208,6 +220,63 @@ object AudioMixerTranscoder {
             val sig = kotlin.math.sin(2.0 * kotlin.math.PI * 52.0 * t) * 0.6 +
                 kotlin.math.sin(2.0 * kotlin.math.PI * 55.5 * t) * 0.4
             mix[pos] += (sig * env * gain).toFloat()
+        }
+    }
+
+    private fun addComicPunchImpact(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.35).toInt()
+        var seed = 4242L
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos >= mix.size) break
+            val t = i.toDouble() / SAMPLE_RATE
+            seed = (seed * 1103515245L + 12345L) and 0x7fffffffL
+            val noise = (seed.toDouble() / 0x7fffffffL) * 2.0 - 1.0
+            val snap = if (t < 0.04) noise * (1.0 - t / 0.04) else 0.0
+            val thud = kotlin.math.sin(2.0 * kotlin.math.PI * (120.0 - t * 240.0).coerceAtLeast(38.0) * t) * kotlin.math.exp(-t * 14.0)
+            mix[pos] += ((snap * 0.55 + thud * 0.85) * gain).toFloat()
+        }
+    }
+
+    private fun addLaserRepulsorBlast(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.65).toInt()
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos >= mix.size) break
+            val t = i.toDouble() / SAMPLE_RATE
+            val env = kotlin.math.exp(-t * 4.5)
+            val freq = 1480.0 * kotlin.math.exp(-t * 3.8) + 180.0
+            val sig = kotlin.math.sin(2.0 * kotlin.math.PI * freq * t) * 0.7 +
+                kotlin.math.sin(2.0 * kotlin.math.PI * freq * 1.5 * t) * 0.3
+            mix[pos] += (sig * env * gain).toFloat()
+        }
+    }
+
+    private fun addEnergyPowerupCharge(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 1.25).toInt()
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos >= mix.size) break
+            val t = i.toDouble() / SAMPLE_RATE
+            val env = (t / 0.9).coerceAtMost(1.0) * (1.0 - ((t - 0.95) / 0.3).coerceIn(0.0, 1.0))
+            val freq = 140.0 + t * 520.0
+            val sig = kotlin.math.sin(2.0 * kotlin.math.PI * freq * t) * 0.6 +
+                kotlin.math.sin(2.0 * kotlin.math.PI * freq * 2.0 * t) * 0.25
+            mix[pos] += (sig * env * gain).toFloat()
+        }
+    }
+
+    private fun addComicPageSnap(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.22).toInt()
+        var seed = 9001L
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos >= mix.size) break
+            val t = i.toDouble() / SAMPLE_RATE
+            seed = (seed * 1103515245L + 12345L) and 0x7fffffffL
+            val noise = (seed.toDouble() / 0x7fffffffL) * 2.0 - 1.0
+            val env = kotlin.math.sin((t / 0.22) * kotlin.math.PI).coerceAtLeast(0.0)
+            mix[pos] += (noise * env * gain).toFloat()
         }
     }
 

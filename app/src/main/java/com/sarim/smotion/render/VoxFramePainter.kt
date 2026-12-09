@@ -205,7 +205,9 @@ class VoxFramePainter(
             0f to 0f
         }
         val cameraSaved = canvas.save()
-        if (shakeDx != 0f || shakeDy != 0f || parallaxDx != 0f || parallaxDy != 0f) {
+        if (scene.guidedComicPanelPan) {
+            ComicAndMangaOverlaysRenderer.applyGuidedPanelCamera(canvas, width, height, progress)
+        } else if (shakeDx != 0f || shakeDy != 0f || parallaxDx != 0f || parallaxDy != 0f) {
             canvas.translate(shakeDx + parallaxDx * 0.35f, shakeDy + parallaxDy * 0.35f)
         }
 
@@ -588,6 +590,22 @@ class VoxFramePainter(
         val s = FrameLayoutEngine.slotScale(bounds, unit)
         val u = unit * s
         val label = scene.graphicCalloutText.ifBlank { scene.headline }.take(28)
+
+        if (ComicAndMangaOverlaysRenderer.isComicOverlay(overlayType)) {
+            val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
+            val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
+            ComicAndMangaOverlaysRenderer.drawOverlay(
+                canvas = canvas,
+                bounds = bounds,
+                scene = scene,
+                overlay = overlayType,
+                elapsedMs = elapsedMs,
+                progress = ovProgress,
+                accentHex = theme.accentHex,
+                unit = unit
+            )
+            return
+        }
 
         if (MythologyOverlaysAndVfxRenderer.isMythologyOverlay(overlayType)) {
             val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()

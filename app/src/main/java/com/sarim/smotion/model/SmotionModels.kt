@@ -112,7 +112,17 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     ANCIENT_ODYSSEY_MAP("ancient_odyssey_map", "Ancient Odyssey Sea Map"),
     MYTH_CONSTELLATION_SKY("myth_constellation_sky", "Constellation Star-Myth"),
     ANCIENT_SCRIPT_MORPH("ancient_script_morph", "Ancient Script Decode"),
-    PARALLEL_MYTH_COMPARE("parallel_myth_compare", "Parallel Myths Across Cultures");
+    PARALLEL_MYTH_COMPARE("parallel_myth_compare", "Parallel Myths Across Cultures"),
+    COMIC_SPEECH_BUBBLE("comic_speech_bubble", "Comic Speech & Narrator Box"),
+    COMIC_SFX_ONOMATOPOEIA("comic_sfx_onomatopoeia", "Comic Action Pop (BAM/ZAP)"),
+    SUPERHERO_POWER_GRID("superhero_power_grid", "Hero Power-Scale Radar Grid"),
+    COMIC_ISSUE_COVER_CARD("comic_issue_cover_card", "Vintage Comic Issue Frame"),
+    MULTIVERSE_BRANCH_MAP("multiverse_branch_map", "Multiverse What-If Branch"),
+    COMIC_GUIDED_PANEL_PAN("comic_guided_panel_pan", "Guided-View Panel Indicator"),
+    COMIC_VS_MOVIE_CARD("comic_vs_movie_card", "Comic Canon vs Movie Split"),
+    HERO_ALIGNMENT_CARD("hero_alignment_card", "Hero/Villain Alignment Card"),
+    COMIC_ARC_TIMELINE("comic_arc_timeline", "Comic Reading-Order Arc"),
+    COMIC_PAGE_LAYOUT_PREVIEW("comic_page_layout_preview", "4-Panel Motion-Comic Grid");
 
     companion object {
         fun fromKey(raw: String): VoxGraphicOverlay {
@@ -142,6 +152,10 @@ enum class SceneSfxCue(val key: String, val label: String) {
     TEMPLE_GONG("temple_gong", "Sacred Temple Gong"),
     THUNDERBOLT_CRACK("thunderbolt_crack", "Thunderbolt Crack"),
     UNDERWORLD_DRONE("underworld_drone", "Underworld Abyss Drone"),
+    COMIC_PUNCH_IMPACT("comic_punch_impact", "Comic Punch / POW Impact"),
+    LASER_REPULSOR_BLAST("laser_repulsor_blast", "Laser / Repulsor Blast"),
+    ENERGY_POWERUP_CHARGE("energy_powerup_charge", "Energy Power-Up Charge"),
+    COMIC_PAGE_SNAP("comic_page_snap", "Comic Page-Flip Snap"),
     NONE("none", "Silent");
 
     companion object {
@@ -200,7 +214,8 @@ enum class SceneParticlePreset(val key: String, val label: String) {
     GOLDEN_MYTHIC_MOTES("golden_mythic_motes", "Golden Mythic Motes"),
     FLOATING_CURRENCY("floating_currency", "Floating Currency"),
     TARTARUS_ASH_FOG("tartarus_ash_fog", "Tartarus Ash & Fog"),
-    DIVINE_GOD_RAYS("divine_god_rays", "Divine Golden God-Rays");
+    DIVINE_GOD_RAYS("divine_god_rays", "Divine Golden God-Rays"),
+    KIRBY_KRACKLE_ENERGY("kirby_krackle_energy", "Kirby Krackle Cosmic Energy");
 
     companion object {
         fun fromKey(raw: String): SceneParticlePreset {
@@ -222,7 +237,9 @@ enum class SceneVfxPreset(val key: String, val label: String) {
     COMIC_HALFTONE_DOTS("comic_halftone_dots", "Comic Halftone Dots"),
     BEFORE_AFTER_WIPE("before_after_wipe", "Before / After Wipe"),
     SACRED_RUNE_HALO("sacred_rune_halo", "Sacred Rune / Mandala Halo"),
-    BLOOD_MOON_ECLIPSE("blood_moon_eclipse", "Blood-Moon Eclipse");
+    BLOOD_MOON_ECLIPSE("blood_moon_eclipse", "Blood-Moon Eclipse"),
+    COMIC_INK_SLASH_WIPE("comic_ink_slash_wipe", "Comic Diagonal Ink Slash"),
+    MANGA_SCREENTONE_FX("manga_screentone_fx", "Manga Screentone Twist FX");
 
     companion object {
         fun fromKey(raw: String): SceneVfxPreset {
@@ -351,7 +368,8 @@ data class SceneBeat(
     val enableParallax3D: Boolean = true,
     val enableImpactShake: Boolean = false,
     val chartDataSpec: String = "",
-    val chapterTitle: String = ""
+    val chapterTitle: String = "",
+    val guidedComicPanelPan: Boolean = false
 )
 
 enum class MotionPreset(val key: String, val label: String) {

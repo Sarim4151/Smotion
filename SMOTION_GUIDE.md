@@ -1,7 +1,7 @@
-# Smotion — Complete Studio Guide & AI Agent Specification (v9.4.0)
+# Smotion — Complete Studio Guide & AI Agent Specification (v9.5.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `9.4.0` (`versionCode = 20`)  
+> **Current Version:** `9.5.0` (`versionCode = 21`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -212,3 +212,13 @@ git add -A && git commit -m "Update Smotion" && git push
 3. **4 Mythology Particles & VFX (Auto-Triggered by `AutoVfxDirector`)**: Tartarus Ash & Underworld Fog, Divine Golden God-Rays, Rotating Sacred Rune / Mandala Halo, and Blood-Moon Eclipse.
 4. **4 Offline Synthesized Mythology SFX (`AudioMixerTranscoder.kt`)**: Ancient War Horn, Sacred Temple Gong, Thunderbolt Crack, and Underworld Abyss Drone—generated directly in PCM with zero downloads.
 5. **Offline 6-Pantheon Lore Encyclopedia & Myth vs. Science 3-Act Templates**: Greek, Norse, Hindu, Egyptian, Mesopotamian, and Japanese starter scripts and 1-tap scene lore presets right inside Stage 2.
+
+---
+
+## What's New in v9.5.0 (`versionCode = 21`) — Comic Book, Superhero & Manga Studio + Comic Page Generator
+1. **On-Device Full 4-Panel Comic Book Page Generator (`ComicPageGenerator.kt`)**: 1-tap generates a crisp HD `1080×1520` vintage 4-panel comic book page PNG directly on your phone (with masthead banner, `#Issue` corner box, halftone margins, imported panel art or procedural Kirby Krackle action art, yellow narrator caption boxes, hand-inked speech bubbles, and climax `KRAKOOM!` starburst), saves to `Downloads/Smotion/`, attaches it to the active scene, and turns on Guided-View Camera Pan automatically.
+2. **Guided-View 4-Panel Camera Pan**: ComiXology-style motion-comic camera that smoothly pans and zooms **Panel 1 → Panel 2 → Panel 3 → Panel 4** on any imported or generated comic/manga page.
+3. **10 Comic & Manga Visualizers (`ComicAndMangaOverlaysRenderer.kt`)**: Comic Speech & Narrator Box, Comic Action Onomatopoeia (`BAM!`, `KRAKOOM!`, `ZAP!`, `THWIP!`, `SNIKT!`), Superhero 6-Axis Power-Scaling Radar Grid, Vintage Comic Issue Cover Frame, Multiverse What-If Branching Timeline, Comic Canon vs. Movie Split Board, Hero/Villain Alignment & Weakness Trading Card, Comic Reading-Order Arc Flowchart, 4-Panel Motion-Comic Grid, and Guided-View Panel Indicator.
+4. **3 New Comic/Manga Particles & VFX (Auto-Triggered by `AutoVfxDirector`)**: Kirby Krackle Cosmic Energy particles, Diagonal Comic Ink Slash Wipe, and High-Contrast Manga Screentone Twist Freeze-Frame.
+5. **4 Offline Synthesized Comic & Superhero SFX (`AudioMixerTranscoder.kt`)**: Comic Punch Impact, Laser/Repulsor Blast, Energy Power-Up Charge, and Comic Page-Flip Snap.
+6. **4 Offline Comic & "What If?" 3-Act Script Templates**: *What If a Hero Turned Villain?*, *Power-Scale VS Breakdown*, *Comic Canon vs. Movie*, and *Multiverse Timeline Crisis*.

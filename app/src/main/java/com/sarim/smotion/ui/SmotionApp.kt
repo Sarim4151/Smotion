@@ -2,6 +2,7 @@ package com.sarim.smotion.ui
 
 import com.sarim.smotion.media.FreeSfxArchiveFetcher
 import com.sarim.smotion.media.MythologyArchiveAndLoreLibrary
+import com.sarim.smotion.render.ComicAndMangaOverlaysRenderer
 import com.sarim.smotion.media.ResearchPaperAndScienceClient
 
 import android.content.Intent
@@ -182,7 +183,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v9.4", fontWeight = FontWeight.Black)
+                            Text("Smotion v9.5", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -444,6 +445,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onApplyMythOverlay = viewModel::applyMythOverlayPresetToActiveScene,
                     onLoadMythScript = viewModel::loadMythVsScienceScriptTemplate,
                     onSearchMuseumArt = viewModel::searchMuseumMythArtForActiveScene,
+                    onGenerateComicPage = viewModel::generateFullComicPageForActiveScene,
+                    onToggleGuidedComicPan = viewModel::toggleGuidedComicPanelPan,
+                    onApplyComicOverlay = viewModel::applyComicOverlayToActiveScene,
+                    onLoadComicTemplate = viewModel::loadComicScriptTemplate,
                     onOpenSlotInAutoPng = {
                         viewModel.openActiveSlotInAutoPngStudio()
                         showAutoPngDialog = true
@@ -1298,6 +1303,10 @@ private fun SceneDirectorStage(
     onApplyMythOverlay: (VoxGraphicOverlay) -> Unit,
     onLoadMythScript: () -> Unit,
     onSearchMuseumArt: (String) -> Unit,
+    onGenerateComicPage: () -> Unit,
+    onToggleGuidedComicPan: (Boolean) -> Unit,
+    onApplyComicOverlay: (VoxGraphicOverlay) -> Unit,
+    onLoadComicTemplate: (ComicAndMangaOverlaysRenderer.ComicScriptTemplate) -> Unit,
     onOpenSlotInAutoPng: () -> Unit,
     onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
@@ -2115,6 +2124,76 @@ private fun SceneDirectorStage(
 
             OutlinedButton(onClick = onLoadMythScript, modifier = Modifier.fillMaxWidth()) {
                 Text("Load ${ui.selectedPantheon.label} Myth vs. Science 3-Act Script")
+            }
+        }
+    }
+
+    // v9.5 Comic Book Page Generator, Superhero & Manga Studio
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Comic Book, Superhero & Manga Studio (v9.5)", fontWeight = FontWeight.Bold)
+            ui.comicToolStatus?.let { st ->
+                Text(st, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+
+            Button(
+                onClick = onGenerateComicPage,
+                enabled = !ui.isGeneratingComicPage,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (ui.isGeneratingComicPage) "Generating 4-Panel Comic Page..." else "Generate Full 4-Panel Comic Page (HD PNG)")
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Guided-View 4-Panel Camera Pan", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                    Text("Smoothly pans Panel 1 → 2 → 3 → 4 on imported or generated comic pages.", style = MaterialTheme.typography.labelSmall)
+                }
+                Switch(
+                    checked = scene.guidedComicPanelPan,
+                    onCheckedChange = onToggleGuidedComicPan
+                )
+            }
+
+            Text("1-Tap Comic & Manga Visualizers (Auto-Adds Comic SFX)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            val comicOverlays = listOf(
+                VoxGraphicOverlay.COMIC_SPEECH_BUBBLE,
+                VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA,
+                VoxGraphicOverlay.SUPERHERO_POWER_GRID,
+                VoxGraphicOverlay.COMIC_ISSUE_COVER_CARD,
+                VoxGraphicOverlay.MULTIVERSE_BRANCH_MAP,
+                VoxGraphicOverlay.COMIC_VS_MOVIE_CARD,
+                VoxGraphicOverlay.HERO_ALIGNMENT_CARD,
+                VoxGraphicOverlay.COMIC_ARC_TIMELINE,
+                VoxGraphicOverlay.COMIC_PAGE_LAYOUT_PREVIEW,
+                VoxGraphicOverlay.COMIC_GUIDED_PANEL_PAN
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(comicOverlays) { ov ->
+                    FilterChip(
+                        selected = scene.graphicOverlay == ov,
+                        onClick = { onApplyComicOverlay(ov) },
+                        label = { Text(ov.label, maxLines = 1) }
+                    )
+                }
+            }
+
+            Text("What-If? & Comic Breakdown 3-Act Script Starters", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(ComicAndMangaOverlaysRenderer.ComicScriptTemplate.entries) { tmpl ->
+                    FilterChip(
+                        selected = false,
+                        onClick = { onLoadComicTemplate(tmpl) },
+                        label = { Text(tmpl.label, maxLines = 1) }
+                    )
+                }
             }
         }
     }

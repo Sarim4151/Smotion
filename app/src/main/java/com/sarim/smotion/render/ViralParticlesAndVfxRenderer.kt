@@ -237,6 +237,10 @@ object ViralParticlesAndVfxRenderer {
                 MythologyOverlaysAndVfxRenderer.drawDivineGodRays(canvas, width, height, elapsedMs, unit)
             }
 
+            SceneParticlePreset.KIRBY_KRACKLE_ENERGY -> {
+                ComicAndMangaOverlaysRenderer.drawKirbyKrackleEnergy(canvas, width, height, elapsedMs, unit)
+            }
+
             else -> Unit
         }
     }
@@ -417,6 +421,14 @@ object ViralParticlesAndVfxRenderer {
 
             SceneVfxPreset.BLOOD_MOON_ECLIPSE -> {
                 MythologyOverlaysAndVfxRenderer.drawBloodMoonEclipse(canvas, width, height, progress, unit)
+            }
+
+            SceneVfxPreset.COMIC_INK_SLASH_WIPE -> {
+                ComicAndMangaOverlaysRenderer.drawComicInkSlashWipe(canvas, width, height, progress, unit)
+            }
+
+            SceneVfxPreset.MANGA_SCREENTONE_FX -> {
+                ComicAndMangaOverlaysRenderer.drawMangaScreentoneFx(canvas, width, height, elapsedMs, unit)
             }
 
             else -> Unit

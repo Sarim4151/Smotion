@@ -63,9 +63,31 @@ object AutoVfxDirector {
         fun hasAny(vararg words: String): Boolean = words.any { text.contains(it) }
 
         return when {
-            // 1. Superheroes / Comics / Battles
+            // 1A. Cosmic Superheroes / Multiverse / Kirby Krackle Energy
+            scene.graphicOverlay == VoxGraphicOverlay.MULTIVERSE_BRANCH_MAP ||
+                hasAny("multiverse", "cosmic", "infinity", "galactus", "darkseid", "thanos", "variant", "incursion", "nexus", "energy blast") ->
+                ResolvedSceneVfx(
+                    particle = SceneParticlePreset.KIRBY_KRACKLE_ENERGY,
+                    vfx = SceneVfxPreset.COMIC_INK_SLASH_WIPE,
+                    impactShake = true,
+                    parallax3D = true,
+                    reason = "Cosmic / Multiverse beat -> Kirby Krackle + Ink Slash + Impact Shake"
+                )
+
+            // 1B. Manga / Anime Plot Twist / Betrayal
+            hasAny("manga", "anime", "betrayal", "plot twist", "shocking", "nani", "shonen") ->
+                ResolvedSceneVfx(
+                    particle = SceneParticlePreset.COMIC_SPEEDLINES,
+                    vfx = SceneVfxPreset.MANGA_SCREENTONE_FX,
+                    impactShake = true,
+                    parallax3D = true,
+                    reason = "Manga / Twist beat -> Speedlines + Manga Screentone Freeze"
+                )
+
+            // 1C. Superheroes / Comics / Battles
             scene.graphicOverlay == VoxGraphicOverlay.COMIC_PANEL_PAN ||
                 scene.graphicOverlay == VoxGraphicOverlay.VS_SPLIT_SCREEN ||
+                scene.graphicOverlay == VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA ||
                 hasAny("superhero", "comic", "batman", "spider", "superman", "marvel", "dc ", "hero", "villain", "punch", "clash", "vs ", "versus", "pow") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.COMIC_SPEEDLINES,
