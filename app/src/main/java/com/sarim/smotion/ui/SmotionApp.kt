@@ -22,6 +22,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.sarim.smotion.storage.ApiKeysStore
+import com.sarim.smotion.storage.SmotionLogStore
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
 import com.sarim.smotion.storage.BrandKitAndBackupStore
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -166,6 +172,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     var showAutoPngDialog by remember { mutableStateOf(false) }
     var showProjectsDialog by remember { mutableStateOf(false) }
     var showApiVaultDialog by remember { mutableStateOf(false) }
+    var showLogsDialog by remember { mutableStateOf(false) }
+    val diagnosticLogs by SmotionLogStore.entries.collectAsState()
+    val clipboardManager = LocalClipboardManager.current
 
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -243,7 +252,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "v10.3",
+                                        text = "v10.4",
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
@@ -294,6 +303,13 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 Icons.Default.Psychology,
                                 contentDescription = "AI Learned Memory",
                                 tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        IconButton(onClick = { showLogsDialog = true }) {
+                            Icon(
+                                Icons.Default.Terminal,
+                                contentDescription = "Live Diagnostic Logs",
+                                tint = if (diagnosticLogs.any { it.level == SmotionLogStore.Level.ERROR }) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -379,6 +395,15 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                             onClick = { showApiVaultDialog = true },
                             leadingIcon = { Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             label = { Text(if (keyCount > 0) "API Vault ($keyCount)" else "API Keys") }
+                        )
+                    }
+                    item {
+                        val hasErr = diagnosticLogs.any { it.level == SmotionLogStore.Level.ERROR }
+                        FilterChip(
+                            selected = hasErr,
+                            onClick = { showLogsDialog = true },
+                            leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Logs (${diagnosticLogs.size})") }
                         )
                     }
                     item {
@@ -601,6 +626,102 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                 )
             }
         }
+    }
+
+    if (showLogsDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogsDialog = false },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Live Diagnostic Logs (${diagnosticLogs.size})", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Inspect Neural TTS (espeak-ng/samples), Local AI (.litertlm), Auto-Pilot, Media Auto-Fill, and Video Render events.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(SmotionLogStore.getFormattedText()))
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("Copy All", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.exportDiagnosticLogsToDownloads() },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("Save .txt", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.clearDiagnosticLogs() },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("Clear", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Surface(
+                        color = Color(0xFF0B0E14),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (diagnosticLogs.isEmpty()) {
+                                Text(
+                                    "No log entries yet.",
+                                    color = Color(0xFF94A3B8),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp
+                                )
+                            } else {
+                                diagnosticLogs.asReversed().forEach { entry ->
+                                    val entryColor = when (entry.level) {
+                                        SmotionLogStore.Level.ERROR -> Color(0xFFFF6B6B)
+                                        SmotionLogStore.Level.WARN -> Color(0xFFFBBF24)
+                                        SmotionLogStore.Level.INFO -> Color(0xFF7DD3FC)
+                                    }
+                                    Text(
+                                        text = entry.formatted(),
+                                        color = entryColor,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLogsDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 
     if (showApiVaultDialog) {

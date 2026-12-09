@@ -1,13 +1,19 @@
-# Smotion v10.3 — Complete Studio Guide & AI Agent Specification (v9.9.0)
+# Smotion v10.4 — Complete Studio Guide & AI Agent Specification (v10.4.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `9.5.0` (`versionCode = 25`)  
+> **Current Version:** `10.4.0` (`versionCode = 30`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.4 (Neural TTS Fix, Live Logs, Local AI Scene Guard & Clean Paper-Collage)
+- **Fixed Built-In Neural TTS Zero-Audio Bug**: Pinned GitHub Actions Sherpa-ONNX Android AAR to `sherpa-onnx-1.12.21.aar` (which retains full native `espeak-ng` + `piper-phonemize` support removed in upstream v2.0.x), added Unicode punctuation sanitization (`—`/`“”`/markdown) + empty-sentence retry + `espeak-ng-data` verification so Ryan, Lessac, Kokoro-82M, and Pratham Hindi synthesize crisp human audio offline.
+- **In-App Live Diagnostic Log System (`storage/SmotionLogStore.kt`)**: Tap the **Terminal / Logs** icon in the TopAppBar (from Stage 1, 2, or 3) or the **Logs** Quick-Dock chip to inspect real-time color-coded logs for Neural TTS, Local AI (`.litertlm`), Auto-Pilot, Media Auto-Fill, and Video Render — with **Copy All**, **Save .txt to Downloads**, and **Clear**.
+- **Local AI Scene-by-Scene & Asset Slot Guard (`ai/LocalScriptBrain.kt`)**: Compacted the on-device `.litertlm` prompt for 1B–4B models and added a hard structural guard so multi-sentence Shorts/documentary scripts are ALWAYS split sentence-by-sentence into distinct scenes and EVERY scene is guaranteed concrete `background` + `main_subject` visual asset prompts.
+- **Clean Paper-Collage Motion Graphics (`ai/AutoVfxDirector.kt`)**: Removed automatic particle/VFX clutter (`ARCHIVE_DUST`, `FLOATING_CURRENCY`, `FLYING_PAPER_DOCS`, `DIGITAL_DATA_RAIN`, `FILM_BURN_LEAK`, etc.) from default documentary/paper-collage scenes. Particles now auto-trigger strictly only when the script explicitly depicts deep space, storms/lightning, fire/volcanoes, blizzards/snow, Tartarus/underworld, or comic/multiverse energy (manual Stage 2 overrides remain available).
 
 ## What's New in v10.3 (Zero-Gap Full Automation Polish)
 - **Built-In Hindi Human AI Dubbing**: **Dub to Hindi** automatically uses your installed **Pratham Hindi (`piper_hi_pratham`)** offline neural voice pack first before falling back to system TTS.

@@ -7,11 +7,12 @@ import com.sarim.smotion.model.SceneVfxPreset
 import com.sarim.smotion.model.VoxGraphicOverlay
 
 /**
- * v9.2 AI Auto-VFX & Particle Director Brain:
- * Automatically analyzes each scene's script line, headline, surroundings, SFX cue,
- * and graphic overlay to pick the ideal Particle System, Visual FX / Transition,
- * 3D Parallax Depth Drift, and Impact Camera Shake without manual setup.
- * Also powers the "What, If and Why?" Retention Pacing Audit before export.
+ * v10.4 Clean Paper-Collage Auto-VFX & Particle Director:
+ * Defaults standard paper-collage documentary, science, history, and explainer scenes to
+ * clean NONE particles & NONE VFX so tactile paper graphics stay crisp and uncluttered.
+ * Automatically adds particles STRICTLY ONLY where the scene explicitly depicts a real
+ * atmospheric or genre phenomenon (space starfield, rain/storm, fire/volcano, snow,
+ * underworld ash, or explicit comic/multiverse energy). Manual Stage 2 overrides still work.
  */
 object AutoVfxDirector {
 
@@ -63,167 +64,93 @@ object AutoVfxDirector {
         fun hasAny(vararg words: String): Boolean = words.any { text.contains(it) }
 
         return when {
-            // 1A. Cosmic Superheroes / Multiverse / Kirby Krackle Energy
+            // 1. Explicit Cosmic Comic / Multiverse Energy
             scene.graphicOverlay == VoxGraphicOverlay.MULTIVERSE_BRANCH_MAP ||
-                hasAny("multiverse", "cosmic", "infinity", "galactus", "darkseid", "thanos", "variant", "incursion", "nexus", "energy blast") ->
+                hasAny("multiverse", "kirby krackle", "energy blast", "galactus", "darkseid") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.KIRBY_KRACKLE_ENERGY,
-                    vfx = SceneVfxPreset.COMIC_INK_SLASH_WIPE,
+                    vfx = SceneVfxPreset.NONE,
                     impactShake = true,
                     parallax3D = true,
-                    reason = "Cosmic / Multiverse beat -> Kirby Krackle + Ink Slash + Impact Shake"
+                    reason = "Cosmic comic beat -> Kirby Krackle Energy"
                 )
 
-            // 1B. Manga / Anime Plot Twist / Betrayal
-            hasAny("manga", "anime", "betrayal", "plot twist", "shocking", "nani", "shonen") ->
-                ResolvedSceneVfx(
-                    particle = SceneParticlePreset.COMIC_SPEEDLINES,
-                    vfx = SceneVfxPreset.MANGA_SCREENTONE_FX,
-                    impactShake = true,
-                    parallax3D = true,
-                    reason = "Manga / Twist beat -> Speedlines + Manga Screentone Freeze"
-                )
-
-            // 1C. Superheroes / Comics / Battles
-            scene.graphicOverlay == VoxGraphicOverlay.COMIC_PANEL_PAN ||
-                scene.graphicOverlay == VoxGraphicOverlay.VS_SPLIT_SCREEN ||
-                scene.graphicOverlay == VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA ||
-                hasAny("superhero", "comic", "batman", "spider", "superman", "marvel", "dc ", "hero", "villain", "punch", "clash", "vs ", "versus", "pow") ->
+            // 2. Explicit Comic Action / Manga Speedlines
+            scene.graphicOverlay == VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA ||
+                hasAny("manga", "pow!", "bam!", "comic punch") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.COMIC_SPEEDLINES,
                     vfx = SceneVfxPreset.COMIC_HALFTONE_DOTS,
                     impactShake = true,
                     parallax3D = true,
-                    reason = "Comic / Battle beat -> Speedlines + Halftone + Impact Shake"
+                    reason = "Comic action beat -> Speedlines + Halftone"
                 )
 
-            // 2. Storm / Fire / War / Disaster / Volcano
-            hasAny("storm", "lightning", "thunder", "hurricane", "flood", "rain", "tsunami") ->
+            // 3. Explicit Rain / Storm / Lightning
+            hasAny("thunderstorm", "lightning", "hurricane", "downpour", "heavy rain", "monsoon", "tsunami") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.STORM_RAIN_LIGHTNING,
-                    vfx = SceneVfxPreset.IMPACT_CAMERA_SHAKE,
+                    vfx = SceneVfxPreset.NONE,
                     impactShake = true,
                     parallax3D = true,
-                    reason = "Storm / Disaster beat -> Rain + Lightning + Camera Shake"
+                    reason = "Storm weather beat -> Rain + Lightning"
                 )
 
-            hasAny("fire", "burn", "volcano", "lava", "hell", "tartarus", "war", "battle", "explosion", "nuclear", "bomb", "destroy", "apocalypse") ->
+            // 4. Explicit Fire / Volcano / Lava / Explosion
+            hasAny("volcano", "lava", "wildfire", "inferno", "explosion", "nuclear blast") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.FIRE_EMBERS,
-                    vfx = SceneVfxPreset.FILM_BURN_LEAK,
+                    vfx = SceneVfxPreset.NONE,
                     impactShake = true,
                     parallax3D = true,
-                    reason = "Fire / War beat -> Rising Embers + Film Burn + Impact Shake"
+                    reason = "Fire / Volcano beat -> Rising Embers"
                 )
 
-            // 3. Space / Physics / Planets / Cosmos
-            hasAny("space", "planet", "earth", "black hole", "galaxy", "star", "universe", "nasa", "orbit", "mars", "moon", "gravity", "quantum", "cosmos") ->
+            // 5. Explicit Deep Space / Cosmos / Black Hole / Galaxy
+            hasAny("outer space", "deep space", "black hole", "galaxy", "supernova", "cosmos", "starfield", "nebula", "milky way") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.SPACE_STARFIELD,
-                    vfx = SceneVfxPreset.SPOTLIGHT_DIMMER,
+                    vfx = SceneVfxPreset.NONE,
                     impactShake = false,
                     parallax3D = true,
-                    reason = "Space / Science beat -> Starfield + Spotlight + 3D Parallax"
+                    reason = "Deep space beat -> Starfield"
                 )
 
-            // 4A. Dark Mythology / Underworld / Tartarus / Ragnarök / Curses
-            hasAny("tartarus", "hades", "underworld", "helheim", "ragnarok", "ragnarök", "abyss", "curse", "titan", "demon", "asura", "medusa", "krampus", "yomi", "duat", "anubis") ->
+            // 6. Explicit Underworld / Tartarus / Abyss
+            hasAny("tartarus", "underworld", "helheim", "hades", "abyss of") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.TARTARUS_ASH_FOG,
-                    vfx = SceneVfxPreset.BLOOD_MOON_ECLIPSE,
-                    impactShake = true,
+                    vfx = SceneVfxPreset.NONE,
+                    impactShake = scene.sfxCue == SceneSfxCue.DRAMATIC_BOOM,
                     parallax3D = true,
-                    reason = "Dark Myth / Underworld beat -> Tartarus Ash & Fog + Blood-Moon Eclipse"
+                    reason = "Dark underworld beat -> Tartarus Ash"
                 )
 
-            // 4B. Divine Mythology / Olympus / Pantheon / Sacred Gods
-            hasAny("myth", "god", "zeus", "poseidon", "odin", "thor", "shiva", "vishnu", "krishna", "egypt", "pharaoh", "greek", "olympus", "valhalla", "asgard", "temple", "legend", "ancient", "prophecy", "amaterasu", "gilgamesh") ->
-                ResolvedSceneVfx(
-                    particle = SceneParticlePreset.DIVINE_GOD_RAYS,
-                    vfx = SceneVfxPreset.SACRED_RUNE_HALO,
-                    impactShake = scene.sfxCue == SceneSfxCue.DRAMATIC_BOOM || scene.sfxCue == SceneSfxCue.THUNDERBOLT_CRACK,
-                    parallax3D = true,
-                    reason = "Divine Myth / Pantheon beat -> Divine God-Rays + Sacred Rune Halo"
-                )
-
-            // 5. Cold / Winter / Arctic / Norse
-            hasAny("ice", "snow", "winter", "arctic", "frozen", "glacier", "viking", "norse", "cold") ->
+            // 7. Explicit Snow / Blizzard / Arctic
+            hasAny("blizzard", "snowfall", "snowstorm", "glacier", "antarctica", "arctic storm") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.SNOW_MIST,
-                    vfx = SceneVfxPreset.FILM_BURN_LEAK,
+                    vfx = SceneVfxPreset.NONE,
                     impactShake = false,
                     parallax3D = true,
-                    reason = "Arctic / Norse beat -> Drifting Snow + Film Burn"
+                    reason = "Snow / Arctic beat -> Drifting Snow"
                 )
 
-            // 6. Tech / AI / Cyber / Military / Radar / Ocean Depths
-            hasAny("ai ", "algorithm", "hack", "cyber", "computer", "code", "digital", "matrix", "internet", "robot", "simulation") ->
-                ResolvedSceneVfx(
-                    particle = SceneParticlePreset.DIGITAL_DATA_RAIN,
-                    vfx = SceneVfxPreset.CRT_VHS_GLITCH,
-                    impactShake = false,
-                    parallax3D = true,
-                    reason = "Tech / AI beat -> Digital Data Rain + CRT Glitch"
-                )
-
-            hasAny("radar", "submarine", "military", "missile", "ocean", "deep sea", "geopolitic", "border", "satellite", "flight", "map") ||
-                scene.graphicOverlay == VoxGraphicOverlay.GEO_FLIGHT_PATH ||
-                scene.graphicOverlay == VoxGraphicOverlay.WORLD_MAP_ROUTE ->
-                ResolvedSceneVfx(
-                    particle = SceneParticlePreset.ARCHIVE_DUST,
-                    vfx = SceneVfxPreset.RADAR_SONAR_SWEEP,
-                    impactShake = false,
-                    parallax3D = true,
-                    reason = "Geo / Tactical beat -> Archive Dust + Radar Sweep"
-                )
-
-            // 7. Conspiracy / Mystery / Secret / Crime / Classified
-            scene.graphicOverlay == VoxGraphicOverlay.RED_STRING_BOARD ||
-                scene.graphicOverlay == VoxGraphicOverlay.REDACTION_CENSOR ||
-                hasAny("secret", "conspiracy", "cia", "fbi", "mystery", "classified", "hidden", "crime", "vanished", "disappeared", "cover-up", "shadow") ->
-                ResolvedSceneVfx(
-                    particle = SceneParticlePreset.FLYING_PAPER_DOCS,
-                    vfx = SceneVfxPreset.CRT_VHS_GLITCH,
-                    impactShake = false,
-                    parallax3D = true,
-                    reason = "Mystery / Classified beat -> Flying Paper Docs + CRT Glitch"
-                )
-
-            // 8. Money / Economy / Empire / Stocks / Wealth
-            hasAny("money", "billion", "million", "dollar", "bank", "economy", "stock", "market", "wealth", "empire", "company", "profit", "gold", "tax") ->
-                ResolvedSceneVfx(
-                    particle = SceneParticlePreset.FLOATING_CURRENCY,
-                    vfx = SceneVfxPreset.BEFORE_AFTER_WIPE,
-                    impactShake = false,
-                    parallax3D = true,
-                    reason = "Money / Empire beat -> Currency Sparks + Before/After Wipe"
-                )
-
-            // 9. Before / After / Evolution / Comparison
-            hasAny("before", "after", "versus", "changed", "used to", "today", "evolution", "compare") ->
-                ResolvedSceneVfx(
-                    particle = SceneParticlePreset.ARCHIVE_DUST,
-                    vfx = SceneVfxPreset.BEFORE_AFTER_WIPE,
-                    impactShake = false,
-                    parallax3D = true,
-                    reason = "Comparison beat -> Archive Dust + Before/After Wipe"
-                )
-
-            // 10. Default Documentary / History / Hook Opener
+            // 8. Default: Clean Paper-Collage Motion Graphics (zero clutter particles!)
             else ->
                 ResolvedSceneVfx(
-                    particle = SceneParticlePreset.ARCHIVE_DUST,
-                    vfx = if (sceneIndex == 0 || sceneIndex % 3 == 0) SceneVfxPreset.FILM_BURN_LEAK else SceneVfxPreset.INK_BLEED_REVEAL,
+                    particle = SceneParticlePreset.NONE,
+                    vfx = SceneVfxPreset.NONE,
                     impactShake = sceneIndex == 0 && scene.sfxCue == SceneSfxCue.DRAMATIC_BOOM,
                     parallax3D = true,
-                    reason = "Editorial Documentary beat -> Archive Dust + Film Burn / Ink Reveal"
+                    reason = "Clean Paper-Collage beat -> Crisp tactile graphics (no clutter particles)"
                 )
         }
     }
 
     /**
      * Scans the entire timeline before export for YouTube retention traps:
-     * - Weak or overly long first hook (> 5s)
+     * - Weak or overly long first hook (> 5.5s)
      * - Scenes longer than 6.5s without a graphic overlay or visual shift
      * - Missing media slots
      */
@@ -262,11 +189,10 @@ object AutoVfxDirector {
         }
 
         if (emptySlotScenes > 0) {
-            findings += "$emptySlotScenes scene(s) still have no imported photo/GIF/clip (procedural props & particles will fill them)."
+            findings += "$emptySlotScenes scene(s) still have no imported photo/GIF/clip (procedural paper props will fill them)."
             penalty += (emptySlotScenes * 4).coerceAtMost(20)
         }
 
-        // v9.3 Fact-Check & Citation Completeness Audit
         val claimRegex = Regex("""(\b\d+(?:\.\d+)?\s*%|\bmillion\b|\bbillion\b|\bstudy\b|\bresearch\b|\bproven\b|\bdiscovered\b|\bscientists\b|\bpercent\b|\bdata shows\b)""", RegexOption.IGNORE_CASE)
         val uncitedScenes = scenes.filter { s ->
             s.sourceCitation.isBlank() && claimRegex.containsMatchIn("${s.headline} ${s.line}")
@@ -278,7 +204,7 @@ object AutoVfxDirector {
         }
 
         if (findings.isEmpty()) {
-            findings += "Pacing looks sharp! Every beat has tight duration, visual shifts, and Auto-VFX motion."
+            findings += "Pacing looks sharp! Every beat has tight duration, visual shifts, and crisp paper-collage motion."
         }
 
         val score = (100 - penalty).coerceIn(35, 100)

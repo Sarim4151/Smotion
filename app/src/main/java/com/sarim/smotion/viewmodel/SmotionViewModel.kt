@@ -73,6 +73,7 @@ import com.sarim.smotion.model.DirectorStudioTab
 import com.sarim.smotion.model.ExportQualityProfile
 import com.sarim.smotion.model.SceneTransitionType
 import com.sarim.smotion.storage.SavedProjectDto
+import com.sarim.smotion.storage.SmotionLogStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -253,6 +254,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
 
     init {
+        SmotionLogStore.init(application)
         BrandKitAndBackupStore.loadBrandKit(application)?.let { kit ->
             val savedTheme = VoxTheme.entries.firstOrNull { it.name == kit.themeName } ?: VoxTheme.EDITORIAL_DARK
             val savedGrade = CinemaColorGrade.entries.firstOrNull { it.name == kit.colorGradeName } ?: CinemaColorGrade.ORIGINAL
@@ -1711,6 +1713,23 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun exportDiagnosticLogsToDownloads() {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedPath = SmotionLogStore.exportToDownloads(ctx)
+            _ui.update {
+                it.copy(
+                    generalToolStatus = if (savedPath != null) "Saved diagnostic logs to $savedPath" else "Could not save logs to Downloads."
+                )
+            }
+        }
+    }
+
+    fun clearDiagnosticLogs() {
+        SmotionLogStore.clear()
+        SmotionLogStore.i("Logs", "Diagnostic log buffer cleared by user.")
+    }
+
     fun setDirectorTab(tab: DirectorStudioTab) {
         _ui.update { it.copy(directorTab = tab) }
     }
@@ -1915,6 +1934,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
 
+            SmotionLogStore.i("AutoFill", "Scene ${sc.id} query=\"${query.take(48)}\" -> ${candidates.size} hit(s)")
             val best = candidates.firstOrNull() ?: continue
             var localUri = FreeDocumentaryMediaFetcher.downloadToLocalCache(ctx, best) ?: continue
 
@@ -2623,6 +2643,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             activeVoiceName = "Auto Human AI: ${neuralRes.usedPackName}"
                             activeVoiceDur = if (neuralRes.durationMs > 0L) neuralRes.durationMs else VoiceoverAligner.readAudioDurationMs(ctx, neuralRes.uri)
                             autoVoiceTag = " • Auto Human AI Voice"
+                        } else {
+                            SmotionLogStore.w("AutoPilot", "Neural TTS failed (${neuralRes.error}); falling back to next voice engine.")
                         }
                     }
                     if (activeVoiceUri == null && keys.elevenLabsApiKey.isNotBlank()) {
@@ -3207,6 +3229,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             try {
+                SmotionLogStore.i("Render", "Starting render: ${state.scenes.size} scenes, format=${state.aspectFormat.name}, profile=${state.exportProfile.name}, voice=${state.voiceoverName ?: "none"}")
                 val res = VoxVideoRenderer.renderVideo(
                     context = ctx,
                     title = state.projectTitle,
@@ -3247,6 +3270,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
                 )
+                SmotionLogStore.i("Render", "Export complete: ${res.note}")
                 _ui.update {
                     it.copy(
                         isRendering = false,
@@ -3257,6 +3281,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
             } catch (t: Throwable) {
+                SmotionLogStore.e("Render", "Video render failed", t)
                 _ui.update {
                     it.copy(isRendering = false, errorMessage = "Video render failed: ${t.message}")
                 }

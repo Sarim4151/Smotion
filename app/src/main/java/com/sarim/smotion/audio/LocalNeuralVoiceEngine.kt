@@ -2,12 +2,12 @@ package com.sarim.smotion.audio
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
+import com.sarim.smotion.storage.SmotionLogStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -26,13 +26,13 @@ import kotlin.math.min
 import kotlin.math.tanh
 
 /**
- * v10.1 Built-in 100% Offline Human AI Voice Generator (Sherpa-ONNX: Kokoro-82M & Piper VITS).
- * Runs neural speech synthesis natively on Android CPU (arm64-v8a) with zero PC dependency
- * and zero API keys after a one-time in-app voice pack download.
+ * v10.4 Built-in 100% Offline Human AI Voice Generator (Sherpa-ONNX v1.12.21 with espeak-ng + piper-phonemize).
+ * Runs Kokoro-82M & Piper VITS neural speech synthesis natively on Android CPU (arm64-v8a)
+ * with zero PC dependency, zero API keys, and full live diagnostic logging.
  */
 object LocalNeuralVoiceEngine {
 
-    private const val TAG = "SmotionNeuralTTS"
+    private const val TAG = "NeuralTTS"
     private const val VOICES_ROOT_DIR = "smotion_neural_voices_v101"
     private const val OUTPUT_DIR = "smotion_neural_wav_out"
     private const val PREFS_NAME = "smotion_neural_tts_v101"
@@ -152,7 +152,9 @@ object LocalNeuralVoiceEngine {
         if (!dir.exists() || !dir.isDirectory) return false
         val onnx = findFileByExtension(dir, ".onnx")
         val tokens = findFileByName(dir, "tokens.txt")
-        return onnx != null && onnx.length() > 1_000_000L && tokens != null
+        val espeakDir = findDirectoryByName(dir, "espeak-ng-data")
+        val hasEspeakFiles = espeakDir != null && (espeakDir.listFiles()?.isNotEmpty() == true)
+        return onnx != null && onnx.length() > 1_000_000L && tokens != null && hasEspeakFiles
     }
 
     fun listInstalledPackIds(context: Context): Set<String> {
@@ -167,6 +169,7 @@ object LocalNeuralVoiceEngine {
     }
 
     fun deletePack(context: Context, packId: String): Boolean {
+        SmotionLogStore.i(TAG, "Deleting voice pack: $packId")
         synchronized(engineLock) {
             if (cachedPackId == packId) {
                 runCatching { cachedTts?.release() }
@@ -191,6 +194,7 @@ object LocalNeuralVoiceEngine {
         onProgress: (Float, String) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            SmotionLogStore.i(TAG, "Starting download for ${pack.id} (${pack.sizeLabel}) from ${pack.downloadUrl}")
             val destDir = packDirectory(context, pack.id)
             if (destDir.exists()) destDir.deleteRecursively()
             destDir.mkdirs()
@@ -231,19 +235,24 @@ object LocalNeuralVoiceEngine {
                 }
             }
             conn.disconnect()
+            SmotionLogStore.i(TAG, "Downloaded ${String.format("%.1f", downloaded / (1024.0 * 1024.0))} MB for ${pack.id}. Extracting...")
 
             onProgress(0.84f, "Extracting neural voice files for offline use...")
             extractTarBz2(archiveFile, destDir)
             archiveFile.delete()
 
             if (!isPackInstalled(context, pack.id)) {
+                SmotionLogStore.e(TAG, "Extracted archive for ${pack.id} is missing .onnx, tokens.txt, or espeak-ng-data!")
                 destDir.deleteRecursively()
-                error("Downloaded archive did not contain valid .onnx and tokens.txt files.")
+                error("Downloaded archive did not contain valid .onnx, tokens.txt, and espeak-ng-data files.")
             }
 
             setSelectedPackId(context, pack.id)
+            SmotionLogStore.i(TAG, "Installed ${pack.displayName} successfully at ${destDir.absolutePath}")
             onProgress(1f, "${pack.displayName} installed! Ready for 100% offline human voice.")
             destDir
+        }.onFailure { t ->
+            SmotionLogStore.e(TAG, "Voice pack download/install failed for ${pack.id}", t)
         }
     }
 
@@ -256,28 +265,37 @@ object LocalNeuralVoiceEngine {
         sentencePauseMs: Int = 380,
         onProgress: (String) -> Unit = {}
     ): SynthesisResult = withContext(Dispatchers.IO) {
-        val cleanText = scriptText.trim()
+        val cleanText = sanitizeTextForSpeech(scriptText)
         if (cleanText.isBlank()) {
+            SmotionLogStore.w(TAG, "Synthesis aborted: script text is empty after sanitization.")
             return@withContext SynthesisResult(null, error = "Script text is empty.")
         }
 
         val pack = (packId?.let { id -> CATALOG.firstOrNull { it.id == id } } ?: bestInstalledPack(context))
-            ?: return@withContext SynthesisResult(
-                null,
-                error = "No built-in neural voice pack installed yet. Download Ryan or Kokoro first."
-            )
+            ?: run {
+                SmotionLogStore.w(TAG, "Synthesis aborted: no installed neural voice pack found.")
+                return@withContext SynthesisResult(
+                    null,
+                    error = "No built-in neural voice pack installed yet. Download Ryan or Kokoro first."
+                )
+            }
 
         if (!isPackInstalled(context, pack.id)) {
+            SmotionLogStore.w(TAG, "Pack ${pack.id} is missing files (onnx/tokens/espeak-ng-data).")
             return@withContext SynthesisResult(
                 null,
-                error = "${pack.displayName} is not downloaded yet."
+                error = "${pack.displayName} is not downloaded or incomplete. Delete & re-download it."
             )
         }
 
         try {
+            SmotionLogStore.i(TAG, "Synthesizing with ${pack.id} (arch=${pack.arch}, speed=$speed, chars=${cleanText.length})")
             onProgress("Loading ${pack.displayName} on-device neural engine...")
             val tts = getOrCreateTts(context, pack)
-                ?: return@withContext SynthesisResult(null, error = "Failed to initialize Sherpa-ONNX for ${pack.displayName}.")
+                ?: return@withContext SynthesisResult(
+                    null,
+                    error = "Failed to initialize Sherpa-ONNX for ${pack.displayName}. Open Logs for details."
+                )
 
             val sentences = splitIntoNaturalSentences(cleanText)
             val sid = if (pack.arch == EngineArch.KOKORO) kokoroSid.coerceIn(0, 10) else 0
@@ -285,14 +303,30 @@ object LocalNeuralVoiceEngine {
             val allChunks = mutableListOf<FloatArray>()
             var sampleRate = 22050
 
+            SmotionLogStore.i(TAG, "Split script into ${sentences.size} sentence(s), sid=$sid, speed=$clampedSpeed")
+
             for ((idx, sentence) in sentences.withIndex()) {
                 onProgress("Synthesizing human AI voice (${idx + 1}/${sentences.size})...")
-                val generated = tts.generate(
+                var generated = tts.generate(
                     text = sentence,
                     sid = sid,
                     speed = clampedSpeed
                 )
+                if (generated.samples.isEmpty()) {
+                    val simplified = sentence.replace(Regex("""[^A-Za-z0-9\u0900-\u097F\s.,!?']"""), " ")
+                        .replace(Regex("""\s+"""), " ")
+                        .trim()
+                    SmotionLogStore.w(TAG, "Sentence ${idx + 1} returned 0 samples; retrying simplified: \"${simplified.take(60)}\"")
+                    if (simplified.isNotBlank()) {
+                        generated = tts.generate(
+                            text = simplified,
+                            sid = sid,
+                            speed = clampedSpeed
+                        )
+                    }
+                }
                 if (generated.sampleRate > 0) sampleRate = generated.sampleRate
+                SmotionLogStore.i(TAG, "Sentence ${idx + 1}/${sentences.size}: samples=${generated.samples.size}, sr=${generated.sampleRate}")
                 if (generated.samples.isNotEmpty()) {
                     allChunks += generated.samples
                     if (idx < sentences.lastIndex) {
@@ -305,7 +339,11 @@ object LocalNeuralVoiceEngine {
 
             val totalSamples = allChunks.sumOf { it.size }
             if (totalSamples <= 0) {
-                return@withContext SynthesisResult(null, error = "Neural TTS produced empty audio.")
+                SmotionLogStore.e(TAG, "Neural TTS produced 0 total audio samples for ${pack.id} across ${sentences.size} sentences!")
+                return@withContext SynthesisResult(
+                    null,
+                    error = "Neural TTS produced 0 audio samples for ${pack.displayName}. Tap Logs to inspect espeak-ng-data & model paths."
+                )
             }
 
             val merged = FloatArray(totalSamples)
@@ -322,13 +360,14 @@ object LocalNeuralVoiceEngine {
             writeMono16BitWav(outFile, merged, sampleRate)
 
             val durationMs = ((totalSamples.toLong() * 1000L) / max(1, sampleRate))
+            SmotionLogStore.i(TAG, "WAV complete: ${outFile.name} (${durationMs}ms, ${sampleRate}Hz, ${outFile.length() / 1024} KB)")
             SynthesisResult(
                 uri = Uri.fromFile(outFile),
                 durationMs = durationMs,
                 usedPackName = pack.displayName
             )
         } catch (t: Throwable) {
-            Log.e(TAG, "Neural TTS synthesis failed", t)
+            SmotionLogStore.e(TAG, "Neural TTS synthesis exception for ${pack.id}", t)
             SynthesisResult(null, error = "Neural AI voice error: ${t.message ?: t.javaClass.simpleName}")
         }
     }
@@ -343,14 +382,36 @@ object LocalNeuralVoiceEngine {
             cachedPackId = null
 
             val dir = packDirectory(context, pack.id)
-            val onnxFile = findFileByExtension(dir, ".onnx") ?: return null
-            val tokensFile = findFileByName(dir, "tokens.txt") ?: return null
-            val dataDir = findDirectoryByName(dir, "espeak-ng-data")?.absolutePath ?: ""
+            val onnxFile = findFileByExtension(dir, ".onnx")
+            val tokensFile = findFileByName(dir, "tokens.txt")
+            val espeakDir = findDirectoryByName(dir, "espeak-ng-data")
+            val espeakCount = espeakDir?.walkTopDown()?.count { it.isFile } ?: 0
+            val dataDir = espeakDir?.absolutePath ?: ""
+
+            SmotionLogStore.i(
+                TAG,
+                "Init ${pack.id}: onnx=${onnxFile?.name} (${(onnxFile?.length() ?: 0L) / (1024 * 1024)}MB), " +
+                    "tokens=${tokensFile != null}, espeak-ng-data=$dataDir ($espeakCount files)"
+            )
+
+            if (onnxFile == null || tokensFile == null) {
+                SmotionLogStore.e(TAG, "Missing required model files in ${dir.absolutePath}")
+                return null
+            }
+            if (dataDir.isBlank() || espeakCount == 0) {
+                SmotionLogStore.e(TAG, "espeak-ng-data directory missing or empty in ${dir.absolutePath}")
+                return null
+            }
+
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
 
             val modelConfig = when (pack.arch) {
                 EngineArch.KOKORO -> {
-                    val voicesFile = findFileByName(dir, "voices.bin") ?: return null
+                    val voicesFile = findFileByName(dir, "voices.bin")
+                    if (voicesFile == null) {
+                        SmotionLogStore.e(TAG, "Kokoro voices.bin missing in ${dir.absolutePath}")
+                        return null
+                    }
                     OfflineTtsModelConfig(
                         kokoro = OfflineTtsKokoroModelConfig(
                             model = onnxFile.absolutePath,
@@ -388,10 +449,26 @@ object LocalNeuralVoiceEngine {
             )
 
             val engine = OfflineTts(assetManager = null, config = config)
+            SmotionLogStore.i(TAG, "OfflineTts created successfully for ${pack.id} (threads=$threads)")
             cachedTts = engine
             cachedPackId = pack.id
             return engine
         }
+    }
+
+    private fun sanitizeTextForSpeech(raw: String): String {
+        return raw
+            .replace("\r\n", "\n")
+            .replace("—", ", ")
+            .replace("–", ", ")
+            .replace("…", ".")
+            .replace("“", "\"")
+            .replace("”", "\"")
+            .replace("‘", "'")
+            .replace("’", "'")
+            .replace(Regex("""[*_`#\[\]]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
     }
 
     private fun splitIntoNaturalSentences(text: String): List<String> {
@@ -456,7 +533,7 @@ object LocalNeuralVoiceEngine {
                 connectTimeout = 15000
                 readTimeout = 60000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "SmotionStudio/10.1 (Android)")
+                setRequestProperty("User-Agent", "SmotionStudio/10.4 (Android)")
             }
             val code = conn.responseCode
             if (code in 300..399) {
