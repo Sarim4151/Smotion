@@ -427,8 +427,7 @@ class VoxFramePainter(
                 elapsedMs = elapsed,
                 progress = progress,
                 unit = unit,
-                accentHex = theme.accentHex,
-                enableBoardPaperTear = enableBoardPaperTear
+                accentHex = theme.accentHex
             )
         }
 
@@ -442,7 +441,8 @@ class VoxFramePainter(
                 fallbackText = scene.graphicCalloutText.ifBlank { scene.line },
                 progress = progress,
                 unit = unit,
-                accentHex = theme.accentHex
+                accentHex = theme.accentHex,
+                enableBoardPaperTear = enableBoardPaperTear
             )
         }
 
