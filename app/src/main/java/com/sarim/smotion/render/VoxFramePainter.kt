@@ -58,7 +58,8 @@ class VoxFramePainter(
     private val captionStyle: CaptionStylePreset = CaptionStylePreset.VOX_CLASSIC_BAR,
     private val captionVerticalPos: Float = 0.0f,
     private val letterbox235: Boolean = false,
-    private val enableBoardPaperTear: Boolean = true
+    private val enableBoardPaperTear: Boolean = true,
+    private val collageKitEnabled: Boolean = true
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -221,6 +222,7 @@ class VoxFramePainter(
             }
         }
 
+        val collageLook = if (collageKitEnabled) CollageMotionKit.lookFor(scene, sceneIndex) else null
         // 1. Tactile Paper-Cutout Collage World OR imported background photo/video/GIF
         val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
         val bgBitmap = bgLayer?.frameAt(elapsed)
@@ -231,6 +233,8 @@ class VoxFramePainter(
                 dimPaint.alpha = (scene.style.backgroundDim.coerceIn(0f, 0.85f) * 255).toInt()
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
             }
+        } else if (collageLook != null) {
+            CollageMotionKit.drawBackground(canvas, width, height, theme, scene, sceneIndex, collageLook, progress, posterStep, elapsed, unit)
         } else {
             PaperCollageSceneryRenderer.drawPaperCollageWorld(
                 canvas = canvas,
@@ -296,7 +300,10 @@ class VoxFramePainter(
         val marginX = layout.marginX
 
         // 2 & 3. Vintage Torn-Newspaper Masthead Headline + Top-Right Circular Channel Seal (NO debug "SCENE X/Y"!)
-        if (scene.style.showHeadline) {
+        val titleSheetHero = collageLook == CollageMotionKit.Look.TITLE_CARD && mainBmp == null && showProceduralProp
+        if (scene.style.showHeadline && collageLook == CollageMotionKit.Look.RIBBON) {
+            CollageMotionKit.drawRibbonBanner(canvas, width, layout.headerTop, scene.headline.ifBlank { channelWatermark }, elapsed, unit, customTypeface)
+        } else if (scene.style.showHeadline && !titleSheetHero) {
             PaperCollageSceneryRenderer.drawTornNewspaperMasthead(
                 canvas = canvas,
                 width = width,
@@ -377,6 +384,8 @@ class VoxFramePainter(
                 canvas.scale(scale, scale)
                 canvas.drawBitmap(mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, bitmapPaint)
                 canvas.restore()
+            } else if (titleSheetHero) {
+                CollageMotionKit.drawTitleSheet(canvas, heroRect, scene.headline.ifBlank { scene.line.take(40) }, elapsed, progress, unit, customTypeface)
             } else if (showProceduralProp) {
                 val propKind = PaperCutoutPropLibrary.resolvePropForScene(scene, theme)
                 PaperCutoutPropLibrary.drawPropCutout(
@@ -389,6 +398,13 @@ class VoxFramePainter(
                     accentHex = theme.accentHex
                 )
             }
+        }
+
+        if (collageLook == CollageMotionKit.Look.NEWSPRINT_POSTER && heroRect != null && !titleSheetHero) {
+            CollageMotionKit.drawPropScatter(canvas, heroRect, scene, theme, elapsed, posterStep, unit)
+        }
+        if (collageLook != null) {
+            CollageMotionKit.drawForeground(canvas, width, height, scene, collageLook, elapsed, posterStep, unit)
         }
 
         // 5. Supporting Prop / Motion GIF Overlays (anchored neatly inside stage corners, never covering headline/captions)

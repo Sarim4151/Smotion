@@ -9,7 +9,23 @@
 
 ---
 
-## What's New in v10.5 (Smart Auto-Fill + Ask Only When Missing)
+## What's New in v10.5 (Paper Collage Studio Look + Starter Paper Pack)
+- **Paper Collage Studio Look (Stage 1 toggle, ON by default, `render/CollageMotionKit.kt`)**: Every scene automatically gets one of four reference-style looks:
+  | Look | When it is picked | What moves |
+  |---|---|---|
+  | **Torn Title Card** | Scene 1 (the hook) | Orange-red paper, headline printed huge on a torn cream sheet that pops in and slowly pushes in, paper confetti falling and spinning |
+  | **Paper Diorama** | Lines about places / nature / history (`forest`, `mountain`, `river`, `village`, `ancient`, `coffee`, `discovered`...) | Mustard paper, layered paper mountains with snow caps, paper-cut pine + leafy trees swaying on both sides with parallax, drifting paper clouds & confetti shapes |
+  | **Newsprint Poster** | Every 3rd scene (2, 5, 8...) | Bold red poster, torn newspaper strips top & bottom with halftone dots, masking tape & mustard chevrons, 5 small sticker copies of the scene's paper prop drifting/rotating around the hero |
+  | **Ribbon Banner** | Every 3rd scene (3, 6, 9...) | Cream paper with stars & dots, headline on a red notched ribbon sliding in from the left, two paper gears spinning |
+  - Lines mentioning `coffee`, `tea`, `steam`, `smoke`, `cook`, `brew`... also get rising **paper steam wisps**.
+  - With the look ON, Auto-Pilot keeps **backgrounds as paper** (background slots are auto-resolved) and only fetches **main-subject cutouts** — exactly like the reference videos. Turn it OFF for classic photo backgrounds. A manually imported background photo is always respected.
+- **Starter Paper Pack (`media/StarterPaperPack.kt`)**: 70 named vintage cutouts (people, gods & monsters, anatomy, science instruments, planets, machines, plants, animals, landmarks) fetched from Openverse with a **CC0 / Public-Domain-only** filter (rawpixel's public-domain engravings first), auto-converted to torn-paper PNGs and saved in the Vault as `Starter • <name>`.
+  - **Script-aware**: during Auto-Pilot, the pack items your script mentions (by name or synonym, e.g. `ethiopian` → `coffee`, `pharaoh`/`egypt` → `pharaoh`) are installed automatically (max 10 new per run) and attached to the matching scenes before any online search.
+  - **One tap** in Stage 1: **Download Starter Paper Pack** installs every item for offline use.
+  - Asset priority per scene: your Vault match → Starter Pack cutout → online auto-fill (Museums/NASA/Pexels/Pixabay/Unsplash/Wikimedia/Openverse) → Missing-Asset card in Stage 2.
+- **Honest limit**: the reference clips' talking mouths / moving hands are generative AI video. Smotion animates paper layers, props, text and camera offline; it does not generate new character motion.
+
+### Smart Auto-Fill + Ask Only When Missing
 - **Every Scene, Every Slot Auto-Filled**: Full Auto-Pilot now searches online for BOTH the `background` and `main_subject` of every scene (previously only the first empty slot per scene), up to 3 scenes in parallel. It tries the slot's visual prompt, then headline + prompt, then proper nouns from the spoken line, then the headline; ranks hits by title relevance; avoids reusing the same image across scenes; and falls through up to 3 candidates if a download fails.
 - **Missing-Asset Request Card (Stage 2)**: Only slots that still have no match online appear in a red card at the top of Stage 2: `Scene N • Role`, what visual is needed, an editable search keyword, and 1-tap **Gallery**, **Search**, **Skip**, plus **Retry Online Auto-Fill** and **Skip All → Paper Props**. Prop overlay slots are left to the procedural paper-prop library and never nag you.
 - **Local AI (`.litertlm`) Reliability**: The script is sent to on-device models in chunks of 6 sentences with a 150 s per-chunk timeout and a 7 min total budget; truncated/malformed JSON is salvaged scene-by-scene; the director is told exactly what Smotion can render and that asset prompts are stock-photo search queries. The guard now ALWAYS returns exactly one scene per sentence with the exact spoken line (keeps captions + voice sync correct); any line the model missed is directed by the offline playbook.

@@ -523,6 +523,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onDeleteNeuralVoicePack = viewModel::deleteNeuralVoicePack,
                     onGenerateBuiltInNeuralVoice = viewModel::generateBuiltInNeuralVoiceover,
                     onToggleFullAutoPilot = viewModel::toggleFullAutoPilot,
+                    onToggleCollageKit = viewModel::toggleCollageKit,
+                    onDownloadStarterPack = viewModel::downloadStarterPaperPack,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -1314,6 +1316,8 @@ private fun SetupStage(
     onDeleteNeuralVoicePack: (String) -> Unit,
     onGenerateBuiltInNeuralVoice: () -> Unit,
     onToggleFullAutoPilot: (Boolean) -> Unit,
+    onToggleCollageKit: (Boolean) -> Unit,
+    onDownloadStarterPack: () -> Unit,
     onStart: () -> Unit
 ) {
     Card(
@@ -1840,6 +1844,32 @@ private fun SetupStage(
                 checked = ui.fullAutoPilotEnabled,
                 onCheckedChange = onToggleFullAutoPilot
             )
+        }
+    }
+
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Paper Collage Studio Look", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Auto per scene: Paper Diorama • Newsprint Poster • Torn Title Card • Ribbon Banner. Backgrounds stay paper; only subjects are fetched.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = ui.collageKitEnabled, onCheckedChange = onToggleCollageKit)
+            }
+            OutlinedButton(
+                onClick = onDownloadStarterPack,
+                enabled = !ui.isBatchAutoFilling,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (ui.isBatchAutoFilling) "Downloading paper cutouts..." else "Download Starter Paper Pack (${com.sarim.smotion.media.StarterPaperPack.ITEMS.size} named vintage cutouts)")
+            }
+            if (ui.isBatchAutoFilling && !ui.generalToolStatus.isNullOrBlank()) {
+                Text(ui.generalToolStatus.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 

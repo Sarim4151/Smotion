@@ -27,6 +27,7 @@ import com.sarim.smotion.media.ResearchPaperAndScienceClient
 import com.sarim.smotion.storage.YouTubeExportHelper
 import com.sarim.smotion.media.NominatimGeoResolver
 import com.sarim.smotion.media.FreeSfxArchiveFetcher
+import com.sarim.smotion.media.StarterPaperPack
 import com.sarim.smotion.model.FreeMediaCandidate
 import com.sarim.smotion.model.StyleBakeOffItem
 import com.sarim.smotion.audio.VoiceoverAligner
@@ -189,6 +190,7 @@ data class SmotionUiState(
     val isBatchAutoFilling: Boolean = false,
     val generalToolStatus: String? = null,
     val enableBoardPaperTear: Boolean = true,
+    val collageKitEnabled: Boolean = true,
     val smartPaperFoleyEnabled: Boolean = true,
     val fullAutoPilotEnabled: Boolean = true,
     val installedNeuralVoiceIds: Set<String> = emptySet(),
@@ -1824,6 +1826,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         refreshLivePreview()
     }
 
+    fun toggleCollageKit(enabled: Boolean) {
+        _ui.update {
+            it.copy(
+                collageKitEnabled = enabled,
+                generalToolStatus = if (enabled) "Paper Collage Studio Look ON (diorama / newsprint poster / title card / ribbon looks + paper backgrounds)" else "Paper Collage Studio Look OFF (classic paper world + photo backgrounds)"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
     fun toggleBoardPaperTear(enabled: Boolean) {
         _ui.update {
             it.copy(
@@ -2010,26 +2023,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 continue
             }
             if (autoCutoutForeground && slot.role != AssetRole.BACKGROUND) {
-                val saved = cutoutLock.withLock {
-                    withContext(Dispatchers.Default) {
-                        runCatching {
-                            val torn = StickerCutoutProcessor.makeAutoPngTornPaperWithAi(
-                                source = bmp,
-                                useAiSegmentation = useAiCutout,
-                                autoRemoveBg = slot.removeLightBackground,
-                                sensitivity = cutoutSensitivity,
-                                addTornPaperEffect = true,
-                                erasedPoints = emptyList(),
-                                seed = sc.id + slotIdx * 7
-                            )
-                            val out = StickerCutoutProcessor.saveAutoPngToVaultFile(ctx, torn, "auto_${sc.id}_${slot.role.key}")
-                            if (torn !== bmp) torn.recycle()
-                            out
-                        }.onFailure { SmotionLogStore.w("AutoFill", "Torn-paper cutout failed for Scene ${sc.id}; using raw photo", it) }
-                            .getOrNull()
-                    }
-                }
-                if (saved != null) localUri = saved
+                cutoutLock.withLock {
+                    tornCutoutToFile(ctx, bmp, "auto_${sc.id}_${slot.role.key}", slot.removeLightBackground, useAiCutout, cutoutSensitivity, sc.id + slotIdx * 7)
+                }?.let { localUri = it }
             }
             bmp.recycle()
             usedUrls.add(best.downloadUrl)
@@ -2037,6 +2033,81 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             return localUri to best
         }
         return null
+    }
+
+    /** Torn-paper PNG cutout of [bmp] saved to the vault folder; null (logged) if cutout fails. Does not recycle [bmp]. */
+    private suspend fun tornCutoutToFile(
+        ctx: Application, bmp: Bitmap, label: String, removeLightBg: Boolean, useAi: Boolean, sensitivity: Int, seed: Int
+    ): Uri? = withContext(Dispatchers.Default) {
+        runCatching {
+            val torn = StickerCutoutProcessor.makeAutoPngTornPaperWithAi(
+                source = bmp,
+                useAiSegmentation = useAi,
+                autoRemoveBg = removeLightBg,
+                sensitivity = sensitivity,
+                addTornPaperEffect = true,
+                erasedPoints = emptyList(),
+                seed = seed
+            )
+            val out = StickerCutoutProcessor.saveAutoPngToVaultFile(ctx, torn, label)
+            if (torn !== bmp) torn.recycle()
+            out
+        }.onFailure { SmotionLogStore.w("AutoFill", "Torn-paper cutout failed for $label; using raw photo", it) }
+            .getOrNull()
+    }
+
+    /** Downloads + cuts out + saves Starter Paper Pack items into the Vault as "Starter • name". Returns installed count. */
+    private suspend fun installStarterItems(
+        ctx: Application,
+        items: List<StarterPaperPack.Item>,
+        onProgress: (String) -> Unit
+    ): Int {
+        val st = _ui.value
+        var installed = 0
+        items.forEachIndexed { i, item ->
+            onProgress("Starter Paper Pack ${i + 1}/${items.size}: ${item.name}...")
+            val ok = runCatching {
+                val best = FreeDocumentaryMediaFetcher.searchOpenversePublicDomain(item.query).firstOrNull()
+                    ?: return@runCatching false
+                val raw = FreeDocumentaryMediaFetcher.downloadToLocalCache(ctx, best) ?: return@runCatching false
+                val bmp = withContext(Dispatchers.IO) { MediaLayerDecoder.decodeScaledBitmap(ctx, raw, 1600) } ?: return@runCatching false
+                val cut = tornCutoutToFile(ctx, bmp, "starter_${item.name}", true, st.autoPngUseAiCutout, st.autoPngSensitivity, item.name.hashCode())
+                bmp.recycle()
+                AssetVaultStore.saveAssetToVault(
+                    context = ctx,
+                    label = StarterPaperPack.LABEL_PREFIX + item.name,
+                    role = AssetRole.MAIN_SUBJECT,
+                    uriString = (cut ?: raw).toString(),
+                    mediaKind = MediaKind.IMAGE,
+                    promptHint = item.keys.joinToString(" ")
+                )
+                StarterPaperPack.markInstalled(ctx, item.name)
+                SmotionLogStore.i("StarterPack", "Installed \"${item.name}\" <- ${best.sourceName} ${best.licenseLabel}: ${best.title.take(40)}")
+                true
+            }.onFailure { SmotionLogStore.w("StarterPack", "Install failed for ${item.name}", it) }.getOrDefault(false)
+            if (ok) installed++ else SmotionLogStore.w("StarterPack", "No public-domain match for \"${item.name}\"")
+        }
+        return installed
+    }
+
+    /** Stage 1 button: install every not-yet-installed Starter Paper Pack item. */
+    fun downloadStarterPaperPack() {
+        if (_ui.value.isBatchAutoFilling) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            val done = StarterPaperPack.installedNames(ctx)
+            val todo = StarterPaperPack.ITEMS.filter { it.name !in done }
+            _ui.update { it.copy(isBatchAutoFilling = true, generalToolStatus = "Downloading ${todo.size} named paper cutouts (CC0 / Public Domain)...") }
+            val n = installStarterItems(ctx, todo) { msg -> _ui.update { it.copy(generalToolStatus = msg) } }
+            _ui.update {
+                it.copy(
+                    isBatchAutoFilling = false,
+                    vaultAssets = AssetVaultStore.loadVault(ctx),
+                    vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
+                    generalToolStatus = "Starter Paper Pack: $n/${todo.size} new named cutouts saved to Vault (${StarterPaperPack.installedNames(ctx).size}/${StarterPaperPack.ITEMS.size} total)."
+                )
+            }
+        }
     }
 
     /** Proper nouns first, then strong long words from the spoken line, e.g. "Earth gravity vanished". */
@@ -2674,6 +2745,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 bgmGain = dto.bgmGain.coerceIn(0f, 2f),
                 sfxGain = dto.sfxGain.coerceIn(0f, 2f),
                 enableBoardPaperTear = dto.enableBoardPaperTear,
+                collageKitEnabled = dto.collageKitEnabled,
                 smartPaperFoleyEnabled = dto.smartPaperFoleyEnabled,
                 autoVfxDirectorEnabled = dto.autoVfxDirectorEnabled,
                 showRetentionBar = dto.showRetentionBar,
@@ -2782,6 +2854,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     geminiApiKey = keys.geminiApiKey
                 )
                 val rawAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, activeVoiceUri)
+                if (state.fullAutoPilotEnabled) {
+                    val have = StarterPaperPack.installedNames(ctx)
+                    // shortcut: max 10 new pack items per run keeps Auto-Pilot fast; the Stage 1 button installs the rest
+                    val needed = StarterPaperPack.itemsForScript(state.scriptText).filter { it.name !in have }.take(10)
+                    if (needed.isNotEmpty()) {
+                        installStarterItems(ctx, needed) { msg -> _ui.update { it.copy(plannerStatus = "Auto-Pilot 3/4: $msg") } }
+                    }
+                }
                 val vault = AssetVaultStore.loadVault(ctx)
                 var autoMatched = 0
                 val vaultMatched = rawAligned.map { sc ->
@@ -2790,8 +2870,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             val match = if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
                                 null
                             } else AssetVaultStore.findBestMatch(vault, req.role, req.promptToUser)
+                                ?: StarterPaperPack.matchVaultAsset(vault, req.role, "${sc.line} ${req.promptToUser}")
                             if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
                                 req.copy(importedUri = state.talkingHeadUri, mediaKind = com.sarim.smotion.model.MediaKind.VIDEO_CLIP)
+                            } else if (req.role == AssetRole.BACKGROUND && state.collageKitEnabled) {
+                                // Paper Collage Studio Look: the procedural paper world IS the background.
+                                req.copy(skipped = true)
                             } else if (match != null) {
                                 autoMatched++
                                 req.copy(
@@ -3245,7 +3329,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 captionStyle = state.captionStyle,
                 captionVerticalPos = state.captionVerticalPos,
                 letterbox235 = state.letterbox235,
-                enableBoardPaperTear = state.enableBoardPaperTear
+                enableBoardPaperTear = state.enableBoardPaperTear,
+                collageKitEnabled = state.collageKitEnabled
             )
             val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
             var tMs = 0L
@@ -3361,6 +3446,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     bgmGain = state.bgmGain,
                     sfxGain = state.sfxGain,
                     enableBoardPaperTear = state.enableBoardPaperTear,
+                    collageKitEnabled = state.collageKitEnabled,
                     smartPaperFoleyEnabled = state.smartPaperFoleyEnabled,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
@@ -3441,6 +3527,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 bgmGain = s.bgmGain,
                 sfxGain = s.sfxGain,
                 enableBoardPaperTear = s.enableBoardPaperTear,
+                collageKitEnabled = s.collageKitEnabled,
                 smartPaperFoleyEnabled = s.smartPaperFoleyEnabled,
                 autoVfxDirectorEnabled = s.autoVfxDirectorEnabled,
                 showRetentionBar = s.showRetentionBar,
@@ -3489,7 +3576,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 captionStyle = state.captionStyle,
                 captionVerticalPos = state.captionVerticalPos,
                 letterbox235 = state.letterbox235,
-                enableBoardPaperTear = state.enableBoardPaperTear
+                enableBoardPaperTear = state.enableBoardPaperTear,
+                collageKitEnabled = state.collageKitEnabled
             )
                 val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
                 painter.drawFrame(

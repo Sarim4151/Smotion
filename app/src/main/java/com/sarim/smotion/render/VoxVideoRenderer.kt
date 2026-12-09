@@ -79,6 +79,7 @@ object VoxVideoRenderer {
         bgmGain: Float = 1.0f,
         sfxGain: Float = 1.0f,
         enableBoardPaperTear: Boolean = true,
+        collageKitEnabled: Boolean = true,
         smartPaperFoleyEnabled: Boolean = true,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
@@ -152,7 +153,8 @@ object VoxVideoRenderer {
             captionStyle = captionStyle,
             captionVerticalPos = captionVerticalPos,
             letterbox235 = letterbox235,
-            enableBoardPaperTear = enableBoardPaperTear
+            enableBoardPaperTear = enableBoardPaperTear,
+            collageKitEnabled = collageKitEnabled
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
