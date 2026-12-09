@@ -154,7 +154,24 @@ class VoxFramePainter(
         val posterStep = if (posterize12Fps) floor(timeMs / 83.33).toInt() else (timeMs / 16).toInt()
         val wiggleDeg = sin(posterStep * 2.1).toFloat() * 1.4f
 
-        // 0. If the full-screen WHAT / IF / WHY Act Bumper is active (first 850ms), render it cleanly alone
+        // 0A. v9.3 Lemmino / Johnny Harris Full-Screen Documentary Chapter Title Card (first 1,100ms)
+        if (ScienceDocumentaryOverlaysRenderer.drawDocumentaryChapterCard(
+                canvas = canvas,
+                width = width,
+                height = height,
+                scene = scene,
+                sceneIndex = sceneIndex,
+                elapsedMs = elapsed,
+                channelWatermark = channelWatermark,
+                accentHex = theme.accentHex,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        ) {
+            return
+        }
+
+        // 0B. If the full-screen WHAT / IF / WHY Act Bumper is active (first 850ms), render it cleanly alone
         if (ScienceDiagramRenderer.drawActBumperIfActive(
                 canvas = canvas,
                 width = width,
@@ -571,6 +588,22 @@ class VoxFramePainter(
         val s = FrameLayoutEngine.slotScale(bounds, unit)
         val u = unit * s
         val label = scene.graphicCalloutText.ifBlank { scene.headline }.take(28)
+
+        if (ScienceDocumentaryOverlaysRenderer.isScienceDocOverlay(overlayType)) {
+            val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
+            val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
+            ScienceDocumentaryOverlaysRenderer.drawOverlay(
+                canvas = canvas,
+                bounds = bounds,
+                scene = scene,
+                overlay = overlayType,
+                elapsedMs = elapsedMs,
+                progress = ovProgress,
+                accentHex = theme.accentHex,
+                unit = unit
+            )
+            return
+        }
 
         when (overlayType) {
             VoxGraphicOverlay.NONE -> Unit

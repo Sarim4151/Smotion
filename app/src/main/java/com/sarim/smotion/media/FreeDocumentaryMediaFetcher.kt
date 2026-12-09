@@ -34,7 +34,7 @@ object FreeDocumentaryMediaFetcher {
 
         val lower = rawQuery.lowercase()
         val isMythOrHistory = listOf("myth", "god", "zeus", "odin", "egypt", "greek", "roman", "temple", "ancient", "king", "sword", "dragon", "shiva", "vishnu", "krishna", "viking", "history", "statue", "painting", "scroll").any { lower.contains(it) }
-        val isSpace = listOf("space", "planet", "earth", "mars", "moon", "galaxy", "rocket", "nasa", "black hole", "star", "orbit", "sun", "asteroid", "universe").any { lower.contains(it) }
+        val isSpace = listOf("space", "planet", "earth", "mars", "moon", "galaxy", "rocket", "nasa", "black hole", "star", "orbit", "sun", "asteroid", "universe", "telescope", "jwst", "nebula", "satellite", "climate", "astronomy", "quantum", "physics", "science").any { lower.contains(it) }
 
         val results = mutableListOf<FreeMediaCandidate>()
 

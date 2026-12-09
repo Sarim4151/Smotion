@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.sarim.smotion.media.ResearchPaperAndScienceClient
 import com.sarim.smotion.model.SceneBeat
 import java.io.File
 
@@ -21,11 +22,18 @@ object YouTubeExportHelper {
         val sb = StringBuilder()
         scenes.forEachIndexed { idx, scene ->
             val stamp = formatChapterTime(scene.startMs)
-            val label = scene.headline.trim().ifBlank {
-                scene.line.trim().split(Regex("\\s+")).take(5).joinToString(" ")
-            }.take(52)
+            val label = scene.chapterTitle.trim().ifBlank {
+                scene.headline.trim().ifBlank {
+                    scene.line.trim().split(Regex("\\s+")).take(5).joinToString(" ")
+                }
+            }.take(56)
             val prefix = if (idx == 0) "00:00" else stamp
             sb.appendLine("$prefix $label")
+        }
+        val bib = ResearchPaperAndScienceClient.formatYouTubeBibliography(scenes)
+        if (bib.isNotBlank() && !bib.contains("No citations added yet")) {
+            sb.appendLine()
+            sb.appendLine(bib)
         }
         return sb.toString().trim()
     }

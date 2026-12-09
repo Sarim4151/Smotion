@@ -1,6 +1,7 @@
 package com.sarim.smotion.ui
 
 import com.sarim.smotion.media.FreeSfxArchiveFetcher
+import com.sarim.smotion.media.ResearchPaperAndScienceClient
 
 import android.content.Intent
 import android.net.Uri
@@ -161,6 +162,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.attachMediaToActiveSlot(it) } }
 
+    val pdfPaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.loadPdfPaperUri(it) } }
+
     val fontPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importCustomFont(it) } }
@@ -176,7 +181,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v9.2", fontWeight = FontWeight.Black)
+                            Text("Smotion v9.3", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -425,6 +430,15 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onMoveSceneDown = viewModel::moveActiveSceneDown,
                     onSplitScene = viewModel::splitActiveScene,
                     onDuplicateScene = viewModel::duplicateActiveScene,
+                    onSelectPaperRepo = viewModel::selectPaperRepo,
+                    onSearchPapers = viewModel::searchResearchPapers,
+                    onApplyPaperToScene = viewModel::applyResearchPaperToActiveScene,
+                    onBuildScriptFromPaper = viewModel::buildScriptFromResearchPaper,
+                    onFetchWorldBank = viewModel::fetchWorldBankChartForActiveScene,
+                    onFetchScientistDossier = viewModel::fetchScientistDossierForActiveScene,
+                    onPickPdfPaper = { pdfPaperPicker.launch(arrayOf("application/pdf")) },
+                    onImportPdfPage = viewModel::importSelectedPdfPage,
+                    onUpdateDocExtras = viewModel::updateActiveSceneDocExtras,
                     onOpenSlotInAutoPng = {
                         viewModel.openActiveSlotInAutoPngStudio()
                         showAutoPngDialog = true
@@ -450,7 +464,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSearchFreeSfx = viewModel::searchFreeSfxOnline,
                     onDownloadFreeSfx = viewModel::downloadFreeSfxCandidate,
                     onRunRetentionAudit = viewModel::runRetentionPacingAudit,
-                    onToggleEndScreenOutro = viewModel::toggleEndScreenOutro
+                    onToggleEndScreenOutro = viewModel::toggleEndScreenOutro,
+                    onGenerateBibliography = viewModel::generateResearchBibliography
                 )
             }
         }
@@ -1265,6 +1280,15 @@ private fun SceneDirectorStage(
     onMoveSceneDown: () -> Unit,
     onSplitScene: () -> Unit,
     onDuplicateScene: () -> Unit,
+    onSelectPaperRepo: (ResearchPaperAndScienceClient.PaperRepo) -> Unit,
+    onSearchPapers: (String) -> Unit,
+    onApplyPaperToScene: (ResearchPaperAndScienceClient.ResearchPaperResult) -> Unit,
+    onBuildScriptFromPaper: (ResearchPaperAndScienceClient.ResearchPaperResult) -> Unit,
+    onFetchWorldBank: (String, ResearchPaperAndScienceClient.WorldBankIndicatorPreset) -> Unit,
+    onFetchScientistDossier: (String) -> Unit,
+    onPickPdfPaper: () -> Unit,
+    onImportPdfPage: (Int) -> Unit,
+    onUpdateDocExtras: (String, String) -> Unit,
     onOpenSlotInAutoPng: () -> Unit,
     onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
@@ -1870,6 +1894,157 @@ private fun SceneDirectorStage(
         }
     }
 
+    // v9.3 Research Paper, Science Data, PDF Paper Importer, Scientist Dossier & Chapter Studio
+    var paperQuery by remember { mutableStateOf("") }
+    var wbCountry by remember { mutableStateOf("IND") }
+    var bioQuery by remember { mutableStateOf("") }
+    var chapterDraft by remember(scene.id) { mutableStateOf(scene.chapterTitle) }
+    var chartDraft by remember(scene.id) { mutableStateOf(scene.chartDataSpec) }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Research Papers, Science Data & Documentary Lab (v9.3)", fontWeight = FontWeight.Bold)
+
+            ui.scienceToolStatus?.let { status ->
+                Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+
+            // 1. Live Research Paper Search (OpenAlex / arXiv / PubMed)
+            Text("1. Free Research Paper Finder (No Key)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(ResearchPaperAndScienceClient.PaperRepo.entries) { repo ->
+                    FilterChip(
+                        selected = ui.selectedPaperRepo == repo,
+                        onClick = { onSelectPaperRepo(repo) },
+                        label = { Text(repo.label, maxLines = 1) }
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = paperQuery,
+                    onValueChange = { paperQuery = it },
+                    placeholder = { Text("black hole entropy, CRISPR, sleep...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = { onSearchPapers(paperQuery) },
+                    enabled = !ui.isSearchingPapers
+                ) { Text(if (ui.isSearchingPapers) "..." else "Find") }
+            }
+            if (ui.researchPapers.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ui.researchPapers.take(4).forEach { paper ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(paper.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "${paper.authors} • ${paper.year} • ${paper.journal} (${paper.citationCount} cites)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(onClick = { onApplyPaperToScene(paper) }, modifier = Modifier.weight(1f)) {
+                                        Text("Highlight in Scene", maxLines = 1)
+                                    }
+                                    OutlinedButton(onClick = { onBuildScriptFromPaper(paper) }, modifier = Modifier.weight(1f)) {
+                                        Text("Paper → 3-Act Script", maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Real PDF Research Paper Importer (On-Device PdfRenderer)
+            Text("2. Import PDF Research Paper Page (Offline)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onPickPdfPaper, modifier = Modifier.weight(1f)) {
+                    Text("Pick .PDF Research Paper")
+                }
+                if (ui.pdfTotalPages > 1) {
+                    OutlinedButton(
+                        onClick = { onImportPdfPage((ui.pdfSelectedPage - 1).coerceAtLeast(0)) },
+                        enabled = ui.pdfSelectedPage > 0
+                    ) { Text("Prev") }
+                    Text("P.${ui.pdfSelectedPage + 1}/${ui.pdfTotalPages}", style = MaterialTheme.typography.labelSmall)
+                    OutlinedButton(
+                        onClick = { onImportPdfPage((ui.pdfSelectedPage + 1).coerceAtMost(ui.pdfTotalPages - 1)) },
+                        enabled = ui.pdfSelectedPage < ui.pdfTotalPages - 1
+                    ) { Text("Next") }
+                }
+            }
+
+            // 3. World Bank Live Data-to-Chart
+            Text("3. Live World Bank Data → Animated Chart", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = wbCountry,
+                onValueChange = { wbCountry = it.uppercase().take(3) },
+                label = { Text("Country ISO (IND, USA, CHN, WLD...)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(ResearchPaperAndScienceClient.WORLD_BANK_PRESETS) { preset ->
+                    FilterChip(
+                        selected = false,
+                        onClick = { onFetchWorldBank(wbCountry, preset) },
+                        label = { Text(preset.label, maxLines = 1) }
+                    )
+                }
+            }
+
+            // 4. Scientist / Historical Figure Bio Dossier (Wikipedia REST)
+            Text("4. 1-Tap Scientist / Subject Bio Dossier", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = bioQuery,
+                    onValueChange = { bioQuery = it },
+                    placeholder = { Text("Nikola Tesla, Marie Curie, Ramanujan...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = { onFetchScientistDossier(bioQuery) },
+                    enabled = !ui.isFetchingScienceData
+                ) { Text("Load Bio") }
+            }
+
+            // 5. Documentary Chapter Title & Custom Chart Data
+            Text("5. Chapter Title Card & Custom Chart Rows", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = chapterDraft,
+                onValueChange = { chapterDraft = it },
+                label = { Text("Chapter Title Card (e.g. THE ANOMALY — optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = chartDraft,
+                onValueChange = { chartDraft = it },
+                label = { Text("Chart Data Rows (Label: Value per line)") },
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(
+                onClick = { onUpdateDocExtras(chapterDraft, chartDraft) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save Chapter Card & Chart Data to Scene ${scene.id}")
+            }
+        }
+    }
+
     Button(onClick = onApproveNext, modifier = Modifier.fillMaxWidth().height(54.dp)) {
         Icon(Icons.Default.CheckCircle, contentDescription = null)
         Spacer(Modifier.width(8.dp))
@@ -1899,7 +2074,8 @@ private fun FinalExportStage(
     onSearchFreeSfx: (String) -> Unit,
     onDownloadFreeSfx: (FreeSfxArchiveFetcher.SfxCandidate) -> Unit,
     onRunRetentionAudit: () -> Unit,
-    onToggleEndScreenOutro: (Boolean) -> Unit
+    onToggleEndScreenOutro: (Boolean) -> Unit,
+    onGenerateBibliography: () -> Unit
 ) {
     val context = LocalContext.current
     var sfxQuery by remember { mutableStateOf("thunder") }
@@ -1912,7 +2088,21 @@ private fun FinalExportStage(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Retention Pacing Audit & End-Screen Outro (v9.2)", fontWeight = FontWeight.Bold)
             Button(onClick = onRunRetentionAudit, modifier = Modifier.fillMaxWidth()) {
-                Text("Run Retention Pacing Audit (0–100% Score)")
+                Text("Run Retention + Fact-Check Citation Audit (0–100%)")
+            }
+            OutlinedButton(onClick = onGenerateBibliography, modifier = Modifier.fillMaxWidth()) {
+                Text("Generate YouTube Sources & Research Bibliography")
+            }
+            ui.bibliographyText?.let { bib ->
+                OutlinedTextField(
+                    value = bib,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Sources & Research Papers (Copy-Paste to YouTube)") },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             ui.retentionAuditReport?.let { report ->
                 Text(

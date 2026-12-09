@@ -92,7 +92,18 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     COMIC_PANEL_PAN("comic_panel_pan", "Comic 3-Panel Zoom"),
     RED_STRING_BOARD("red_string_board", "Red-String Detective Board"),
     REDACTION_CENSOR("redaction_censor", "CIA Redaction Reveal"),
-    GEO_FLIGHT_PATH("geo_flight_path", "Geo Flight-Path Zoom");
+    GEO_FLIGHT_PATH("geo_flight_path", "Geo Flight-Path Zoom"),
+    ACADEMIC_PAPER_HIGHLIGHT("academic_paper_highlight", "Research Paper Highlight"),
+    DATA_LINE_CHART("data_line_chart", "Animated Line Graph"),
+    DATA_DONUT_CHART("data_donut_chart", "Comparison Donut Chart"),
+    SCALE_MAGNITUDE_RULER("scale_magnitude_ruler", "Scale Magnitude Ruler"),
+    MAGNIFIER_LOUPE("magnifier_loupe", "Microscope / Magnifier Loupe"),
+    VERDICT_STAMP_CARD("verdict_stamp_card", "Hypothesis Verdict Stamp"),
+    SCIENTIST_BIO_DOSSIER("scientist_bio_dossier", "Scientist / Bio Dossier"),
+    YEAR_SCRUBBER_RULER("year_scrubber_ruler", "Year / Century Scrubber"),
+    ANATOMY_CALLOUT_POINTERS("anatomy_callout_pointers", "Anatomy Callout Pointers"),
+    CLAIM_VS_EVIDENCE_MATRIX("claim_vs_evidence_matrix", "Claim vs Evidence Matrix"),
+    ARCHIVAL_QUOTE_WAVEFORM("archival_quote_waveform", "Archival Quote Waveform");
 
     companion object {
         fun fromKey(raw: String): VoxGraphicOverlay {
@@ -321,7 +332,9 @@ data class SceneBeat(
     val particlePreset: SceneParticlePreset = SceneParticlePreset.AUTO,
     val vfxPreset: SceneVfxPreset = SceneVfxPreset.AUTO,
     val enableParallax3D: Boolean = true,
-    val enableImpactShake: Boolean = false
+    val enableImpactShake: Boolean = false,
+    val chartDataSpec: String = "",
+    val chapterTitle: String = ""
 )
 
 enum class MotionPreset(val key: String, val label: String) {

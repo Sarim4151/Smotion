@@ -1,7 +1,7 @@
-# Smotion — Complete Studio Guide & AI Agent Specification (v9.2.0)
+# Smotion — Complete Studio Guide & AI Agent Specification (v9.3.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `9.2.0` (`versionCode = 18`)  
+> **Current Version:** `9.3.0` (`versionCode = 19`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -192,3 +192,14 @@ git add -A && git commit -m "Update Smotion" && git push
 4. **Timeline Scene Controls**: Move Up, Move Down, Split Scene, and Duplicate Scene right inside Stage 2 with automatic re-indexing.
 5. **Retention Pacing Audit ("What, If and Why?" Check)**: Scores your timeline `0–100%` in Stage 3, flagging slow hooks (> 5.5s), static scenes (> 6.5s without overlays), and empty asset slots before you export.
 6. **YouTube End-Screen Outro Card (Last 8s)**: Optional paper-collage outro aligned to YouTube Studio's clickable Watch Next boxes & circular channel subscribe ring.
+
+---
+
+## What's New in v9.3.0 (`versionCode = 19`) — Documentary, Research Paper & Science Studio
+1. **Free Keyless Research Paper Finder (`ResearchPaperAndScienceClient.kt`)**: Search 250M+ peer-reviewed papers from **OpenAlex**, **arXiv**, and **PubMed** right inside Stage 2—1-tap **Highlight in Scene** (animated 2-column academic journal overlay + highlighter sweep + DOI/citation stamp) or **Paper → 3-Act WHAT/IF/WHY Script**.
+2. **Offline PDF Research Paper Importer (`PdfPaperImporter.kt`)**: Uses Android's built-in `PdfRenderer` to import any `.pdf` research paper or declassified report from Downloads, flip pages, and drop crisp torn-paper cutouts straight into your scene.
+3. **NASA Science & Space Media Archive**: Expanded NASA Image & Video Library triggers for science, quantum, climate, astronomy, telescope, and JWST queries alongside Wikimedia & Library of Congress.
+4. **Live World Bank Data-to-Chart Fetcher**: Pull real 50-year datasets (GDP, Population, Life Expectancy, CO₂, Internet Users, Renewable Energy) for any country ISO code directly into Smotion's animated line or donut chart renderer.
+5. **1-Tap Scientist & Historical Figure Bio Dossier**: Fetches verified portraits & credentials via Wikimedia REST API and renders a Vox/Lemmino lower-third dossier card.
+6. **11 New Science & Documentary Overlays (`ScienceDocumentaryOverlaysRenderer.kt`)**: Research Paper Highlight, Animated Line Graph, Comparison Donut Chart, Scale Magnitude Ruler (`1 nm → 1 AU`), Microscope/Magnifier Loupe, Hypothesis Verdict Stamp (`CONFIRMED` / `DEBUNKED` / `PEER-REVIEWED` / `DECLASSIFIED`), Scientist Bio Dossier, Year/Century Scrubber, Anatomy Callout Pointers, Claim vs. Evidence Matrix, Archival Quote Waveform, plus full-screen **Lemmino / Johnny Harris Chapter Title Cards**.
+7. **Fact-Check Citation Audit & YouTube Bibliography Exporter**: Stage 3 flags uncited statistical/scientific claims before export and generates a copy-pasteable `"SOURCES & RESEARCH PAPERS"` block synced with chapter titles.

@@ -20,6 +20,8 @@ import com.sarim.smotion.audio.LocalVoiceOption
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.SceneAudioPreviewPlayer
 import com.sarim.smotion.media.FreeDocumentaryMediaFetcher
+import com.sarim.smotion.media.PdfPaperImporter
+import com.sarim.smotion.media.ResearchPaperAndScienceClient
 import com.sarim.smotion.storage.YouTubeExportHelper
 import com.sarim.smotion.media.NominatimGeoResolver
 import com.sarim.smotion.media.FreeSfxArchiveFetcher
@@ -138,6 +140,15 @@ data class SmotionUiState(
     val autoVfxDirectorEnabled: Boolean = true,
     val enableEndScreenOutro: Boolean = false,
     val retentionAuditReport: AutoVfxDirector.RetentionAuditReport? = null,
+    val isSearchingPapers: Boolean = false,
+    val researchPapers: List<ResearchPaperAndScienceClient.ResearchPaperResult> = emptyList(),
+    val selectedPaperRepo: ResearchPaperAndScienceClient.PaperRepo = ResearchPaperAndScienceClient.PaperRepo.OPENALEX,
+    val isFetchingScienceData: Boolean = false,
+    val scienceToolStatus: String? = null,
+    val pdfSelectedUri: Uri? = null,
+    val pdfTotalPages: Int = 0,
+    val pdfSelectedPage: Int = 0,
+    val bibliographyText: String? = null,
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
     val lastChaptersText: String? = null,
@@ -1120,6 +1131,201 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun runRetentionPacingAudit() {
         val report = AutoVfxDirector.auditRetentionPacing(_ui.value.scenes)
         _ui.update { it.copy(retentionAuditReport = report) }
+    }
+
+    // --- v9.3 Research Paper Finder, PDF Importer, World Bank Charts, Scientist Bio & Bibliography ---
+
+    fun selectPaperRepo(repo: ResearchPaperAndScienceClient.PaperRepo) {
+        _ui.update { it.copy(selectedPaperRepo = repo) }
+    }
+
+    fun searchResearchPapers(query: String) {
+        val clean = query.trim()
+        if (clean.isBlank()) return
+        val repo = _ui.value.selectedPaperRepo
+        viewModelScope.launch {
+            _ui.update { it.copy(isSearchingPapers = true, scienceToolStatus = "Searching ${repo.label}...") }
+            val list = ResearchPaperAndScienceClient.searchResearchPapers(clean, repo)
+            _ui.update {
+                it.copy(
+                    isSearchingPapers = false,
+                    researchPapers = list,
+                    scienceToolStatus = if (list.isEmpty()) "No papers found for \"$clean\"." else "Found ${list.size} peer-reviewed paper(s)!"
+                )
+            }
+        }
+    }
+
+    fun applyResearchPaperToActiveScene(paper: ResearchPaperAndScienceClient.ResearchPaperResult) {
+        val idx = _ui.value.activeSceneIndex
+        val cite = paper.shortCitation()
+        val keySentence = paper.abstractSnippet.split(".").firstOrNull()?.trim().orEmpty().ifBlank { paper.title }
+        _ui.update { st ->
+            val updated = st.scenes.mapIndexed { i, s ->
+                if (i == idx) {
+                    s.copy(
+                        headline = paper.title.take(64),
+                        graphicOverlay = VoxGraphicOverlay.ACADEMIC_PAPER_HIGHLIGHT,
+                        graphicCalloutText = keySentence.take(140),
+                        sourceCitation = cite
+                    )
+                } else s
+            }
+            st.copy(
+                scenes = updated,
+                scienceToolStatus = "Applied Paper Highlight + citation to Scene ${idx + 1}!"
+            )
+        }
+        refreshLivePreview()
+    }
+
+    fun buildScriptFromResearchPaper(paper: ResearchPaperAndScienceClient.ResearchPaperResult) {
+        val draft = ResearchPaperAndScienceClient.buildThreeActScriptFromPaper(paper)
+        _ui.update {
+            it.copy(
+                projectTitle = paper.title.take(48),
+                scriptText = draft,
+                stage = WorkflowStage.SETUP,
+                scienceToolStatus = "Drafted 3-Act WHAT/IF/WHY script from ${paper.sourceRepo} paper — tap Analyze Script!"
+            )
+        }
+    }
+
+    fun fetchWorldBankChartForActiveScene(countryCode: String, preset: ResearchPaperAndScienceClient.WorldBankIndicatorPreset) {
+        viewModelScope.launch {
+            _ui.update { it.copy(isFetchingScienceData = true, scienceToolStatus = "Fetching World Bank ${preset.label}...") }
+            val series = ResearchPaperAndScienceClient.fetchWorldBankSeries(countryCode, preset)
+            if (series == null) {
+                _ui.update { it.copy(isFetchingScienceData = false, scienceToolStatus = "No World Bank data found for $countryCode.") }
+                return@launch
+            }
+            val idx = _ui.value.activeSceneIndex
+            val spec = series.toChartDataSpec()
+            _ui.update { st ->
+                val updated = st.scenes.mapIndexed { i, s ->
+                    if (i == idx) {
+                        s.copy(
+                            graphicOverlay = VoxGraphicOverlay.DATA_LINE_CHART,
+                            graphicCalloutText = series.indicatorLabel,
+                            chartDataSpec = spec,
+                            sourceCitation = "Source: World Bank Open Data (${series.countryCode}, ${preset.code})"
+                        )
+                    } else s
+                }
+                st.copy(
+                    scenes = updated,
+                    isFetchingScienceData = false,
+                    scienceToolStatus = "Loaded ${series.points.size} years of ${series.indicatorLabel}!"
+                )
+            }
+            refreshLivePreview()
+        }
+    }
+
+    fun fetchScientistDossierForActiveScene(personQuery: String) {
+        val clean = personQuery.trim()
+        if (clean.isBlank()) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(isFetchingScienceData = true, scienceToolStatus = "Fetching bio dossier for $clean...") }
+            val dossier = ResearchPaperAndScienceClient.fetchWikipediaDossier(clean)
+            if (dossier == null) {
+                _ui.update { it.copy(isFetchingScienceData = false, scienceToolStatus = "Could not find dossier for \"$clean\".") }
+                return@launch
+            }
+            val idx = _ui.value.activeSceneIndex
+            _ui.update { st ->
+                val updated = st.scenes.mapIndexed { i, s ->
+                    if (i == idx) {
+                        s.copy(
+                            headline = dossier.name,
+                            graphicOverlay = VoxGraphicOverlay.SCIENTIST_BIO_DOSSIER,
+                            graphicCalloutText = dossier.credential,
+                            sourceCitation = "Wikipedia / Wikimedia Archive: ${dossier.name}"
+                        )
+                    } else s
+                }
+                st.copy(
+                    scenes = updated,
+                    isFetchingScienceData = false,
+                    scienceToolStatus = "Loaded Subject Dossier for ${dossier.name}!"
+                )
+            }
+            // If portrait thumbnail exists, download & attach to active slot automatically
+            dossier.thumbnailUrl?.let { thumbUrl ->
+                val cand = FreeMediaCandidate(
+                    id = "wiki_${dossier.name.hashCode()}",
+                    title = dossier.name,
+                    sourceName = "Wikimedia Archive",
+                    licenseLabel = "CC / Public Domain",
+                    downloadUrl = thumbUrl
+                )
+                val localUri = FreeDocumentaryMediaFetcher.downloadToLocalCache(ctx, cand)
+                if (localUri != null) {
+                    attachMediaToActiveSlot(localUri)
+                }
+            }
+            refreshLivePreview()
+        }
+    }
+
+    fun loadPdfPaperUri(uri: Uri) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            val pages = PdfPaperImporter.getPageCount(ctx, uri)
+            if (pages <= 0) {
+                _ui.update { it.copy(scienceToolStatus = "Could not read PDF file.") }
+                return@launch
+            }
+            _ui.update {
+                it.copy(
+                    pdfSelectedUri = uri,
+                    pdfTotalPages = pages,
+                    pdfSelectedPage = 0,
+                    scienceToolStatus = "Loaded PDF ($pages pages) — importing Page 1..."
+                )
+            }
+            importSelectedPdfPage(0)
+        }
+    }
+
+    fun importSelectedPdfPage(pageIndex: Int) {
+        val uri = _ui.value.pdfSelectedUri ?: return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(pdfSelectedPage = pageIndex, isFetchingScienceData = true) }
+            val renderedUri = PdfPaperImporter.renderPdfPageToCachePng(
+                context = ctx,
+                pdfUri = uri,
+                pageIndex = pageIndex,
+                applyTornPaper = _ui.value.autoConvertImportsToTornPng
+            )
+            _ui.update {
+                it.copy(
+                    isFetchingScienceData = false,
+                    scienceToolStatus = if (renderedUri != null) "Imported PDF Page ${pageIndex + 1} as Torn-Paper Cutout!" else "Failed to render PDF page."
+                )
+            }
+            if (renderedUri != null) {
+                attachMediaToActiveSlot(renderedUri)
+            }
+        }
+    }
+
+    fun updateActiveSceneDocExtras(chapterTitle: String, chartDataSpec: String) {
+        val idx = _ui.value.activeSceneIndex
+        _ui.update { st ->
+            val updated = st.scenes.mapIndexed { i, s ->
+                if (i == idx) s.copy(chapterTitle = chapterTitle, chartDataSpec = chartDataSpec) else s
+            }
+            st.copy(scenes = updated)
+        }
+        refreshLivePreview()
+    }
+
+    fun generateResearchBibliography() {
+        val bib = ResearchPaperAndScienceClient.formatYouTubeBibliography(_ui.value.scenes)
+        _ui.update { it.copy(bibliographyText = bib) }
     }
 
     private fun reindexTimeline(rawScenes: List<SceneBeat>): List<SceneBeat> {

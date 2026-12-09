@@ -234,6 +234,17 @@ object AutoVfxDirector {
             penalty += (emptySlotScenes * 4).coerceAtMost(20)
         }
 
+        // v9.3 Fact-Check & Citation Completeness Audit
+        val claimRegex = Regex("(\b\d+(?:\.\d+)?\s*%|\bmillion\b|\bbillion\b|\bstudy\b|\bresearch\b|\bproven\b|\bdiscovered\b|\bscientists\b|\bpercent\b|\bdata shows\b)", RegexOption.IGNORE_CASE)
+        val uncitedScenes = scenes.filter { s ->
+            s.sourceCitation.isBlank() && claimRegex.containsMatchIn("${s.headline} ${s.line}")
+        }
+        if (uncitedScenes.isNotEmpty()) {
+            val ids = uncitedScenes.take(4).joinToString(", ") { "Scene ${it.id}" }
+            findings += "Fact-Check Alert: $ids make statistical/scientific claims without a Source Citation — attach a paper via Research Paper Finder!"
+            penalty += (uncitedScenes.size * 5).coerceAtMost(15)
+        }
+
         if (findings.isEmpty()) {
             findings += "Pacing looks sharp! Every beat has tight duration, visual shifts, and Auto-VFX motion."
         }
