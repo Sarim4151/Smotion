@@ -330,7 +330,7 @@ object PaperCollageSceneryRenderer {
         val safeHl = FrameLayoutEngine.ellipsizeToFit(hlPaint, cleanHl, maxW)
         val fm = hlPaint.fontMetrics
         val baseline = topY + stripH * 0.56f - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(safeHl, w / 2f, baseline, hlPaint)
+        CollageMotionKit.drawKineticLine(canvas, safeHl, w / 2f, baseline, hlPaint, elapsedMs, startMs = 300L)
 
         canvas.restore()
         return bottom + 12f * unit

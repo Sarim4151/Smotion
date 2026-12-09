@@ -23,6 +23,7 @@
   - **Script-aware**: during Auto-Pilot, the pack items your script mentions (by name or synonym, e.g. `ethiopian` → `coffee`, `pharaoh`/`egypt` → `pharaoh`) are installed automatically (max 10 new per run) and attached to the matching scenes before any online search.
   - **One tap** in Stage 1: **Download Starter Paper Pack** installs every item for offline use.
   - Asset priority per scene: your Vault match → Starter Pack cutout → online auto-fill (Museums/NASA/Pexels/Pixabay/Unsplash/Wikimedia/Openverse) → Missing-Asset card in Stage 2.
+- **Motion-design principles built in** (stagger, overshoot, squash & stretch, 12 fps stop-motion): headlines on the torn masthead, ribbon banner and title card now type in **word-by-word** (each word pops in 70–90 ms after the previous one with overshoot), and **Sticker Pop-In** / **Collage Burst** subjects squash & stretch as they land.
 - **Honest limit**: the reference clips' talking mouths / moving hands are generative AI video. Smotion animates paper layers, props, text and camera offline; it does not generate new character motion.
 
 ### Smart Auto-Fill + Ask Only When Missing

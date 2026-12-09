@@ -23,6 +23,7 @@ import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.ScienceDiagramType
 import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.VoxTheme
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -336,14 +337,17 @@ class VoxFramePainter(
                 val baseScale = min(maxW / mainBmp.width, maxH / mainBmp.height)
 
                 var scale = baseScale
+                var squash = 0f // squash & stretch: +x wider/shorter, -x taller/thinner
                 var tx = 0f
                 var ty = 0f
                 var rot = wiggleDeg
 
                 when (scene.animation) {
                     MotionPreset.POP_IN -> {
-                        val spring = springOvershoot((elapsed / 500f).coerceIn(0f, 1f))
+                        val t = (elapsed / 500f).coerceIn(0f, 1f)
+                        val spring = springOvershoot(t)
                         scale = baseScale * (0.2f + 0.8f * spring)
+                        squash = sin(t * PI).toFloat() * 0.10f
                         rot = -3.2f + wiggleDeg
                     }
                     MotionPreset.KEN_BURNS -> {
@@ -366,8 +370,10 @@ class VoxFramePainter(
                         rot = (1f - slide) * -10f + wiggleDeg
                     }
                     MotionPreset.COLLAGE_BURST -> {
-                        val spring = springOvershoot((elapsed / 360f).coerceIn(0f, 1f))
+                        val t = (elapsed / 360f).coerceIn(0f, 1f)
+                        val spring = springOvershoot(t)
                         scale = baseScale * (0.1f + 0.92f * spring)
+                        squash = sin(t * PI).toFloat() * 0.12f
                         rot = sin(posterStep * 2.4).toFloat() * 3.2f
                     }
                 }
@@ -381,7 +387,7 @@ class VoxFramePainter(
                 canvas.clipRect(layout.stageRect)
                 canvas.translate(cx + tx, cy + ty)
                 canvas.rotate(rot + scene.style.subjectRotationDeg)
-                canvas.scale(scale, scale)
+                canvas.scale(scale * (1f + squash), scale * (1f - squash))
                 canvas.drawBitmap(mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, bitmapPaint)
                 canvas.restore()
             } else if (titleSheetHero) {

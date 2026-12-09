@@ -107,7 +107,7 @@ object CollageMotionKit {
         val lines = wrapFitted(p, headline.uppercase().ifBlank { "WHAT IF?" }, sw * 0.82f, sh * 0.80f, 150f * unit)
         val lh = p.fontSpacing * 0.92f
         var y = -lh * (lines.size - 1) / 2f - (p.ascent() + p.descent()) / 2f
-        lines.forEach { canvas.drawText(it, 0f, y, p); y += lh }
+        lines.forEachIndexed { i, line -> drawKineticLine(canvas, line, 0f, y, p, elapsedMs, startMs = 200L + i * 180L, staggerMs = 90L); y += lh }
         canvas.restore()
     }
 
@@ -136,7 +136,7 @@ object CollageMotionKit {
             this.typeface = typeface ?: Typeface.create("sans-serif-condensed", Typeface.BOLD)
         }
         FrameLayoutEngine.fitTextSize(p, headline.uppercase(), bw * 0.9f, 62f * unit, 24f * unit)
-        canvas.drawText(FrameLayoutEngine.ellipsizeToFit(p, headline.uppercase(), bw * 0.9f), left + bw / 2f, topY + bh / 2f - (p.ascent() + p.descent()) / 2f, p)
+        drawKineticLine(canvas, FrameLayoutEngine.ellipsizeToFit(p, headline.uppercase(), bw * 0.9f), left + bw / 2f, topY + bh / 2f - (p.ascent() + p.descent()) / 2f, p, elapsedMs, startMs = 380L)
         canvas.restore()
     }
 
@@ -319,6 +319,38 @@ object CollageMotionKit {
             val y = (seed % height).toFloat()
             canvas.drawCircle(x, y, (1.4f + i % 3) * unit, if (i % 2 == 0) dark else light)
         }
+    }
+
+    /**
+     * Kinetic typography: draws [text] centered at [cx] with each word popping in one after another
+     * (stagger + overshoot), starting at [startMs]. Falls back to static once every word has landed.
+     */
+    fun drawKineticLine(canvas: Canvas, text: String, cx: Float, baseline: Float, paint: Paint, elapsedMs: Long, startMs: Long = 120L, staggerMs: Long = 70L) {
+        val words = text.split(' ').filter { it.isNotEmpty() }
+        val lastLand = startMs + staggerMs * words.size + 300L
+        if (elapsedMs >= lastLand || words.size <= 1 && elapsedMs >= startMs + 300L) {
+            canvas.drawText(text, cx, baseline, paint); return
+        }
+        val align = paint.textAlign
+        paint.textAlign = Paint.Align.LEFT
+        val space = paint.measureText(" ")
+        val widths = words.map { paint.measureText(it) }
+        var x = cx - (widths.sum() + space * (words.size - 1)) / 2f
+        val midY = baseline + (paint.ascent() + paint.descent()) / 2f
+        words.forEachIndexed { i, word ->
+            val t = ((elapsedMs - startMs - i * staggerMs) / 300f).coerceIn(0f, 1f)
+            if (t > 0f) {
+                val sc = springOvershoot(t)
+                canvas.save()
+                canvas.translate(x + widths[i] / 2f, midY)
+                canvas.scale(sc, sc)
+                canvas.rotate((1f - t) * -8f)
+                canvas.drawText(word, -widths[i] / 2f, baseline - midY, paint)
+                canvas.restore()
+            }
+            x += widths[i] + space
+        }
+        paint.textAlign = align
     }
 
     // ---------------------------------------------------------------- helpers
