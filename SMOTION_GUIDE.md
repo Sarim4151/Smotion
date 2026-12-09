@@ -1,7 +1,7 @@
-# Smotion — Complete Studio Guide & AI Agent Specification (v9.6.0)
+# Smotion — Complete Studio Guide & AI Agent Specification (v9.7.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `9.5.0` (`versionCode = 22`)  
+> **Current Version:** `9.5.0` (`versionCode = 23`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -215,7 +215,7 @@ git add -A && git commit -m "Update Smotion" && git push
 
 ---
 
-## What's New in v9.6.0 (`versionCode = 22`) — Comic Book, Superhero & Manga Studio + Comic Page Generator
+## What's New in v9.7.0 (`versionCode = 23`) — Comic Book, Superhero & Manga Studio + Comic Page Generator
 1. **On-Device Full 4-Panel Comic Book Page Generator (`ComicPageGenerator.kt`)**: 1-tap generates a crisp HD `1080×1520` vintage 4-panel comic book page PNG directly on your phone (with masthead banner, `#Issue` corner box, halftone margins, imported panel art or procedural Kirby Krackle action art, yellow narrator caption boxes, hand-inked speech bubbles, and climax `KRAKOOM!` starburst), saves to `Downloads/Smotion/`, attaches it to the active scene, and turns on Guided-View Camera Pan automatically.
 2. **Guided-View 4-Panel Camera Pan**: ComiXology-style motion-comic camera that smoothly pans and zooms **Panel 1 → Panel 2 → Panel 3 → Panel 4** on any imported or generated comic/manga page.
 3. **10 Comic & Manga Visualizers (`ComicAndMangaOverlaysRenderer.kt`)**: Comic Speech & Narrator Box, Comic Action Onomatopoeia (`BAM!`, `KRAKOOM!`, `ZAP!`, `THWIP!`, `SNIKT!`), Superhero 6-Axis Power-Scaling Radar Grid, Vintage Comic Issue Cover Frame, Multiverse What-If Branching Timeline, Comic Canon vs. Movie Split Board, Hero/Villain Alignment & Weakness Trading Card, Comic Reading-Order Arc Flowchart, 4-Panel Motion-Comic Grid, and Guided-View Panel Indicator.
@@ -225,7 +225,7 @@ git add -A && git commit -m "Update Smotion" && git push
 
 ---
 
-## What's New in Smotion v9.6.0 (`versionCode = 22`) — General Creator, Cinema Polish & Reliability Upgrade
+## What's New in Smotion v9.7.0 (`versionCode = 23`) — General Creator, Cinema Polish & Reliability Upgrade
 
 1. **Clean Genre Studio Tabs in Stage 2 (`Core` | `Science & Docs` | `Mythology` | `Comics`)**: Keeps your phone screen uncluttered while putting every documentary, mythology, and comic book tool 1 tap away.
 2. **20-Step Undo / Redo History (`↶` / `↷`)**: Instantly undo or redo scene edits, transitions, camera motion, pacing changes, and batch auto-fills from the TopAppBar in Stage 2.

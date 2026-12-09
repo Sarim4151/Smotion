@@ -205,7 +205,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v9.6", fontWeight = FontWeight.Black)
+                            Text("Smotion v9.7", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -490,6 +490,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSelectCaptionStyle = viewModel::setCaptionStyle,
                     onCaptionVerticalPosChange = viewModel::setCaptionVerticalPos,
                     onToggleLetterbox235 = viewModel::toggleLetterbox235,
+                    onToggleBoardPaperTear = viewModel::toggleBoardPaperTear,
+                    onToggleSmartPaperFoley = viewModel::toggleSmartPaperFoley,
                     onSelectSceneTransition = viewModel::setActiveSceneTransition,
                     onSelectCameraMotion = viewModel::setActiveSceneCameraMotion,
                     onApplyPacingMultiplier = viewModel::applyGlobalPacingMultiplier,
@@ -1361,6 +1363,8 @@ private fun SceneDirectorStage(
     onSelectCaptionStyle: (CaptionStylePreset) -> Unit,
     onCaptionVerticalPosChange: (Float) -> Unit,
     onToggleLetterbox235: (Boolean) -> Unit,
+    onToggleBoardPaperTear: (Boolean) -> Unit,
+    onToggleSmartPaperFoley: (Boolean) -> Unit,
     onSelectSceneTransition: (SceneTransitionType) -> Unit,
     onSelectCameraMotion: (CameraMotionPreset) -> Unit,
     onApplyPacingMultiplier: (Float) -> Unit,
@@ -2049,6 +2053,28 @@ private fun SceneDirectorStage(
             ) {
                 Text("2.35:1 Anamorphic Cinema Letterbox Bars", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                 Switch(checked = ui.letterbox235, onCheckedChange = onToggleLetterbox235)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Board Paper-Tear Reveal (v9.7)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    Text("Paper rips apart jaggedly to reveal the chalkboard/whiteboard below.", style = MaterialTheme.typography.labelSmall)
+                }
+                Switch(checked = ui.enableBoardPaperTear, onCheckedChange = onToggleBoardPaperTear)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Smart Non-Repetitive Paper Foley SFX (v9.7)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    Text("Auto-places paper tear, sticker pop, slide, tape & fold sounds only at best moments.", style = MaterialTheme.typography.labelSmall)
+                }
+                Switch(checked = ui.smartPaperFoleyEnabled, onCheckedChange = onToggleSmartPaperFoley)
             }
             Text("Global Pacing Speed (${String.format("%.2fx", ui.pacingMultiplier)})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {

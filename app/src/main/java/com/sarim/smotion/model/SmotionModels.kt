@@ -156,6 +156,12 @@ enum class SceneSfxCue(val key: String, val label: String) {
     LASER_REPULSOR_BLAST("laser_repulsor_blast", "Laser / Repulsor Blast"),
     ENERGY_POWERUP_CHARGE("energy_powerup_charge", "Energy Power-Up Charge"),
     COMIC_PAGE_SNAP("comic_page_snap", "Comic Page-Flip Snap"),
+    PAPER_TEAR_BOARD("paper_tear_board", "Board Paper Tear Reveal"),
+    PAPER_POP_STICKER("paper_pop_sticker", "Paper Pop (Sticker/Item)"),
+    PAPER_SLIDE_CARD("paper_slide_card", "Paper Slide / Brush"),
+    PAPER_CRUMPLE_SNAP("paper_crumple_snap", "Paper Crumple / Crinkle"),
+    PAPER_TAPE_ZIP("paper_tape_zip", "Masking Tape Rip"),
+    PAPER_UNFOLD_MAP("paper_unfold_map", "Paper Unfold / Spread"),
     NONE("none", "Silent");
 
     companion object {

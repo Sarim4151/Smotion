@@ -57,7 +57,8 @@ class VoxFramePainter(
     private val colorGrade: CinemaColorGrade = CinemaColorGrade.ORIGINAL,
     private val captionStyle: CaptionStylePreset = CaptionStylePreset.VOX_CLASSIC_BAR,
     private val captionVerticalPos: Float = 0.0f,
-    private val letterbox235: Boolean = false
+    private val letterbox235: Boolean = false,
+    private val enableBoardPaperTear: Boolean = true
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -188,7 +189,8 @@ class VoxFramePainter(
                 headline = scene.headline,
                 channelWatermark = channelWatermark,
                 unit = unit,
-                accentHex = theme.accentHex
+                accentHex = theme.accentHex,
+                enableBoardPaperTear = enableBoardPaperTear
             )
         ) {
             return

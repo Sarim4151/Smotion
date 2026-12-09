@@ -177,6 +177,8 @@ data class SmotionUiState(
     val canRedo: Boolean = false,
     val isBatchAutoFilling: Boolean = false,
     val generalToolStatus: String? = null,
+    val enableBoardPaperTear: Boolean = true,
+    val smartPaperFoleyEnabled: Boolean = true,
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
     val lastChaptersText: String? = null,
@@ -1589,6 +1591,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         refreshLivePreview()
     }
 
+    fun toggleBoardPaperTear(enabled: Boolean) {
+        _ui.update {
+            it.copy(
+                enableBoardPaperTear = enabled,
+                generalToolStatus = if (enabled) "Board Paper-Tear Reveal ON (paper rips to reveal board below)" else "Board Paper-Tear Reveal OFF"
+            )
+        }
+        refreshLivePreview()
+    }
+
+    fun toggleSmartPaperFoley(enabled: Boolean) {
+        _ui.update {
+            it.copy(
+                smartPaperFoleyEnabled = enabled,
+                generalToolStatus = if (enabled) "Smart Non-Repetitive Paper Foley SFX ON" else "Smart Paper Foley SFX OFF"
+            )
+        }
+    }
+
     fun toggleLetterbox235(enabled: Boolean) {
         _ui.update { it.copy(letterbox235 = enabled, generalToolStatus = if (enabled) "2.35:1 Anamorphic Letterbox ON" else "2.35:1 Letterbox OFF") }
         refreshLivePreview()
@@ -2649,7 +2670,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 colorGrade = state.colorGrade,
                 captionStyle = state.captionStyle,
                 captionVerticalPos = state.captionVerticalPos,
-                letterbox235 = state.letterbox235
+                letterbox235 = state.letterbox235,
+                enableBoardPaperTear = state.enableBoardPaperTear
             )
             val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
             var tMs = 0L
@@ -2763,6 +2785,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     voiceGain = state.voiceGain,
                     bgmGain = state.bgmGain,
                     sfxGain = state.sfxGain,
+                    enableBoardPaperTear = state.enableBoardPaperTear,
+                    smartPaperFoleyEnabled = state.smartPaperFoleyEnabled,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
@@ -2870,7 +2894,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 colorGrade = state.colorGrade,
                 captionStyle = state.captionStyle,
                 captionVerticalPos = state.captionVerticalPos,
-                letterbox235 = state.letterbox235
+                letterbox235 = state.letterbox235,
+                enableBoardPaperTear = state.enableBoardPaperTear
             )
                 val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
                 painter.drawFrame(

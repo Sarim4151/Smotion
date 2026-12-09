@@ -52,7 +52,8 @@ object AudioMixerTranscoder {
         voiceEnhancerEnabled: Boolean = true,
         voiceGain: Float = 1.0f,
         bgmGainMultiplier: Float = 1.0f,
-        sfxGainMultiplier: Float = 1.0f
+        sfxGainMultiplier: Float = 1.0f,
+        smartPaperFoleyEnabled: Boolean = true
     ): EncodedAacTrack? {
         if (voiceoverUri == null && bgmUri == null && !enableAutoSfx) return null
 
@@ -84,80 +85,112 @@ object AudioMixerTranscoder {
         }
 
         if (enableAutoSfx && sfxGainMultiplier > 0.02f) {
+            val sfxMult = sfxGainMultiplier.coerceIn(0f, 2f)
+            val smartPlan = if (smartPaperFoleyEnabled) PaperFoleySfxEngine.planSmartAutoFoley(scenes) else emptyMap()
+
             scenes.forEachIndexed { idx, scene ->
                 val startSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
-                val cue = if (scene.sfxCue == SceneSfxCue.AUTO) {
-                    if (idx == 0) SceneSfxCue.DRAMATIC_BOOM else SceneSfxCue.PAPER_RIP
-                } else scene.sfxCue
+                val seed = scene.id * 97 + idx * 31 + 13
+
+                // Opening documentary boom on scene 0 when AUTO and not a board tear
+                if (scene.sfxCue == SceneSfxCue.AUTO && idx == 0 && smartPlan[0]?.cue != SceneSfxCue.PAPER_TEAR_BOARD) {
+                    addDramaticBoom(mix, startSample, gain = 0.34f * sfxMult)
+                }
+
+                val planned = if (scene.sfxCue == SceneSfxCue.AUTO) smartPlan[idx] else null
+                val cue = when {
+                    scene.sfxCue != SceneSfxCue.AUTO -> scene.sfxCue
+                    smartPaperFoleyEnabled -> planned?.cue ?: SceneSfxCue.NONE
+                    else -> if (idx == 0) SceneSfxCue.NONE else SceneSfxCue.PAPER_RIP
+                }
+                val cueStartSample = startSample + (((planned?.offsetMs ?: 0L) * SAMPLE_RATE) / 1000L).toInt()
 
                 when (cue) {
                     SceneSfxCue.NONE -> Unit
                     SceneSfxCue.PAPER_RIP -> {
-                        if (idx > 0) addPaperRipWhoosh(mix, startSample, gain = 0.24f)
-                        addStickerPop(mix, startSample + (SAMPLE_RATE * 0.09f).toInt(), gain = 0.22f)
+                        if (idx > 0) addPaperRipWhoosh(mix, cueStartSample, gain = 0.24f * sfxMult)
+                        addStickerPop(mix, cueStartSample + (SAMPLE_RATE * 0.09f).toInt(), gain = 0.22f * sfxMult)
+                    }
+                    SceneSfxCue.PAPER_TEAR_BOARD -> {
+                        PaperFoleySfxEngine.addBoardPaperTear(mix, cueStartSample, gain = 0.30f * sfxMult, seed = seed)
+                    }
+                    SceneSfxCue.PAPER_POP_STICKER -> {
+                        PaperFoleySfxEngine.addPaperPopSticker(mix, cueStartSample, gain = 0.25f * sfxMult, seed = seed)
+                    }
+                    SceneSfxCue.PAPER_SLIDE_CARD -> {
+                        PaperFoleySfxEngine.addPaperSlideCard(mix, cueStartSample, gain = 0.23f * sfxMult, seed = seed)
+                    }
+                    SceneSfxCue.PAPER_CRUMPLE_SNAP -> {
+                        PaperFoleySfxEngine.addPaperCrumpleSnap(mix, cueStartSample, gain = 0.22f * sfxMult, seed = seed)
+                    }
+                    SceneSfxCue.PAPER_TAPE_ZIP -> {
+                        PaperFoleySfxEngine.addPaperTapeZip(mix, cueStartSample, gain = 0.24f * sfxMult, seed = seed)
+                    }
+                    SceneSfxCue.PAPER_UNFOLD_MAP -> {
+                        PaperFoleySfxEngine.addPaperUnfoldMap(mix, cueStartSample, gain = 0.24f * sfxMult, seed = seed)
                     }
                     SceneSfxCue.CAMERA_SHUTTER -> {
-                        addCameraShutter(mix, startSample + (SAMPLE_RATE * 0.04f).toInt(), gain = 0.28f)
+                        addCameraShutter(mix, startSample + (SAMPLE_RATE * 0.04f).toInt(), gain = 0.28f * sfxMult)
                     }
                     SceneSfxCue.TYPEWRITER_DING -> {
-                        addTypewriterDing(mix, startSample + (SAMPLE_RATE * 0.05f).toInt(), gain = 0.22f)
+                        addTypewriterDing(mix, startSample + (SAMPLE_RATE * 0.05f).toInt(), gain = 0.22f * sfxMult)
                     }
                     SceneSfxCue.SCI_FI_PING -> {
-                        addSciFiPing(mix, startSample + (SAMPLE_RATE * 0.05f).toInt(), gain = 0.22f)
+                        addSciFiPing(mix, startSample + (SAMPLE_RATE * 0.05f).toInt(), gain = 0.22f * sfxMult)
                     }
                     SceneSfxCue.CHALK_SCRATCH -> {
-                        addChalkScratch(mix, startSample + (SAMPLE_RATE * 0.04f).toInt(), gain = 0.20f)
+                        addChalkScratch(mix, startSample + (SAMPLE_RATE * 0.04f).toInt(), gain = 0.20f * sfxMult)
                     }
                     SceneSfxCue.DRAMATIC_BOOM -> {
-                        addDramaticBoom(mix, startSample, gain = 0.34f)
+                        addDramaticBoom(mix, startSample, gain = 0.34f * sfxMult)
                     }
                     SceneSfxCue.CHALK_WRITING_LOOP -> {
-                        addChalkWritingLoop(mix, startSample + (SAMPLE_RATE * 0.12f).toInt(), gain = 0.20f)
+                        addChalkWritingLoop(mix, startSample + (SAMPLE_RATE * 0.12f).toInt(), gain = 0.20f * sfxMult)
                     }
                     SceneSfxCue.MARKER_SQUEAK -> {
-                        addMarkerSqueak(mix, startSample + (SAMPLE_RATE * 0.10f).toInt(), gain = 0.18f)
+                        addMarkerSqueak(mix, startSample + (SAMPLE_RATE * 0.10f).toInt(), gain = 0.18f * sfxMult)
                     }
                     SceneSfxCue.WHOOSH_FAST -> {
-                        addFastWhoosh(mix, startSample, gain = 0.28f)
+                        addFastWhoosh(mix, startSample, gain = 0.28f * sfxMult)
                     }
                     SceneSfxCue.CLOCK_TICKING -> {
-                        addClockTicking(mix, startSample, gain = 0.22f)
+                        addClockTicking(mix, startSample, gain = 0.22f * sfxMult)
                     }
                     SceneSfxCue.HEARTBEAT_TENSE -> {
-                        addHeartbeatTense(mix, startSample, gain = 0.30f)
+                        addHeartbeatTense(mix, startSample, gain = 0.30f * sfxMult)
                     }
                     SceneSfxCue.PAGE_FLIP -> {
-                        addPageFlip(mix, startSample, gain = 0.24f)
+                        addPageFlip(mix, cueStartSample, gain = 0.24f * sfxMult)
                     }
                     SceneSfxCue.GLITCH_STATIC -> {
-                        addGlitchStatic(mix, startSample, gain = 0.18f)
+                        addGlitchStatic(mix, startSample, gain = 0.18f * sfxMult)
                     }
                     SceneSfxCue.REVEAL_CHORD -> {
-                        addRevealChord(mix, startSample, gain = 0.24f)
+                        addRevealChord(mix, startSample, gain = 0.24f * sfxMult)
                     }
                     SceneSfxCue.ANCIENT_WAR_HORN -> {
-                        addAncientWarHorn(mix, startSample, gain = 0.30f)
+                        addAncientWarHorn(mix, startSample, gain = 0.30f * sfxMult)
                     }
                     SceneSfxCue.TEMPLE_GONG -> {
-                        addTempleGong(mix, startSample, gain = 0.28f)
+                        addTempleGong(mix, startSample, gain = 0.28f * sfxMult)
                     }
                     SceneSfxCue.THUNDERBOLT_CRACK -> {
-                        addThunderboltCrack(mix, startSample, gain = 0.32f)
+                        addThunderboltCrack(mix, startSample, gain = 0.32f * sfxMult)
                     }
                     SceneSfxCue.UNDERWORLD_DRONE -> {
-                        addUnderworldDrone(mix, startSample, gain = 0.26f)
+                        addUnderworldDrone(mix, startSample, gain = 0.26f * sfxMult)
                     }
                     SceneSfxCue.COMIC_PUNCH_IMPACT -> {
-                        addComicPunchImpact(mix, startSample, gain = 0.34f)
+                        addComicPunchImpact(mix, startSample, gain = 0.34f * sfxMult)
                     }
                     SceneSfxCue.LASER_REPULSOR_BLAST -> {
-                        addLaserRepulsorBlast(mix, startSample, gain = 0.28f)
+                        addLaserRepulsorBlast(mix, startSample, gain = 0.28f * sfxMult)
                     }
                     SceneSfxCue.ENERGY_POWERUP_CHARGE -> {
-                        addEnergyPowerupCharge(mix, startSample, gain = 0.26f)
+                        addEnergyPowerupCharge(mix, startSample, gain = 0.26f * sfxMult)
                     }
                     SceneSfxCue.COMIC_PAGE_SNAP -> {
-                        addComicPageSnap(mix, startSample, gain = 0.25f)
+                        addComicPageSnap(mix, cueStartSample, gain = 0.25f * sfxMult)
                     }
                     SceneSfxCue.AUTO -> Unit
                 }

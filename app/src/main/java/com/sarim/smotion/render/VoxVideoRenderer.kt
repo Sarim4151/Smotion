@@ -78,6 +78,8 @@ object VoxVideoRenderer {
         voiceGain: Float = 1.0f,
         bgmGain: Float = 1.0f,
         sfxGain: Float = 1.0f,
+        enableBoardPaperTear: Boolean = true,
+        smartPaperFoleyEnabled: Boolean = true,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -102,7 +104,8 @@ object VoxVideoRenderer {
             voiceEnhancerEnabled = voiceEnhancerEnabled,
             voiceGain = voiceGain,
             bgmGainMultiplier = bgmGain,
-            sfxGainMultiplier = sfxGain
+            sfxGainMultiplier = sfxGain,
+            smartPaperFoleyEnabled = smartPaperFoleyEnabled
         )
 
         val videoFormat = MediaFormat.createVideoFormat(
@@ -148,7 +151,8 @@ object VoxVideoRenderer {
             colorGrade = colorGrade,
             captionStyle = captionStyle,
             captionVerticalPos = captionVerticalPos,
-            letterbox235 = letterbox235
+            letterbox235 = letterbox235,
+            enableBoardPaperTear = enableBoardPaperTear
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
