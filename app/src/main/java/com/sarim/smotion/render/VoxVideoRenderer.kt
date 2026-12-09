@@ -176,7 +176,8 @@ object VoxVideoRenderer {
                     }
                 },
                 isMuxerStarted = { muxerStarted },
-                videoTrackIndex = { videoTrackIndex }
+                videoTrackIndex = { videoTrackIndex },
+                nextPtsUs = { (encodedFrameCount++ * 1_000_000L) / FPS }
             )
 
             var audioMuxed = false
