@@ -20,6 +20,7 @@ import com.sarim.smotion.audio.LocalVoiceOption
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.SceneAudioPreviewPlayer
 import com.sarim.smotion.media.FreeDocumentaryMediaFetcher
+import com.sarim.smotion.media.MythologyArchiveAndLoreLibrary
 import com.sarim.smotion.media.PdfPaperImporter
 import com.sarim.smotion.media.ResearchPaperAndScienceClient
 import com.sarim.smotion.storage.YouTubeExportHelper
@@ -149,6 +150,8 @@ data class SmotionUiState(
     val pdfTotalPages: Int = 0,
     val pdfSelectedPage: Int = 0,
     val bibliographyText: String? = null,
+    val selectedPantheon: MythologyArchiveAndLoreLibrary.Pantheon = MythologyArchiveAndLoreLibrary.Pantheon.GREEK,
+    val mythToolStatus: String? = null,
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
     val lastChaptersText: String? = null,
@@ -1326,6 +1329,82 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun generateResearchBibliography() {
         val bib = ResearchPaperAndScienceClient.formatYouTubeBibliography(_ui.value.scenes)
         _ui.update { it.copy(bibliographyText = bib) }
+    }
+
+    // --- v9.4 Mythology, Pantheon Lore & CC0 Ancient Museum Art Studio ---
+
+    fun selectPantheon(pantheon: MythologyArchiveAndLoreLibrary.Pantheon) {
+        _ui.update { it.copy(selectedPantheon = pantheon) }
+    }
+
+    fun applyMythOverlayPresetToActiveScene(overlay: VoxGraphicOverlay) {
+        val entry = MythologyArchiveAndLoreLibrary.entryFor(_ui.value.selectedPantheon)
+        val idx = _ui.value.activeSceneIndex
+        val callout = when (overlay) {
+            VoxGraphicOverlay.MYTH_FAMILY_TREE -> entry.familyTreeSpec
+            VoxGraphicOverlay.DEITY_LORE_CODEX -> "Pantheon: ${entry.pantheon.label} | Realm: ${entry.realm} | Relic: ${entry.weaponOrSymbol}"
+            VoxGraphicOverlay.PROPHECY_SCROLL_REVEAL -> entry.prophecyQuote
+            VoxGraphicOverlay.MYTH_REALMS_MAP -> entry.realmsSpec
+            VoxGraphicOverlay.MYTH_ARTIFACT_COMPARE -> entry.relicVsSpec
+            VoxGraphicOverlay.ANCIENT_SCRIPT_MORPH -> "${entry.ancientScript} | ${entry.etymology}"
+            VoxGraphicOverlay.PARALLEL_MYTH_COMPARE -> entry.parallelCultureSpec
+            else -> entry.name
+        }
+        val sfx = when (entry.pantheon) {
+            MythologyArchiveAndLoreLibrary.Pantheon.GREEK -> SceneSfxCue.UNDERWORLD_DRONE
+            MythologyArchiveAndLoreLibrary.Pantheon.NORSE -> SceneSfxCue.ANCIENT_WAR_HORN
+            MythologyArchiveAndLoreLibrary.Pantheon.HINDU,
+            MythologyArchiveAndLoreLibrary.Pantheon.JAPANESE -> SceneSfxCue.TEMPLE_GONG
+            else -> SceneSfxCue.THUNDERBOLT_CRACK
+        }
+        _ui.update { st ->
+            val updated = st.scenes.mapIndexed { i, s ->
+                if (i == idx) {
+                    s.copy(
+                        headline = entry.name,
+                        graphicOverlay = overlay,
+                        graphicCalloutText = callout,
+                        sfxCue = sfx,
+                        sourceCitation = "${entry.pantheon.label} Mythology Lore Archive"
+                    )
+                } else s
+            }
+            st.copy(
+                scenes = updated,
+                mythToolStatus = "Applied ${overlay.label} (${entry.pantheon.label}) + ${sfx.label} SFX to Scene ${idx + 1}!"
+            )
+        }
+        refreshLivePreview()
+    }
+
+    fun loadMythVsScienceScriptTemplate() {
+        val entry = MythologyArchiveAndLoreLibrary.entryFor(_ui.value.selectedPantheon)
+        _ui.update {
+            it.copy(
+                projectTitle = "${entry.name} — Myth vs Reality",
+                scriptText = entry.mythVsScienceScript,
+                stage = WorkflowStage.SETUP,
+                mythToolStatus = "Loaded ${entry.pantheon.label} Myth vs. Science 3-Act script — tap Analyze Script!"
+            )
+        }
+    }
+
+    fun searchMuseumMythArtForActiveScene(customQuery: String) {
+        val entry = MythologyArchiveAndLoreLibrary.entryFor(_ui.value.selectedPantheon)
+        val q = customQuery.trim().ifBlank { entry.name }
+        viewModelScope.launch {
+            _ui.update { it.copy(isSearchingFreeMedia = true, mythToolStatus = "Searching CC0 Museums (Chicago + Cleveland + Met) for \"$q\"...") }
+            val chicago = MythologyArchiveAndLoreLibrary.searchArtInstituteChicago(q)
+            val cleveland = MythologyArchiveAndLoreLibrary.searchClevelandMuseum(q)
+            val combined = (chicago + cleveland).distinctBy { it.downloadUrl }
+            _ui.update {
+                it.copy(
+                    isSearchingFreeMedia = false,
+                    freeMediaResults = combined.ifEmpty { it.freeMediaResults },
+                    mythToolStatus = if (combined.isEmpty()) "No CC0 museum art found for \"$q\"." else "Found ${combined.size} CC0 museum artworks (Chicago & Cleveland) — pick one in Online Media above!"
+                )
+            }
+        }
     }
 
     private fun reindexTimeline(rawScenes: List<SceneBeat>): List<SceneBeat> {

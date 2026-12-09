@@ -1,6 +1,7 @@
 package com.sarim.smotion.ui
 
 import com.sarim.smotion.media.FreeSfxArchiveFetcher
+import com.sarim.smotion.media.MythologyArchiveAndLoreLibrary
 import com.sarim.smotion.media.ResearchPaperAndScienceClient
 
 import android.content.Intent
@@ -181,7 +182,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v9.3", fontWeight = FontWeight.Black)
+                            Text("Smotion v9.4", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -439,6 +440,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onPickPdfPaper = { pdfPaperPicker.launch(arrayOf("application/pdf")) },
                     onImportPdfPage = viewModel::importSelectedPdfPage,
                     onUpdateDocExtras = viewModel::updateActiveSceneDocExtras,
+                    onSelectPantheon = viewModel::selectPantheon,
+                    onApplyMythOverlay = viewModel::applyMythOverlayPresetToActiveScene,
+                    onLoadMythScript = viewModel::loadMythVsScienceScriptTemplate,
+                    onSearchMuseumArt = viewModel::searchMuseumMythArtForActiveScene,
                     onOpenSlotInAutoPng = {
                         viewModel.openActiveSlotInAutoPngStudio()
                         showAutoPngDialog = true
@@ -1289,6 +1294,10 @@ private fun SceneDirectorStage(
     onPickPdfPaper: () -> Unit,
     onImportPdfPage: (Int) -> Unit,
     onUpdateDocExtras: (String, String) -> Unit,
+    onSelectPantheon: (MythologyArchiveAndLoreLibrary.Pantheon) -> Unit,
+    onApplyMythOverlay: (VoxGraphicOverlay) -> Unit,
+    onLoadMythScript: () -> Unit,
+    onSearchMuseumArt: (String) -> Unit,
     onOpenSlotInAutoPng: () -> Unit,
     onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
@@ -2041,6 +2050,71 @@ private fun SceneDirectorStage(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Save Chapter Card & Chart Data to Scene ${scene.id}")
+            }
+        }
+    }
+
+    // v9.4 Mythology, Ancient Lore & CC0 Museum Art Studio
+    var mythArtQuery by remember { mutableStateOf("") }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Mythology, Ancient Lore & CC0 Museum Studio (v9.4)", fontWeight = FontWeight.Bold)
+            ui.mythToolStatus?.let { st ->
+                Text(st, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+
+            Text("Pantheon Lore Pack", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(MythologyArchiveAndLoreLibrary.Pantheon.entries) { p ->
+                    FilterChip(
+                        selected = ui.selectedPantheon == p,
+                        onClick = { onSelectPantheon(p) },
+                        label = { Text(p.label, maxLines = 1) }
+                    )
+                }
+            }
+
+            Text("1-Tap Mythology Visualizers (Auto-Fills Lore + Myth SFX)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            val mythOverlays = listOf(
+                VoxGraphicOverlay.MYTH_FAMILY_TREE,
+                VoxGraphicOverlay.DEITY_LORE_CODEX,
+                VoxGraphicOverlay.PROPHECY_SCROLL_REVEAL,
+                VoxGraphicOverlay.MYTH_REALMS_MAP,
+                VoxGraphicOverlay.MYTH_ARTIFACT_COMPARE,
+                VoxGraphicOverlay.ANCIENT_ODYSSEY_MAP,
+                VoxGraphicOverlay.MYTH_CONSTELLATION_SKY,
+                VoxGraphicOverlay.ANCIENT_SCRIPT_MORPH,
+                VoxGraphicOverlay.PARALLEL_MYTH_COMPARE
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(mythOverlays) { ov ->
+                    FilterChip(
+                        selected = scene.graphicOverlay == ov,
+                        onClick = { onApplyMythOverlay(ov) },
+                        label = { Text(ov.label, maxLines = 1) }
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = mythArtQuery,
+                    onValueChange = { mythArtQuery = it },
+                    placeholder = { Text("Zeus, Hades, Medusa, Shiva, Anubis...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = { onSearchMuseumArt(mythArtQuery) },
+                    enabled = !ui.isSearchingFreeMedia
+                ) { Text("CC0 Art") }
+            }
+
+            OutlinedButton(onClick = onLoadMythScript, modifier = Modifier.fillMaxWidth()) {
+                Text("Load ${ui.selectedPantheon.label} Myth vs. Science 3-Act Script")
             }
         }
     }

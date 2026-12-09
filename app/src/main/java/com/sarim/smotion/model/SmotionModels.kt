@@ -103,7 +103,16 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     YEAR_SCRUBBER_RULER("year_scrubber_ruler", "Year / Century Scrubber"),
     ANATOMY_CALLOUT_POINTERS("anatomy_callout_pointers", "Anatomy Callout Pointers"),
     CLAIM_VS_EVIDENCE_MATRIX("claim_vs_evidence_matrix", "Claim vs Evidence Matrix"),
-    ARCHIVAL_QUOTE_WAVEFORM("archival_quote_waveform", "Archival Quote Waveform");
+    ARCHIVAL_QUOTE_WAVEFORM("archival_quote_waveform", "Archival Quote Waveform"),
+    MYTH_FAMILY_TREE("myth_family_tree", "Pantheon Family Tree"),
+    DEITY_LORE_CODEX("deity_lore_codex", "Deity / Monster Codex"),
+    PROPHECY_SCROLL_REVEAL("prophecy_scroll_reveal", "Prophecy Scroll Reveal"),
+    MYTH_REALMS_MAP("myth_realms_map", "Mythological Realms Map"),
+    MYTH_ARTIFACT_COMPARE("myth_artifact_compare", "Relic & Beast VS Card"),
+    ANCIENT_ODYSSEY_MAP("ancient_odyssey_map", "Ancient Odyssey Sea Map"),
+    MYTH_CONSTELLATION_SKY("myth_constellation_sky", "Constellation Star-Myth"),
+    ANCIENT_SCRIPT_MORPH("ancient_script_morph", "Ancient Script Decode"),
+    PARALLEL_MYTH_COMPARE("parallel_myth_compare", "Parallel Myths Across Cultures");
 
     companion object {
         fun fromKey(raw: String): VoxGraphicOverlay {
@@ -129,6 +138,10 @@ enum class SceneSfxCue(val key: String, val label: String) {
     GLITCH_STATIC("glitch_static", "Glitch Static"),
     REVEAL_CHORD("reveal_chord", "Reveal Chord"),
     DRAMATIC_BOOM("dramatic_boom", "Documentary Boom"),
+    ANCIENT_WAR_HORN("ancient_war_horn", "Ancient War Horn"),
+    TEMPLE_GONG("temple_gong", "Sacred Temple Gong"),
+    THUNDERBOLT_CRACK("thunderbolt_crack", "Thunderbolt Crack"),
+    UNDERWORLD_DRONE("underworld_drone", "Underworld Abyss Drone"),
     NONE("none", "Silent");
 
     companion object {
@@ -185,7 +198,9 @@ enum class SceneParticlePreset(val key: String, val label: String) {
     SNOW_MIST("snow_mist", "Snow / Mist"),
     DIGITAL_DATA_RAIN("digital_data_rain", "Digital Data Rain"),
     GOLDEN_MYTHIC_MOTES("golden_mythic_motes", "Golden Mythic Motes"),
-    FLOATING_CURRENCY("floating_currency", "Floating Currency");
+    FLOATING_CURRENCY("floating_currency", "Floating Currency"),
+    TARTARUS_ASH_FOG("tartarus_ash_fog", "Tartarus Ash & Fog"),
+    DIVINE_GOD_RAYS("divine_god_rays", "Divine Golden God-Rays");
 
     companion object {
         fun fromKey(raw: String): SceneParticlePreset {
@@ -205,7 +220,9 @@ enum class SceneVfxPreset(val key: String, val label: String) {
     SPOTLIGHT_DIMMER("spotlight_dimmer", "Spotlight Dimmer"),
     RADAR_SONAR_SWEEP("radar_sonar_sweep", "Radar / Sonar Sweep"),
     COMIC_HALFTONE_DOTS("comic_halftone_dots", "Comic Halftone Dots"),
-    BEFORE_AFTER_WIPE("before_after_wipe", "Before / After Wipe");
+    BEFORE_AFTER_WIPE("before_after_wipe", "Before / After Wipe"),
+    SACRED_RUNE_HALO("sacred_rune_halo", "Sacred Rune / Mandala Halo"),
+    BLOOD_MOON_ECLIPSE("blood_moon_eclipse", "Blood-Moon Eclipse");
 
     companion object {
         fun fromKey(raw: String): SceneVfxPreset {

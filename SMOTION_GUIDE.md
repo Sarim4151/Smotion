@@ -1,7 +1,7 @@
-# Smotion — Complete Studio Guide & AI Agent Specification (v9.3.0)
+# Smotion — Complete Studio Guide & AI Agent Specification (v9.4.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `9.3.0` (`versionCode = 19`)  
+> **Current Version:** `9.4.0` (`versionCode = 20`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -203,3 +203,12 @@ git add -A && git commit -m "Update Smotion" && git push
 5. **1-Tap Scientist & Historical Figure Bio Dossier**: Fetches verified portraits & credentials via Wikimedia REST API and renders a Vox/Lemmino lower-third dossier card.
 6. **11 New Science & Documentary Overlays (`ScienceDocumentaryOverlaysRenderer.kt`)**: Research Paper Highlight, Animated Line Graph, Comparison Donut Chart, Scale Magnitude Ruler (`1 nm → 1 AU`), Microscope/Magnifier Loupe, Hypothesis Verdict Stamp (`CONFIRMED` / `DEBUNKED` / `PEER-REVIEWED` / `DECLASSIFIED`), Scientist Bio Dossier, Year/Century Scrubber, Anatomy Callout Pointers, Claim vs. Evidence Matrix, Archival Quote Waveform, plus full-screen **Lemmino / Johnny Harris Chapter Title Cards**.
 7. **Fact-Check Citation Audit & YouTube Bibliography Exporter**: Stage 3 flags uncited statistical/scientific claims before export and generates a copy-pasteable `"SOURCES & RESEARCH PAPERS"` block synced with chapter titles.
+
+---
+
+## What's New in v9.4.0 (`versionCode = 20`) — Mythology, Ancient Lore & Dark History Studio
+1. **Museum-Grade CC0 Ancient Art Finder (`MythologyArchiveAndLoreLibrary.kt`)**: Adds keyless **Art Institute of Chicago** (50,000+ CC0 works) and **Cleveland Museum of Art** (37,000+ CC0 works) alongside The Met Museum for classical statues, Greek vases, Egyptian reliefs, Hindu bronzes, and Renaissance myth art.
+2. **9 Mythology & Ancient Lore Visualizers (`MythologyOverlaysAndVfxRenderer.kt`)**: Pantheon Family Tree, Deity/Monster Lore Codex, Unrolling Prophecy Scroll, Mythological Realms Map (Olympus → Tartarus / Yggdrasil / Duat), Relic & Beast VS Card, Ancient Odyssey Sea-Route Map, Constellation Star-Myth Sky, Ancient Script & Etymology Decode Banner, and Parallel Myths Across Cultures comparator.
+3. **4 Mythology Particles & VFX (Auto-Triggered by `AutoVfxDirector`)**: Tartarus Ash & Underworld Fog, Divine Golden God-Rays, Rotating Sacred Rune / Mandala Halo, and Blood-Moon Eclipse.
+4. **4 Offline Synthesized Mythology SFX (`AudioMixerTranscoder.kt`)**: Ancient War Horn, Sacred Temple Gong, Thunderbolt Crack, and Underworld Abyss Drone—generated directly in PCM with zero downloads.
+5. **Offline 6-Pantheon Lore Encyclopedia & Myth vs. Science 3-Act Templates**: Greek, Norse, Hindu, Egyptian, Mesopotamian, and Japanese starter scripts and 1-tap scene lore presets right inside Stage 2.

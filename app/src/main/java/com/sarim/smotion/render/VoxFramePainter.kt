@@ -589,6 +589,22 @@ class VoxFramePainter(
         val u = unit * s
         val label = scene.graphicCalloutText.ifBlank { scene.headline }.take(28)
 
+        if (MythologyOverlaysAndVfxRenderer.isMythologyOverlay(overlayType)) {
+            val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
+            val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
+            MythologyOverlaysAndVfxRenderer.drawOverlay(
+                canvas = canvas,
+                bounds = bounds,
+                scene = scene,
+                overlay = overlayType,
+                elapsedMs = elapsedMs,
+                progress = ovProgress,
+                accentHex = theme.accentHex,
+                unit = unit
+            )
+            return
+        }
+
         if (ScienceDocumentaryOverlaysRenderer.isScienceDocOverlay(overlayType)) {
             val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
             val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)

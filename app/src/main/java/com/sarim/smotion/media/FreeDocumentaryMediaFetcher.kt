@@ -46,6 +46,8 @@ object FreeDocumentaryMediaFetcher {
         // 2. Topic-prioritized zero-key APIs
         if (isMythOrHistory) {
             results.addAll(searchMetMuseum(cleanQuery))
+            results.addAll(MythologyArchiveAndLoreLibrary.searchArtInstituteChicago(cleanQuery))
+            results.addAll(MythologyArchiveAndLoreLibrary.searchClevelandMuseum(cleanQuery))
             results.addAll(searchLibraryOfCongress(cleanQuery))
         }
         if (isSpace) {

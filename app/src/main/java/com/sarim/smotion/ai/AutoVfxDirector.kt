@@ -104,14 +104,24 @@ object AutoVfxDirector {
                     reason = "Space / Science beat -> Starfield + Spotlight + 3D Parallax"
                 )
 
-            // 4. Myths / Gods / Ancient Legends / Temples
-            hasAny("myth", "god", "zeus", "poseidon", "hades", "odin", "thor", "shiva", "vishnu", "krishna", "egypt", "pharaoh", "greek", "olympus", "temple", "curse", "legend", "ancient", "prophecy") ->
+            // 4A. Dark Mythology / Underworld / Tartarus / Ragnarök / Curses
+            hasAny("tartarus", "hades", "underworld", "helheim", "ragnarok", "ragnarök", "abyss", "curse", "titan", "demon", "asura", "medusa", "krampus", "yomi", "duat", "anubis") ->
                 ResolvedSceneVfx(
-                    particle = SceneParticlePreset.GOLDEN_MYTHIC_MOTES,
-                    vfx = SceneVfxPreset.INK_BLEED_REVEAL,
-                    impactShake = scene.sfxCue == SceneSfxCue.DRAMATIC_BOOM,
+                    particle = SceneParticlePreset.TARTARUS_ASH_FOG,
+                    vfx = SceneVfxPreset.BLOOD_MOON_ECLIPSE,
+                    impactShake = true,
                     parallax3D = true,
-                    reason = "Mythology / Ancient beat -> Golden Motes + Ink-Bleed Reveal"
+                    reason = "Dark Myth / Underworld beat -> Tartarus Ash & Fog + Blood-Moon Eclipse"
+                )
+
+            // 4B. Divine Mythology / Olympus / Pantheon / Sacred Gods
+            hasAny("myth", "god", "zeus", "poseidon", "odin", "thor", "shiva", "vishnu", "krishna", "egypt", "pharaoh", "greek", "olympus", "valhalla", "asgard", "temple", "legend", "ancient", "prophecy", "amaterasu", "gilgamesh") ->
+                ResolvedSceneVfx(
+                    particle = SceneParticlePreset.DIVINE_GOD_RAYS,
+                    vfx = SceneVfxPreset.SACRED_RUNE_HALO,
+                    impactShake = scene.sfxCue == SceneSfxCue.DRAMATIC_BOOM || scene.sfxCue == SceneSfxCue.THUNDERBOLT_CRACK,
+                    parallax3D = true,
+                    reason = "Divine Myth / Pantheon beat -> Divine God-Rays + Sacred Rune Halo"
                 )
 
             // 5. Cold / Winter / Arctic / Norse

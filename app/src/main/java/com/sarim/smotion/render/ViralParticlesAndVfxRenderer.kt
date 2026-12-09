@@ -229,12 +229,20 @@ object ViralParticlesAndVfxRenderer {
                 }
             }
 
+            SceneParticlePreset.TARTARUS_ASH_FOG -> {
+                MythologyOverlaysAndVfxRenderer.drawTartarusAshFog(canvas, width, height, elapsedMs, unit)
+            }
+
+            SceneParticlePreset.DIVINE_GOD_RAYS -> {
+                MythologyOverlaysAndVfxRenderer.drawDivineGodRays(canvas, width, height, elapsedMs, unit)
+            }
+
             else -> Unit
         }
     }
 
     /**
-     * Renders any of the 8 viral documentary visual FX & transitions.
+     * Renders any of the 8 viral documentary visual FX & transitions + Mythology VFX.
      */
     fun drawVfxOverlay(
         canvas: Canvas,
@@ -401,6 +409,14 @@ object ViralParticlesAndVfxRenderer {
                 canvas.drawRoundRect(afterRect, 6f * unit, 6f * unit, pillPaint)
                 canvas.drawText("BEFORE", beforeRect.centerX(), beforeRect.centerY() + 7f * unit, txtPaint)
                 canvas.drawText("AFTER", afterRect.centerX(), afterRect.centerY() + 7f * unit, txtPaint)
+            }
+
+            SceneVfxPreset.SACRED_RUNE_HALO -> {
+                MythologyOverlaysAndVfxRenderer.drawSacredRuneHalo(canvas, width, height, elapsedMs, unit)
+            }
+
+            SceneVfxPreset.BLOOD_MOON_ECLIPSE -> {
+                MythologyOverlaysAndVfxRenderer.drawBloodMoonEclipse(canvas, width, height, progress, unit)
             }
 
             else -> Unit

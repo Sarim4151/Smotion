@@ -131,6 +131,18 @@ object AudioMixerTranscoder {
                     SceneSfxCue.REVEAL_CHORD -> {
                         addRevealChord(mix, startSample, gain = 0.24f)
                     }
+                    SceneSfxCue.ANCIENT_WAR_HORN -> {
+                        addAncientWarHorn(mix, startSample, gain = 0.30f)
+                    }
+                    SceneSfxCue.TEMPLE_GONG -> {
+                        addTempleGong(mix, startSample, gain = 0.28f)
+                    }
+                    SceneSfxCue.THUNDERBOLT_CRACK -> {
+                        addThunderboltCrack(mix, startSample, gain = 0.32f)
+                    }
+                    SceneSfxCue.UNDERWORLD_DRONE -> {
+                        addUnderworldDrone(mix, startSample, gain = 0.26f)
+                    }
                     SceneSfxCue.AUTO -> Unit
                 }
             }
@@ -140,6 +152,63 @@ object AudioMixerTranscoder {
             (mix[i].coerceIn(-0.98f, 0.98f) * 32767f).toInt().toShort()
         }
         return encodeMonoPcmToAac(pcm16)
+    }
+
+    private fun addAncientWarHorn(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 1.45).toInt()
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos >= mix.size) break
+            val t = i.toDouble() / SAMPLE_RATE
+            val env = (t / 0.25).coerceAtMost(1.0) * (1.0 - t / 1.45).coerceAtLeast(0.0)
+            val freq = 92.0 - t * 6.0
+            val sig = kotlin.math.sin(2.0 * kotlin.math.PI * freq * t) * 0.65 +
+                kotlin.math.sin(2.0 * kotlin.math.PI * freq * 2.0 * t) * 0.25 +
+                kotlin.math.sin(2.0 * kotlin.math.PI * freq * 3.0 * t) * 0.12
+            mix[pos] += (sig * env * gain).toFloat()
+        }
+    }
+
+    private fun addTempleGong(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 1.8).toInt()
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos >= mix.size) break
+            val t = i.toDouble() / SAMPLE_RATE
+            val env = kotlin.math.exp(-t * 2.1)
+            val sig = kotlin.math.sin(2.0 * kotlin.math.PI * 196.0 * t) * 0.5 +
+                kotlin.math.sin(2.0 * kotlin.math.PI * 297.0 * t) * 0.3 +
+                kotlin.math.sin(2.0 * kotlin.math.PI * 518.0 * t) * 0.2
+            mix[pos] += (sig * env * gain).toFloat()
+        }
+    }
+
+    private fun addThunderboltCrack(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 1.1).toInt()
+        var seed = 1337L
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos >= mix.size) break
+            val t = i.toDouble() / SAMPLE_RATE
+            seed = (seed * 1103515245L + 12345L) and 0x7fffffffL
+            val noise = (seed.toDouble() / 0x7fffffffL) * 2.0 - 1.0
+            val crack = if (t < 0.12) noise * (1.0 - t / 0.12) else 0.0
+            val rumble = kotlin.math.sin(2.0 * kotlin.math.PI * 48.0 * t) * kotlin.math.exp(-t * 2.8)
+            mix[pos] += ((crack * 0.7 + rumble * 0.6) * gain).toFloat()
+        }
+    }
+
+    private fun addUnderworldDrone(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 2.0).toInt()
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos >= mix.size) break
+            val t = i.toDouble() / SAMPLE_RATE
+            val env = kotlin.math.sin((t / 2.0) * kotlin.math.PI).coerceAtLeast(0.0)
+            val sig = kotlin.math.sin(2.0 * kotlin.math.PI * 52.0 * t) * 0.6 +
+                kotlin.math.sin(2.0 * kotlin.math.PI * 55.5 * t) * 0.4
+            mix[pos] += (sig * env * gain).toFloat()
+        }
     }
 
     private fun addPaperRipWhoosh(mix: FloatArray, startIdx: Int, gain: Float) {
