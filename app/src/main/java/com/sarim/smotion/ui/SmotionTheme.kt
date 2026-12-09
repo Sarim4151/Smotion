@@ -9,22 +9,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val SmotionColorScheme = darkColorScheme(
-    primary = Color(0xFFFFC933),           // Warm Editorial Gold
-    onPrimary = Color(0xFF12100A),
-    primaryContainer = Color(0xFF33290D),
-    onPrimaryContainer = Color(0xFFFFE58F),
-    secondary = Color(0xFF38BDF8),         // Studio Cyan Accent
-    onSecondary = Color(0xFF061B29),
-    secondaryContainer = Color(0xFF102A3C),
+    primary = Color(0xFFF5C451),           // Refined Studio Gold
+    onPrimary = Color(0xFF14110A),
+    primaryContainer = Color(0xFF2B2412),
+    onPrimaryContainer = Color(0xFFFFE7A3),
+    secondary = Color(0xFF38BDF8),         // Crisp Electric Cyan
+    onSecondary = Color(0xFF061A26),
+    secondaryContainer = Color(0xFF102436),
     onSecondaryContainer = Color(0xFFBAE6FD),
-    tertiary = Color(0xFFF472B6),
-    background = Color(0xFF0B0E14),        // Deep Obsidian Studio Canvas
-    onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF131822),           // Elevated Card Surface
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF1C2331),    // Interactive Chip / Field Surface
+    tertiary = Color(0xFF34D399),          // Emerald Active Status
+    onTertiary = Color(0xFF052419),
+    background = Color(0xFF080B11),        // Deep Obsidian Canvas
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF111622),           // Elevated Card Surface
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF171E2E),    // Inset Field / Chip Surface
     onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF2D3748),
+    outline = Color(0xFF232E42),           // Subtle Hairline Border
+    outlineVariant = Color(0xFF1B2436),
     error = Color(0xFFEF4444),
     onError = Color(0xFFFFFFFF)
 )
@@ -32,7 +34,7 @@ private val SmotionColorScheme = darkColorScheme(
 private val SmotionShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp)
+    large = RoundedCornerShape(20.dp)
 )
 
 @Composable

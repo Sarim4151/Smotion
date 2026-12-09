@@ -63,6 +63,7 @@ import com.sarim.smotion.storage.MultiProjectStore
 import com.sarim.smotion.render.StickerCutoutProcessor
 import com.sarim.smotion.storage.CustomFontManager
 import com.sarim.smotion.storage.ProjectStorage
+import com.sarim.smotion.storage.ApiKeysStore
 import com.sarim.smotion.storage.BrandKitAndBackupStore
 import com.sarim.smotion.model.CameraMotionPreset
 import com.sarim.smotion.model.CaptionStylePreset
@@ -179,6 +180,7 @@ data class SmotionUiState(
     val generalToolStatus: String? = null,
     val enableBoardPaperTear: Boolean = true,
     val smartPaperFoleyEnabled: Boolean = true,
+    val savedApiKeys: ApiKeysStore.SavedApiKeys = ApiKeysStore.SavedApiKeys(),
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
     val lastChaptersText: String? = null,
@@ -229,10 +231,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             hasChannelLogo = CustomLogoManager.hasLogo(application),
             savedProjects = MultiProjectStore.listProjects(application),
             bgmCatalog = AudioPackManager.getCatalog(application),
-            pexelsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("pexels_key", "") ?: "",
+            savedApiKeys = ApiKeysStore.load(application),
+            pexelsApiKey = ApiKeysStore.load(application).pexelsApiKey,
             customFontName = CustomFontManager.loadSavedFontName(application),
-            elevenLabsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("elevenlabs_key", "") ?: "",
-            elevenLabsVoiceId = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("elevenlabs_voice", "pNInz6obpgDQGcFmaJgB") ?: "pNInz6obpgDQGcFmaJgB"
+            elevenLabsApiKey = ApiKeysStore.load(application).elevenLabsApiKey,
+            elevenLabsVoiceId = ApiKeysStore.load(application).elevenLabsVoiceId
         )
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
@@ -1529,6 +1532,21 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     // =========================================================================
     // v9.6 GENERAL CREATOR, EDITING, CINEMA POLISH & RELIABILITY STUDIO
     // =========================================================================
+
+    fun saveAllApiKeys(keys: ApiKeysStore.SavedApiKeys) {
+        val ctx = getApplication<Application>()
+        ApiKeysStore.save(ctx, keys)
+        val loaded = ApiKeysStore.load(ctx)
+        _ui.update {
+            it.copy(
+                savedApiKeys = loaded,
+                pexelsApiKey = loaded.pexelsApiKey,
+                elevenLabsApiKey = loaded.elevenLabsApiKey,
+                elevenLabsVoiceId = loaded.elevenLabsVoiceId,
+                generalToolStatus = "Saved ${loaded.configuredCount()} API key(s) permanently to your API Vault!"
+            )
+        }
+    }
 
     fun setDirectorTab(tab: DirectorStudioTab) {
         _ui.update { it.copy(directorTab = tab) }

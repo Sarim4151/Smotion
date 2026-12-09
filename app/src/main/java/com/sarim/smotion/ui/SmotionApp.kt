@@ -15,6 +15,13 @@ import com.sarim.smotion.model.CinemaColorGrade
 import com.sarim.smotion.model.DirectorStudioTab
 import com.sarim.smotion.model.ExportQualityProfile
 import com.sarim.smotion.model.SceneTransitionType
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.sarim.smotion.storage.ApiKeysStore
 import com.sarim.smotion.storage.BrandKitAndBackupStore
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -153,6 +160,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     var showPackSyncDialog by remember { mutableStateOf(false) }
     var showAutoPngDialog by remember { mutableStateOf(false) }
     var showProjectsDialog by remember { mutableStateOf(false) }
+    var showApiVaultDialog by remember { mutableStateOf(false) }
 
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -201,19 +209,49 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
+            Column(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(bottom = 10.dp)
+            ) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surface,
                         titleContentColor = MaterialTheme.colorScheme.onSurface
                     ),
                     title = {
-                        Column {
-                            Text("Smotion v9.8", fontWeight = FontWeight.Black)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Smotion",
+                                    fontWeight = FontWeight.Black,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                                ) {
+                                    Text(
+                                        text = "v9.9",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     },
@@ -232,76 +270,73 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 Text("↷", fontWeight = FontWeight.Black)
                             }
                         }
-                        IconButton(onClick = { showPackSyncDialog = true }) {
+                        IconButton(onClick = { showApiVaultDialog = true }) {
                             Icon(
-                                Icons.Default.FileDownload,
-                                contentDescription = "Import Gemini Episode Pack",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        IconButton(onClick = { showAutoPngDialog = true }) {
-                            Icon(
-                                Icons.Default.ContentCut,
-                                contentDescription = "Auto-PNG + Torn Paper Studio",
-                                tint = MaterialTheme.colorScheme.primary
+                                Icons.Default.VpnKey,
+                                contentDescription = "API Keys Vault",
+                                tint = if (ui.savedApiKeys.configuredCount() > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(onClick = { showProjectsDialog = true }) {
                             Icon(
                                 Icons.Default.LibraryBooks,
-                                contentDescription = "Multi-Project Studio Shelf"
+                                contentDescription = "Projects Shelf",
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        IconButton(onClick = { showVaultDialog = true }) {
+                        IconButton(onClick = { showMemoryDialog = true }) {
                             Icon(
-                                Icons.Default.FolderOpen,
-                                contentDescription = "Studio Asset Vault (${ui.vaultAssets.size})",
+                                Icons.Default.Psychology,
+                                contentDescription = "AI Learned Memory",
                                 tint = MaterialTheme.colorScheme.secondary
                             )
                         }
-                        if (ui.hasSavedProject && ui.stage == WorkflowStage.SETUP) {
-                            IconButton(onClick = viewModel::resumeSavedProject) {
-                                Icon(Icons.Default.Restore, contentDescription = "Resume Saved Project")
-                            }
-                        }
-                        IconButton(onClick = { showMemoryDialog = true }) {
-                            Icon(Icons.Default.Psychology, contentDescription = "AI Learned Memory")
-                        }
                     }
                 )
-                Row(
+                // Sleek Segmented Pill Stepper
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 14.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.background,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
-                    val steps = listOf(
-                        Triple(WorkflowStage.SETUP, "1. Setup", true),
-                        Triple(WorkflowStage.SCENE_DIRECTOR, "2. Direct (${ui.scenes.size})", ui.scenes.isNotEmpty()),
-                        Triple(WorkflowStage.FINAL_EXPORT, "3. Export", ui.scenes.isNotEmpty())
-                    )
-                    steps.forEach { (stStage, label, enabled) ->
-                        val active = ui.stage == stStage
-                        Card(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable(enabled = enabled) { viewModel.goToStage(stStage) },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        ) {
-                            Text(
-                                text = label,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val steps = listOf(
+                            Triple(WorkflowStage.SETUP, "1. Setup", true),
+                            Triple(WorkflowStage.SCENE_DIRECTOR, "2. Direct (${ui.scenes.size})", ui.scenes.isNotEmpty()),
+                            Triple(WorkflowStage.FINAL_EXPORT, "3. Export", ui.scenes.isNotEmpty())
+                        )
+                        steps.forEach { (stStage, label, enabled) ->
+                            val active = ui.stage == stStage
+                            Surface(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 7.dp, horizontal = 6.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) MaterialTheme.colorScheme.onPrimary
-                                else if (enabled) MaterialTheme.colorScheme.onSurface
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                            )
+                                    .weight(1f)
+                                    .clickable(enabled = enabled) { viewModel.goToStage(stStage) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent
+                            ) {
+                                Text(
+                                    text = label,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary
+                                    else if (enabled) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                )
+                            }
                         }
                     }
                 }
@@ -313,82 +348,72 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ui.errorMessage?.let { err ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(err, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
                 }
             }
 
             if (ui.stage == WorkflowStage.SETUP) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                // Sleek 1-Row Horizontal Studio Quick-Dock (zero screen clutter!)
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            Button(onClick = { showPackSyncDialog = true }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.FileDownload, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Sync Pack", style = MaterialTheme.typography.labelMedium)
-                            }
-                            Button(onClick = { showAutoPngDialog = true }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.ContentCut, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Auto-PNG", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = { showProjectsDialog = true }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.LibraryBooks, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Projects (${ui.savedProjects.size})", style = MaterialTheme.typography.labelMedium)
-                            }
-                            OutlinedButton(onClick = { showVaultDialog = true }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.FolderOpen, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Vault (${ui.vaultAssets.size})", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                        // Real Channel Logo PNG + Retention Boosters
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = { logoPicker.launch(arrayOf("image/*")) },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    if (ui.hasChannelLogo) "✓ Change Logo PNG" else "Upload Channel Logo PNG",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                            if (ui.hasChannelLogo) {
-                                OutlinedButton(onClick = viewModel::clearChannelLogo) {
-                                    Text("Remove", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        val keyCount = ui.savedApiKeys.configuredCount()
+                        FilterChip(
+                            selected = keyCount > 0,
+                            onClick = { showApiVaultDialog = true },
+                            leadingIcon = { Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(if (keyCount > 0) "API Vault ($keyCount)" else "API Keys") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = { showPackSyncDialog = true },
+                            leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Sync Pack") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = { showAutoPngDialog = true },
+                            leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Auto-PNG") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = ui.vaultAssets.isNotEmpty(),
+                            onClick = { showVaultDialog = true },
+                            leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Vault (${ui.vaultAssets.size})") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = ui.hasChannelLogo,
+                            onClick = { logoPicker.launch(arrayOf("image/*")) },
+                            label = { Text(if (ui.hasChannelLogo) "Logo ✓" else "Logo PNG") }
+                        )
+                    }
+                    if (ui.hasSavedProject) {
+                        item {
                             FilterChip(
-                                selected = ui.showRetentionBar,
-                                onClick = { viewModel.toggleRetentionBar(!ui.showRetentionBar) },
-                                label = { Text("Progress Bar") }
-                            )
-                            FilterChip(
-                                selected = ui.enablePaperTearHook,
-                                onClick = { viewModel.togglePaperTearHook(!ui.enablePaperTearHook) },
-                                label = { Text("1s Paper-Tear Hook") }
-                            )
-                            FilterChip(
-                                selected = ui.showSubscribeStamp,
-                                onClick = { viewModel.toggleSubscribeStamp(!ui.showSubscribeStamp) },
-                                label = { Text("Subscribe Stamp") }
+                                selected = true,
+                                onClick = viewModel::resumeSavedProject,
+                                leadingIcon = { Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = { Text("Resume Last") }
                             )
                         }
                     }
@@ -535,6 +560,157 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                 )
             }
         }
+    }
+
+    if (showApiVaultDialog) {
+        var pexelsKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.pexelsApiKey) }
+        var elevenKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.elevenLabsApiKey) }
+        var elevenVoice by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.elevenLabsVoiceId) }
+        var pixabayKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.pixabayApiKey) }
+        var unsplashKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.unsplashApiKey) }
+        var freesoundKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.freesoundApiKey) }
+        var nasaKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.nasaApiKey) }
+        var geminiKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.geminiApiKey) }
+        var revealKeys by remember { mutableStateOf(false) }
+        val mask = if (revealKeys) VisualTransformation.None else PasswordVisualTransformation()
+
+        AlertDialog(
+            onDismissRequest = { showApiVaultDialog = false },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Permanent API Keys Vault", fontWeight = FontWeight.Bold)
+                    Text(
+                        "Saved permanently on-device • Auto-loaded every launch",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Show API Keys", style = MaterialTheme.typography.labelMedium)
+                        Switch(checked = revealKeys, onCheckedChange = { revealKeys = it })
+                    }
+                    OutlinedTextField(
+                        value = pexelsKey,
+                        onValueChange = { pexelsKey = it },
+                        label = { Text("Pexels API Key (Free HD Stock)") },
+                        singleLine = true,
+                        visualTransformation = mask,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = elevenKey,
+                        onValueChange = { elevenKey = it },
+                        label = { Text("ElevenLabs API Key (Pro Voice)") },
+                        singleLine = true,
+                        visualTransformation = mask,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = elevenVoice,
+                        onValueChange = { elevenVoice = it },
+                        label = { Text("ElevenLabs Voice ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = nasaKey,
+                        onValueChange = { nasaKey = it },
+                        label = { Text("NASA API Key (Default: DEMO_KEY)") },
+                        singleLine = true,
+                        visualTransformation = mask,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pixabayKey,
+                        onValueChange = { pixabayKey = it },
+                        label = { Text("Pixabay API Key (Optional)") },
+                        singleLine = true,
+                        visualTransformation = mask,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = unsplashKey,
+                        onValueChange = { unsplashKey = it },
+                        label = { Text("Unsplash Access Key (Optional)") },
+                        singleLine = true,
+                        visualTransformation = mask,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = freesoundKey,
+                        onValueChange = { freesoundKey = it },
+                        label = { Text("Freesound API Key (Optional SFX)") },
+                        singleLine = true,
+                        visualTransformation = mask,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = geminiKey,
+                        onValueChange = { geminiKey = it },
+                        label = { Text("Gemini API Key (Optional Cloud)") },
+                        singleLine = true,
+                        visualTransformation = mask,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "Built-in Free Keyless APIs (Always Active)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                            Text(
+                                "OpenAlex • arXiv • PubMed • World Bank • Wikimedia • Art Institute of Chicago • Cleveland Museum • The Met • Internet Archive SFX • Nominatim Maps",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.saveAllApiKeys(
+                            ApiKeysStore.SavedApiKeys(
+                                pexelsApiKey = pexelsKey,
+                                elevenLabsApiKey = elevenKey,
+                                elevenLabsVoiceId = elevenVoice,
+                                pixabayApiKey = pixabayKey,
+                                unsplashApiKey = unsplashKey,
+                                freesoundApiKey = freesoundKey,
+                                nasaApiKey = nasaKey,
+                                geminiApiKey = geminiKey
+                            )
+                        )
+                        showApiVaultDialog = false
+                    }
+                ) {
+                    Text("Save Permanently")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showApiVaultDialog = false }) { Text("Close") }
+            }
+        )
     }
 
     if (showMemoryDialog) {
@@ -968,35 +1144,50 @@ private fun SetupStage(
     onDubHindi: () -> Unit,
     onStart: () -> Unit
 ) {
-    if (ui.hasSavedProject) {
-        OutlinedButton(onClick = onResumeSaved, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.Restore, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Resume Auto-Saved Project")
-        }
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Video Script", fontWeight = FontWeight.Bold)
-                TextButton(onClick = onLoadDemo) { Text("Load Demo Script") }
+                Column {
+                    Text("Video Script", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${ui.scriptText.split(Regex("\\s+")).count { it.isNotBlank() }} words • Auto-planned into visual beats",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = onLoadDemo,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Demo Script", style = MaterialTheme.typography.labelMedium)
+                }
             }
             OutlinedTextField(
                 value = ui.scriptText,
                 onValueChange = onScriptChange,
-                modifier = Modifier.fillMaxWidth().height(145.dp),
-                placeholder = { Text("Paste your script here. Smotion's trained Vox Playbook plans surroundings, layers, charts, counters & motion rhythm...") }
+                modifier = Modifier.fillMaxWidth().height(150.dp),
+                shape = RoundedCornerShape(14.dp),
+                placeholder = { Text("Paste your script here. Smotion's Local AI + Vox Playbook plans scenes, boards, charts, myth/comic overlays & paper foley...") }
             )
         }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Audio Mix (Any MP3/WAV/M4A) & Local AI", fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onPickAudio, modifier = Modifier.weight(1f)) {
@@ -1063,9 +1254,14 @@ private fun SetupStage(
         }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Format, Documentary Style & Channel Branding", fontWeight = FontWeight.Bold)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Style, Format & Channel Branding", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             Text("Creator Style Preset", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CreatorStylePreset.entries.forEach { preset ->
