@@ -43,7 +43,12 @@ class VoxFramePainter(
     private val customTypeface: Typeface? = null,
     private val hostPersona: HostPuppetPersona = HostPuppetPersona.NONE,
     private val speechEnvelope: List<Float> = emptyList(),
-    private val envelopeBinMs: Int = 100
+    private val envelopeBinMs: Int = 100,
+    private val channelLogoBitmap: Bitmap? = null,
+    private val showRetentionBar: Boolean = true,
+    private val enablePaperTearHook: Boolean = true,
+    private val showSubscribeStamp: Boolean = true,
+    private val totalVideoDurationMs: Long = 0L
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -247,7 +252,8 @@ class VoxFramePainter(
                 channelName = channelWatermark,
                 wiggleDeg = wiggleDeg,
                 accentHex = theme.accentHex,
-                unit = unit
+                unit = unit,
+                channelLogoBitmap = channelLogoBitmap
             )
         }
 
@@ -422,6 +428,28 @@ class VoxFramePainter(
             )
         }
 
+        if (showRetentionBar) {
+            val denom = if (totalVideoDurationMs > 0L) totalVideoDurationMs.toFloat() else max(1L, scene.endMs).toFloat()
+            val overall = (timeMs / denom).coerceIn(0f, 1f)
+            SpecialSceneEffectsRenderer.drawRetentionProgressBar(canvas, width, overall, theme.accentHex, unit)
+        }
+        if (showSubscribeStamp && sceneIndex == totalScenes - 1) {
+            val remaining = (scene.endMs - timeMs).coerceAtLeast(0L)
+            SpecialSceneEffectsRenderer.drawSubscribeCtaStamp(
+                canvas = canvas,
+                width = width,
+                height = height,
+                remainingMs = remaining,
+                channelName = channelWatermark,
+                wiggleDeg = wiggleDeg,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        }
+        if (enablePaperTearHook && sceneIndex == 0 && elapsed <= 650L) {
+            SpecialSceneEffectsRenderer.drawPaperTearHookOpener(canvas, width, height, elapsed, unit)
+        }
+
         if (filmGrainVignette) {
             val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(
@@ -481,6 +509,36 @@ class VoxFramePainter(
 
         when (overlayType) {
             VoxGraphicOverlay.NONE -> Unit
+
+            VoxGraphicOverlay.VS_SPLIT_SCREEN -> {
+                val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
+                val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
+                SpecialSceneEffectsRenderer.drawVsSplitScreen(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = label,
+                    headline = scene.headline,
+                    progress = ovProgress,
+                    wiggleDeg = wiggleDeg,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
+            }
+
+            VoxGraphicOverlay.COMIC_PANEL_PAN -> {
+                val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
+                val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
+                SpecialSceneEffectsRenderer.drawComicPanelPan(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = label,
+                    line = scene.line,
+                    progress = ovProgress,
+                    wiggleDeg = wiggleDeg,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
+            }
 
             VoxGraphicOverlay.STAT_COUNTER -> {
                 val badgeW = min(bounds.width() * 0.90f, 640f * unit)

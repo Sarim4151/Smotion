@@ -1,13 +1,15 @@
 package com.sarim.smotion.render
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.net.Uri
 import android.util.LruCache
-import kotlin.math.PI
-import kotlin.math.abs
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -15,12 +17,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * 100% pure-Kotlin, MTE-safe on-device Vox Sticker Cutout processor.
- * - Samples image border pixels to detect uniform studio/white/solid backdrops and softly strips them
- *   using connected border flood-fill (preserving interior colors).
- * - If the photo is a full natural scene (non-uniform edges), creates a crisp jagged torn-paper
- *   editorial cutout frame around the subject instead so it never ruins complex documentary photos.
- * - Caches results by (identityHashCode, size) for smooth 30 fps export on 6 GB RAM phones.
+ * 100% pure-Kotlin, MTE-safe on-device Auto-PNG + Torn Paper Cutout Studio Processor:
+ * - Auto-PNG Mode: Detects and removes uniform/solid backgrounds via 4-border flood fill,
+ *   supports Finger-Touch Edge Cleaner brush strokes, and wraps the transparent subject in a
+ *   realistic jagged Torn Paper Effect border + drop shadow!
+ * - Saves finished transparent .png stickers permanently into app storage for the Asset Vault.
  */
 object StickerCutoutProcessor {
 
@@ -30,7 +31,6 @@ object StickerCutoutProcessor {
         val key = "${System.identityHashCode(source)}_${source.width}x${source.height}_$seed"
         cache.get(key)?.let { if (!it.isRecycled) return it }
 
-        // Downscale working copy if huge to stay fast & light on 6 GB RAM
         val maxSide = 720
         val scale = min(1f, maxSide.toFloat() / max(source.width, source.height).toFloat())
         val w = max(64, (source.width * scale).toInt())
@@ -38,7 +38,7 @@ object StickerCutoutProcessor {
         val work = if (scale < 0.99f) Bitmap.createScaledBitmap(source, w, h, true) else source.copy(Bitmap.Config.ARGB_8888, true)
 
         val result = if (hasUniformBorderBackdrop(work)) {
-            stripUniformBackdropAndOutline(work)
+            stripUniformBackdropAndOutline(work, sensitivity = 52, jaggedTornEdge = true, erasedPoints = emptyList())
         } else {
             applyTornPaperCutout(work, seed)
         }
@@ -48,6 +48,59 @@ object StickerCutoutProcessor {
         }
         cache.put(key, result)
         return result
+    }
+
+    /**
+     * Interactive Auto-PNG + Torn Paper Studio generator:
+     * Converts any photo into a transparent PNG with adjustable background removal sensitivity,
+     * optional finger-touch erased points (normalized 0..1), and authentic jagged Torn Paper border!
+     */
+    fun makeAutoPngTornPaper(
+        source: Bitmap,
+        autoRemoveBg: Boolean = true,
+        sensitivity: Int = 54,
+        addTornPaperEffect: Boolean = true,
+        erasedPoints: List<Pair<Float, Float>> = emptyList(),
+        seed: Int = 13
+    ): Bitmap {
+        val maxSide = 720
+        val scale = min(1f, maxSide.toFloat() / max(source.width, source.height).toFloat())
+        val w = max(64, (source.width * scale).toInt())
+        val h = max(64, (source.height * scale).toInt())
+        val work = if (scale < 0.99f) Bitmap.createScaledBitmap(source, w, h, true) else source.copy(Bitmap.Config.ARGB_8888, true)
+
+        val result = if (autoRemoveBg) {
+            stripUniformBackdropAndOutline(
+                bmp = work,
+                sensitivity = sensitivity.coerceIn(18, 120),
+                jaggedTornEdge = addTornPaperEffect,
+                erasedPoints = erasedPoints
+            )
+        } else if (addTornPaperEffect) {
+            applyTornPaperCutout(work, seed)
+        } else {
+            work.copy(Bitmap.Config.ARGB_8888, true)
+        }
+
+        if (work !== source && work !== result) {
+            work.recycle()
+        }
+        return result
+    }
+
+    /**
+     * Saves a transparent Auto-PNG bitmap permanently inside private vault storage and returns its file URI.
+     */
+    fun saveAutoPngToVaultFile(context: Context, bmp: Bitmap, label: String): Uri? {
+        return runCatching {
+            val dir = File(context.filesDir, "vault_media").apply { mkdirs() }
+            val safe = label.lowercase().replace(Regex("""[^a-z0-9]+"""), "_").take(24).ifBlank { "sticker" }
+            val out = File(dir, "autopng_${safe}_${System.currentTimeMillis()}.png")
+            FileOutputStream(out).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+            if (out.exists() && out.length() > 512L) Uri.fromFile(out) else null
+        }.getOrNull()
     }
 
     private fun hasUniformBorderBackdrop(bmp: Bitmap): Boolean {
@@ -62,7 +115,6 @@ object StickerCutoutProcessor {
             samples.add(bmp.getPixel(0, y))
             samples.add(bmp.getPixel(w - 1, y))
         }
-        // Check if >= 70% of border pixels are close to the top-left corner color (or already transparent)
         val transparentCount = samples.count { Color.alpha(it) < 40 }
         if (transparentCount > samples.size * 0.5) return true
 
@@ -79,7 +131,12 @@ object StickerCutoutProcessor {
         return similar >= (samples.size * 0.68).toInt()
     }
 
-    private fun stripUniformBackdropAndOutline(bmp: Bitmap): Bitmap {
+    private fun stripUniformBackdropAndOutline(
+        bmp: Bitmap,
+        sensitivity: Int,
+        jaggedTornEdge: Boolean,
+        erasedPoints: List<Pair<Float, Float>>
+    ): Bitmap {
         val w = bmp.width
         val h = bmp.height
         val pixels = IntArray(w * h)
@@ -90,6 +147,7 @@ object StickerCutoutProcessor {
         val g0 = Color.green(ref)
         val b0 = Color.blue(ref)
         val refTransparent = Color.alpha(ref) < 40
+        val threshSq = sensitivity * sensitivity
 
         val isBg = BooleanArray(w * h)
         val queue = IntArray(w * h)
@@ -103,7 +161,7 @@ object StickerCutoutProcessor {
             val dr = Color.red(c) - r0
             val dg = Color.green(c) - g0
             val db = Color.blue(c) - b0
-            return (dr * dr + dg * dg + db * db) < 52 * 52
+            return (dr * dr + dg * dg + db * db) < threshSq
         }
 
         fun enqueue(idx: Int) {
@@ -132,13 +190,31 @@ object StickerCutoutProcessor {
             if (y + 1 < h) enqueue(idx + w)
         }
 
-        // Clear background pixels & build white sticker halo around foreground silhouette
-        val pad = max(8, min(w, h) / 36)
+        // Apply Finger-Touch Edge Cleaner eraser strokes
+        if (erasedPoints.isNotEmpty()) {
+            val brushR = max(10, min(w, h) / 18)
+            val brushSq = brushR * brushR
+            for ((nx, ny) in erasedPoints) {
+                val cx = (nx * w).toInt().coerceIn(0, w - 1)
+                val cy = (ny * h).toInt().coerceIn(0, h - 1)
+                for (dy in -brushR..brushR) {
+                    val py = cy + dy
+                    if (py !in 0 until h) continue
+                    for (dx in -brushR..brushR) {
+                        val px = cx + dx
+                        if (px in 0 until w && dx * dx + dy * dy <= brushSq) {
+                            isBg[py * w + px] = true
+                        }
+                    }
+                }
+            }
+        }
+
+        val pad = max(12, min(w, h) / 28)
         val outW = w + pad * 2
         val outH = h + pad * 2
         val outPixels = IntArray(outW * outH)
 
-        // Foreground alpha mask
         val fg = BooleanArray(w * h)
         var fgCount = 0
         for (i in pixels.indices) {
@@ -147,30 +223,40 @@ object StickerCutoutProcessor {
                 fgCount++
             }
         }
-        // Safety guard: if flood-fill ate >92% of the image, fall back to torn-paper frame
-        if (fgCount < (w * h * 0.08f)) {
+        if (fgCount < (w * h * 0.06f)) {
             return applyTornPaperCutout(bmp, 11)
         }
 
-        val borderRadius = max(4, pad / 2)
-        val rSq = borderRadius * borderRadius
-        val whitePaper = Color.argb(255, 250, 248, 242)
+        val baseBorderR = max(6, (pad * 0.62f).toInt())
+        val creamPaper = Color.argb(255, 248, 243, 232)
+        val shadowCol = Color.argb(90, 0, 0, 0)
 
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                if (!fg[y * w + x]) continue
-                // Check if this is an edge foreground pixel
-                val isEdge = x == 0 || y == 0 || x == w - 1 || y == h - 1 ||
-                    !fg[y * w + (x - 1)] || !fg[y * w + (x + 1)] ||
-                    !fg[(y - 1) * w + x] || !fg[(y + 1) * w + x]
-                if (isEdge) {
-                    for (dy in -borderRadius..borderRadius) {
-                        for (dx in -borderRadius..borderRadius) {
-                            if (dx * dx + dy * dy <= rSq) {
-                                val ox = x + pad + dx
-                                val oy = y + pad + dy
-                                if (ox in 0 until outW && oy in 0 until outH) {
-                                    outPixels[oy * outW + ox] = whitePaper
+        if (jaggedTornEdge) {
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    if (!fg[y * w + x]) continue
+                    val isEdge = x == 0 || y == 0 || x == w - 1 || y == h - 1 ||
+                        !fg[y * w + (x - 1)] || !fg[y * w + (x + 1)] ||
+                        !fg[(y - 1) * w + x] || !fg[(y + 1) * w + x]
+                    if (isEdge) {
+                        // Organic jagged torn-paper radius variation along the contour
+                        val ripWave = sin(x * 0.24 + y * 0.19).toFloat() * 0.32f +
+                            cos(x * 0.51 - y * 0.43).toFloat() * 0.22f
+                        val localR = (baseBorderR * (1.0f + ripWave)).toInt().coerceIn(3, pad - 1)
+                        val rSq = localR * localR
+                        for (dy in -localR..localR) {
+                            for (dx in -localR..localR) {
+                                if (dx * dx + dy * dy <= rSq) {
+                                    val ox = x + pad + dx
+                                    val oy = y + pad + dy
+                                    if (ox in 0 until outW && oy in 0 until outH) {
+                                        outPixels[oy * outW + ox] = creamPaper
+                                    }
+                                    val sx = ox + 4
+                                    val sy = oy + 5
+                                    if (sx in 0 until outW && sy in 0 until outH && outPixels[sy * outW + sx] == 0) {
+                                        outPixels[sy * outW + sx] = shadowCol
+                                    }
                                 }
                             }
                         }
@@ -179,7 +265,7 @@ object StickerCutoutProcessor {
             }
         }
 
-        // Paint original foreground pixels cleanly on top of the white paper border
+        // Paint original foreground pixels cleanly on top of the torn paper border
         for (y in 0 until h) {
             for (x in 0 until w) {
                 if (fg[y * w + x]) {
@@ -192,19 +278,18 @@ object StickerCutoutProcessor {
     }
 
     private fun applyTornPaperCutout(bmp: Bitmap, seed: Int): Bitmap {
-        val pad = max(10, min(bmp.width, bmp.height) / 28)
+        val pad = max(12, min(bmp.width, bmp.height) / 26)
         val outW = bmp.width + pad * 2
         val outH = bmp.height + pad * 2
         val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
 
-        // Build a subtle jagged torn-paper outer silhouette
         val outerPath = buildJaggedRectPath(
-            left = pad * 0.25f,
-            top = pad * 0.25f,
-            right = outW - pad * 0.25f,
-            bottom = outH - pad * 0.25f,
-            jitter = pad * 0.24f,
+            left = pad * 0.22f,
+            top = pad * 0.22f,
+            right = outW - pad * 0.22f,
+            bottom = outH - pad * 0.22f,
+            jitter = pad * 0.28f,
             seed = seed
         )
 
@@ -218,12 +303,10 @@ object StickerCutoutProcessor {
         canvas.restore()
 
         val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(250, 247, 240)
+            color = Color.rgb(248, 243, 232)
             style = Paint.Style.FILL
         }
         canvas.drawPath(outerPath, paperPaint)
-
-        // Draw photo slightly inset inside the torn-paper sticker
         canvas.drawBitmap(bmp, pad.toFloat(), pad.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
         return out
     }
@@ -237,8 +320,8 @@ object StickerCutoutProcessor {
         seed: Int
     ): Path {
         val path = Path()
-        val stepsX = 24
-        val stepsY = 18
+        val stepsX = 28
+        val stepsY = 22
         fun wave(idx: Int, salt: Int): Float {
             val a = sin((idx * 1.9 + seed * 3.1 + salt).toDouble()).toFloat()
             val b = cos((idx * 4.3 + salt * 2.7).toDouble()).toFloat()

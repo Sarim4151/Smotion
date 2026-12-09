@@ -1,7 +1,7 @@
-# Smotion — Complete Studio Guide & AI Agent Specification (v7.6.0)
+# Smotion — Complete Studio Guide & AI Agent Specification (v8.0.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `7.6.0` (`versionCode = 13`)  
+> **Current Version:** `8.0.0` (`versionCode = 14`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -86,7 +86,7 @@ Any AI agent (Gemini, Claude, ChatGPT, or a local model) can prepare a complete 
 - **`aspectFormat`**: `9:16` or `16:9`
 - **`storyAct`**: `none`, `act_what`, `act_if`, `act_why`
 - **`animation`**: `pop_in`, `ken_burns`, `slide_tape`, `tilt_wiggle`, `paper_wipe`, `collage_burst`
-- **`graphicOverlay`**: `none`, `stat_counter`, `bar_chart`, `highlight_circle`, `callout_arrow`, `newspaper_quote`, `world_map_route`, `timeline_eras`, `formula_blackboard`, `hypothesis_split`, `kinetic_highlight`
+- **`graphicOverlay`**: `none`, `stat_counter`, `bar_chart`, `highlight_circle`, `callout_arrow`, `newspaper_quote`, `world_map_route`, `timeline_eras`, `formula_blackboard`, `hypothesis_split`, `kinetic_highlight`, `vs_split_screen`, `comic_panel_pan`
 - **`sfxCue`**: `auto`, `paper_rip`, `camera_shutter`, `typewriter_ding`, `sci_fi_ping`, `chalk_scratch`, `chalk_writing_loop`, `marker_squeak`, `whoosh_fast`, `clock_ticking`, `heartbeat_tense`, `page_flip`, `glitch_static`, `reveal_chord`, `dramatic_boom`, `none`
 - **`boardSurface`**: `none`, `green_blackboard`, `lab_whiteboard`, `blueprint_grid`, `archival_notebook`
 - **`scienceDiagram`**: `none`, `orbit_gravity`, `atom_particles`, `dna_helix`, `wave_frequency`, `cause_flowchart`, `function_graph_2d`, `equation_morph`, `vector_field`
@@ -94,7 +94,7 @@ Any AI agent (Gemini, Claude, ChatGPT, or a local model) can prepare a complete 
 
 ---
 
-## 3. Complete Architecture Map (32 Kotlin Files)
+## 3. Complete Architecture Map (35 Kotlin Files)
 
 | Package | File | Purpose |
 | :--- | :--- | :--- |
@@ -121,12 +121,15 @@ Any AI agent (Gemini, Claude, ChatGPT, or a local model) can prepare a complete 
 | `render/` | `ScienceDiagramRenderer.kt` | Animated science diagrams + full-screen `WHAT / IF / WHY` act bumpers |
 | `render/` | `ManimScienceRenderer.kt` | 2D function graphs, equation morphs & physics vector fields |
 | `render/` | `BoardWriterRenderer.kt` | Live chalk/marker blackboard, whiteboard, blueprint & notebook writer |
-| `render/` | `StickerCutoutProcessor.kt` | Automatic light-background removal & white paper-sticker border generator |
+| `render/` | `StickerCutoutProcessor.kt` | Auto-PNG background remover + Finger-Touch Edge Cleaner + Jagged Torn Paper Border Effect + Vault PNG saver |
+| `render/` | `SpecialSceneEffectsRenderer.kt` | VS Split-Screen Battle, Comic 3-Panel Zoom, Retention Progress Bar, 1s Paper-Tear Hook Opener & Subscribe CTA Stamp |
 | `render/` | `MediaLayerDecoder.kt` | Memory-safe Bitmap/GIF/Video frame decoder for 6 GB RAM |
 | `storage/` | `EpisodePackImporter.kt` | Optional `.zip` / `.json` / paste Gemini Episode Pack sync importer |
 | `storage/` | `AssetVaultStore.kt` | Permanent on-device asset storage with search, reuse, individual delete, clear all, and MB usage tracker |
 | `storage/` | `ProjectStorage.kt` | Auto-save & resume project persistence |
 | `storage/` | `CustomFontManager.kt` | Custom `.ttf` / `.otf` channel font importer |
+| `storage/` | `CustomLogoManager.kt` | Custom channel PNG logo uploader & circular paper seal stamp |
+| `storage/` | `MultiProjectStore.kt` | Multi-Project Studio Shelf (save, open, duplicate & delete multiple episodes) |
 | `ui/` | `SmotionTheme.kt` | Pro Obsidian Studio dark Material 3 palette & rounded shapes |
 | `ui/` | `SmotionApp.kt` | Full Compose UI: Top bar, 3-step stepper, Setup, Director, Export, Sync Pack & Asset Vault modals |
 | `viewmodel/` | `SmotionViewModel.kt` | Central reactive state & coroutine orchestration |
@@ -158,6 +161,7 @@ git add -A && git commit -m "Update Smotion" && git push
 
 ## 5. Version Changelog
 
+- **v8.0.0 (`versionCode = 14`)**: Added **Auto-PNG + Torn Paper Cutout Studio** (auto background removal, sensitivity slider, finger-touch edge cleaner, jagged torn paper border, direct save to Vault), **VS Split-Screen Battle** & **Comic 3-Panel Zoom** overlays, **Retention Progress Bar**, **1s Paper-Tear Hook Opener**, **Subscribe CTA Paper Stamp**, **Custom Channel Logo PNG** in top-right seal, and **Multi-Project Studio Shelf** (Save/Open/Duplicate/Delete).
 - **v7.6.0 (`versionCode = 13`)**: Added optional **Gemini Episode Pack Sync** (`.zip`/`.json`/paste), upgraded **Permanent Studio Asset Vault** with individual/bulk delete & storage MB tracking, polished **Obsidian Studio UI** with 3-step progress stepper, and added **`SMOTION_GUIDE.md`**.
 - **v7.5.0 (`versionCode = 12`)**: Made app 100% standalone Android (removed PC server), added **38+ Paper-Cutout Props** (Science, Myths, Superheroes/Comics, Mysteries), **Myths & Legends** + **Superheroes & Comics** visual worlds, **Lip-Synced Paper Host Puppet**, **Newspaper Clipping Sweeping Highlighter**, **Audio-Burst Word-Level Caption Sync**, **4 Free Zero-API-Key Online Media APIs** (Wikimedia, The Met v1.1, NASA, Openverse), and **1-Tap Offline Hindi Auto-Dub**.
 - **v7.4.0 (`versionCode = 11`)**: Added on-device **Sherpa-ONNX / Piper TTS Engine Selector** with Android `TTS_SERVICE` manifest queries.

@@ -5,7 +5,9 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -116,6 +118,16 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     var showMemoryDialog by remember { mutableStateOf(false) }
     var showVaultDialog by remember { mutableStateOf(false) }
     var showPackSyncDialog by remember { mutableStateOf(false) }
+    var showAutoPngDialog by remember { mutableStateOf(false) }
+    var showProjectsDialog by remember { mutableStateOf(false) }
+
+    val logoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importChannelLogo(it) } }
+
+    val autoPngPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.loadAutoPngSource(it) } }
 
     val episodePackPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -156,7 +168,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v7.6", fontWeight = FontWeight.Black)
+                            Text("Smotion v8.0", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -170,6 +182,19 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 Icons.Default.FileDownload,
                                 contentDescription = "Import Gemini Episode Pack",
                                 tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(onClick = { showAutoPngDialog = true }) {
+                            Icon(
+                                Icons.Default.ContentCut,
+                                contentDescription = "Auto-PNG + Torn Paper Studio",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(onClick = { showProjectsDialog = true }) {
+                            Icon(
+                                Icons.Default.LibraryBooks,
+                                contentDescription = "Multi-Project Studio Shelf"
                             )
                         }
                         IconButton(onClick = { showVaultDialog = true }) {
@@ -247,28 +272,69 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
-                            onClick = { showPackSyncDialog = true },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.FileDownload, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Sync Pack", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = { showPackSyncDialog = true }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.FileDownload, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Sync Pack", style = MaterialTheme.typography.labelMedium)
+                            }
+                            Button(onClick = { showAutoPngDialog = true }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.ContentCut, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Auto-PNG", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { showVaultDialog = true },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Vault (${ui.vaultAssets.size})", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = { showProjectsDialog = true }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.LibraryBooks, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Projects (${ui.savedProjects.size})", style = MaterialTheme.typography.labelMedium)
+                            }
+                            OutlinedButton(onClick = { showVaultDialog = true }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Vault (${ui.vaultAssets.size})", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        // Real Channel Logo PNG + Retention Boosters
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { logoPicker.launch(arrayOf("image/*")) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    if (ui.hasChannelLogo) "✓ Change Logo PNG" else "Upload Channel Logo PNG",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            if (ui.hasChannelLogo) {
+                                OutlinedButton(onClick = viewModel::clearChannelLogo) {
+                                    Text("Remove", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = ui.showRetentionBar,
+                                onClick = { viewModel.toggleRetentionBar(!ui.showRetentionBar) },
+                                label = { Text("Progress Bar") }
+                            )
+                            FilterChip(
+                                selected = ui.enablePaperTearHook,
+                                onClick = { viewModel.togglePaperTearHook(!ui.enablePaperTearHook) },
+                                label = { Text("1s Paper-Tear Hook") }
+                            )
+                            FilterChip(
+                                selected = ui.showSubscribeStamp,
+                                onClick = { viewModel.toggleSubscribeStamp(!ui.showSubscribeStamp) },
+                                label = { Text("Subscribe Stamp") }
+                            )
                         }
                     }
                 }
@@ -366,6 +432,188 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             onAddRule = viewModel::addManualLesson,
             onDeleteRule = viewModel::deleteLesson,
             onDismiss = { showMemoryDialog = false }
+        )
+    }
+
+    if (showAutoPngDialog) {
+        var pngLabel by remember { mutableStateOf("Torn Paper Sticker") }
+        AlertDialog(
+            onDismissRequest = { showAutoPngDialog = false },
+            title = { Text("Auto-PNG + Torn Paper Studio", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "Pick any photo to auto-remove its background into a transparent PNG, add a jagged Torn Paper border, and swipe with your finger to erase any stray edges.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = { autoPngPicker.launch(arrayOf("image/*")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ContentCut, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (ui.autoPngSource == null) "Pick Photo to Convert to PNG" else "Pick Different Photo")
+                    }
+
+                    val preview = ui.autoPngPreview
+                    if (preview != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF232834))
+                                .pointerInput(preview) {
+                                    detectTapGestures { offset ->
+                                        val nx = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        val ny = (offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        viewModel.addAutoPngErasePoint(nx, ny)
+                                    }
+                                }
+                        ) {
+                            Image(
+                                bitmap = preview.asImageBitmap(),
+                                contentDescription = "Auto PNG Preview",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().padding(8.dp)
+                            )
+                        }
+                        Text(
+                            "Tip: Tap anywhere on leftover edges to erase (${ui.autoPngErasedPoints.size} touches).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = viewModel::undoAutoPngErase,
+                                enabled = ui.autoPngErasedPoints.isNotEmpty(),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Undo Touch") }
+                            OutlinedButton(
+                                onClick = viewModel::clearAutoPngErases,
+                                enabled = ui.autoPngErasedPoints.isNotEmpty(),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Reset") }
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text("Auto Remove Background (PNG)", style = MaterialTheme.typography.bodySmall)
+                        Switch(
+                            checked = ui.autoPngRemoveBg,
+                            onCheckedChange = { viewModel.updateAutoPngConfig(it, ui.autoPngSensitivity, ui.autoPngTornPaper) }
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text("Add Jagged Torn Paper Effect", style = MaterialTheme.typography.bodySmall)
+                        Switch(
+                            checked = ui.autoPngTornPaper,
+                            onCheckedChange = { viewModel.updateAutoPngConfig(ui.autoPngRemoveBg, ui.autoPngSensitivity, it) }
+                        )
+                    }
+                    if (ui.autoPngRemoveBg) {
+                        Text("Cutout Sensitivity: ${ui.autoPngSensitivity}", style = MaterialTheme.typography.labelSmall)
+                        Slider(
+                            value = ui.autoPngSensitivity.toFloat(),
+                            onValueChange = { viewModel.updateAutoPngConfig(ui.autoPngRemoveBg, it.toInt(), ui.autoPngTornPaper) },
+                            valueRange = 20f..110f
+                        )
+                    }
+                    OutlinedTextField(
+                        value = pngLabel,
+                        onValueChange = { pngLabel = it },
+                        label = { Text("Sticker Name (saved to Vault)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        onClick = {
+                            viewModel.saveAutoPngResult(pngLabel, attachToActiveScene = ui.stage == WorkflowStage.SCENE_DIRECTOR)
+                            showAutoPngDialog = false
+                        },
+                        enabled = ui.autoPngPreview != null
+                    ) {
+                        Text(if (ui.stage == WorkflowStage.SCENE_DIRECTOR) "Save & Use" else "Save PNG")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAutoPngDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showProjectsDialog) {
+        AlertDialog(
+            onDismissRequest = { showProjectsDialog = false },
+            title = { Text("Studio Projects Shelf (${ui.savedProjects.size})", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { viewModel.saveCurrentToProjectShelf() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Save Current Episode to Shelf")
+                    }
+                    if (ui.savedProjects.isEmpty()) {
+                        Text(
+                            "No saved episodes on your shelf yet. Save your current video to switch between multiple Shorts anytime.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        ui.savedProjects.forEach { proj ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(proj.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            "${proj.sceneCount} scenes • ${proj.themeName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(onClick = {
+                                        viewModel.loadProjectFromShelf(proj.id)
+                                        showProjectsDialog = false
+                                    }) { Text("Open") }
+                                    TextButton(onClick = { viewModel.duplicateProjectInShelf(proj.id) }) { Text("Copy") }
+                                    IconButton(onClick = { viewModel.deleteProjectFromShelf(proj.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete Project", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showProjectsDialog = false }) { Text("Done") }
+            }
         )
     }
 

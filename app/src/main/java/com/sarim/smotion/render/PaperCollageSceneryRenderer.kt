@@ -1,5 +1,6 @@
 package com.sarim.smotion.render
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -346,7 +347,8 @@ object PaperCollageSceneryRenderer {
         channelName: String,
         wiggleDeg: Float,
         accentHex: Int,
-        unit: Float
+        unit: Float,
+        channelLogoBitmap: Bitmap? = null
     ) {
         if (channelName.isBlank()) return
         val r = 42f * unit
@@ -364,6 +366,16 @@ object PaperCollageSceneryRenderer {
             cx, cy, r - 6f * unit,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3.5f * unit; color = 0xFFD62828.toInt() }
         )
+        if (channelLogoBitmap != null && !channelLogoBitmap.isRecycled) {
+            canvas.save()
+            val clip = Path().apply { addCircle(cx, cy, r - 6f * unit, Path.Direction.CW) }
+            canvas.clipPath(clip)
+            val dst = RectF(cx - (r - 6f * unit), cy - (r - 6f * unit), cx + (r - 6f * unit), cy + (r - 6f * unit))
+            canvas.drawBitmap(channelLogoBitmap, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.restore()
+            canvas.restore()
+            return
+        }
         // Monogram initials ("W?" for "What, If and Why?")
         val initials = channelName.split(Regex("[\\s,]+"))
             .filter { it.isNotBlank() }

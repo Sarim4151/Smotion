@@ -87,7 +87,9 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     TIMELINE_ERAS("timeline_eras", "History / Era Timeline"),
     FORMULA_BLACKBOARD("formula_blackboard", "Science Formula Card"),
     HYPOTHESIS_SPLIT("hypothesis_split", "What If? vs Reality"),
-    KINETIC_HIGHLIGHT("kinetic_highlight", "Kinetic Highlighter");
+    KINETIC_HIGHLIGHT("kinetic_highlight", "Kinetic Highlighter"),
+    VS_SPLIT_SCREEN("vs_split_screen", "VS Split-Screen Battle"),
+    COMIC_PANEL_PAN("comic_panel_pan", "Comic 3-Panel Zoom");
 
     companion object {
         fun fromKey(raw: String): VoxGraphicOverlay {

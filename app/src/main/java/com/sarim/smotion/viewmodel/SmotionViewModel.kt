@@ -3,6 +3,7 @@ package com.sarim.smotion.viewmodel
 import android.app.Application
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -44,7 +45,10 @@ import com.sarim.smotion.model.CreatorStylePreset
 import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.VaultAsset
 import com.sarim.smotion.storage.AssetVaultStore
+import com.sarim.smotion.storage.CustomLogoManager
 import com.sarim.smotion.storage.EpisodePackImporter
+import com.sarim.smotion.storage.MultiProjectStore
+import com.sarim.smotion.render.StickerCutoutProcessor
 import com.sarim.smotion.storage.CustomFontManager
 import com.sarim.smotion.storage.ProjectStorage
 import com.sarim.smotion.storage.SavedProjectDto
@@ -109,6 +113,18 @@ data class SmotionUiState(
     val isDubbingHindi: Boolean = false,
     val isImportingPack: Boolean = false,
     val vaultStorageMb: Float = 0f,
+    val hasChannelLogo: Boolean = false,
+    val showRetentionBar: Boolean = true,
+    val enablePaperTearHook: Boolean = true,
+    val showSubscribeStamp: Boolean = true,
+    val activeProjectId: String = "proj_default",
+    val savedProjects: List<MultiProjectStore.SavedProjectSummary> = emptyList(),
+    val autoPngSource: Bitmap? = null,
+    val autoPngPreview: Bitmap? = null,
+    val autoPngRemoveBg: Boolean = true,
+    val autoPngSensitivity: Int = 54,
+    val autoPngTornPaper: Boolean = true,
+    val autoPngErasedPoints: List<Pair<Float, Float>> = emptyList(),
     val selectedLocalVoiceName: String? = null,
     val voiceSpeed: Float = 0.84f,
     val voicePitch: Float = 0.92f,
@@ -148,6 +164,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             hasSavedProject = storage.hasSavedProject(),
             vaultAssets = AssetVaultStore.loadVault(application),
             vaultStorageMb = AssetVaultStore.computeVaultStorageMb(application),
+            hasChannelLogo = CustomLogoManager.hasLogo(application),
+            savedProjects = MultiProjectStore.listProjects(application),
             bgmCatalog = AudioPackManager.getCatalog(application),
             pexelsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("pexels_key", "") ?: "",
             customFontName = CustomFontManager.loadSavedFontName(application),
@@ -812,7 +830,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         customTypeface = CustomFontManager.loadSavedTypeface(ctx),
                         hostPersona = st.hostPersona,
                         speechEnvelope = st.speechEnvelope,
-                        envelopeBinMs = st.envelopeBinMs
+                        envelopeBinMs = st.envelopeBinMs,
+                        channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
+                        showRetentionBar = st.showRetentionBar,
+                        enablePaperTearHook = st.enablePaperTearHook,
+                        showSubscribeStamp = st.showSubscribeStamp,
+                        totalVideoDurationMs = st.scenes.maxOfOrNull { it.endMs } ?: 0L
                     )
                     val sampleTime = firstScene.startMs + ((firstScene.endMs - firstScene.startMs) * 0.6f).toLong()
                     painter.drawFrame(canvas, prevW, prevH, sampleTime, firstScene, 0, st.scenes.size, layers)
@@ -914,6 +937,200 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             _ui.update { it.copy(isImportingPack = true, errorMessage = null, plannerStatus = "Applying Gemini Episode Pack JSON...") }
             val result = EpisodePackImporter.importFromRawJson(ctx, rawJson)
             applyImportedPack(ctx, result)
+        }
+    }
+
+    fun importChannelLogo(uri: Uri) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val bmp = CustomLogoManager.importLogo(ctx, uri)
+            _ui.update {
+                it.copy(
+                    hasChannelLogo = bmp != null,
+                    plannerStatus = if (bmp != null) "Channel Logo PNG saved! It will stamp inside the top-right paper seal." else "Could not decode logo image."
+                )
+            }
+            refreshLivePreview()
+        }
+    }
+
+    fun clearChannelLogo() {
+        val ctx = getApplication<Application>()
+        CustomLogoManager.clearLogo(ctx)
+        _ui.update { it.copy(hasChannelLogo = false, plannerStatus = "Removed custom channel logo.") }
+        refreshLivePreview()
+    }
+
+    fun toggleRetentionBar(enabled: Boolean) {
+        _ui.update { it.copy(showRetentionBar = enabled) }
+        refreshLivePreview()
+    }
+
+    fun togglePaperTearHook(enabled: Boolean) {
+        _ui.update { it.copy(enablePaperTearHook = enabled) }
+        refreshLivePreview()
+    }
+
+    fun toggleSubscribeStamp(enabled: Boolean) {
+        _ui.update { it.copy(showSubscribeStamp = enabled) }
+        refreshLivePreview()
+    }
+
+    // ---- Multi-Project Studio Shelf ----
+    fun saveCurrentToProjectShelf() {
+        val ctx = getApplication<Application>()
+        val st = _ui.value
+        val pid = if (st.activeProjectId == "proj_default") "proj_${System.currentTimeMillis()}" else st.activeProjectId
+        val snapshot = org.json.JSONObject().apply {
+            put("title", st.projectTitle)
+            put("script", st.scriptText)
+            put("theme", st.theme.name)
+            put("aspectFormat", if (st.aspectFormat == AspectFormat.HORIZONTAL_16_9) "16:9" else "9:16")
+            put("hostPersona", st.hostPersona.name)
+            put("channelWatermark", st.channelWatermark)
+            val arr = org.json.JSONArray()
+            st.scenes.forEach { sc ->
+                arr.put(org.json.JSONObject().apply {
+                    put("id", sc.id)
+                    put("line", sc.line)
+                    put("headline", sc.headline)
+                    put("surroundings", sc.surroundings)
+                    put("animation", sc.animation.key)
+                    put("graphicOverlay", sc.graphicOverlay.key)
+                    put("graphicCalloutText", sc.graphicCalloutText)
+                    put("sourceCitation", sc.sourceCitation)
+                    put("sfxCue", sc.sfxCue.key)
+                    put("boardSurface", sc.boardSurface.key)
+                    put("scienceDiagram", sc.scienceDiagram.key)
+                    put("storyAct", sc.storyAct.key)
+                    put("showActBumper", sc.showActBumper)
+                    put("durationMs", (sc.endMs - sc.startMs).coerceAtLeast(1500L))
+                })
+            }
+            put("scenes", arr)
+        }.toString()
+        val updated = MultiProjectStore.saveProjectSnapshot(
+            context = ctx,
+            id = pid,
+            title = st.projectTitle.ifBlank { st.scriptText.take(28).ifBlank { "Untitled Episode" } },
+            themeName = st.theme.name,
+            sceneCount = st.scenes.size,
+            snapshotJson = snapshot
+        )
+        _ui.update { it.copy(activeProjectId = pid, savedProjects = updated, plannerStatus = "Saved '${st.projectTitle}' to Studio Projects Shelf!") }
+    }
+
+    fun loadProjectFromShelf(id: String) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            val raw = MultiProjectStore.loadProjectSnapshot(ctx, id) ?: return@launch
+            val result = EpisodePackImporter.importFromRawJson(ctx, raw)
+            _ui.update { it.copy(activeProjectId = id) }
+            applyImportedPack(ctx, result)
+        }
+    }
+
+    fun duplicateProjectInShelf(id: String) {
+        val ctx = getApplication<Application>()
+        val updated = MultiProjectStore.duplicateProject(ctx, id)
+        _ui.update { it.copy(savedProjects = updated, plannerStatus = "Duplicated project in Studio Shelf.") }
+    }
+
+    fun deleteProjectFromShelf(id: String) {
+        val ctx = getApplication<Application>()
+        val updated = MultiProjectStore.deleteProject(ctx, id)
+        _ui.update { it.copy(savedProjects = updated, plannerStatus = "Deleted project from Studio Shelf.") }
+    }
+
+    // ---- Interactive Auto-PNG + Torn Paper Cutout Studio ----
+    fun loadAutoPngSource(uri: Uri) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = runCatching {
+                ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull() ?: return@launch
+            val st = _ui.value
+            val prev = StickerCutoutProcessor.makeAutoPngTornPaper(
+                source = raw,
+                autoRemoveBg = st.autoPngRemoveBg,
+                sensitivity = st.autoPngSensitivity,
+                addTornPaperEffect = st.autoPngTornPaper,
+                erasedPoints = emptyList()
+            )
+            _ui.update {
+                it.copy(
+                    autoPngSource = raw,
+                    autoPngPreview = prev,
+                    autoPngErasedPoints = emptyList(),
+                    plannerStatus = "Auto-PNG preview ready! Swipe on edges to clean or tap Save to Vault."
+                )
+            }
+        }
+    }
+
+    fun updateAutoPngConfig(removeBg: Boolean, sensitivity: Int, tornPaper: Boolean) {
+        _ui.update { it.copy(autoPngRemoveBg = removeBg, autoPngSensitivity = sensitivity, autoPngTornPaper = tornPaper) }
+        rebuildAutoPngPreview()
+    }
+
+    fun addAutoPngErasePoint(nx: Float, ny: Float) {
+        val pts = _ui.value.autoPngErasedPoints + (nx.coerceIn(0f, 1f) to ny.coerceIn(0f, 1f))
+        _ui.update { it.copy(autoPngErasedPoints = pts.takeLast(80)) }
+        rebuildAutoPngPreview()
+    }
+
+    fun undoAutoPngErase() {
+        val pts = _ui.value.autoPngErasedPoints
+        if (pts.isEmpty()) return
+        _ui.update { it.copy(autoPngErasedPoints = pts.dropLast(1)) }
+        rebuildAutoPngPreview()
+    }
+
+    fun clearAutoPngErases() {
+        _ui.update { it.copy(autoPngErasedPoints = emptyList()) }
+        rebuildAutoPngPreview()
+    }
+
+    private fun rebuildAutoPngPreview() {
+        val st = _ui.value
+        val src = st.autoPngSource ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val prev = StickerCutoutProcessor.makeAutoPngTornPaper(
+                source = src,
+                autoRemoveBg = st.autoPngRemoveBg,
+                sensitivity = st.autoPngSensitivity,
+                addTornPaperEffect = st.autoPngTornPaper,
+                erasedPoints = st.autoPngErasedPoints
+            )
+            _ui.update { it.copy(autoPngPreview = prev) }
+        }
+    }
+
+    fun saveAutoPngResult(label: String, attachToActiveScene: Boolean) {
+        val ctx = getApplication<Application>()
+        val bmp = _ui.value.autoPngPreview ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedUri = StickerCutoutProcessor.saveAutoPngToVaultFile(ctx, bmp, label.ifBlank { "Torn PNG" })
+            if (savedUri != null) {
+                val updatedVault = AssetVaultStore.saveAssetToVault(
+                    context = ctx,
+                    label = label.ifBlank { "Auto-PNG Sticker" },
+                    role = AssetRole.MAIN_SUBJECT,
+                    uriString = savedUri.toString(),
+                    mediaKind = MediaKind.IMAGE,
+                    promptHint = "$label torn paper png cutout"
+                )
+                _ui.update {
+                    it.copy(
+                        vaultAssets = updatedVault,
+                        vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
+                        plannerStatus = "Saved Auto-PNG + Torn Paper sticker to Vault!"
+                    )
+                }
+                if (attachToActiveScene && _ui.value.stage == WorkflowStage.SCENE_DIRECTOR) {
+                    attachMediaToActiveSlot(savedUri)
+                }
+            }
         }
     }
 
@@ -1380,7 +1597,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 customTypeface = CustomFontManager.loadSavedTypeface(ctx),
                 hostPersona = state.hostPersona,
                 speechEnvelope = state.speechEnvelope,
-                envelopeBinMs = state.envelopeBinMs
+                envelopeBinMs = state.envelopeBinMs,
+                channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
+                showRetentionBar = state.showRetentionBar,
+                enablePaperTearHook = state.enablePaperTearHook,
+                showSubscribeStamp = state.showSubscribeStamp,
+                totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L
             )
             val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
             var tMs = 0L
@@ -1478,6 +1700,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     hostPersona = state.hostPersona,
                     speechEnvelope = state.speechEnvelope,
                     envelopeBinMs = state.envelopeBinMs,
+                    channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
+                    showRetentionBar = state.showRetentionBar,
+                    enablePaperTearHook = state.enablePaperTearHook,
+                    showSubscribeStamp = state.showSubscribeStamp,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
@@ -1564,7 +1790,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 customTypeface = CustomFontManager.loadSavedTypeface(ctx),
                 hostPersona = state.hostPersona,
                 speechEnvelope = state.speechEnvelope,
-                envelopeBinMs = state.envelopeBinMs
+                envelopeBinMs = state.envelopeBinMs,
+                channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
+                showRetentionBar = state.showRetentionBar,
+                enablePaperTearHook = state.enablePaperTearHook,
+                showSubscribeStamp = state.showSubscribeStamp,
+                totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L
             )
                 val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
                 painter.drawFrame(

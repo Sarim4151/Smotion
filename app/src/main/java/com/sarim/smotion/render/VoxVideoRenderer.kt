@@ -2,6 +2,7 @@ package com.sarim.smotion.render
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -58,6 +59,10 @@ object VoxVideoRenderer {
         hostPersona: HostPuppetPersona = HostPuppetPersona.NONE,
         speechEnvelope: List<Float> = emptyList(),
         envelopeBinMs: Int = 100,
+        channelLogoBitmap: Bitmap? = null,
+        showRetentionBar: Boolean = true,
+        enablePaperTearHook: Boolean = true,
+        showSubscribeStamp: Boolean = true,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -109,7 +114,12 @@ object VoxVideoRenderer {
             customTypeface = customTypeface,
             hostPersona = hostPersona,
             speechEnvelope = speechEnvelope,
-            envelopeBinMs = envelopeBinMs
+            envelopeBinMs = envelopeBinMs,
+            channelLogoBitmap = channelLogoBitmap,
+            showRetentionBar = showRetentionBar,
+            enablePaperTearHook = enablePaperTearHook,
+            showSubscribeStamp = showSubscribeStamp,
+            totalVideoDurationMs = totalDurationMs
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
