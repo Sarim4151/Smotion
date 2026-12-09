@@ -117,8 +117,8 @@ object PaperFoleySfxEngine {
                     seed = seed
                 )
                 scene.graphicOverlay == VoxGraphicOverlay.WORLD_MAP_ROUTE ||
-                    scene.graphicOverlay == VoxGraphicOverlay.TIMELINE_BAR ||
-                    scene.graphicOverlay == VoxGraphicOverlay.EVIDENCE_BOARD -> PlannedPaperCue(
+                    scene.graphicOverlay == VoxGraphicOverlay.TIMELINE_ERAS ||
+                    scene.graphicOverlay == VoxGraphicOverlay.RED_STRING_BOARD -> PlannedPaperCue(
                     cue = SceneSfxCue.PAPER_UNFOLD_MAP,
                     offsetMs = 70L,
                     gain = 0.22f,

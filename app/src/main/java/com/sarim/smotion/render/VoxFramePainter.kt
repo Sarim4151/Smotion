@@ -189,8 +189,7 @@ class VoxFramePainter(
                 headline = scene.headline,
                 channelWatermark = channelWatermark,
                 unit = unit,
-                accentHex = theme.accentHex,
-                enableBoardPaperTear = enableBoardPaperTear
+                accentHex = theme.accentHex
             )
         ) {
             return
@@ -428,7 +427,8 @@ class VoxFramePainter(
                 elapsedMs = elapsed,
                 progress = progress,
                 unit = unit,
-                accentHex = theme.accentHex
+                accentHex = theme.accentHex,
+                enableBoardPaperTear = enableBoardPaperTear
             )
         }
 
@@ -1001,6 +1001,8 @@ class VoxFramePainter(
                 canvas.drawText(safePhrase, bounds.centerX(), cy, kpPaint)
                 canvas.restore()
             }
+
+            else -> Unit
         }
     }
 

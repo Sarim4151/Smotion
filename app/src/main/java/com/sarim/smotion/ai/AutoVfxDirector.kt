@@ -267,7 +267,7 @@ object AutoVfxDirector {
         }
 
         // v9.3 Fact-Check & Citation Completeness Audit
-        val claimRegex = Regex("(\b\d+(?:\.\d+)?\s*%|\bmillion\b|\bbillion\b|\bstudy\b|\bresearch\b|\bproven\b|\bdiscovered\b|\bscientists\b|\bpercent\b|\bdata shows\b)", RegexOption.IGNORE_CASE)
+        val claimRegex = Regex("""(\b\d+(?:\.\d+)?\s*%|\bmillion\b|\bbillion\b|\bstudy\b|\bresearch\b|\bproven\b|\bdiscovered\b|\bscientists\b|\bpercent\b|\bdata shows\b)""", RegexOption.IGNORE_CASE)
         val uncitedScenes = scenes.filter { s ->
             s.sourceCitation.isBlank() && claimRegex.containsMatchIn("${s.headline} ${s.line}")
         }

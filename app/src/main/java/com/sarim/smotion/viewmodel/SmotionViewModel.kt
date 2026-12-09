@@ -1837,7 +1837,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val scene = st.scenes.getOrNull(idx) ?: return
         val dur = (scene.endMs - scene.startMs).coerceAtLeast(2400L)
         val halfDur = (dur / 2L).coerceAtLeast(1200L)
-        val words = scene.line.trim().split(Regex("\s+")).filter { it.isNotBlank() }
+        val words = scene.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         val midWord = (words.size / 2).coerceAtLeast(1)
         val firstLine = if (words.size >= 2) words.take(midWord).joinToString(" ") else scene.line
         val secondLine = if (words.size >= 2) words.drop(midWord).joinToString(" ") else scene.line

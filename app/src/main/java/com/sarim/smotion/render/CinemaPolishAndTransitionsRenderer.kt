@@ -195,7 +195,7 @@ object CinemaPolishAndTransitionsRenderer {
                 }
                 val strokeP = Paint(fillP).apply {
                     color = Color.BLACK
-                    style = Paint.Style.STROKE
+                    this.style = Paint.Style.STROKE
                     strokeWidth = 10f * unit
                 }
                 val safe = FrameLayoutEngine.ellipsizeToFit(fillP, text.uppercase(), maxW)
@@ -226,7 +226,7 @@ object CinemaPolishAndTransitionsRenderer {
                 val tw = p.measureText(safe)
                 val box = RectF(width * 0.5f - tw * 0.5f - 18f * unit, shiftedY - 38f * unit, width * 0.5f + tw * 0.5f + 18f * unit, shiftedY + 14f * unit)
                 canvas.drawRect(box, Paint().apply { color = Color.rgb(255, 228, 72) })
-                canvas.drawRect(box, Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 4.5f * unit })
+                canvas.drawRect(box, Paint().apply { color = Color.BLACK; this.style = Paint.Style.STROKE; strokeWidth = 4.5f * unit })
                 canvas.drawText(safe, width * 0.5f, shiftedY, p)
             }
 
