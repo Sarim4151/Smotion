@@ -418,10 +418,9 @@ object ResearchPaperAndScienceClient {
             FreeMediaCandidate(
                 id = "nasa_apod_${obj.optString("date", "today")}",
                 title = title,
-                source = "NASA APOD",
-                thumbnailUrl = thumb,
-                downloadUrl = hd,
-                attribution = "NASA APOD (${obj.optString("date", "")})"
+                sourceName = "NASA APOD (${obj.optString("date", "")})",
+                licenseLabel = "Public Domain (NASA)",
+                downloadUrl = hd
             )
         }.getOrNull()
     }

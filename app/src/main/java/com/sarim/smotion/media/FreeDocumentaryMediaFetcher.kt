@@ -353,10 +353,9 @@ object FreeDocumentaryMediaFetcher {
                     out += FreeMediaCandidate(
                         id = "pixabay_$id",
                         title = tags.ifBlank { query },
-                        source = "Pixabay HD",
-                        thumbnailUrl = thumb.ifBlank { large },
-                        downloadUrl = large,
-                        attribution = "Pixabay ($user)"
+                        sourceName = "Pixabay HD ($user)",
+                        licenseLabel = "Pixabay Free License",
+                        downloadUrl = large
                     )
                 }
             }
@@ -393,10 +392,9 @@ object FreeDocumentaryMediaFetcher {
                     out += FreeMediaCandidate(
                         id = "unsplash_$id",
                         title = desc.ifBlank { query },
-                        source = "Unsplash HD",
-                        thumbnailUrl = small.ifBlank { regular },
-                        downloadUrl = regular,
-                        attribution = "Photo by $author on Unsplash"
+                        sourceName = "Unsplash ($author)",
+                        licenseLabel = "Unsplash License",
+                        downloadUrl = regular
                     )
                 }
             }

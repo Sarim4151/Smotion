@@ -1891,7 +1891,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 sc.graphicOverlay == VoxGraphicOverlay.DEITY_LORE_CODEX ||
                 sc.graphicOverlay == VoxGraphicOverlay.PROPHECY_SCROLL_REVEAL ||
                 sc.graphicOverlay == VoxGraphicOverlay.ANCIENT_ODYSSEY_MAP ||
-                sc.graphicOverlay == VoxGraphicOverlay.ANCIENT_TEMPLE_BLUEPRINT
+                sc.graphicOverlay == VoxGraphicOverlay.ANCIENT_SCRIPT_MORPH || sc.graphicOverlay == VoxGraphicOverlay.PARALLEL_MYTH_COMPARE
 
             val candidates = if (isMythOverlay) {
                 val chicago = MythologyArchiveAndLoreLibrary.searchArtInstituteChicago(query, limit = 3)
@@ -1949,8 +1949,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 mediaKind = MediaKind.IMAGE,
                 skipped = false
             )
-            val updatedCitation = if (sc.sourceCitation.isBlank() && best.attribution.isNotBlank()) {
-                "Source: ${best.attribution.take(48)}"
+            val updatedCitation = if (sc.sourceCitation.isBlank() && best.sourceName.isNotBlank()) {
+                "Source: ${best.sourceName.take(48)}"
             } else sc.sourceCitation
             updated[i] = sc.copy(assets = newAssets, sourceCitation = updatedCitation)
             filledCount++

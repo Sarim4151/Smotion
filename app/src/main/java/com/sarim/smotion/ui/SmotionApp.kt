@@ -1730,7 +1730,7 @@ private fun SetupStage(
             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(20.dp).width(20.dp))
             Spacer(Modifier.width(10.dp))
             Text(
-                ui.plannerStatus.ifBlank { "Running Auto-Pilot..." },
+                ui.plannerStatus.orEmpty().ifBlank { "Running Auto-Pilot..." },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
