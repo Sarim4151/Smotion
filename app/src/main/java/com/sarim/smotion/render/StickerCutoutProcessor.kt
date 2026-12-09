@@ -55,6 +55,146 @@ object StickerCutoutProcessor {
      * Converts any photo into a transparent PNG with adjustable background removal sensitivity,
      * optional finger-touch erased points (normalized 0..1), and authentic jagged Torn Paper border!
      */
+
+    /**
+     * v9.0 Upgrade: Runs on-device Google ML Kit Subject Segmentation first for crisp
+     * AI background removal on busy photos, statues, and comic art, then applies
+     * finger-erased touch-ups and Smotion's jagged Torn Paper border + drop shadow.
+     * Falls back seamlessly to flood-fill Auto-PNG if ML Kit model is not yet ready.
+     */
+    suspend fun makeAutoPngTornPaperWithAi(
+        source: Bitmap,
+        useAiSegmentation: Boolean = true,
+        autoRemoveBg: Boolean = true,
+        sensitivity: Int = 54,
+        addTornPaperEffect: Boolean = true,
+        erasedPoints: List<Pair<Float, Float>> = emptyList(),
+        seed: Int = 13
+    ): Bitmap {
+        if (useAiSegmentation && autoRemoveBg) {
+            val maxSide = 720
+            val scale = min(1f, maxSide.toFloat() / max(source.width, source.height).toFloat())
+            val w = max(64, (source.width * scale).toInt())
+            val h = max(64, (source.height * scale).toInt())
+            val work = if (scale < 0.99f) {
+                Bitmap.createScaledBitmap(source, w, h, true)
+            } else {
+                source.copy(Bitmap.Config.ARGB_8888, true)
+            }
+            val aiCutout = MlKitSubjectCutoutEngine.extractForegroundOrNull(work)
+            if (aiCutout != null) {
+                return applyErasedPointsAndTornPaperBorder(
+                    fgBmp = aiCutout,
+                    addTornPaperEffect = addTornPaperEffect,
+                    erasedPoints = erasedPoints,
+                    seed = seed
+                )
+            }
+        }
+        return makeAutoPngTornPaper(
+            source = source,
+            autoRemoveBg = autoRemoveBg,
+            sensitivity = sensitivity,
+            addTornPaperEffect = addTornPaperEffect,
+            erasedPoints = erasedPoints,
+            seed = seed
+        )
+    }
+
+    private fun applyErasedPointsAndTornPaperBorder(
+        fgBmp: Bitmap,
+        addTornPaperEffect: Boolean,
+        erasedPoints: List<Pair<Float, Float>>,
+        seed: Int
+    ): Bitmap {
+        val w = fgBmp.width
+        val h = fgBmp.height
+        val pixels = IntArray(w * h)
+        fgBmp.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        // Apply optional finger-touch eraser points
+        if (erasedPoints.isNotEmpty()) {
+            val brushR = max(10, min(w, h) / 20)
+            val brushR2 = brushR * brushR
+            for ((nx, ny) in erasedPoints) {
+                val cx = (nx * w).toInt().coerceIn(0, w - 1)
+                val cy = (ny * h).toInt().coerceIn(0, h - 1)
+                val y0 = (cy - brushR).coerceAtLeast(0)
+                val y1 = (cy + brushR).coerceAtMost(h - 1)
+                val x0 = (cx - brushR).coerceAtLeast(0)
+                val x1 = (cx + brushR).coerceAtMost(w - 1)
+                for (yy in y0..y1) {
+                    val dy = yy - cy
+                    for (xx in x0..x1) {
+                        val dx = xx - cx
+                        if (dx * dx + dy * dy <= brushR2) {
+                            pixels[yy * w + xx] = 0
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!addTornPaperEffect) {
+            val plain = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            plain.setPixels(pixels, 0, w, 0, 0, w, h)
+            return plain
+        }
+
+        // Build jagged torn-paper white border around the AI foreground alpha silhouette
+        val pad = max(14, min(w, h) / 28)
+        val outW = w + pad * 2
+        val outH = h + pad * 2
+        val outPixels = IntArray(outW * outH)
+        val fgMask = BooleanArray(w * h) { ((pixels[it] ushr 24) and 0xFF) > 36 }
+        val baseRadius = max(5, min(w, h) / 62)
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if (!fgMask[y * w + x]) continue
+                val jag = (sin((x * 0.27 + y * 0.19 + seed).toDouble()) * 2.2 +
+                    cos((x * 0.13 - y * 0.31).toDouble()) * 1.6).toInt()
+                val r = (baseRadius + jag).coerceIn(3, pad - 2)
+                val r2 = r * r
+                for (dy in -r..r) {
+                    val oy = y + pad + dy
+                    if (oy !in 0 until outH) continue
+                    for (dx in -r..r) {
+                        if (dx * dx + dy * dy > r2) continue
+                        val ox = x + pad + dx
+                        if (ox in 0 until outW) {
+                            outPixels[oy * outW + ox] = 0xFFFBF8F1.toInt()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Composite original crisp AI foreground over torn-paper border
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val pxl = pixels[y * w + x]
+                if (((pxl ushr 24) and 0xFF) > 20) {
+                    outPixels[(y + pad) * outW + (x + pad)] = pxl
+                }
+            }
+        }
+
+        val sticker = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        sticker.setPixels(outPixels, 0, outW, 0, 0, outW, outH)
+
+        // Subtle documentary paper drop shadow
+        val shadowed = Bitmap.createBitmap(outW + 12, outH + 14, Bitmap.Config.ARGB_8888)
+        val c = Canvas(shadowed)
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            alpha = 90
+            colorFilter = android.graphics.PorterDuffColorFilter(Color.BLACK, android.graphics.PorterDuff.Mode.SRC_IN)
+        }
+        c.drawBitmap(sticker, 7f, 9f, shadowPaint)
+        c.drawBitmap(sticker, 0f, 0f, null)
+        return shadowed
+    }
+
     fun makeAutoPngTornPaper(
         source: Bitmap,
         autoRemoveBg: Boolean = true,

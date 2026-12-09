@@ -1,0 +1,115 @@
+package com.sarim.smotion.storage
+
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.sarim.smotion.model.SceneBeat
+import java.io.File
+
+/**
+ * Creator Publishing Helpers for YouTube Studio:
+ * - Generates copy-ready YouTube description chapter timestamps (00:00 Hook, 00:18 ...)
+ * - Generates standards-compliant .srt closed captions from word-level or scene-level timings
+ * - Saves .srt directly to Downloads/Smotion/ without external storage permissions on Android 10+.
+ */
+object YouTubeExportHelper {
+
+    fun buildYouTubeChaptersText(scenes: List<SceneBeat>): String {
+        if (scenes.isEmpty()) return "00:00 Intro"
+        val sb = StringBuilder()
+        scenes.forEachIndexed { idx, scene ->
+            val stamp = formatChapterTime(scene.startMs)
+            val label = scene.headline.trim().ifBlank {
+                scene.line.trim().split(Regex("\\s+")).take(5).joinToString(" ")
+            }.take(52)
+            val prefix = if (idx == 0) "00:00" else stamp
+            sb.appendLine("$prefix $label")
+        }
+        return sb.toString().trim()
+    }
+
+    fun buildSrtContent(scenes: List<SceneBeat>): String {
+        val sb = StringBuilder()
+        var cueIndex = 1
+        for (scene in scenes) {
+            if (scene.words.isNotEmpty()) {
+                // Group 5–7 words per subtitle card for crisp YouTube readability
+                val chunks = scene.words.chunked(6)
+                for (chunk in chunks) {
+                    val start = chunk.first().startMs
+                    val end = chunk.last().endMs.coerceAtLeast(start + 350L)
+                    val text = chunk.joinToString(" ") { it.text }.trim()
+                    if (text.isNotBlank()) {
+                        sb.appendLine(cueIndex++)
+                        sb.appendLine("${formatSrtTime(start)} --> ${formatSrtTime(end)}")
+                        sb.appendLine(text)
+                        sb.appendLine()
+                    }
+                }
+            } else if (scene.line.isNotBlank()) {
+                sb.appendLine(cueIndex++)
+                sb.appendLine("${formatSrtTime(scene.startMs)} --> ${formatSrtTime(scene.endMs.coerceAtLeast(scene.startMs + 800L))}")
+                sb.appendLine(scene.line.trim())
+                sb.appendLine()
+            }
+        }
+        return sb.toString().trim() + "\n"
+    }
+
+    fun saveSrtToDownloads(context: Context, projectTitle: String, scenes: List<SceneBeat>): String? {
+        val srtText = buildSrtContent(scenes)
+        val safeTitle = projectTitle.trim()
+            .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            .take(36)
+            .ifBlank { "Smotion_Episode" }
+        val fileName = "${safeTitle}_captions.srt"
+
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/x-subrip")
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Smotion")
+                }
+                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return@runCatching null
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(srtText.toByteArray(Charsets.UTF_8))
+                }
+                "Downloads/Smotion/$fileName"
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "Smotion"
+                ).apply { mkdirs() }
+                val outFile = File(dir, fileName)
+                outFile.writeText(srtText, Charsets.UTF_8)
+                outFile.absolutePath
+            }
+        }.getOrNull()
+    }
+
+    private fun formatChapterTime(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hours > 0L) {
+            String.format("%d:%02d:%02d", hours, mins, secs)
+        } else {
+            String.format("%02d:%02d", mins, secs)
+        }
+    }
+
+    private fun formatSrtTime(ms: Long): String {
+        val clamped = ms.coerceAtLeast(0L)
+        val hours = clamped / 3_600_000L
+        val mins = (clamped % 3_600_000L) / 60_000L
+        val secs = (clamped % 60_000L) / 1_000L
+        val millis = clamped % 1_000L
+        return String.format("%02d:%02d:%02d,%03d", hours, mins, secs, millis)
+    }
+}

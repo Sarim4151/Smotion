@@ -89,7 +89,10 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     HYPOTHESIS_SPLIT("hypothesis_split", "What If? vs Reality"),
     KINETIC_HIGHLIGHT("kinetic_highlight", "Kinetic Highlighter"),
     VS_SPLIT_SCREEN("vs_split_screen", "VS Split-Screen Battle"),
-    COMIC_PANEL_PAN("comic_panel_pan", "Comic 3-Panel Zoom");
+    COMIC_PANEL_PAN("comic_panel_pan", "Comic 3-Panel Zoom"),
+    RED_STRING_BOARD("red_string_board", "Red-String Detective Board"),
+    REDACTION_CENSOR("redaction_censor", "CIA Redaction Reveal"),
+    GEO_FLIGHT_PATH("geo_flight_path", "Geo Flight-Path Zoom");
 
     companion object {
         fun fromKey(raw: String): VoxGraphicOverlay {

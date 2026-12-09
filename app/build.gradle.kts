@@ -13,8 +13,8 @@ android {
         applicationId = "com.sarim.smotion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "8.1.0"
+        versionCode = 16
+        versionName = "9.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -84,4 +84,7 @@ dependencies {
 
     // On-device LiteRT-LM for free local .litertlm script understanding
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
+
+    // On-device AI Subject Segmentation for clean Auto-PNG cutouts
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
 }

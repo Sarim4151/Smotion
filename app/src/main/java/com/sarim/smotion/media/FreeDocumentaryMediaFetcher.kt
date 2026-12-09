@@ -46,6 +46,7 @@ object FreeDocumentaryMediaFetcher {
         // 2. Topic-prioritized zero-key APIs
         if (isMythOrHistory) {
             results.addAll(searchMetMuseum(cleanQuery))
+            results.addAll(searchLibraryOfCongress(cleanQuery))
         }
         if (isSpace) {
             results.addAll(searchNasaImages(cleanQuery))
@@ -58,6 +59,7 @@ object FreeDocumentaryMediaFetcher {
         // 4. Fallback to Met Museum / NASA if still sparse
         if (!isMythOrHistory && results.size < 5) {
             results.addAll(searchMetMuseum(cleanQuery))
+            results.addAll(searchLibraryOfCongress(cleanQuery))
         }
         if (!isSpace && results.size < 6) {
             results.addAll(searchNasaImages(cleanQuery))
@@ -252,6 +254,45 @@ object FreeDocumentaryMediaFetcher {
             }
             out
         }.getOrDefault(emptyList())
+    }
+
+
+    /**
+     * Library of Congress JSON API (https://www.loc.gov/apis/json-and-yaml/)
+     * Free, zero API key — unlocks millions of historic newspapers, antique maps & archival photos.
+     */
+    private fun searchLibraryOfCongress(query: String): List<FreeMediaCandidate> {
+        return runCatching {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val url = "https://www.loc.gov/photos/?fo=json&c=6&q=$encoded"
+            val body = httpGetText(url) ?: return emptyList()
+            val arr = JSONObject(body).optJSONArray("results") ?: return emptyList()
+            val out = mutableListOf<FreeMediaCandidate>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val images = item.optJSONArray("image_url") ?: continue
+                var bestUrl: String? = null
+                for (j in 0 until images.length()) {
+                    val u = images.optString(j)
+                    if (u.startsWith("https://") && (u.contains(".jpg") || u.contains(".png"))) {
+                        bestUrl = u
+                        break
+                    }
+                }
+                if (bestUrl.isNullOrBlank()) continue
+                val title = item.optString("title", "Library of Congress Photo").take(64)
+                val id = item.optString("id", "loc_$i").hashCode().toString()
+                out += FreeMediaCandidate(
+                    id = "loc_$id",
+                    title = title,
+                    source = "Library of Congress",
+                    thumbUrl = bestUrl,
+                    downloadUrl = bestUrl,
+                    license = "Public Domain (LoC)"
+                )
+            }
+            out.take(4)
+        }.getOrElse { emptyList() }
     }
 
     private fun httpGetText(urlStr: String, headers: Map<String, String> = emptyMap()): String? {

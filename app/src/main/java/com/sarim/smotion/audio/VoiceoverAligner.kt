@@ -292,4 +292,39 @@ object VoiceoverAligner {
             }
         }
     }
+
+    /**
+     * v9.0 Precision Audio-Burst Word Alignment:
+     * Snaps caption word timestamps to actual active-speech bins in the voiceover envelope
+     * so imported ElevenLabs/Sherpa/external MP3s never drift across breath pauses.
+     */
+    fun refineWordTimingsWithSpeechEnvelope(
+        scenes: List<SceneBeat>,
+        envelope: List<Float>,
+        binMs: Int = 100
+    ): List<SceneBeat> {
+        if (envelope.isEmpty() || binMs <= 0) return scenes
+        return scenes.map { scene ->
+            if (scene.words.isEmpty()) return@map scene
+            val startBin = (scene.startMs / binMs).toInt().coerceIn(0, envelope.lastIndex)
+            val endBin = (scene.endMs / binMs).toInt().coerceIn(startBin, envelope.lastIndex)
+            val activeBins = (startBin..endBin).filter { envelope[it] > 0.14f }
+            if (activeBins.size < 2) return@map scene
+            val totalChars = scene.words.sumOf { it.text.length.coerceAtLeast(1) }.coerceAtLeast(1)
+            var cursor = 0
+            val refined = scene.words.map { word ->
+                val weight = word.text.length.coerceAtLeast(1)
+                val binStartIdx = ((cursor.toFloat() / totalChars) * activeBins.size).toInt()
+                    .coerceIn(0, activeBins.lastIndex)
+                cursor += weight
+                val binEndIdx = ((cursor.toFloat() / totalChars) * activeBins.size).toInt()
+                    .coerceIn(binStartIdx, activeBins.lastIndex)
+                val wStart = (activeBins[binStartIdx].toLong() * binMs).coerceIn(scene.startMs, scene.endMs)
+                val wEnd = ((activeBins[binEndIdx].toLong() + 1L) * binMs).coerceIn(wStart + 90L, scene.endMs)
+                word.copy(startMs = wStart, endMs = wEnd)
+            }
+            scene.copy(words = refined)
+        }
+    }
+
 }

@@ -540,6 +540,50 @@ class VoxFramePainter(
                 )
             }
 
+            VoxGraphicOverlay.RED_STRING_BOARD -> {
+                val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
+                val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
+                SpecialSceneEffectsRenderer.drawRedStringBoard(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = label,
+                    headline = scene.headline,
+                    progress = ovProgress,
+                    wiggleDeg = wiggleDeg,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
+            }
+
+            VoxGraphicOverlay.REDACTION_CENSOR -> {
+                val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
+                val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
+                SpecialSceneEffectsRenderer.drawRedactionCensor(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = label,
+                    headline = scene.headline,
+                    progress = ovProgress,
+                    wiggleDeg = wiggleDeg,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
+            }
+
+            VoxGraphicOverlay.GEO_FLIGHT_PATH -> {
+                val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
+                val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
+                SpecialSceneEffectsRenderer.drawGeoFlightPath(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = label,
+                    progress = ovProgress,
+                    wiggleDeg = wiggleDeg,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
+            }
+
             VoxGraphicOverlay.STAT_COUNTER -> {
                 val badgeW = min(bounds.width() * 0.90f, 640f * unit)
                 val badgeH = min(bounds.height() * 0.72f, 150f * unit)

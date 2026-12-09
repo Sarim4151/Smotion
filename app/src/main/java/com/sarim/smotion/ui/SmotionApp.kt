@@ -168,7 +168,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v8.1", fontWeight = FontWeight.Black)
+                            Text("Smotion v9.0", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -425,7 +425,12 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     },
                     onBackToDirector = { viewModel.goToStage(WorkflowStage.SCENE_DIRECTOR) },
                     onGeneratePackaging = viewModel::generateYouTubePackaging,
-                    onRender = viewModel::renderFinalVideo
+                    onRender = viewModel::renderFinalVideo,
+                    onReframeShorts = viewModel::reframeProjectToVerticalShorts,
+                    onExportChaptersSrt = viewModel::exportYouTubeChaptersAndSrt,
+                    onResyncCaptions = viewModel::resyncCaptionsToSpeechEnvelope,
+                    onSearchFreeSfx = viewModel::searchFreeSfxOnline,
+                    onDownloadFreeSfx = viewModel::downloadFreeSfxCandidate
                 )
             }
         }
@@ -457,6 +462,20 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("AI Subject Cutout (ML Kit)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                            Text("Cleanly cuts people, statues & comics from busy photos", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = ui.autoPngUseAiCutout,
+                            onCheckedChange = viewModel::toggleAutoPngUseAiCutout
+                        )
+                    }
                     Button(
                         onClick = { autoPngPicker.launch(arrayOf("image/*")) },
                         modifier = Modifier.fillMaxWidth()
@@ -1692,9 +1711,86 @@ private fun FinalExportStage(
     onJumpToScene: (Int) -> Unit,
     onBackToDirector: () -> Unit,
     onGeneratePackaging: () -> Unit,
-    onRender: () -> Unit
+    onRender: () -> Unit,
+    onReframeShorts: () -> Unit,
+    onExportChaptersSrt: () -> Unit,
+    onResyncCaptions: () -> Unit,
+    onSearchFreeSfx: (String) -> Unit,
+    onDownloadFreeSfx: (FreeSfxArchiveFetcher.SfxCandidate) -> Unit
 ) {
     val context = LocalContext.current
+    var sfxQuery by remember { mutableStateOf("thunder") }
+
+    // v9.0 YouTube Studio, Captions & Free CC0 SFX Power Tools
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("YouTube Studio & Audio Power Tools (v9.0)", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onReframeShorts, modifier = Modifier.weight(1f)) {
+                    Text("9:16 Shorts Reframe", maxLines = 1)
+                }
+                OutlinedButton(onClick = onResyncCaptions, modifier = Modifier.weight(1f)) {
+                    Text("Snap Captions", maxLines = 1)
+                }
+            }
+            Button(onClick = onExportChaptersSrt, modifier = Modifier.fillMaxWidth()) {
+                Text("Export YouTube Chapters + .SRT Subtitles")
+            }
+            ui.lastSrtExportPath?.let { path ->
+                Text("Saved SRT: $path", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            ui.lastChaptersText?.let { ch ->
+                OutlinedTextField(
+                    value = ch,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("YouTube Description Chapters (Copy-Paste)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 6
+                )
+            }
+            Text("Free CC0 Sound Effects (Internet Archive)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = sfxQuery,
+                    onValueChange = { sfxQuery = it },
+                    placeholder = { Text("thunder, crowd, radio, sword...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = { onSearchFreeSfx(sfxQuery) },
+                    enabled = !ui.isSearchingSfx
+                ) {
+                    Text(if (ui.isSearchingSfx) "..." else "Find SFX")
+                }
+            }
+            if (ui.freeSfxCandidates.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ui.freeSfxCandidates.take(4).forEach { cand ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = cand.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { onDownloadFreeSfx(cand) }) {
+                                Text("Save & Load")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     ui.scenes.forEachIndexed { idx, scene ->
         Card(modifier = Modifier.fillMaxWidth()) {

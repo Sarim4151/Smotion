@@ -8,6 +8,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.sarim.smotion.media.NominatimGeoResolver
+import kotlin.math.atan2
 import com.sarim.smotion.model.VoxTheme
 import kotlin.math.PI
 import kotlin.math.cos
@@ -417,4 +419,386 @@ object SpecialSceneEffectsRenderer {
         canvas.drawText(label, badge.right + 14f * unit, txt.textSize * 0.35f, txt)
         canvas.restore()
     }
+
+    /**
+     * v9.0: Red-String Conspiracy / Investigation Board
+     * Pins 3 evidence cards onto a corkboard with red thumbtacks and animates taut crimson yarn
+     * connecting them with a stamped CLASSIFIED / CONNECTED seal.
+     */
+    fun drawRedStringBoard(
+        canvas: Canvas,
+        bounds: RectF,
+        calloutText: String,
+        headline: String,
+        progress: Float,
+        wiggleDeg: Float,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val enter = (progress * 4.5f).coerceIn(0f, 1f)
+        val labels = calloutText.split("|", ",", "->", "→")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val card1 = labels.getOrElse(0) { headline.take(18).ifBlank { "EVIDENCE A" } }
+        val card2 = labels.getOrElse(1) { "HIDDEN LINK" }
+        val card3 = labels.getOrElse(2) { "THE TRUTH" }
+
+        canvas.save()
+        canvas.rotate(wiggleDeg * 0.25f, bounds.centerX(), bounds.centerY())
+
+        // Corkboard frame
+        val boardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((235 * enter).toInt(), 110, 74, 46)
+        }
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 6f * unit
+            color = Color.argb((240 * enter).toInt(), 46, 30, 18)
+        }
+        canvas.drawRoundRect(bounds, 12f * unit, 12f * unit, boardPaint)
+        canvas.drawRoundRect(bounds, 12f * unit, 12f * unit, framePaint)
+
+        // Subtle cork grain dots
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((55 * enter).toInt(), 60, 36, 18)
+        }
+        for (i in 0..28) {
+            val dx = bounds.left + ((i * 73) % 100) / 100f * bounds.width()
+            val dy = bounds.top + ((i * 41) % 100) / 100f * bounds.height()
+            canvas.drawCircle(dx, dy, 2.2f * unit, dotPaint)
+        }
+
+        val cardW = bounds.width() * 0.34f
+        val cardH = bounds.height() * 0.34f
+        val p1 = Pair(bounds.left + bounds.width() * 0.22f, bounds.top + bounds.height() * 0.32f)
+        val p2 = Pair(bounds.left + bounds.width() * 0.76f, bounds.top + bounds.height() * 0.28f)
+        val p3 = Pair(bounds.left + bounds.width() * 0.50f, bounds.top + bounds.height() * 0.74f)
+
+        val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(248, 242, 228) }
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(95, 0, 0, 0) }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(22, 22, 26)
+            textSize = (18f * unit).coerceIn(13f, 26f)
+            typeface = customTypeface ?: Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+
+        val pins = listOf(Triple(p1, card1, -4f), Triple(p2, card2, 3.5f), Triple(p3, card3, -2f))
+        pins.forEach { (pt, lbl, tilt) ->
+            canvas.save()
+            canvas.rotate(tilt, pt.first, pt.second)
+            val rect = RectF(pt.first - cardW * 0.5f, pt.second - cardH * 0.3f, pt.first + cardW * 0.5f, pt.second + cardH * 0.7f)
+            canvas.drawRect(rect.left + 4f * unit, rect.top + 5f * unit, rect.right + 4f * unit, rect.bottom + 5f * unit, shadowPaint)
+            canvas.drawRect(rect, paperPaint)
+            // Inner archival photo box
+            val photoBox = RectF(rect.left + 6f * unit, rect.top + 10f * unit, rect.right - 6f * unit, rect.bottom - cardH * 0.35f)
+            canvas.drawRect(photoBox, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(42, 46, 56) })
+            canvas.drawText(lbl.uppercase().take(16), rect.centerX(), rect.bottom - 8f * unit, textPaint)
+            canvas.restore()
+        }
+
+        // Animated taut red yarn connecting P1 -> P2 -> P3 -> P1
+        val yarnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(228, 36, 36)
+            strokeWidth = 4.5f * unit
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        fun drawYarn(a: Pair<Float, Float>, b: Pair<Float, Float>, frac: Float) {
+            if (frac <= 0f) return
+            val f = frac.coerceIn(0f, 1f)
+            val ex = a.first + (b.first - a.first) * f
+            val ey = a.second + (b.second - a.second) * f
+            canvas.drawLine(a.first, a.second, ex, ey, yarnPaint)
+        }
+        drawYarn(p1, p2, (progress - 0.15f) / 0.25f)
+        drawYarn(p2, p3, (progress - 0.35f) / 0.25f)
+        drawYarn(p3, p1, (progress - 0.55f) / 0.25f)
+
+        // Red thumbtacks on top of yarn
+        val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(245, 50, 50) }
+        val pinHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(180, 255, 220, 220) }
+        listOf(p1, p2, p3).forEach { pt ->
+            canvas.drawCircle(pt.first, pt.second, 7.5f * unit, pinPaint)
+            canvas.drawCircle(pt.first - 2f * unit, pt.second - 2f * unit, 2.5f * unit, pinHighlight)
+        }
+
+        // CLASSIFIED red ink stamp
+        if (progress > 0.62f) {
+            val stampAlpha = (((progress - 0.62f) / 0.2f).coerceIn(0f, 1f) * 230).toInt()
+            canvas.save()
+            canvas.rotate(-11f, bounds.centerX(), bounds.centerY())
+            val stampPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(stampAlpha, 220, 32, 32)
+                style = Paint.Style.STROKE
+                strokeWidth = 4f * unit
+            }
+            val stampRect = RectF(bounds.centerX() - 92f * unit, bounds.centerY() - 24f * unit, bounds.centerX() + 92f * unit, bounds.centerY() + 24f * unit)
+            canvas.drawRoundRect(stampRect, 6f * unit, 6f * unit, stampPaint)
+            val stampText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(stampAlpha, 220, 32, 32)
+                textSize = (24f * unit).coerceIn(16f, 32f)
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("CONNECTED", stampRect.centerX(), stampRect.centerY() + 8f * unit, stampText)
+            canvas.restore()
+        }
+
+        canvas.restore()
+    }
+
+    /**
+     * v9.0: CIA Redaction / Declassified Dossier Reveal
+     * Draws a classified paper document with thick black censor bars that snap open on beat
+     * to reveal the hidden headline/callout text underneath with a crimson marker underline.
+     */
+    fun drawRedactionCensor(
+        canvas: Canvas,
+        bounds: RectF,
+        calloutText: String,
+        headline: String,
+        progress: Float,
+        wiggleDeg: Float,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val enter = (progress * 5f).coerceIn(0f, 1f)
+        val revealText = calloutText.ifBlank { headline }.ifBlank { "DECLASSIFIED TRUTH" }
+
+        canvas.save()
+        canvas.rotate(wiggleDeg * 0.2f, bounds.centerX(), bounds.centerY())
+
+        // Aged dossier sheet
+        val paperRect = RectF(
+            bounds.left + bounds.width() * 0.06f,
+            bounds.top + bounds.height() * 0.10f,
+            bounds.right - bounds.width() * 0.06f,
+            bounds.bottom - bounds.height() * 0.10f
+        )
+        canvas.drawRoundRect(
+            RectF(paperRect.left + 6f * unit, paperRect.top + 8f * unit, paperRect.right + 6f * unit, paperRect.bottom + 8f * unit),
+            8f * unit, 8f * unit,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((110 * enter).toInt(), 0, 0, 0) }
+        )
+        canvas.drawRoundRect(
+            paperRect, 8f * unit, 8f * unit,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((245 * enter).toInt(), 240, 232, 212) }
+        )
+
+        // Header stamp
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(198, 34, 34)
+            textSize = (18f * unit).coerceIn(13f, 24f)
+            typeface = Typeface.MONOSPACE
+            isFakeBoldText = true
+        }
+        canvas.drawText("TOP SECRET // ARCHIVE FILE #409", paperRect.left + 18f * unit, paperRect.top + 32f * unit, headerPaint)
+
+        // Faint body filler lines
+        val fillerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(75, 40, 38, 34)
+            strokeWidth = 6f * unit
+            strokeCap = Paint.Cap.ROUND
+        }
+        val lineY1 = paperRect.top + paperRect.height() * 0.34f
+        val lineY2 = paperRect.top + paperRect.height() * 0.56f
+        val lineY3 = paperRect.top + paperRect.height() * 0.78f
+        canvas.drawLine(paperRect.left + 18f * unit, lineY1, paperRect.right - 24f * unit, lineY1, fillerPaint)
+        canvas.drawLine(paperRect.left + 18f * unit, lineY3, paperRect.right - 54f * unit, lineY3, fillerPaint)
+
+        // Center revealed text
+        val revealPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(18, 18, 22)
+            textSize = (32f * unit).coerceIn(20f, 44f)
+            typeface = customTypeface ?: Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(revealText.uppercase().take(26), paperRect.centerX(), lineY2 + 10f * unit, revealPaint)
+
+        // Sweeping crimson marker underline after reveal
+        val underlineFrac = ((progress - 0.58f) / 0.25f).coerceIn(0f, 1f)
+        if (underlineFrac > 0f) {
+            val ulLeft = paperRect.left + paperRect.width() * 0.14f
+            val ulRight = paperRect.right - paperRect.width() * 0.14f
+            canvas.drawLine(
+                ulLeft, lineY2 + 22f * unit,
+                ulLeft + (ulRight - ulLeft) * underlineFrac, lineY2 + 22f * unit,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(225, 42, 42)
+                    strokeWidth = 5f * unit
+                    strokeCap = Paint.Cap.ROUND
+                }
+            )
+        }
+
+        // Black CIA Censor Bar that peels open to the right between 0.25..0.62
+        val peel = ((progress - 0.25f) / 0.37f).coerceIn(0f, 1f)
+        val barLeft = paperRect.left + paperRect.width() * 0.10f + (paperRect.width() * 0.80f * peel)
+        val barRight = paperRect.right - paperRect.width() * 0.10f
+        if (barRight > barLeft + 2f) {
+            canvas.drawRect(
+                barLeft, lineY2 - 24f * unit, barRight, lineY2 + 18f * unit,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(16, 16, 18) }
+            )
+        }
+
+        canvas.restore()
+    }
+
+    /**
+     * v9.0: Johnny Harris Geo Flight-Path Zoom
+     * Uses NominatimGeoResolver (free OpenStreetMap Nominatim + offline 55-city table) to draw
+     * a vintage/dark documentary atlas with pulsing pins, animated dashed crimson route arc,
+     * and a rotating airplane silhouette flying from Origin -> Destination.
+     */
+    fun drawGeoFlightPath(
+        canvas: Canvas,
+        bounds: RectF,
+        calloutText: String,
+        progress: Float,
+        wiggleDeg: Float,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val (fromPin, toPin) = NominatimGeoResolver.resolveRouteSync(calloutText)
+        val enter = (progress * 4.5f).coerceIn(0f, 1f)
+
+        canvas.save()
+        canvas.rotate(wiggleDeg * 0.15f, bounds.centerX(), bounds.centerY())
+
+        // Vintage slate-ocean atlas card
+        val oceanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((240 * enter).toInt(), 20, 32, 46)
+        }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 5f * unit
+            color = Color.argb((235 * enter).toInt(), 245, 206, 92)
+        }
+        canvas.drawRoundRect(bounds, 14f * unit, 14f * unit, oceanPaint)
+        canvas.drawRoundRect(bounds, 14f * unit, 14f * unit, borderPaint)
+
+        // Lat/Lon editorial grid
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(42, 180, 210, 235)
+            strokeWidth = 1.4f * unit
+        }
+        for (i in 1..7) {
+            val gx = bounds.left + bounds.width() * i / 8f
+            canvas.drawLine(gx, bounds.top, gx, bounds.bottom, gridPaint)
+        }
+        for (j in 1..4) {
+            val gy = bounds.top + bounds.height() * j / 5f
+            canvas.drawLine(bounds.left, gy, bounds.right, gy, gridPaint)
+        }
+
+        // Equirectangular projection helper inside bounds
+        fun proj(lat: Float, lon: Float): Pair<Float, Float> {
+            val nx = ((lon + 180f) / 360f).coerceIn(0.06f, 0.94f)
+            val ny = ((90f - lat) / 180f).coerceIn(0.10f, 0.90f)
+            return (bounds.left + bounds.width() * nx) to (bounds.top + bounds.height() * ny)
+        }
+
+        // Subtle stylized landmass blocks for visual context
+        val landPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(85, 210, 195, 160) }
+        val continents = listOf(
+            listOf(62f to -140f, 52f to -65f, 18f to -88f, 30f to -118f), // N America
+            listOf(10f to -78f, -5f to -36f, -50f to -68f, -18f to -75f), // S America
+            listOf(60f to -8f, 65f to 42f, 37f to 32f, 36f to -8f),       // Europe
+            listOf(34f to -12f, 30f to 42f, -34f to 26f, 6f to -15f),     // Africa
+            listOf(64f to 44f, 62f to 145f, 10f to 118f, 22f to 62f),     // Asia
+            listOf(-12f to 114f, -15f to 152f, -38f to 148f, -34f to 115f)// Australia
+        )
+        continents.forEach { poly ->
+            val path = Path()
+            poly.forEachIndexed { idx, (lat, lon) ->
+                val (px, py) = proj(lat, lon)
+                if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            path.close()
+            canvas.drawPath(path, landPaint)
+        }
+
+        val (x1, y1) = proj(fromPin.lat, fromPin.lon)
+        val (x2, y2) = proj(toPin.lat, toPin.lon)
+        val cx = (x1 + x2) * 0.5f
+        val cy = min(y1, y2) - bounds.height() * 0.22f
+
+        // Progressive quadratic Bezier dashed flight arc
+        val routeFrac = ((progress - 0.10f) / 0.72f).coerceIn(0f, 1f)
+        val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 76, 76)
+            strokeWidth = 4.5f * unit
+            style = Paint.Style.STROKE
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(14f * unit, 9f * unit), 0f)
+        }
+        val steps = 28
+        val maxStep = (steps * routeFrac).toInt().coerceAtLeast(1)
+        val routePath = Path()
+        var lastX = x1
+        var lastY = y1
+        var prevX = x1
+        var prevY = y1
+        for (s in 0..maxStep) {
+            val t = s.toFloat() / steps.toFloat()
+            val inv = 1f - t
+            val px = inv * inv * x1 + 2f * inv * t * cx + t * t * x2
+            val py = inv * inv * y1 + 2f * inv * t * cy + t * t * y2
+            if (s == 0) routePath.moveTo(px, py) else routePath.lineTo(px, py)
+            prevX = lastX
+            prevY = lastY
+            lastX = px
+            lastY = py
+        }
+        if (routeFrac > 0.02f) {
+            canvas.drawPath(routePath, routePaint)
+        }
+
+        // Rotating airplane triangle at tip of flight path
+        if (routeFrac in 0.04f..0.99f) {
+            val angleDeg = Math.toDegrees(atan2((lastY - prevY).toDouble(), (lastX - prevX).toDouble())).toFloat()
+            canvas.save()
+            canvas.translate(lastX, lastY)
+            canvas.rotate(angleDeg)
+            val plane = Path().apply {
+                moveTo(12f * unit, 0f)
+                lineTo(-8f * unit, -8f * unit)
+                lineTo(-4f * unit, 0f)
+                lineTo(-8f * unit, 8f * unit)
+                close()
+            }
+            canvas.drawPath(plane, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 224, 92) })
+            canvas.restore()
+        }
+
+        // Pulsing map pins + labels
+        val pulse = 1f + 0.25f * sin((progress * 14f).toDouble()).toFloat()
+        val pinFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 76, 76) }
+        val pinHalo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 255, 76, 76) }
+        val cityText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = (17f * unit).coerceIn(13f, 24f)
+            typeface = customTypeface ?: Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+
+        listOf(Triple(x1, y1, fromPin.name), Triple(x2, y2, toPin.name)).forEach { (px, py, name) ->
+            canvas.drawCircle(px, py, 12f * unit * pulse, pinHalo)
+            canvas.drawCircle(px, py, 6f * unit, pinFill)
+            canvas.drawText(name.uppercase(), px, py - 12f * unit, cityText)
+        }
+
+        // Top-left route badge
+        val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 214, 72)
+            textSize = (18f * unit).coerceIn(13f, 24f)
+            typeface = Typeface.MONOSPACE
+            isFakeBoldText = true
+        }
+        canvas.drawText("ROUTE: ${fromPin.name.uppercase()} -> ${toPin.name.uppercase()}", bounds.left + 16f * unit, bounds.top + 28f * unit, badgeText)
+
+        canvas.restore()
+    }
+
 }

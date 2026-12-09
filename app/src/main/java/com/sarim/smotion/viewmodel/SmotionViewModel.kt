@@ -19,6 +19,9 @@ import com.sarim.smotion.audio.LocalVoiceOption
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.SceneAudioPreviewPlayer
 import com.sarim.smotion.media.FreeDocumentaryMediaFetcher
+import com.sarim.smotion.storage.YouTubeExportHelper
+import com.sarim.smotion.media.NominatimGeoResolver
+import com.sarim.smotion.media.FreeSfxArchiveFetcher
 import com.sarim.smotion.model.FreeMediaCandidate
 import com.sarim.smotion.model.StyleBakeOffItem
 import com.sarim.smotion.audio.VoiceoverAligner
@@ -125,6 +128,11 @@ data class SmotionUiState(
     val autoPngSensitivity: Int = 54,
     val autoPngTornPaper: Boolean = true,
     val autoConvertImportsToTornPng: Boolean = true,
+    val autoPngUseAiCutout: Boolean = true,
+    val isSearchingSfx: Boolean = false,
+    val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
+    val lastChaptersText: String? = null,
+    val lastSrtExportPath: String? = null,
     val autoPngErasedPoints: List<Pair<Float, Float>> = emptyList(),
     val selectedLocalVoiceName: String? = null,
     val voiceSpeed: Float = 0.84f,
@@ -1048,6 +1056,139 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update { it.copy(autoConvertImportsToTornPng = enabled) }
     }
 
+    fun toggleAutoPngUseAiCutout(enabled: Boolean) {
+        _ui.update { it.copy(autoPngUseAiCutout = enabled) }
+        rebuildAutoPngPreview()
+    }
+
+    fun searchFreeSfxOnline(query: String) {
+        val q = query.trim().ifBlank { "thunder" }
+        viewModelScope.launch {
+            _ui.update { it.copy(isSearchingSfx = true, plannerStatus = "Searching Internet Archive CC0 SFX for '$q'...") }
+            val results = FreeSfxArchiveFetcher.searchFreeSfx(q)
+            _ui.update {
+                it.copy(
+                    isSearchingSfx = false,
+                    freeSfxCandidates = results,
+                    plannerStatus = if (results.isNotEmpty()) {
+                        "Found ${results.size} free CC0 sound effects from Internet Archive!"
+                    } else {
+                        "No CC0 SFX found for '$q'. Try 'thunder', 'crowd', 'door', or 'radio'."
+                    }
+                )
+            }
+        }
+    }
+
+    fun downloadFreeSfxCandidate(candidate: FreeSfxArchiveFetcher.SfxCandidate) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(plannerStatus = "Downloading '${candidate.title}'...") }
+            val uri = FreeSfxArchiveFetcher.downloadSfxToVaultFile(ctx, candidate)
+            if (uri != null) {
+                val updatedVault = AssetVaultStore.saveAssetToVault(
+                    context = ctx,
+                    label = "${candidate.title} (SFX)",
+                    role = AssetRole.PROP_OVERLAY,
+                    uriString = uri.toString(),
+                    mediaKind = MediaKind.VIDEO,
+                    promptHint = "cc0 sfx audio ${candidate.title}"
+                )
+                _ui.update {
+                    it.copy(
+                        bgmUri = uri,
+                        bgmName = candidate.title,
+                        vaultAssets = updatedVault,
+                        vaultStorageMb = AssetVaultStore.getTotalStorageMb(ctx),
+                        plannerStatus = "Saved CC0 SFX '${candidate.title}' to Vault & loaded into Audio Mixer!"
+                    )
+                }
+            } else {
+                _ui.update { it.copy(errorMessage = "Could not download SFX '${candidate.title}'. Check connection.") }
+            }
+        }
+    }
+
+    fun reframeProjectToVerticalShorts() {
+        val st = _ui.value
+        if (st.scenes.isEmpty()) {
+            _ui.update { it.copy(aspectFormat = AspectFormat.VERTICAL_9_16, plannerStatus = "Switched to 9:16 Vertical Shorts (1080x1920)!") }
+            return
+        }
+        val reframed = st.scenes.map { scene ->
+            scene.copy(
+                style = scene.style.copy(
+                    subjectOffsetX = 0f,
+                    subjectOffsetY = -0.04f,
+                    subjectScale = 1.10f,
+                    showCaptions = true,
+                    showHeadline = true
+                )
+            )
+        }
+        _ui.update {
+            it.copy(
+                aspectFormat = AspectFormat.VERTICAL_9_16,
+                scenes = reframed,
+                plannerStatus = "1-Tap 9:16 Shorts Auto-Reframe applied across all ${reframed.size} scenes!"
+            )
+        }
+        refreshLivePreview()
+    }
+
+    fun exportYouTubeChaptersAndSrt() {
+        val ctx = getApplication<Application>()
+        val st = _ui.value
+        if (st.scenes.isEmpty()) {
+            _ui.update { it.copy(errorMessage = "Build scenes first before exporting YouTube Chapters & .srt captions.") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val chapters = YouTubeExportHelper.buildYouTubeChaptersText(st.scenes)
+            val srtPath = YouTubeExportHelper.saveSrtToDownloads(ctx, st.projectTitle, st.scenes)
+            _ui.update {
+                it.copy(
+                    lastChaptersText = chapters,
+                    lastSrtExportPath = srtPath,
+                    plannerStatus = if (srtPath != null) {
+                        "Exported YouTube Chapters + .srt subtitles to $srtPath!"
+                    } else {
+                        "Generated YouTube Chapters! (Could not save .srt file to Downloads.)"
+                    }
+                )
+            }
+        }
+    }
+
+    fun resyncCaptionsToSpeechEnvelope() {
+        val st = _ui.value
+        if (st.scenes.isEmpty() || st.speechEnvelope.isEmpty()) {
+            _ui.update { it.copy(plannerStatus = "Generate or import a voiceover first to snap word timings to speech bursts.") }
+            return
+        }
+        val refined = VoiceoverAligner.refineWordTimingsWithSpeechEnvelope(
+            scenes = st.scenes,
+            envelope = st.speechEnvelope,
+            binMs = st.envelopeBinMs
+        )
+        _ui.update {
+            it.copy(
+                scenes = refined,
+                plannerStatus = "Snapped word-level karaoke captions to voiceover speech bursts across ${refined.size} scenes!"
+            )
+        }
+        refreshLivePreview()
+    }
+
+    fun prefetchGeoFlightRoute(calloutText: String) {
+        if (calloutText.isBlank()) return
+        viewModelScope.launch {
+            NominatimGeoResolver.prefetchRouteOnline(calloutText)
+            refreshLivePreview()
+        }
+    }
+
+
     fun openActiveSlotInAutoPngStudio() {
         val st = _ui.value
         val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
@@ -1063,8 +1204,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
             }.getOrNull() ?: return@launch
             val st = _ui.value
-            val prev = StickerCutoutProcessor.makeAutoPngTornPaper(
+            val prev = StickerCutoutProcessor.makeAutoPngTornPaperWithAi(
                 source = raw,
+                useAiSegmentation = st.autoPngUseAiCutout,
                 autoRemoveBg = st.autoPngRemoveBg,
                 sensitivity = st.autoPngSensitivity,
                 addTornPaperEffect = st.autoPngTornPaper,
@@ -1108,8 +1250,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val st = _ui.value
         val src = st.autoPngSource ?: return
         viewModelScope.launch(Dispatchers.Default) {
-            val prev = StickerCutoutProcessor.makeAutoPngTornPaper(
+            val prev = StickerCutoutProcessor.makeAutoPngTornPaperWithAi(
                 source = src,
+                useAiSegmentation = st.autoPngUseAiCutout,
                 autoRemoveBg = st.autoPngRemoveBg,
                 sensitivity = st.autoPngSensitivity,
                 addTornPaperEffect = st.autoPngTornPaper,
@@ -1393,8 +1536,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }.getOrNull()
                 val convertedUri = if (rawBmp != null) {
-                    val tornBmp = StickerCutoutProcessor.makeAutoPngTornPaper(
+                    val tornBmp = StickerCutoutProcessor.makeAutoPngTornPaperWithAi(
                         source = rawBmp,
+                        useAiSegmentation = state.autoPngUseAiCutout,
                         autoRemoveBg = slot.removeLightBackground,
                         sensitivity = state.autoPngSensitivity,
                         addTornPaperEffect = true,
