@@ -99,6 +99,7 @@ import com.sarim.smotion.model.VaultAsset
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
 import com.sarim.smotion.viewmodel.SmotionUiState
+import com.sarim.smotion.audio.ElevenLabsVoiceClient
 import com.sarim.smotion.viewmodel.SmotionViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,7 +138,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Smotion v7.2 • What, If & Why", fontWeight = FontWeight.ExtraBold)
+                        Text("Smotion v7.3 • What, If & Why", fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = when (ui.stage) {
                                 WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"
@@ -203,6 +204,13 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onPexelsKeyChange = viewModel::updatePexelsApiKey,
                     onPickCustomFont = { fontPicker.launch(arrayOf("*/*")) },
                     onClearCustomFont = viewModel::clearCustomFont,
+                    onElevenLabsKeyChange = viewModel::updateElevenLabsApiKey,
+                    onSelectElevenLabsVoice = viewModel::selectElevenLabsVoice,
+                    onGenerateElevenLabsVoice = viewModel::generateElevenLabsVoiceover,
+                    onSelectLocalVoice = viewModel::selectLocalVoice,
+                    onVoiceSpeedChange = viewModel::updateVoiceSpeed,
+                    onVoicePitchChange = viewModel::updateVoicePitch,
+                    onSentencePauseChange = viewModel::updateSentencePauseMs,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -318,6 +326,13 @@ private fun SetupStage(
     onPexelsKeyChange: (String) -> Unit,
     onPickCustomFont: () -> Unit,
     onClearCustomFont: () -> Unit,
+    onElevenLabsKeyChange: (String) -> Unit,
+    onSelectElevenLabsVoice: (String) -> Unit,
+    onGenerateElevenLabsVoice: () -> Unit,
+    onSelectLocalVoice: (String?) -> Unit,
+    onVoiceSpeedChange: (Float) -> Unit,
+    onVoicePitchChange: (Float) -> Unit,
+    onSentencePauseChange: (Int) -> Unit,
     onStart: () -> Unit
 ) {
     if (ui.hasSavedProject) {
@@ -478,12 +493,91 @@ private fun SetupStage(
                     )
                 }
             }
+            // AI Narrator Studio: Local Human-Like Neural Voice + Built-In ElevenLabs
+            Text("AI Narrator Studio (No Mic Needed)", fontWeight = FontWeight.Bold)
+            Text(
+                "Pace: ${String.format("%.2f", ui.voiceSpeed)}x  •  Pitch: ${String.format("%.2f", ui.voicePitch)}x  •  Pause: ${ui.sentencePauseMs}ms",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Slider(
+                value = ui.voiceSpeed,
+                onValueChange = onVoiceSpeedChange,
+                valueRange = 0.70f..1.15f
+            )
+            Text("Voice Pitch (Lower = Deep Documentary Baritone)", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = ui.voicePitch,
+                onValueChange = onVoicePitchChange,
+                valueRange = 0.75f..1.20f
+            )
+            Text("Breath Pause Between Sentences (${ui.sentencePauseMs} ms)", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = ui.sentencePauseMs.toFloat(),
+                onValueChange = { onSentencePauseChange(it.toInt()) },
+                valueRange = 250f..900f
+            )
+            if (ui.localVoices.isNotEmpty()) {
+                Text("Local Neural Voice", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = ui.selectedLocalVoiceName == null,
+                        onClick = { onSelectLocalVoice(null) },
+                        label = { Text("Auto Best Neural") }
+                    )
+                    ui.localVoices.forEach { lv ->
+                        FilterChip(
+                            selected = ui.selectedLocalVoiceName == lv.name,
+                            onClick = { onSelectLocalVoice(lv.name) },
+                            label = { Text(lv.label) }
+                        )
+                    }
+                }
+            }
             OutlinedButton(
                 onClick = onGenerateDraftVoice,
-                enabled = !ui.isGeneratingDraftVoice,
+                enabled = !ui.isGeneratingDraftVoice && !ui.isGeneratingElevenLabs,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (ui.isGeneratingDraftVoice) "Synthesizing Offline Draft Voiceover..." else "Generate 100% Offline Draft Voiceover (TTS)")
+                Text(
+                    if (ui.isGeneratingDraftVoice) "Synthesizing Paced Local Neural Voice..."
+                    else "Generate Local Human-Like Voice (Offline + Breath Pauses)"
+                )
+            }
+
+            Text("ElevenLabs Studio Voice (Pro Human Realism)", style = MaterialTheme.typography.labelLarge)
+            OutlinedTextField(
+                value = ui.elevenLabsApiKey,
+                onValueChange = onElevenLabsKeyChange,
+                label = { Text("ElevenLabs API Key (xi-api-key)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ElevenLabsVoiceClient.PRESETS.forEach { preset ->
+                    FilterChip(
+                        selected = ui.elevenLabsVoiceId == preset.id,
+                        onClick = { onSelectElevenLabsVoice(preset.id) },
+                        label = { Text(preset.label) }
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = ui.elevenLabsVoiceId,
+                onValueChange = onSelectElevenLabsVoice,
+                label = { Text("ElevenLabs Voice ID (or pick preset above)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Button(
+                onClick = onGenerateElevenLabsVoice,
+                enabled = !ui.isGeneratingElevenLabs && !ui.isGeneratingDraftVoice && ui.elevenLabsApiKey.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (ui.isGeneratingElevenLabs) "Generating ElevenLabs Studio Audio..."
+                    else "Generate ElevenLabs Documentary Voiceover"
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = onPickTalkingHead, modifier = Modifier.weight(1f)) {

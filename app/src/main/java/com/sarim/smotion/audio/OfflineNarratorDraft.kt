@@ -4,60 +4,274 @@ import android.content.Context
 import android.net.Uri
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 import kotlin.coroutines.resume
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.tanh
+
+data class LocalVoiceOption(
+    val name: String,
+    val label: String,
+    val isNeural: Boolean
+)
 
 /**
- * 100% Offline Draft Voiceover Generator using Android's built-in TextToSpeech engine.
- * Lets creators test-render an entire "What, If and Why?" documentary with spoken timing
- * before recording their real studio microphone voiceover.
+ * Upgraded 100% Offline Human-Like Local Neural Voice Studio:
+ * - Auto-discovers and ranks high-quality local neural voices installed on Android (WaveNet/local).
+ * - Synthesizes SENTENCE-BY-SENTENCE with adjustable speed (default 0.84x calm documentary pace),
+ *   warm baritone pitch (default 0.92x), and real silent breath pauses (default 520ms, +220ms after '?').
+ * - Applies warm broadcast vocal EQ & soft dynamic limiter to the stitched WAV so narration sounds
+ *   deep, calm, and natural instead of rushed or robotic.
  */
 object OfflineNarratorDraft {
 
-    suspend fun synthesizeDraftWav(context: Context, scriptText: String): Uri? = withContext(Dispatchers.IO) {
-        val cleanText = scriptText.trim().take(3600)
-        if (cleanText.isBlank()) return@withContext null
-
-        val outFile = File(context.filesDir, "smotion_draft_voice_${System.currentTimeMillis()}.wav")
+    suspend fun listLocalHumanVoices(context: Context): List<LocalVoiceOption> = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { cont ->
             var ttsRef: TextToSpeech? = null
             val tts = TextToSpeech(context.applicationContext) { status ->
-                if (status != TextToSpeech.SUCCESS) {
-                    if (cont.isActive) cont.resume(null)
+                val engine = ttsRef
+                if (status != TextToSpeech.SUCCESS || engine == null) {
+                    runCatching { engine?.shutdown() }
+                    if (cont.isActive) cont.resume(emptyList())
                     return@TextToSpeech
                 }
-                val engine = ttsRef ?: return@TextToSpeech
-                engine.language = Locale.US
-                engine.setSpeechRate(0.96f)
-                val utteranceId = "smotion_draft_${System.currentTimeMillis()}"
-                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(id: String?) {}
-                    override fun onDone(id: String?) {
-                        runCatching { engine.shutdown() }
-                        if (cont.isActive) {
-                            cont.resume(if (outFile.exists() && outFile.length() > 1024L) Uri.fromFile(outFile) else null)
+                val ranked = runCatching {
+                    engine.voices
+                        .orEmpty()
+                        .filter { v ->
+                            v.locale?.language.equals("en", ignoreCase = true) &&
+                                !v.isNetworkConnectionRequired
                         }
-                    }
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(id: String?) {
-                        runCatching { engine.shutdown() }
-                        if (cont.isActive) cont.resume(null)
-                    }
-                })
-                val res = engine.synthesizeToFile(cleanText, null, outFile, utteranceId)
-                if (res != TextToSpeech.SUCCESS) {
-                    runCatching { engine.shutdown() }
-                    if (cont.isActive) cont.resume(null)
-                }
+                        .sortedWith(
+                            compareByDescending<Voice> { it.quality }
+                                .thenBy { it.latency }
+                                .thenBy { it.name }
+                        )
+                        .take(6)
+                        .mapIndexed { idx, v ->
+                            val region = v.locale?.country?.uppercase()?.ifBlank { "EN" } ?: "EN"
+                            val qual = if (v.quality >= Voice.QUALITY_HIGH) "HD Neural" else "Local"
+                            val shortCode = v.name.substringAfterLast("-x-").substringBefore("-").uppercase().take(4)
+                            LocalVoiceOption(
+                                name = v.name,
+                                label = "$region #$idx $shortCode ($qual)",
+                                isNeural = v.quality >= Voice.QUALITY_HIGH
+                            )
+                        }
+                }.getOrDefault(emptyList())
+                runCatching { engine.shutdown() }
+                if (cont.isActive) cont.resume(ranked)
             }
             ttsRef = tts
-            cont.invokeOnCancellation {
-                runCatching { tts.shutdown() }
+            cont.invokeOnCancellation { runCatching { tts.shutdown() } }
+        }
+    }
+
+    suspend fun synthesizeDraftWav(
+        context: Context,
+        scriptText: String,
+        voiceName: String? = null,
+        speechRate: Float = 0.84f,
+        pitch: Float = 0.92f,
+        sentencePauseMs: Int = 520
+    ): Uri? = withContext(Dispatchers.IO) {
+        val sentences = scriptText
+            .replace("\r\n", "\n")
+            .split(Regex("(?<=[.!?])\\s+|\\n+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (sentences.isEmpty()) return@withContext null
+
+        val engine = initTtsEngine(context) ?: return@withContext null
+        val tempFiles = mutableListOf<File>()
+        try {
+            engine.language = Locale.US
+            // Auto-select best local high-quality neural voice if user chose Auto
+            val chosenVoice = if (!voiceName.isNullOrBlank()) {
+                engine.voices?.firstOrNull { it.name == voiceName }
+            } else {
+                engine.voices
+                    ?.filter { it.locale?.language.equals("en", true) && !it.isNetworkConnectionRequired }
+                    ?.maxByOrNull { it.quality * 100 - it.latency }
             }
+            if (chosenVoice != null) {
+                runCatching { engine.voice = chosenVoice }
+            }
+            engine.setSpeechRate(speechRate.coerceIn(0.65f, 1.25f))
+            engine.setPitch(pitch.coerceIn(0.70f, 1.25f))
+
+            var sampleRate = 24000
+            var channels = 1
+            val pcmOut = ByteArrayOutputStream(256 * 1024)
+
+            // Add a clean 220ms lead-in breath so the first word never starts abruptly
+            appendSilence(pcmOut, sampleRate, channels, 220)
+
+            sentences.forEachIndexed { idx, sentence ->
+                val tmp = File(context.cacheDir, "smotion_sent_${System.currentTimeMillis()}_$idx.wav")
+                tempFiles.add(tmp)
+                val ok = synthesizeSingleUtterance(engine, sentence, tmp, "smotion_s_$idx")
+                if (ok && tmp.exists() && tmp.length() > 64L) {
+                    val parsed = readWavPcm(tmp)
+                    if (parsed != null && parsed.pcm.isNotEmpty()) {
+                        sampleRate = parsed.sampleRate
+                        channels = parsed.channels
+                        val trimmed = trimSilenceEdges(parsed.pcm)
+                        pcmOut.write(trimmed)
+
+                        // Insert natural documentary breath pause after every sentence
+                        val extraHookPause = if (sentence.endsWith("?")) 220 else 0
+                        val pause = (sentencePauseMs.coerceIn(200, 1200) + extraHookPause)
+                        appendSilence(pcmOut, sampleRate, channels, pause)
+                    }
+                }
+            }
+
+            val rawPcm = pcmOut.toByteArray()
+            if (rawPcm.size < 1024) return@withContext null
+
+            // Apply warm broadcast vocal presence & soft limiter
+            val masteredPcm = applyWarmDocumentaryMastering(rawPcm)
+
+            val outFile = File(context.filesDir, "smotion_neural_voice_${System.currentTimeMillis()}.wav")
+            writeWavFile(outFile, masteredPcm, sampleRate, channels)
+            if (outFile.exists() && outFile.length() > 1024L) Uri.fromFile(outFile) else null
+        } finally {
+            runCatching { engine.shutdown() }
+            tempFiles.forEach { runCatching { it.delete() } }
+        }
+    }
+
+    private suspend fun initTtsEngine(context: Context): TextToSpeech? = suspendCancellableCoroutine { cont ->
+        var ref: TextToSpeech? = null
+        val tts = TextToSpeech(context.applicationContext) { status ->
+            if (cont.isActive) {
+                cont.resume(if (status == TextToSpeech.SUCCESS) ref else null)
+            }
+        }
+        ref = tts
+        cont.invokeOnCancellation { runCatching { tts.shutdown() } }
+    }
+
+    private suspend fun synthesizeSingleUtterance(
+        engine: TextToSpeech,
+        text: String,
+        outFile: File,
+        utteranceId: String
+    ): Boolean = suspendCancellableCoroutine { cont ->
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) {
+                if (id == utteranceId && cont.isActive) cont.resume(true)
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) {
+                if (id == utteranceId && cont.isActive) cont.resume(false)
+            }
+        })
+        val res = engine.synthesizeToFile(text, null, outFile, utteranceId)
+        if (res != TextToSpeech.SUCCESS && cont.isActive) {
+            cont.resume(false)
+        }
+    }
+
+    private data class WavData(val sampleRate: Int, val channels: Int, val pcm: ByteArray)
+
+    private fun readWavPcm(file: File): WavData? {
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (bytes.size < 44) return null
+        val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val channels = bb.getShort(22).toInt().coerceIn(1, 2)
+        val sampleRate = bb.getInt(24).coerceIn(8000, 48000)
+
+        // Locate "data" chunk cleanly (some Android TTS engines include extra metadata chunks)
+        var offset = 12
+        while (offset + 8 <= bytes.size) {
+            val tag = String(bytes, offset, 4, Charsets.US_ASCII)
+            val chunkSize = bb.getInt(offset + 4).coerceAtLeast(0)
+            if (tag == "data") {
+                val start = offset + 8
+                val end = min(bytes.size, start + chunkSize)
+                return WavData(sampleRate, channels, bytes.copyOfRange(start, end))
+            }
+            offset += 8 + chunkSize + (chunkSize and 1)
+        }
+        return WavData(sampleRate, channels, bytes.copyOfRange(44, bytes.size))
+    }
+
+    private fun trimSilenceEdges(pcm: ByteArray): ByteArray {
+        val samples = pcm.size / 2
+        if (samples < 200) return pcm
+        val bb = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
+        var first = 0
+        while (first < samples && abs(bb.getShort(first * 2).toInt()) < 220) first++
+        var last = samples - 1
+        while (last > first && abs(bb.getShort(last * 2).toInt()) < 220) last--
+        val padStart = (first - 160).coerceAtLeast(0)
+        val padEnd = (last + 220).coerceAtMost(samples - 1)
+        if (padEnd <= padStart) return pcm
+        return pcm.copyOfRange(padStart * 2, (padEnd + 1) * 2)
+    }
+
+    private fun appendSilence(out: ByteArrayOutputStream, sampleRate: Int, channels: Int, durationMs: Int) {
+        val numSamples = ((sampleRate.toLong() * durationMs) / 1000L).toInt().coerceAtLeast(0)
+        val silenceBytes = ByteArray(numSamples * channels * 2)
+        out.write(silenceBytes)
+    }
+
+    private fun applyWarmDocumentaryMastering(pcm: ByteArray): ByteArray {
+        val out = ByteArray(pcm.size)
+        val inBuf = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
+        val outBuf = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        var lpState = 0f
+        var hpState = 0f
+        var prevIn = 0f
+        val count = pcm.size / 2
+        for (i in 0 until count) {
+            val x = inBuf.getShort(i * 2).toFloat() / 32768f
+            // Gentle sub-rumble filter + warm low-mid presence boost
+            hpState = 0.985f * (hpState + x - prevIn)
+            prevIn = x
+            lpState += 0.14f * (hpState - lpState)
+            val warm = hpState + lpState * 0.24f
+            // Broadcast soft-knee limiter for smooth, rich voiceover loudness
+            val mastered = tanh((warm * 1.28f).toDouble()).toFloat()
+            val s16 = (mastered * 31500f).toInt().coerceIn(-32767, 32767).toShort()
+            outBuf.putShort(i * 2, s16)
+        }
+        return out
+    }
+
+    private fun writeWavFile(file: File, pcm: ByteArray, sampleRate: Int, channels: Int) {
+        val byteRate = sampleRate * channels * 2
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + pcm.size)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1) // PCM
+            putShort(channels.toShort())
+            putInt(sampleRate)
+            putInt(byteRate)
+            putShort((channels * 2).toShort())
+            putShort(16)
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(pcm.size)
+        }.array()
+        FileOutputStream(file).use { fos ->
+            fos.write(header)
+            fos.write(pcm)
         }
     }
 }

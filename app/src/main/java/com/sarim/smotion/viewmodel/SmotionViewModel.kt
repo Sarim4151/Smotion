@@ -12,6 +12,8 @@ import com.sarim.smotion.ai.DirectorMemoryStore
 import com.sarim.smotion.ai.LocalScriptBrain
 import android.content.Context
 import com.sarim.smotion.audio.AudioPackManager
+import com.sarim.smotion.audio.ElevenLabsVoiceClient
+import com.sarim.smotion.audio.LocalVoiceOption
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.SceneAudioPreviewPlayer
 import com.sarim.smotion.media.FreeDocumentaryMediaFetcher
@@ -92,6 +94,14 @@ data class SmotionUiState(
     val isBuildingBakeOff: Boolean = false,
     val waveformBars: List<Float> = emptyList(),
     val customFontName: String? = null,
+    val elevenLabsApiKey: String = "",
+    val elevenLabsVoiceId: String = "pNInz6obpgDQGcFmaJgB",
+    val isGeneratingElevenLabs: Boolean = false,
+    val localVoices: List<LocalVoiceOption> = emptyList(),
+    val selectedLocalVoiceName: String? = null,
+    val voiceSpeed: Float = 0.84f,
+    val voicePitch: Float = 0.92f,
+    val sentencePauseMs: Int = 520,
     val isPlanning: Boolean = false,
     val isFixingScene: Boolean = false,
     val plannerStatus: String? = null,
@@ -128,10 +138,19 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             vaultAssets = AssetVaultStore.loadVault(application),
             bgmCatalog = AudioPackManager.getCatalog(application),
             pexelsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("pexels_key", "") ?: "",
-            customFontName = CustomFontManager.loadSavedFontName(application)
+            customFontName = CustomFontManager.loadSavedFontName(application),
+            elevenLabsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("elevenlabs_key", "") ?: "",
+            elevenLabsVoiceId = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("elevenlabs_voice", "pNInz6obpgDQGcFmaJgB") ?: "pNInz6obpgDQGcFmaJgB"
         )
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val voices = OfflineNarratorDraft.listLocalHumanVoices(application)
+            _ui.update { it.copy(localVoices = voices) }
+        }
+    }
 
     fun updateScript(text: String) {
         _ui.update { it.copy(scriptText = text, errorMessage = null) }
@@ -404,6 +423,80 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+
+    fun updateElevenLabsApiKey(key: String) {
+        prefs.edit().putString("elevenlabs_key", key.trim()).apply()
+        _ui.update { it.copy(elevenLabsApiKey = key.trim()) }
+    }
+
+    fun selectElevenLabsVoice(voiceId: String) {
+        prefs.edit().putString("elevenlabs_voice", voiceId.trim()).apply()
+        _ui.update { it.copy(elevenLabsVoiceId = voiceId.trim()) }
+    }
+
+    fun selectLocalVoice(voiceName: String?) {
+        _ui.update { it.copy(selectedLocalVoiceName = voiceName) }
+    }
+
+    fun updateVoiceSpeed(speed: Float) {
+        _ui.update { it.copy(voiceSpeed = speed.coerceIn(0.68f, 1.15f)) }
+    }
+
+    fun updateVoicePitch(pitch: Float) {
+        _ui.update { it.copy(voicePitch = pitch.coerceIn(0.74f, 1.20f)) }
+    }
+
+    fun updateSentencePauseMs(pauseMs: Int) {
+        _ui.update { it.copy(sentencePauseMs = pauseMs.coerceIn(220, 1000)) }
+    }
+
+    fun generateElevenLabsVoiceover() {
+        val st = _ui.value
+        if (st.scriptText.isBlank()) {
+            _ui.update { it.copy(errorMessage = "Enter a script first to generate ElevenLabs voiceover.") }
+            return
+        }
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isGeneratingElevenLabs = true,
+                    errorMessage = null,
+                    plannerStatus = "Generating studio documentary narration with ElevenLabs..."
+                )
+            }
+            val result = ElevenLabsVoiceClient.synthesizeSpeech(
+                context = ctx,
+                apiKey = st.elevenLabsApiKey,
+                voiceId = st.elevenLabsVoiceId,
+                scriptText = st.scriptText,
+                speed = st.voiceSpeed.coerceIn(0.75f, 1.15f)
+            )
+            if (result.uri != null) {
+                val dur = VoiceoverAligner.readAudioDurationMs(ctx, result.uri)
+                val voiceLabel = ElevenLabsVoiceClient.PRESETS.firstOrNull { it.id == st.elevenLabsVoiceId }?.label ?: "ElevenLabs Studio"
+                _ui.update {
+                    it.copy(
+                        isGeneratingElevenLabs = false,
+                        voiceoverUri = result.uri,
+                        voiceoverName = "ElevenLabs: $voiceLabel",
+                        voiceoverDurationMs = dur,
+                        plannerStatus = "ElevenLabs voiceover ready! Natural breath pauses & documentary cadence applied."
+                    )
+                }
+                refreshWaveform(result.uri)
+                autoSave()
+            } else {
+                _ui.update {
+                    it.copy(
+                        isGeneratingElevenLabs = false,
+                        errorMessage = result.error ?: "ElevenLabs generation failed."
+                    )
+                }
+            }
+        }
+    }
+
     fun updatePexelsApiKey(key: String) {
         prefs.edit().putString("pexels_key", key.trim()).apply()
         _ui.update { it.copy(pexelsApiKey = key.trim()) }
@@ -418,7 +511,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         viewModelScope.launch {
             _ui.update { it.copy(isGeneratingDraftVoice = true, errorMessage = null, plannerStatus = "Synthesizing 100% offline draft voiceover...") }
-            val wavUri = OfflineNarratorDraft.synthesizeDraftWav(ctx, st.scriptText)
+            val wavUri = OfflineNarratorDraft.synthesizeDraftWav(
+                context = ctx,
+                scriptText = st.scriptText,
+                voiceName = st.selectedLocalVoiceName,
+                speechRate = st.voiceSpeed,
+                pitch = st.voicePitch,
+                sentencePauseMs = st.sentencePauseMs
+            )
             if (wavUri != null) {
                 val dur = VoiceoverAligner.readAudioDurationMs(ctx, wavUri)
                 _ui.update {
