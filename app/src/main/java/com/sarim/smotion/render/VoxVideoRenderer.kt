@@ -47,6 +47,11 @@ object VoxVideoRenderer {
         voiceoverUri: Uri?,
         bgmUri: Uri?,
         enableAutoSfx: Boolean,
+        voiceEnhancerEnabled: Boolean = true,
+        posterize12Fps: Boolean = true,
+        filmGrainVignette: Boolean = true,
+        channelWatermark: String = "WHAT, IF AND WHY?",
+        showChannelWatermark: Boolean = true,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -62,7 +67,8 @@ object VoxVideoRenderer {
             voiceoverUri = voiceoverUri,
             bgmUri = bgmUri,
             enableAutoSfx = enableAutoSfx,
-            scenes = scenes
+            scenes = scenes,
+            voiceEnhancerEnabled = voiceEnhancerEnabled
         )
 
         val videoFormat = MediaFormat.createVideoFormat(

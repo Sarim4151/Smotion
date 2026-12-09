@@ -104,7 +104,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private val _ui = MutableStateFlow(
         SmotionUiState(
             lessons = memoryStore.loadLessons(),
-            hasSavedProject = storage.hasSavedProject()
+            hasSavedProject = storage.hasSavedProject(),
+            vaultAssets = AssetVaultStore.loadVault(application),
+            bgmCatalog = AudioPackManager.getCatalog(application)
         )
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
@@ -433,7 +435,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 bgmName = dto.bgmName,
                 enableAutoSfx = dto.enableAutoSfx,
                 aspectFormat = AspectFormat.entries.firstOrNull { f -> f.name == dto.aspectName } ?: AspectFormat.VERTICAL_9_16,
-                theme = VoxTheme.entries.firstOrNull { t -> t.name == dto.themeName } ?: VoxTheme.VOX_YELLOW,
+                theme = VoxTheme.entries.firstOrNull { t -> t.name == dto.themeName } ?: VoxTheme.EDITORIAL_DARK,
+                stylePreset = CreatorStylePreset.entries.firstOrNull { p -> p.name == dto.stylePresetName } ?: CreatorStylePreset.WHAT_IF_AND_WHY,
+                posterize12Fps = dto.posterize12Fps,
+                filmGrainVignette = dto.filmGrainVignette,
+                channelWatermark = dto.channelWatermark,
+                showChannelWatermark = dto.showChannelWatermark,
+                voiceEnhancerEnabled = dto.voiceEnhancerEnabled,
                 scenes = restoredScenes,
                 activeSceneIndex = dto.activeSceneIndex.coerceIn(0, (restoredScenes.size - 1).coerceAtLeast(0)),
                 stage = if (restoredScenes.isNotEmpty()) WorkflowStage.SCENE_DIRECTOR else WorkflowStage.SETUP,
@@ -615,6 +623,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         animation: MotionPreset? = null,
         graphicOverlay: VoxGraphicOverlay? = null,
         graphicCalloutText: String? = null,
+        sourceCitation: String? = null,
+        sfxCue: SceneSfxCue? = null,
         bgDim: Float? = null,
         subjectScale: Float? = null,
         subjectOffsetY: Float? = null,
@@ -639,6 +649,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             animation = animation ?: scene.animation,
             graphicOverlay = graphicOverlay ?: scene.graphicOverlay,
             graphicCalloutText = graphicCalloutText ?: scene.graphicCalloutText,
+            sourceCitation = sourceCitation ?: scene.sourceCitation,
+            sfxCue = sfxCue ?: scene.sfxCue,
             endMs = newEndMs,
             words = newWords,
             style = scene.style.copy(
@@ -898,6 +910,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 enableAutoSfx = s.enableAutoSfx,
                 aspectName = s.aspectFormat.name,
                 themeName = s.theme.name,
+                stylePresetName = s.stylePreset.name,
+                posterize12Fps = s.posterize12Fps,
+                filmGrainVignette = s.filmGrainVignette,
+                channelWatermark = s.channelWatermark,
+                showChannelWatermark = s.showChannelWatermark,
+                voiceEnhancerEnabled = s.voiceEnhancerEnabled,
                 activeSceneIndex = s.activeSceneIndex,
                 scenes = s.scenes.map { storage.toDto(it) }
             )
