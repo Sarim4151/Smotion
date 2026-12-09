@@ -3,6 +3,7 @@ package com.sarim.smotion.media
 import android.content.Context
 import android.net.Uri
 import com.sarim.smotion.model.FreeMediaCandidate
+import com.sarim.smotion.storage.SmotionLogStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -97,22 +98,26 @@ object FreeDocumentaryMediaFetcher {
                 setRequestProperty("User-Agent", "SmotionDocumentaryApp/7.5 (Android)")
             }
             if (conn.responseCode in 200..299) {
+                // Write to a temp file and rename, so an interrupted download is never cached as a corrupt image.
+                val tmp = File(dir, target.name + ".part" + Thread.currentThread().id)
                 conn.inputStream.use { inp ->
-                    FileOutputStream(target).use { out -> inp.copyTo(out) }
+                    FileOutputStream(tmp).use { out -> inp.copyTo(out) }
                 }
                 conn.disconnect()
-                if (target.length() > 2048L) Uri.fromFile(target) else null
+                if (tmp.length() > 2048L && tmp.renameTo(target)) Uri.fromFile(target) else { tmp.delete(); null }
             } else {
+                SmotionLogStore.w("MediaFetch", "HTTP ${conn.responseCode} downloading ${candidate.sourceName}: ${candidate.downloadUrl.take(80)}")
                 conn.disconnect()
                 null
             }
-        }.getOrNull()
+        }.onFailure { SmotionLogStore.w("MediaFetch", "Download failed (${candidate.sourceName}): ${it.message}") }
+            .getOrNull()
     }
 
     private fun searchMetMuseum(query: String): List<FreeMediaCandidate> {
         return runCatching {
             val enc = URLEncoder.encode(query, "UTF-8")
-            val searchUrl = "https://collectionapi.metmuseum.org/public/collection/v1.1/search?hasImages=true&limit=6&q=$enc"
+            val searchUrl = "https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&q=$enc"
             val body = httpGetText(searchUrl) ?: return@runCatching emptyList()
             val ids = JSONObject(body).optJSONArray("objectIDs") ?: return@runCatching emptyList()
             val out = mutableListOf<FreeMediaCandidate>()

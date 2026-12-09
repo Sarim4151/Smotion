@@ -1,13 +1,22 @@
-# Smotion v10.4 — Complete Studio Guide & AI Agent Specification (v10.4.0)
+# Smotion v10.5 — Complete Studio Guide & AI Agent Specification (v10.5.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `10.4.0` (`versionCode = 30`)  
+> **Current Version:** `10.5.0` (`versionCode = 31`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.5 (Smart Auto-Fill + Ask Only When Missing)
+- **Every Scene, Every Slot Auto-Filled**: Full Auto-Pilot now searches online for BOTH the `background` and `main_subject` of every scene (previously only the first empty slot per scene), up to 3 scenes in parallel. It tries the slot's visual prompt, then headline + prompt, then proper nouns from the spoken line, then the headline; ranks hits by title relevance; avoids reusing the same image across scenes; and falls through up to 3 candidates if a download fails.
+- **Missing-Asset Request Card (Stage 2)**: Only slots that still have no match online appear in a red card at the top of Stage 2: `Scene N • Role`, what visual is needed, an editable search keyword, and 1-tap **Gallery**, **Search**, **Skip**, plus **Retry Online Auto-Fill** and **Skip All → Paper Props**. Prop overlay slots are left to the procedural paper-prop library and never nag you.
+- **Local AI (`.litertlm`) Reliability**: The script is sent to on-device models in chunks of 6 sentences with a 150 s per-chunk timeout and a 7 min total budget; truncated/malformed JSON is salvaged scene-by-scene; the director is told exactly what Smotion can render and that asset prompts are stock-photo search queries. The guard now ALWAYS returns exactly one scene per sentence with the exact spoken line (keeps captions + voice sync correct); any line the model missed is directed by the offline playbook.
+- **Gemini Fix**: Moved off the retired `gemini-2.0-flash` to `gemini-flash-latest` (fallback `gemini-2.5-flash`), 90 s timeout.
+- **Clean Paper-Collage Fix**: Particles are decided only from the spoken line + headline (auto-written surroundings no longer trigger starfields); surroundings use whole-word matching ("started" ≠ star, "research" ≠ sea); "explosion" no longer triggers fire embers.
+- **Mood BGM Fix**: Auto-Pilot always attaches the script's mood-matched BGM (downloaded CC track or offline-synth fallback); downloaded `.ogg` tracks are now detected as cached.
+- **Reliability**: Met Museum search fixed (`v1` API path), downloads are written atomically (no corrupt cached images), all photo decodes for cutouts are downsampled to 1600 px (prevents OOM on 6 GB RAM), cutout failures fall back to the raw photo instead of crashing, and Auto-Fill / Auto-Pilot / media download failures are logged to **Logs**.
 
 ## What's New in v10.4 (Neural TTS Fix, Live Logs, Local AI Scene Guard & Clean Paper-Collage)
 - **Fixed Built-In Neural TTS Zero-Audio Bug**: Pinned GitHub Actions Sherpa-ONNX Android AAR to `sherpa-onnx-1.12.21.aar` (which retains full native `espeak-ng` + `piper-phonemize` support removed in upstream v2.0.x), added Unicode punctuation sanitization (`—`/`“”`/markdown) + empty-sentence retry + `espeak-ng-data` verification so Ryan, Lessac, Kokoro-82M, and Pratham Hindi synthesize crisp human audio offline.

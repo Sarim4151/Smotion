@@ -551,7 +551,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSmartReframe = viewModel::smartReframeAspect,
                     onToggleSafeZones = viewModel::toggleSafeZones,
                     onOpenVault = { showVaultDialog = true },
-                    onSearchFreeMedia = viewModel::searchFreeMediaForActiveSlot,
+                    onSearchFreeMedia = { viewModel.searchFreeMediaForActiveSlot() },
+                    onSearchActiveSlotWithQuery = { q -> viewModel.searchFreeMediaForActiveSlot(q) },
+                    onSkipAllMissingAssets = viewModel::skipAllMissingAssets,
                     onToggleAutoConvertPng = viewModel::toggleAutoConvertImportsToTornPng,
                     onToggleTornPaperVideoGif = viewModel::toggleTornPaperVideoGif,
                     onUpdateMediaGrain = viewModel::updateMediaGrainIntensity,
@@ -1892,6 +1894,8 @@ private fun SceneDirectorStage(
     onToggleSafeZones: (Boolean) -> Unit,
     onOpenVault: () -> Unit,
     onSearchFreeMedia: () -> Unit,
+    onSearchActiveSlotWithQuery: (String) -> Unit,
+    onSkipAllMissingAssets: () -> Unit,
     onToggleAutoConvertPng: (Boolean) -> Unit,
     onToggleTornPaperVideoGif: (Boolean) -> Unit,
     onUpdateMediaGrain: (Float) -> Unit,
@@ -1954,6 +1958,19 @@ private fun SceneDirectorStage(
             )
         }
     }
+
+    MissingAssetsRequestCard(
+        ui = ui,
+        onFocusSlot = { sIdx, aIdx ->
+            onSelectScene(sIdx)
+            onSelectAssetSlot(aIdx)
+        },
+        onPickMedia = onPickMedia,
+        onSearchWithQuery = onSearchActiveSlotWithQuery,
+        onSkipSlot = onSkipSlot,
+        onRetryAutoFill = onBatchAutoFillEmptyScenes,
+        onSkipAll = onSkipAllMissingAssets
+    )
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2972,6 +2989,95 @@ private fun SceneDirectorStage(
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(onClick = onBackSetup) { Text("← Script Setup") }
         TextButton(onClick = onGoExport) { Text("Jump to Render →") }
+    }
+}
+
+/**
+ * Human-in-the-loop ONLY where online auto-fill failed: lists each scene/slot that still has no
+ * background or main-subject visual, with 1-tap Gallery / custom-keyword Search / Skip-to-paper-prop.
+ */
+@Composable
+private fun MissingAssetsRequestCard(
+    ui: SmotionUiState,
+    onFocusSlot: (Int, Int) -> Unit,
+    onPickMedia: () -> Unit,
+    onSearchWithQuery: (String) -> Unit,
+    onSkipSlot: () -> Unit,
+    onRetryAutoFill: () -> Unit,
+    onSkipAll: () -> Unit
+) {
+    val missing = remember(ui.scenes) {
+        ui.scenes.flatMapIndexed { sIdx, sc ->
+            sc.assets.mapIndexedNotNull { aIdx, a ->
+                if (!a.isResolved && a.role != AssetRole.PROP_OVERLAY) Triple(sIdx, aIdx, a) else null
+            }
+        }
+    }
+    if (missing.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    val shown = if (expanded) missing else missing.take(4)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "${missing.size} visual(s) not found online — your pick needed",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Text(
+                "Everything else was auto-filled. Supply only these, or skip them to built-in paper props.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            shown.forEach { (sIdx, aIdx, slot) ->
+                val sceneId = ui.scenes.getOrNull(sIdx)?.id ?: (sIdx + 1)
+                var query by remember(slot.assetId) { mutableStateOf(slot.promptToUser.take(48)) }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Scene $sceneId • ${slot.role.label}", fontWeight = FontWeight.SemiBold)
+                        Text("Needs: ${slot.promptToUser}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            label = { Text("Search keyword") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(onClick = { onFocusSlot(sIdx, aIdx); onPickMedia() }, modifier = Modifier.weight(1f)) {
+                                Text("Gallery")
+                            }
+                            OutlinedButton(
+                                onClick = { onFocusSlot(sIdx, aIdx); onSearchWithQuery(query) },
+                                enabled = !ui.isSearchingFreeMedia && query.isNotBlank(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (ui.isSearchingFreeMedia) "Searching..." else "Search")
+                            }
+                            TextButton(onClick = { onFocusSlot(sIdx, aIdx); onSkipSlot() }) {
+                                Text("Skip")
+                            }
+                        }
+                    }
+                }
+            }
+            if (missing.size > 4) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Show fewer" else "Show all ${missing.size}")
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onRetryAutoFill, enabled = !ui.isBatchAutoFilling, modifier = Modifier.weight(1f)) {
+                    Text(if (ui.isBatchAutoFilling) "Retrying..." else "Retry Online Auto-Fill")
+                }
+                TextButton(onClick = onSkipAll) {
+                    Text("Skip All → Paper Props")
+                }
+            }
+        }
     }
 }
 

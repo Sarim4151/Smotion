@@ -230,17 +230,19 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
     }
 
     fun inferExpertSurroundings(line: String): String {
-        val l = line.lowercase()
+        val words = line.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).toSet()
+        // Whole-word matching: "star" must not match "started", "sea" must not match "research".
+        fun has(w: String) = if (' ' in w) line.lowercase().contains(w) else w in words || "${w}s" in words
         return when {
-            l.contains("space") || l.contains("earth") || l.contains("star") || l.contains("black hole") || l.contains("mars") ->
+            has("space") || has("earth") || has("star") || has("black hole") || has("mars") ->
                 "Deep cosmos starfield with subtle orbital grid and moody documentary lighting"
-            l.contains("brain") || l.contains("mind") || l.contains("psychology") || l.contains("dream") ->
+            has("brain") || has("mind") || has("psychology") || has("dream") ->
                 "Dark neuroscience laboratory backdrop with faint neural network glow"
-            l.contains("ocean") || l.contains("sea") || l.contains("water") || l.contains("deep") ->
+            has("ocean") || has("sea") || has("water") || has("deep") ->
                 "Deep-sea abyssal blue gradient with sonar grid lines and subtle caustic rays"
-            l.contains("history") || l.contains("ancient") || l.contains("war") || l.contains("empire") ->
+            has("history") || has("ancient") || has("war") || has("empire") ->
                 "Aged archival parchment desk with vintage map creases and warm museum lighting"
-            l.contains("lab") || l.contains("atom") || l.contains("quantum") || l.contains("dna") || l.contains("physics") ->
+            has("lab") || has("atom") || has("quantum") || has("dna") || has("physics") ->
                 "Clean scientific blueprint drafting table with subtle measurement ticks"
             else -> "Tactile documentary studio paper desk with soft editorial lighting"
         }

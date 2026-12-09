@@ -192,7 +192,8 @@ object MediaLayerDecoder {
         }
     }
 
-    private fun decodeScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+    /** Bounded-memory decode (inSampleSize + scale) — use for every user/online photo on 6 GB phones. */
+    fun decodeScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
