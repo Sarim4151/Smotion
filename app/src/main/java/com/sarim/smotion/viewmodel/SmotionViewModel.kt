@@ -1,6 +1,7 @@
 package com.sarim.smotion.viewmodel
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
@@ -123,6 +124,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun importVoiceover(uri: Uri) {
         val ctx = getApplication<Application>()
+        try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
         viewModelScope.launch {
             val name = queryDisplayName(uri) ?: "voiceover_audio"
             val duration = withContext(Dispatchers.IO) {
@@ -199,6 +201,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun attachMediaToActiveSlot(uri: Uri) {
         val ctx = getApplication<Application>()
+        try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
         val state = _ui.value
         val sIdx = state.activeSceneIndex
         val scene = state.scenes.getOrNull(sIdx) ?: return

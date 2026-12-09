@@ -329,7 +329,7 @@ class VoxFramePainter(private val theme: VoxTheme) {
         paint: Paint,
         lineHeight: Float
     ) {
-        val words = text.split(Regex("\s+"))
+        val words = text.split(Regex("\\s+"))
         val lines = mutableListOf<String>()
         var current = ""
         for (w in words) {

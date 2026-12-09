@@ -41,7 +41,7 @@ object VoiceoverAligner {
         }
 
         val weights = plan.scenes.map { scene ->
-            max(8, scene.line.replace(Regex("\s+"), "").length)
+            max(8, scene.line.replace(Regex("\\s+"), "").length)
         }
         val totalWeight = weights.sum().toDouble().coerceAtLeast(1.0)
 
@@ -90,7 +90,7 @@ object VoiceoverAligner {
     }
 
     fun buildWordTimings(line: String, startMs: Long, endMs: Long): List<CaptionWord> {
-        val tokens = line.split(Regex("\s+")).filter { it.isNotBlank() }
+        val tokens = line.split(Regex("\\s+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
         val span = (endMs - startMs).coerceAtLeast(300L)
         val totalChars = tokens.sumOf { max(2, it.length) }.toDouble()
@@ -125,7 +125,7 @@ object VoiceoverAligner {
     }
 
     private fun estimateDurationMs(plan: LlmPlanPayload): Long {
-        val totalWords = plan.scenes.sumOf { it.line.split(Regex("\s+")).count { w -> w.isNotBlank() } }
+        val totalWords = plan.scenes.sumOf { it.line.split(Regex("\\s+")).count { w -> w.isNotBlank() } }
         return max(3000L, totalWords * 400L)
     }
 

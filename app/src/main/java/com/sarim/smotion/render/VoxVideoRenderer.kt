@@ -73,6 +73,7 @@ object VoxVideoRenderer {
         var videoTrackIndex = -1
         var audioTrackIndex = -1
         var muxerStarted = false
+        var encodedFrameCount = 0L
 
         val audioExtractor = MediaExtractor()
         var sourceAudioTrack = -1
@@ -148,7 +149,8 @@ object VoxVideoRenderer {
                         muxerStarted = true
                     },
                     isMuxerStarted = { muxerStarted },
-                    videoTrackIndex = { videoTrackIndex }
+                    videoTrackIndex = { videoTrackIndex },
+                    nextPtsUs = { (encodedFrameCount++ * 1_000_000L) / FPS }
                 )
 
                 if (frameIdx % 10 == 0 || frameIdx == totalFrames - 1) {
@@ -225,7 +227,8 @@ object VoxVideoRenderer {
         endOfStream: Boolean,
         onFormatReady: (MediaFormat) -> Unit,
         isMuxerStarted: () -> Boolean,
-        videoTrackIndex: () -> Int
+        videoTrackIndex: () -> Int,
+        nextPtsUs: () -> Long
     ) {
         val timeoutUs = if (endOfStream) 10_000L else 0L
         while (true) {
@@ -239,6 +242,7 @@ object VoxVideoRenderer {
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                             encodedData.position(bufferInfo.offset)
                             encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                            bufferInfo.presentationTimeUs = nextPtsUs()
                             muxer.writeSampleData(videoTrackIndex(), encodedData, bufferInfo)
                         }
                     }

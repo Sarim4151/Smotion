@@ -140,10 +140,7 @@ class LocalScriptBrain(private val context: Context) {
             {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken line","headline":"2-4 WORD HEADLINE","surroundings":"brief environment description","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"sticker or motion GIF"}]}]}
         """.trimIndent()
 
-        val raw = runPrompt(activeEngine, systemPrompt, "Script:
-$script
-
-Return ONLY JSON:")
+        val raw = runPrompt(activeEngine, systemPrompt, "Script:\n$script\n\nReturn ONLY JSON:")
         val jsonText = extractJsonObject(raw) ?: return null
         val parsed = json.decodeFromString<LlmPlanPayload>(jsonText)
         val normalized = parsed.scenes.mapIndexed { idx, s ->
@@ -207,12 +204,8 @@ Return ONLY JSON:")
 
     private fun formatLessonsBlock(lessons: List<DirectorLesson>): String {
         if (lessons.isEmpty()) return ""
-        val bullets = lessons.take(8).joinToString("
-") { "- ${it.ruleText}" }
-        return "
-LEARNED USER RULES (strictly follow these and do not repeat past mistakes):
-$bullets
-"
+        val bullets = lessons.take(8).joinToString("\n") { "- ${it.ruleText}" }
+        return "\nLEARNED USER RULES (strictly follow these and do not repeat past mistakes):\n$bullets\n"
     }
 
     private fun normalizeScene(id: Int, s: LlmScenePayload): LlmScenePayload {
@@ -248,7 +241,7 @@ $bullets
     }
 
     private fun extractJsonObject(raw: String): String? {
-        val withoutThink = raw.replace(Regex("<think>[\s\S]*?</think>"), "")
+        val withoutThink = raw.replace(Regex("<think>[\\s\\S]*?</think>"), "")
         val start = withoutThink.indexOf('{')
         val end = withoutThink.lastIndexOf('}')
         if (start == -1 || end <= start) return null
@@ -257,10 +250,8 @@ $bullets
 
     private fun buildSurroundingsFallbackPlan(script: String): LlmPlanPayload {
         val rawLines = script
-            .replace("
-", "
-")
-            .split(Regex("(?<=[.!?])\s+|\n+"))
+            .replace("\r\n", "\n")
+            .split(Regex("(?<=[.!?])\\s+|\\n+"))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 
@@ -358,9 +349,9 @@ $bullets
             else -> {
                 val kw = extractHeadline(sentence).lowercase().ifBlank { "this topic" }
                 listOf(
-                    LlmAssetPayload("background", "Environment / surroundings backdrop for "$kw"", "photo or video clip"),
-                    LlmAssetPayload("main_subject", "Main object or person cutout for "$kw"", "photo or PNG cutout"),
-                    LlmAssetPayload("prop_overlay", "Supporting prop, icon, or motion GIF for "$kw"", "motion GIF or sticker")
+                    LlmAssetPayload("background", "Environment / surroundings backdrop for \"$kw\"", "photo or video clip"),
+                    LlmAssetPayload("main_subject", "Main object or person cutout for \"$kw\"", "photo or PNG cutout"),
+                    LlmAssetPayload("prop_overlay", "Supporting prop, icon, or motion GIF for \"$kw\"", "motion GIF or sticker")
                 )
             }
         }
@@ -373,10 +364,10 @@ $bullets
             "it", "every", "your", "our", "their", "you", "we", "they", "into", "about"
         )
         val words = sentence
-            .replace(Regex("[^A-Za-z0-9\s]"), "")
-            .split(Regex("\s+"))
+            .replace(Regex("[^A-Za-z0-9\\s]"), "")
+            .split(Regex("\\s+"))
             .filter { it.length > 2 && it.lowercase() !in stopWords }
-        val picked = if (words.size >= 2) words.take(3) else sentence.split(Regex("\s+")).take(3)
+        val picked = if (words.size >= 2) words.take(3) else sentence.split(Regex("\\s+")).take(3)
         return picked.joinToString(" ").uppercase().take(28)
     }
 
