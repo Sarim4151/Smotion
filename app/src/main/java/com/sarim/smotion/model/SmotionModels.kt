@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class LlmPlanPayload(
-    val title: String = "Smotion Explainer",
+    val title: String = "What, If and Why?",
     val scenes: List<LlmScenePayload> = emptyList()
 )
 
@@ -19,6 +19,8 @@ data class LlmScenePayload(
     val animation: String = "pop_in",
     val graphicOverlay: String = "none",
     val graphicCalloutText: String = "",
+    val sourceCitation: String = "",
+    val sfxCue: String = "auto",
     val assets: List<LlmAssetPayload> = emptyList()
 )
 
@@ -34,6 +36,16 @@ data class DirectorLesson(
     val id: Long = System.currentTimeMillis(),
     val ruleText: String,
     val createdAtMs: Long = System.currentTimeMillis()
+)
+
+data class VaultAsset(
+    val id: String,
+    val label: String,
+    val role: AssetRole,
+    val uriString: String,
+    val mediaKind: MediaKind,
+    val tags: List<String>,
+    val addedAtMs: Long
 )
 
 enum class AssetRole(val key: String, val label: String) {
@@ -65,12 +77,35 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     BAR_CHART("bar_chart", "Animated Bar Chart"),
     HIGHLIGHT_CIRCLE("highlight_circle", "Red-Pen Circle"),
     CALLOUT_ARROW("callout_arrow", "Callout Arrow"),
-    NEWSPAPER_QUOTE("newspaper_quote", "Newspaper Clipping");
+    NEWSPAPER_QUOTE("newspaper_quote", "Newspaper Clipping"),
+    WORLD_MAP_ROUTE("world_map_route", "World Map & Route"),
+    TIMELINE_ERAS("timeline_eras", "History / Era Timeline"),
+    FORMULA_BLACKBOARD("formula_blackboard", "Science Formula Card"),
+    HYPOTHESIS_SPLIT("hypothesis_split", "What If? vs Reality"),
+    KINETIC_HIGHLIGHT("kinetic_highlight", "Kinetic Highlighter");
 
     companion object {
         fun fromKey(raw: String): VoxGraphicOverlay {
             val n = raw.trim().lowercase()
             return entries.firstOrNull { it.key == n } ?: NONE
+        }
+    }
+}
+
+enum class SceneSfxCue(val key: String, val label: String) {
+    AUTO("auto", "Auto (AI Pick)"),
+    PAPER_RIP("paper_rip", "Paper Rip"),
+    CAMERA_SHUTTER("camera_shutter", "Camera Shutter"),
+    TYPEWRITER_DING("typewriter_ding", "Typewriter Ding"),
+    SCI_FI_PING("sci_fi_ping", "Science Ping"),
+    CHALK_SCRATCH("chalk_scratch", "Chalkboard Scratch"),
+    DRAMATIC_BOOM("dramatic_boom", "Documentary Boom"),
+    NONE("none", "Silent");
+
+    companion object {
+        fun fromKey(raw: String): SceneSfxCue {
+            val n = raw.trim().lowercase()
+            return entries.firstOrNull { it.key == n } ?: AUTO
         }
     }
 }
@@ -92,7 +127,8 @@ data class AssetRequirement(
     val mediaKind: MediaKind = MediaKind.IMAGE,
     val useStickerCutout: Boolean = role != AssetRole.BACKGROUND,
     val removeLightBackground: Boolean = role != AssetRole.BACKGROUND,
-    val skipped: Boolean = false
+    val skipped: Boolean = false,
+    val fromVault: Boolean = false
 ) {
     val isResolved: Boolean
         get() = importedUri != null || skipped
@@ -102,7 +138,9 @@ data class AssetRequirement(
 data class SceneStyleConfig(
     val backgroundDim: Float = 0.25f,
     val subjectScale: Float = 1.0f,
+    val subjectOffsetX: Float = 0.0f,
     val subjectOffsetY: Float = 0.0f,
+    val subjectRotationDeg: Float = 0.0f,
     val propScale: Float = 0.42f,
     val showHeadline: Boolean = true,
     val showCaptions: Boolean = true,
@@ -118,6 +156,8 @@ data class SceneBeat(
     val animation: MotionPreset,
     val graphicOverlay: VoxGraphicOverlay = VoxGraphicOverlay.NONE,
     val graphicCalloutText: String = "",
+    val sourceCitation: String = "",
+    val sfxCue: SceneSfxCue = SceneSfxCue.AUTO,
     val startMs: Long,
     val endMs: Long,
     val words: List<CaptionWord>,
@@ -164,9 +204,9 @@ enum class VoxTheme(
         captionBgHex = 0xFF151515.toInt()
     ),
     EDITORIAL_DARK(
-        label = "Editorial Midnight",
-        bgHex = 0xFF14171F.toInt(),
-        paperGridHex = 0xFF262B38.toInt(),
+        label = "What, If & Why Slate",
+        bgHex = 0xFF11161F.toInt(),
+        paperGridHex = 0xFF222B3B.toInt(),
         accentHex = 0xFFFFC933.toInt(),
         inkHex = 0xFFF7F5EE.toInt(),
         captionBgHex = 0xFF0A0C10.toInt()
@@ -180,12 +220,56 @@ enum class VoxTheme(
         captionBgHex = 0xFF181818.toInt()
     ),
     COBALT_ZINE(
-        label = "Cobalt Paper Zine",
-        bgHex = 0xFFEDF2F8.toInt(),
-        paperGridHex = 0xFFCBD7E6.toInt(),
-        accentHex = 0xFF2563EB.toInt(),
-        inkHex = 0xFF111827.toInt(),
-        captionBgHex = 0xFF111827.toInt()
+        label = "Science Blueprint",
+        bgHex = 0xFF0B1F3A.toInt(),
+        paperGridHex = 0xFF1A3A63.toInt(),
+        accentHex = 0xFF38BDF8.toInt(),
+        inkHex = 0xFFEFF6FF.toInt(),
+        captionBgHex = 0xFF061121.toInt()
+    )
+}
+
+enum class CreatorStylePreset(
+    val label: String,
+    val subtitle: String,
+    val theme: VoxTheme,
+    val posterize12Fps: Boolean,
+    val filmGrain: Boolean
+) {
+    WHAT_IF_AND_WHY(
+        label = "What, If & Why",
+        subtitle = "Documentary slate + gold + 12fps collage + citations",
+        theme = VoxTheme.EDITORIAL_DARK,
+        posterize12Fps = true,
+        filmGrain = true
+    ),
+    VOX_CLASSIC(
+        label = "Vox Classic",
+        subtitle = "Warm newsprint + yellow highlighter + paper rips",
+        theme = VoxTheme.VOX_YELLOW,
+        posterize12Fps = true,
+        filmGrain = true
+    ),
+    INVESTIGATIVE_MAP(
+        label = "Investigative Map",
+        subtitle = "Dark cartography + amber routes + sharp zoom",
+        theme = VoxTheme.EDITORIAL_DARK,
+        posterize12Fps = false,
+        filmGrain = true
+    ),
+    SCIENCE_BLUEPRINT(
+        label = "Science Blueprint",
+        subtitle = "Lab grid + cyan schematics + formula cards",
+        theme = VoxTheme.COBALT_ZINE,
+        posterize12Fps = false,
+        filmGrain = false
+    ),
+    DOCUMENTARY_NOIR(
+        label = "Archival Noir",
+        subtitle = "Crimson newsprint + archival grain + shutter SFX",
+        theme = VoxTheme.NEWSPRINT_RED,
+        posterize12Fps = true,
+        filmGrain = true
     )
 }
 

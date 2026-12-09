@@ -1,11 +1,19 @@
-# Smotion v3 — Pro Offline Vox Motion Graphics Studio for Android
+# Smotion v4.0 — "What, If and Why?" Documentary & Science Motion Studio
 
-An on-device Android (Kotlin + Jetpack Compose) Vox paper-collage motion graphics creator — **100% free, offline, trained with an editorial Vox Motion Graphics Playbook, signed with your persistent keystore, and tuned for 6 GB RAM phones (CMF Phone 1)**.
+100% free, offline Android Vox-style documentary & science motion-graphics studio optimized for **CMF Phone 1 (6 GB RAM)**.
 
-## What's New in v3.0
-- **Trained Vox Motion Graphics Director Playbook**: Teaches the local AI (and offline director) *which motion technique, graphic overlay, and rhythm to use for each story beat* (hooks, statistics, comparisons, timelines, quotes) with anti-repetition pacing and persistent self-learning memory.
-- **Universal Audio Mixer & Transcoder**: Import **any** `.mp3`, `.wav`, `.m4a`, `.aac`, or `.ogg` voiceover — automatically decoded, mixed with optional **Background Music (auto-ducked under speech)** + **Procedural Vox SFX (paper-rip transitions & sticker pop sounds)**, and encoded cleanly to AAC inside your MP4.
-- **Signature Vox Motion Graphics Overlays**: Animated rolling number counters, rising editorial bar charts, hand-drawn red-pen highlighter circles, curved callout arrows, newspaper clipping frames, and paper-wipe scene transitions.
-- **Real-Time Animated Scene Preview**: Tap **Play Preview** on any scene to watch your stickers, GIFs, video clips, counters, and captions animate live before exporting.
-- **Auto-Save & Resume Projects**: Never lose your storyboard or edits if you close the app.
-- **Gradle 8.14.4 + Persistent Keystore (`versionCode 3`)**: Zero Gradle deprecation warnings and seamless in-place updates over Smotion v2.
+## What's New in v4.0
+- **Built-in "What, If and Why?" Documentary & Science Craft**: 5 Creator Style Presets (`What, If & Why`, `Vox Classic`, `Investigative Map`, `Science Blueprint`, `Documentary Noir`), editorial channel badge, and per-scene `Source:` citation bar.
+- **10 Signature Vox & Science Overlays**:
+  - `WORLD_MAP_ROUTE` (procedural vector world map with pulsing pins & animated route arcs)
+  - `TIMELINE_ERAS` (animated historical/scientific era timeline)
+  - `FORMULA_BLACKBOARD` (physics/science equation & variable breakdown card)
+  - `HYPOTHESIS_SPLIT` ("WHAT IF?" vs "REALITY" split comparison)
+  - `KINETIC_HIGHLIGHT` (center-screen punchline with sweeping yellow highlighter)
+  - Plus `STAT_COUNTER`, `BAR_CHART`, `HIGHLIGHT_CIRCLE`, `CALLOUT_ARROW`, `NEWSPAPER_QUOTE`
+- **Auto Sticker Cutout + Torn-Paper Edge**: MTE-safe pure-Kotlin foreground cutout with jagged white torn-paper border & drop shadow.
+- **12 fps Stop-Motion Collage Feel + Film Grain & Vignette**: Authentic choppy sticker wiggle with smooth 30 fps camera motion.
+- **Energy-Weighted Word-Level Sync & Scene Trim**: Tighter word highlight timing + `-0.5s / +0.5s` scene timing nudge controls.
+- **Smart Reusable Asset Vault**: Automatically saves and auto-matches recurring backgrounds, cutouts, props, and GIFs across projects.
+- **Direct Touch Canvas + One-Tap 16:9 ↔ 9:16 Smart Reframe**: Drag & pinch-zoom subjects directly on the preview canvas with snap-to-center guides and YouTube Shorts / Reels safe-zone overlays.
+- **6 Procedural Documentary SFX Cues**: Paper Rip, Camera Shutter, Typewriter Ding, Sci-Fi Ping, Chalk Scratch, and Dramatic Boom—mixed with ducked BGM and universal MP3/WAV/M4A voiceover decoding.

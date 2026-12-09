@@ -7,6 +7,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.SceneSfxCue
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -79,10 +80,33 @@ object AudioMixerTranscoder {
         if (enableAutoSfx) {
             scenes.forEachIndexed { idx, scene ->
                 val startSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
-                if (idx > 0) {
-                    addPaperRipWhoosh(mix, startSample, gain = 0.24f)
+                val cue = if (scene.sfxCue == SceneSfxCue.AUTO) {
+                    if (idx == 0) SceneSfxCue.DRAMATIC_BOOM else SceneSfxCue.PAPER_RIP
+                } else scene.sfxCue
+
+                when (cue) {
+                    SceneSfxCue.NONE -> Unit
+                    SceneSfxCue.PAPER_RIP -> {
+                        if (idx > 0) addPaperRipWhoosh(mix, startSample, gain = 0.24f)
+                        addStickerPop(mix, startSample + (SAMPLE_RATE * 0.09f).toInt(), gain = 0.22f)
+                    }
+                    SceneSfxCue.CAMERA_SHUTTER -> {
+                        addCameraShutter(mix, startSample + (SAMPLE_RATE * 0.04f).toInt(), gain = 0.28f)
+                    }
+                    SceneSfxCue.TYPEWRITER_DING -> {
+                        addTypewriterDing(mix, startSample + (SAMPLE_RATE * 0.05f).toInt(), gain = 0.22f)
+                    }
+                    SceneSfxCue.SCI_FI_PING -> {
+                        addSciFiPing(mix, startSample + (SAMPLE_RATE * 0.05f).toInt(), gain = 0.22f)
+                    }
+                    SceneSfxCue.CHALK_SCRATCH -> {
+                        addChalkScratch(mix, startSample + (SAMPLE_RATE * 0.04f).toInt(), gain = 0.20f)
+                    }
+                    SceneSfxCue.DRAMATIC_BOOM -> {
+                        addDramaticBoom(mix, startSample, gain = 0.34f)
+                    }
+                    SceneSfxCue.AUTO -> Unit
                 }
-                addStickerPop(mix, startSample + (SAMPLE_RATE * 0.09f).toInt(), gain = 0.26f)
             }
         }
 
@@ -116,6 +140,73 @@ object AudioMixerTranscoder {
             val t = i.toFloat() / SAMPLE_RATE
             val freq = 320f + 540f * exp(-32.0 * t).toFloat()
             val env = exp(-48.0 * t).toFloat()
+            mix[pos] += sin(2.0 * PI * freq * t).toFloat() * env * gain
+        }
+    }
+
+    private fun addCameraShutter(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.055f).toInt()
+        val rng = Random(startIdx + 31)
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val t = i.toFloat() / len
+            // Crisp two-click mechanical shutter envelope
+            val click1 = exp(-40.0 * t).toFloat()
+            val click2 = if (t > 0.45f) exp(-45.0 * (t - 0.45f)).toFloat() else 0f
+            val noise = rng.nextFloat() * 2f - 1f
+            mix[pos] += noise * (click1 + click2 * 0.8f) * gain
+        }
+    }
+
+    private fun addTypewriterDing(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.32f).toInt()
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val t = i.toFloat() / SAMPLE_RATE
+            val env = exp(-9.5 * t).toFloat()
+            val bell = sin(2.0 * PI * 1880.0 * t) * 0.65 + sin(2.0 * PI * 3760.0 * t) * 0.35
+            mix[pos] += bell.toFloat() * env * gain
+        }
+    }
+
+    private fun addSciFiPing(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.26f).toInt()
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val t = i.toFloat() / SAMPLE_RATE
+            val freq = 880.0 + 440.0 * exp(-18.0 * t)
+            val env = sin(min(1.0, t * 50.0) * PI * 0.5).toFloat() * exp(-10.0 * t).toFloat()
+            mix[pos] += sin(2.0 * PI * freq * t).toFloat() * env * gain
+        }
+    }
+
+    private fun addChalkScratch(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.22f).toInt()
+        val rng = Random(startIdx + 73)
+        var prev = 0f
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val t = i.toFloat() / len
+            val env = sin(t * PI).toFloat() * (0.6f + 0.4f * sin(t * 18.0).toFloat())
+            val raw = rng.nextFloat() * 2f - 1f
+            val hp = raw - prev * 0.82f
+            prev = raw
+            mix[pos] += hp * env * gain
+        }
+    }
+
+    private fun addDramaticBoom(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.55f).toInt()
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val t = i.toFloat() / SAMPLE_RATE
+            val freq = 42.0 + 78.0 * exp(-9.0 * t)
+            val env = sin(min(1.0, t * 90.0) * PI * 0.5).toFloat() * exp(-4.8 * t).toFloat()
             mix[pos] += sin(2.0 * PI * freq * t).toFloat() * env * gain
         }
     }

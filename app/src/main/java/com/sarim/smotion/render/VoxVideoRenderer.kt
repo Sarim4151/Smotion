@@ -88,7 +88,13 @@ object VoxVideoRenderer {
         var encodedFrameCount = 0L
 
         val bufferInfo = MediaCodec.BufferInfo()
-        val painter = VoxFramePainter(theme)
+        val painter = VoxFramePainter(
+                theme = theme,
+                posterize12Fps = posterize12Fps,
+                filmGrainVignette = filmGrainVignette,
+                channelWatermark = channelWatermark,
+                showChannelWatermark = showChannelWatermark
+            )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
 

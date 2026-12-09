@@ -11,6 +11,8 @@ import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneStyleConfig
 import com.sarim.smotion.model.VoxGraphicOverlay
+import com.sarim.smotion.model.CreatorStylePreset
+import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.VoxTheme
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -41,6 +43,8 @@ data class SavedSceneDto(
     val animationKey: String,
     val graphicOverlayKey: String = "none",
     val graphicCalloutText: String = "",
+    val sourceCitation: String = "",
+    val sfxCueKey: String = "auto",
     val startMs: Long,
     val endMs: Long,
     val words: List<CaptionWord>,
@@ -60,7 +64,12 @@ data class SavedProjectDto(
     val bgmName: String? = null,
     val enableAutoSfx: Boolean = true,
     val aspectName: String = AspectFormat.VERTICAL_9_16.name,
-    val themeName: String = VoxTheme.VOX_YELLOW.name,
+    val themeName: String = VoxTheme.EDITORIAL_DARK.name,
+    val stylePresetName: String = CreatorStylePreset.WHAT_IF_AND_WHY.name,
+    val posterize12Fps: Boolean = true,
+    val filmGrainVignette: Boolean = true,
+    val channelWatermark: String = "WHAT, IF AND WHY?",
+    val showChannelWatermark: Boolean = true,
     val activeSceneIndex: Int = 0,
     val scenes: List<SavedSceneDto> = emptyList()
 )

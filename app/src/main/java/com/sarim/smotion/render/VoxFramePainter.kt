@@ -7,7 +7,9 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MotionPreset
@@ -28,7 +30,13 @@ import kotlin.math.sin
  *   hand-drawn red-pen circle, callout arrow, newspaper clipping)
  * - Paper-wipe scene entry transition + word-highlighted captions
  */
-class VoxFramePainter(private val theme: VoxTheme) {
+class VoxFramePainter(
+    private val theme: VoxTheme,
+    private val posterize12Fps: Boolean = true,
+    private val filmGrainVignette: Boolean = true,
+    private val channelWatermark: String = "WHAT, IF AND WHY?",
+    private val showChannelWatermark: Boolean = true
+) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = theme.paperGridHex
@@ -139,7 +147,7 @@ class VoxFramePainter(private val theme: VoxTheme) {
             }
         }
 
-        val posterStep = floor(timeMs / 166.0).toInt()
+        val posterStep = if (posterize12Fps) floor(timeMs / 83.33).toInt() else (timeMs / 16).toInt()
         val wiggleDeg = sin(posterStep * 2.1).toFloat() * 1.4f
 
         // 2. Top editorial bar + scene counter
@@ -147,6 +155,14 @@ class VoxFramePainter(private val theme: VoxTheme) {
         val marginX = 56f * unit
         canvas.drawRect(RectF(marginX, topPad, width - marginX, topPad + 12f * unit), accentPaint)
         canvas.drawText("SCENE ${sceneIndex + 1} / $totalScenes", marginX, topPad + 52f * unit, badgePaint)
+        if (showChannelWatermark && channelWatermark.isNotBlank()) {
+            val wmPaint = Paint(badgePaint).apply {
+                textAlign = Paint.Align.RIGHT
+                textSize = 26f * unit
+                color = theme.accentHex
+            }
+            canvas.drawText(channelWatermark.uppercase(), width - marginX, topPad + 52f * unit, wmPaint)
+        }
 
         // 3. Headline with Vox yellow highlighter sweep
         if (scene.style.showHeadline) {
@@ -166,10 +182,16 @@ class VoxFramePainter(private val theme: VoxTheme) {
         }
 
         // 4. Main Subject layer
-        val centerX = width / 2f
+        val centerX = width / 2f + scene.style.subjectOffsetX * width * 0.35f
         val centerY = height * 0.50f + scene.style.subjectOffsetY * height * 0.25f
         val mainLayer = layers.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
-        val mainBmp = mainLayer?.frameAt(elapsed)
+        val rawMainBmp = mainLayer?.frameAt(elapsed)
+        val useCutout = scene.assets.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }?.useStickerCutout ?: true
+        val mainBmp = if (rawMainBmp != null && useCutout) {
+            StickerCutoutProcessor.makeVoxSticker(rawMainBmp, seed = scene.id)
+        } else {
+            rawMainBmp
+        }
 
         if (mainBmp != null) {
             val targetMax = min(width * 0.74f, height * 0.42f) * scene.style.subjectScale
@@ -214,7 +236,7 @@ class VoxFramePainter(private val theme: VoxTheme) {
 
             canvas.save()
             canvas.translate(centerX + tx, centerY + ty)
-            canvas.rotate(rot)
+            canvas.rotate(rot + scene.style.subjectRotationDeg)
             canvas.scale(scale, scale)
             canvas.drawBitmap(mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, bitmapPaint)
             canvas.restore()
@@ -250,6 +272,48 @@ class VoxFramePainter(private val theme: VoxTheme) {
 
         // 7. Word-synced captions
         if (scene.style.showCaptions) {
+        // Documentary Source Citation bar (bottom-left above captions)
+        if (scene.sourceCitation.isNotBlank()) {
+            val citePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xCCFFFFFF.toInt()
+                textSize = 24f * unit
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+            }
+            val citeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() }
+            val cw = citePaint.measureText(scene.sourceCitation).coerceAtMost(width * 0.72f)
+            val cy = height * 0.815f
+            canvas.drawRoundRect(
+                RectF(marginX - 10f * unit, cy - 28f * unit, marginX + cw + 16f * unit, cy + 12f * unit),
+                6f * unit,
+                6f * unit,
+                citeBg
+            )
+            canvas.drawText(scene.sourceCitation.take(64), marginX, cy, citePaint)
+        }
+
+        // Documentary Film Grain & Vignette finish
+        if (filmGrainVignette) {
+            val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    width / 2f, height / 2f, max(width, height) * 0.72f,
+                    intArrayOf(0x00000000, 0x00000000, 0x55000000),
+                    floatArrayOf(0f, 0.62f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), vigPaint)
+
+            val grainPaint = Paint().apply { color = 0x1AFFFFFF }
+            var gSeed = posterStep * 7919 + 13
+            for (g in 0 until 28) {
+                gSeed = (gSeed * 1103515245 + 12345) and 0x7fffffff
+                val gx = (gSeed % width).toFloat()
+                gSeed = (gSeed * 1103515245 + 12345) and 0x7fffffff
+                val gy = (gSeed % height).toFloat()
+                canvas.drawCircle(gx, gy, 1.8f * unit, grainPaint)
+            }
+        }
+
             drawSyncedCaptions(canvas, width, height * 0.87f, timeMs, scene, unit)
         }
 
@@ -347,6 +411,200 @@ class VoxFramePainter(private val theme: VoxTheme) {
 
             VoxGraphicOverlay.NEWSPAPER_QUOTE -> {
                 drawTypographyCard(canvas, scene.line, width / 2f, height * 0.68f, width, height, wiggleDeg, unit)
+            }
+
+            VoxGraphicOverlay.WORLD_MAP_ROUTE -> {
+                val callout = scene.graphicCalloutText.ifBlank { scene.headline }
+                val boxW = width * 0.78f
+                val boxH = 290f * unit
+                val left = (width - boxW) / 2f
+                val top = height * 0.56f
+                val card = RectF(left, top, left + boxW, top + boxH)
+                val mapBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEE0B1726.toInt() }
+                canvas.drawRoundRect(card, 18f * unit, 18f * unit, mapBg)
+                val mapBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE; strokeWidth = 4f * unit; color = theme.accentHex
+                }
+                canvas.drawRoundRect(card, 18f * unit, 18f * unit, mapBorder)
+
+                val mapGrid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3338BDF8; strokeWidth = 1.5f * unit }
+                for (i in 1..5) {
+                    val x = left + boxW * i / 6f
+                    canvas.drawLine(x, top + 14f * unit, x, top + boxH - 14f * unit, mapGrid)
+                }
+                for (j in 1..3) {
+                    val y = top + boxH * j / 4f
+                    canvas.drawLine(left + 14f * unit, y, left + boxW - 14f * unit, y, mapGrid)
+                }
+                val landPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1E3A5F.toInt() }
+                canvas.drawRoundRect(RectF(left + boxW * 0.08f, top + boxH * 0.22f, left + boxW * 0.28f, top + boxH * 0.54f), 20f * unit, 20f * unit, landPaint)
+                canvas.drawRoundRect(RectF(left + boxW * 0.22f, top + boxH * 0.56f, left + boxW * 0.34f, top + boxH * 0.84f), 16f * unit, 16f * unit, landPaint)
+                canvas.drawRoundRect(RectF(left + boxW * 0.44f, top + boxH * 0.18f, left + boxW * 0.86f, top + boxH * 0.56f), 22f * unit, 22f * unit, landPaint)
+                canvas.drawRoundRect(RectF(left + boxW * 0.46f, top + boxH * 0.52f, left + boxW * 0.60f, top + boxH * 0.82f), 18f * unit, 18f * unit, landPaint)
+                canvas.drawRoundRect(RectF(left + boxW * 0.74f, top + boxH * 0.64f, left + boxW * 0.88f, top + boxH * 0.84f), 14f * unit, 14f * unit, landPaint)
+
+                val p1x = left + boxW * 0.24f
+                val p1y = top + boxH * 0.44f
+                val p2x = left + boxW * 0.72f
+                val p2y = top + boxH * 0.38f
+                val curX = p1x + (p2x - p1x) * t
+                val curY = p1y + (p2y - p1y) * t - sin(t * Math.PI).toFloat() * 58f * unit
+                val routePath = Path().apply {
+                    moveTo(p1x, p1y)
+                    quadTo((p1x + curX) / 2f, min(p1y, curY) - 48f * unit * t, curX, curY)
+                }
+                val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 6f * unit
+                    color = theme.accentHex
+                    pathEffect = DashPathEffect(floatArrayOf(16f * unit, 10f * unit), 0f)
+                }
+                canvas.drawPath(routePath, routePaint)
+
+                val pulse = 1f + 0.25f * sin(elapsedMs / 140.0).toFloat()
+                val pinGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FF3B30 }
+                val pinCore = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3B30.toInt() }
+                canvas.drawCircle(p1x, p1y, 18f * unit * pulse, pinGlow)
+                canvas.drawCircle(p1x, p1y, 9f * unit, pinCore)
+                canvas.drawCircle(curX, curY, 18f * unit * pulse, pinGlow)
+                canvas.drawCircle(curX, curY, 9f * unit, pinCore)
+
+                val routeLabel = callout.ifBlank { "GLOBAL ROUTE" }
+                val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    textSize = 30f * unit
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(routeLabel.uppercase(), width / 2f, top + boxH - 22f * unit, labelPaint)
+            }
+
+            VoxGraphicOverlay.TIMELINE_ERAS -> {
+                val callout = scene.graphicCalloutText
+                val milestones = callout.split("|").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty {
+                    listOf("PAST", "TURNING POINT", "TODAY")
+                }.take(4)
+                val boxW = width * 0.82f
+                val boxH = 170f * unit
+                val left = (width - boxW) / 2f
+                val top = height * 0.62f
+                val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6141821.toInt() }
+                canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 16f * unit, 16f * unit, bg)
+
+                val railY = top + boxH * 0.44f
+                val railStart = left + 56f * unit
+                val railEnd = left + boxW - 56f * unit
+                val railBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF334155.toInt(); strokeWidth = 8f * unit }
+                val railFg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accentHex; strokeWidth = 8f * unit }
+                canvas.drawLine(railStart, railY, railEnd, railY, railBg)
+                canvas.drawLine(railStart, railY, railStart + (railEnd - railStart) * t, railY, railFg)
+
+                val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    textSize = 28f * unit
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                milestones.forEachIndexed { idx, mLabel ->
+                    val frac = if (milestones.size == 1) 0.5f else idx.toFloat() / (milestones.size - 1)
+                    val nx = railStart + (railEnd - railStart) * frac
+                    val active = t >= frac - 0.08f
+                    val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = if (active) theme.accentHex else 0xFF64748B.toInt()
+                    }
+                    canvas.drawCircle(nx, railY, if (active) 16f * unit else 11f * unit, nodePaint)
+                    canvas.drawText(mLabel.take(14), nx, railY + 54f * unit, lblPaint)
+                }
+            }
+
+            VoxGraphicOverlay.FORMULA_BLACKBOARD -> {
+                val parts = scene.graphicCalloutText.split("|").map { it.trim() }
+                val formula = parts.getOrElse(0) { "E = mc²" }.ifBlank { "E = mc²" }
+                val meaning = parts.getOrElse(1) { "SCIENTIFIC PRINCIPLE" }
+                val boxW = width * 0.78f
+                val boxH = 190f * unit
+                val left = (width - boxW) / 2f
+                val top = height * 0.60f
+                val boardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF00F2420.toInt() }
+                val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE; strokeWidth = 6f * unit; color = 0xFFD4A373.toInt()
+                }
+                canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 14f * unit, 14f * unit, boardPaint)
+                canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 14f * unit, 14f * unit, framePaint)
+
+                val eqPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFAF8F0.toInt()
+                    textSize = 54f * unit
+                    typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(formula, width / 2f, top + 86f * unit, eqPaint)
+
+                val ulW = eqPaint.measureText(formula).coerceAtMost(boxW - 60f * unit) * t
+                val ulPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accentHex; strokeWidth = 5f * unit }
+                canvas.drawLine(width / 2f - ulW / 2f, top + 104f * unit, width / 2f + ulW / 2f, top + 104f * unit, ulPaint)
+
+                val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = theme.accentHex
+                    textSize = 28f * unit
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(meaning.uppercase(), width / 2f, top + 150f * unit, subPaint)
+            }
+
+            VoxGraphicOverlay.HYPOTHESIS_SPLIT -> {
+                val sides = scene.graphicCalloutText.split("|").map { it.trim() }
+                val leftSide = sides.getOrElse(0) { "WHAT IF?" }.ifBlank { "WHAT IF?" }
+                val rightSide = sides.getOrElse(1) { "REALITY" }.ifBlank { "REALITY" }
+                val boxW = width * 0.84f
+                val boxH = 152f * unit
+                val left = (width - boxW) / 2f
+                val top = height * 0.62f
+                val halfW = boxW / 2f - 10f * unit
+
+                val leftBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accentHex }
+                val rightBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEE18181B.toInt() }
+                canvas.drawRoundRect(RectF(left, top, left + halfW * t, top + boxH), 14f * unit, 14f * unit, leftBg)
+                canvas.drawRoundRect(RectF(width / 2f + 10f * unit, top, width / 2f + 10f * unit + halfW * t, top + boxH), 14f * unit, 14f * unit, rightBg)
+
+                val lText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF111111.toInt(); textSize = 34f * unit; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+                }
+                val rText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE; textSize = 34f * unit; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(leftSide.take(18), left + halfW / 2f, top + boxH * 0.58f, lText)
+                canvas.drawText(rightSide.take(18), width / 2f + 10f * unit + halfW / 2f, top + boxH * 0.58f, rText)
+
+                val vsBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE53935.toInt() }
+                canvas.drawCircle(width / 2f, top + boxH / 2f, 34f * unit, vsBg)
+                val vsTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE; textSize = 26f * unit; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText("VS", width / 2f, top + boxH / 2f + 9f * unit, vsTxt)
+            }
+
+            VoxGraphicOverlay.KINETIC_HIGHLIGHT -> {
+                val phrase = scene.graphicCalloutText.ifBlank { scene.headline.ifBlank { "WHY DOES THIS HAPPEN?" } }
+                val kpPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF111111.toInt()
+                    textSize = 46f * unit
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                val tw = kpPaint.measureText(phrase).coerceAtMost(width * 0.80f)
+                val cy = height * 0.67f
+                val padX = 28f * unit
+                val hlLeft = width / 2f - tw / 2f - padX
+                val hlRight = hlLeft + (tw + padX * 2) * t
+                canvas.drawRoundRect(
+                    RectF(hlLeft, cy - 48f * unit, hlRight, cy + 20f * unit),
+                    10f * unit,
+                    10f * unit,
+                    accentPaint
+                )
+                canvas.drawText(phrase.take(36), width / 2f, cy, kpPaint)
             }
         }
     }

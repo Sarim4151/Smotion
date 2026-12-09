@@ -127,7 +127,7 @@ class LocalScriptBrain(private val context: Context) {
             ${VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT}
             $lessonsBlock
             Return ONLY valid JSON:
-            {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken line","headline":"2-4 WORD HEADLINE","surroundings":"environment description","techniqueNote":"why you chose this motion + overlay","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote","graphicCalloutText":"short stat or callout","assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"motion GIF or sticker"}]}]}
+            {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken line","headline":"2-4 WORD HEADLINE","surroundings":"environment description","techniqueNote":"why you chose this motion + overlay","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight","graphicCalloutText":"short stat or callout","sourceCitation":"Source: NASA or empty","sfxCue":"paper_rip|camera_shutter|typewriter_ding|sci_fi_ping|chalk_scratch|dramatic_boom","assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"motion GIF or sticker"}]}]}
         """.trimIndent()
 
         val raw = runPrompt(activeEngine, systemPrompt, "Script:\n$script\n\nReturn ONLY JSON:")
@@ -151,7 +151,7 @@ class LocalScriptBrain(private val context: Context) {
             ${VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT}
             $lessonsBlock
             Return ONLY one JSON object:
-            {"id":${scene.id},"line":"spoken line","headline":"2-4 WORD HEADLINE","surroundings":"updated environment","techniqueNote":"updated technique note","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote","graphicCalloutText":"short callout","assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"motion GIF or sticker"}]}
+            {"id":${scene.id},"line":"spoken line","headline":"2-4 WORD HEADLINE","surroundings":"updated environment","techniqueNote":"updated technique note","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight","graphicCalloutText":"short callout","sourceCitation":"Source: citation or empty","sfxCue":"paper_rip|camera_shutter|typewriter_ding|sci_fi_ping|chalk_scratch|dramatic_boom","assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"motion GIF or sticker"}]}
         """.trimIndent()
 
         val userPrompt = """
@@ -245,7 +245,7 @@ class LocalScriptBrain(private val context: Context) {
 
         val rawScenes = rawLines.mapIndexed { idx, sentence ->
             val headline = extractHeadline(sentence)
-            val (overlay, callout) = VoxDirectorPlaybook.inferGraphicOverlay(sentence)
+            val (overlay, callout) = VoxDirectorPlaybook.inferGraphicOverlay(sentence, idx)
             LlmScenePayload(
                 id = idx + 1,
                 line = sentence,
@@ -254,6 +254,8 @@ class LocalScriptBrain(private val context: Context) {
                 animation = VoxDirectorPlaybook.pickBestAnimationForLine(sentence, idx),
                 graphicOverlay = overlay,
                 graphicCalloutText = callout,
+                sourceCitation = VoxDirectorPlaybook.inferSourceCitation(sentence, overlay),
+                sfxCue = VoxDirectorPlaybook.inferSfxCue(overlay, VoxDirectorPlaybook.pickBestAnimationForLine(sentence, idx), idx),
                 assets = VoxDirectorPlaybook.inferExpertAssets(sentence, headline)
             )
         }

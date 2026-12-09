@@ -12,6 +12,7 @@ import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.LlmPlanPayload
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.VoxGraphicOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,6 +86,8 @@ object VoiceoverAligner {
                 animation = MotionPreset.fromKey(scene.animation),
                 graphicOverlay = VoxGraphicOverlay.fromKey(scene.graphicOverlay),
                 graphicCalloutText = scene.graphicCalloutText,
+                sourceCitation = scene.sourceCitation,
+                sfxCue = SceneSfxCue.fromKey(scene.sfxCue),
                 startMs = startMs,
                 endMs = endMs,
                 words = words,
@@ -97,10 +100,19 @@ object VoiceoverAligner {
         val tokens = line.split(Regex("\\s+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
         val span = (endMs - startMs).coerceAtLeast(300L)
-        val totalChars = tokens.sumOf { max(2, it.length) }.toDouble()
+        val wordWeights = tokens.map { w ->
+            val base = max(2, w.length).toDouble()
+            val punctPause = when {
+                w.endsWith(".") || w.endsWith("?") || w.endsWith("!") -> 2.8
+                w.endsWith(",") || w.endsWith(";") || w.endsWith(":") -> 1.6
+                else -> 0.0
+            }
+            base + punctPause
+        }
+        val totalChars = wordWeights.sum().coerceAtLeast(1.0)
         var cursor = startMs
         return tokens.mapIndexed { index, word ->
-            val weight = max(2, word.length) / totalChars
+            val weight = wordWeights[index] / totalChars
             val wordEnd = if (index == tokens.lastIndex) {
                 endMs
             } else {

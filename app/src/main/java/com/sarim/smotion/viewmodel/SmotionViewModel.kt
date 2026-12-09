@@ -23,6 +23,10 @@ import com.sarim.smotion.model.WorkflowStage
 import com.sarim.smotion.render.MediaLayerDecoder
 import com.sarim.smotion.render.VoxFramePainter
 import com.sarim.smotion.render.VoxVideoRenderer
+import com.sarim.smotion.model.CreatorStylePreset
+import com.sarim.smotion.model.SceneSfxCue
+import com.sarim.smotion.model.VaultAsset
+import com.sarim.smotion.storage.AssetVaultStore
 import com.sarim.smotion.storage.ProjectStorage
 import com.sarim.smotion.storage.SavedProjectDto
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +44,7 @@ import java.io.File
 data class SmotionUiState(
     val stage: WorkflowStage = WorkflowStage.SETUP,
     val scriptText: String = "",
-    val projectTitle: String = "Smotion Explainer",
+    val projectTitle: String = "What, If and Why?",
     val localModelPath: String? = null,
     val localModelName: String? = null,
     val isCopyingModel: Boolean = false,
@@ -50,8 +54,16 @@ data class SmotionUiState(
     val bgmUri: Uri? = null,
     val bgmName: String? = null,
     val enableAutoSfx: Boolean = true,
-    val aspectFormat: AspectFormat = AspectFormat.VERTICAL_9_16,
-    val theme: VoxTheme = VoxTheme.VOX_YELLOW,
+    val aspectFormat: AspectFormat = AspectFormat.HORIZONTAL_16_9,
+    val stylePreset: CreatorStylePreset = CreatorStylePreset.WHAT_IF_AND_WHY,
+    val theme: VoxTheme = VoxTheme.EDITORIAL_DARK,
+    val posterize12Fps: Boolean = true,
+    val filmGrainVignette: Boolean = true,
+    val channelWatermark: String = "WHAT, IF AND WHY?",
+    val showChannelWatermark: Boolean = true,
+    val showSafeZones: Boolean = false,
+    val vaultAssets: List<VaultAsset> = emptyList(),
+    val vaultAutoMatchedCount: Int = 0,
     val isPlanning: Boolean = false,
     val isFixingScene: Boolean = false,
     val plannerStatus: String? = null,
@@ -92,13 +104,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun loadDemoScript() {
-        val sample = """
-            Every morning starts with a hot cup of coffee.
-            Inside that cup, caffeine races straight to your brain in twenty minutes.
-            It blocks the tired signal on your internal clock so you feel wide awake.
-            Across the world, people drink over two billion cups every single day.
-        """.trimIndent()
-        _ui.update { it.copy(scriptText = sample, errorMessage = null) }
+        updateScript(
+            "What if Earth suddenly stopped spinning for just one second? " +
+                "At the equator, the atmosphere moves at 1,670 km/h, triggering supersonic winds across every continent from Asia to America. " +
+                "By Newton's laws of inertia and gravity, oceans would surge poleward in minutes. " +
+                "Between 1905 and 2026, astrophysicists studied planetary rotation to understand why Earth's 24-hour spin keeps our climate stable. " +
+                "And why does Earth spin at all? Because angular momentum from the solar system's birth 4.5 billion years ago never stopped."
+        )
     }
 
     fun selectFormat(format: AspectFormat) {
@@ -117,6 +129,120 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update { it.copy(enableAutoSfx = enabled) }
         autoSave()
     }
+
+    fun selectStylePreset(preset: CreatorStylePreset) {
+        _ui.update {
+            it.copy(
+                stylePreset = preset,
+                theme = preset.theme,
+                posterize12Fps = preset.posterize12Fps,
+                filmGrainVignette = preset.filmGrain
+            )
+        }
+        refreshLivePreview()
+        autoSave()
+    }
+
+    fun togglePosterize12Fps(enabled: Boolean) {
+        _ui.update { it.copy(posterize12Fps = enabled) }
+        refreshLivePreview()
+        autoSave()
+    }
+
+    fun toggleFilmGrain(enabled: Boolean) {
+        _ui.update { it.copy(filmGrainVignette = enabled) }
+        refreshLivePreview()
+        autoSave()
+    }
+
+    fun toggleChannelWatermark(enabled: Boolean) {
+        _ui.update { it.copy(showChannelWatermark = enabled) }
+        refreshLivePreview()
+        autoSave()
+    }
+
+    fun updateChannelWatermark(text: String) {
+        _ui.update { it.copy(channelWatermark = text) }
+        refreshLivePreview()
+        autoSave()
+    }
+
+    fun toggleSafeZones(enabled: Boolean) {
+        _ui.update { it.copy(showSafeZones = enabled) }
+    }
+
+    fun smartReframeAspect() {
+        val next = if (_ui.value.aspectFormat == AspectFormat.HORIZONTAL_16_9) {
+            AspectFormat.VERTICAL_9_16
+        } else {
+            AspectFormat.HORIZONTAL_16_9
+        }
+        _ui.update {
+            it.copy(
+                aspectFormat = next,
+                showSafeZones = next == AspectFormat.VERTICAL_9_16,
+                plannerStatus = "Smart-reframed to ${next.label}"
+            )
+        }
+        refreshLivePreview()
+        autoSave()
+    }
+
+    fun nudgeActiveSceneCanvas(
+        deltaXNorm: Float,
+        deltaYNorm: Float,
+        scaleFactor: Float,
+        rotationDeltaDeg: Float
+    ) {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val updatedStyle = scene.style.copy(
+            subjectOffsetX = (scene.style.subjectOffsetX + deltaXNorm).coerceIn(-0.9f, 0.9f),
+            subjectOffsetY = (scene.style.subjectOffsetY + deltaYNorm).coerceIn(-0.9f, 0.9f),
+            subjectScale = (scene.style.subjectScale * scaleFactor).coerceIn(0.35f, 2.2f),
+            subjectRotationDeg = (scene.style.subjectRotationDeg + rotationDeltaDeg).coerceIn(-45f, 45f)
+        )
+        updateSceneAt(st.activeSceneIndex, scene.copy(style = updatedStyle))
+    }
+
+    fun trimActiveSceneTiming(deltaStartMs: Long, deltaEndMs: Long) {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val newStart = (scene.startMs + deltaStartMs).coerceAtLeast(0L)
+        val newEnd = (scene.endMs + deltaEndMs).coerceAtLeast(newStart + 600L)
+        val newWords = VoiceoverAligner.buildWordTimings(scene.line, newStart, newEnd)
+        updateSceneAt(
+            st.activeSceneIndex,
+            scene.copy(startMs = newStart, endMs = newEnd, words = newWords)
+        )
+    }
+
+    fun applyVaultAssetToActiveSlot(asset: VaultAsset) {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val slotIdx = st.activeAssetSlotIndex
+        if (slotIdx !in scene.assets.indices) return
+        val uri = Uri.parse(asset.uriString)
+        val updatedAssets = scene.assets.mapIndexed { idx, item ->
+            if (idx == slotIdx) {
+                item.copy(
+                    importedUri = uri,
+                    mediaKind = asset.mediaKind,
+                    skipped = false,
+                    fromVault = true
+                )
+            } else item
+        }
+        val nextUnresolved = updatedAssets.indexOfFirst { !it.isResolved }.let { if (it >= 0) it else slotIdx }
+        updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets), nextUnresolved)
+    }
+
+    fun deleteVaultAsset(id: String) {
+        val ctx = getApplication<Application>()
+        val updated = AssetVaultStore.removeAsset(ctx, id)
+        _ui.update { it.copy(vaultAssets = updated) }
+    }
+
 
     fun importLocalModel(uri: Uri) {
         val ctx = getApplication<Application>()
@@ -221,12 +347,31 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             }
             try {
                 val result = brain.planScript(state.scriptText, state.localModelPath, state.lessons)
-                val aligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, state.voiceoverUri)
+                val rawAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, state.voiceoverUri)
+                val vault = AssetVaultStore.loadVault(ctx)
+                var autoMatched = 0
+                val aligned = rawAligned.map { sc ->
+                    sc.copy(
+                        assets = sc.assets.map { req ->
+                            val match = AssetVaultStore.findBestMatch(vault, req.role, req.promptToUser)
+                            if (match != null) {
+                                autoMatched++
+                                req.copy(
+                                    importedUri = Uri.parse(match.uriString),
+                                    mediaKind = match.mediaKind,
+                                    fromVault = true
+                                )
+                            } else req
+                        }
+                    )
+                }
                 _ui.update {
                     it.copy(
                         isPlanning = false,
                         projectTitle = result.plan.title,
-                        plannerStatus = result.note,
+                        vaultAssets = vault,
+                        vaultAutoMatchedCount = autoMatched,
+                        plannerStatus = result.note + if (autoMatched > 0) " • Auto-filled $autoMatched from Vault" else "",
                         scenes = aligned,
                         activeSceneIndex = 0,
                         activeAssetSlotIndex = 0,
@@ -275,6 +420,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         if (aIdx !in scene.assets.indices) return
 
         val kind = MediaLayerDecoder.detectMediaKind(ctx, uri)
+        val slot = scene.assets[aIdx]
+        val displayName = queryDisplayName(uri) ?: slot.role.label
+        val updatedVault = AssetVaultStore.saveAssetToVault(
+            context = ctx,
+            label = displayName,
+            role = slot.role,
+            uriString = uri.toString(),
+            mediaKind = kind,
+            promptHint = "${scene.headline} ${slot.promptToUser}"
+        )
+        _ui.update { it.copy(vaultAssets = updatedVault) }
         val updatedAssets = scene.assets.toMutableList()
         updatedAssets[aIdx] = updatedAssets[aIdx].copy(
             importedUri = uri,
@@ -485,7 +641,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             val layers = scene.assets.mapNotNull { req ->
                 MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 14)
             }
-            val painter = VoxFramePainter(state.theme)
+            val painter = VoxFramePainter(
+                theme = state.theme,
+                posterize12Fps = state.posterize12Fps,
+                filmGrainVignette = state.filmGrainVignette,
+                channelWatermark = state.channelWatermark,
+                showChannelWatermark = state.showChannelWatermark
+            )
             val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
             var tMs = 0L
             try {
@@ -566,6 +728,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     voiceoverUri = state.voiceoverUri,
                     bgmUri = state.bgmUri,
                     enableAutoSfx = state.enableAutoSfx,
+                    posterize12Fps = state.posterize12Fps,
+                    filmGrainVignette = state.filmGrainVignette,
+                    channelWatermark = state.channelWatermark,
+                    showChannelWatermark = state.showChannelWatermark,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
@@ -637,7 +803,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val bmp = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
-                val painter = VoxFramePainter(state.theme)
+                val painter = VoxFramePainter(
+                theme = state.theme,
+                posterize12Fps = state.posterize12Fps,
+                filmGrainVignette = state.filmGrainVignette,
+                channelWatermark = state.channelWatermark,
+                showChannelWatermark = state.showChannelWatermark
+            )
                 val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
                 painter.drawFrame(
                     canvas = canvas,

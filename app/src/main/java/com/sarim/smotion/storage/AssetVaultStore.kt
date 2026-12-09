@@ -1,0 +1,140 @@
+package com.sarim.smotion.storage
+
+import android.content.Context
+import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.MediaKind
+import com.sarim.smotion.model.VaultAsset
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Reusable Smart Asset Vault:
+ * Remembers every imported background, subject cutout, prop, GIF, or video clip with its role & tags,
+ * so future "What, If and Why?" videos can auto-fill recurring channel assets in one tap.
+ */
+object AssetVaultStore {
+
+    private const val FILE_NAME = "asset_vault_v4.json"
+    private const val MAX_ITEMS = 120
+
+    private val stopWords = setOf(
+        "the", "and", "for", "with", "that", "this", "from", "into", "over", "under",
+        "photo", "image", "picture", "clip", "video", "gif", "background", "scene",
+        "showing", "style", "editorial", "close", "wide", "shot", "clean"
+    )
+
+    fun loadVault(context: Context): List<VaultAsset> {
+        val file = File(context.filesDir, FILE_NAME)
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(file.readText(Charsets.UTF_8))
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val tagsArr = o.optJSONArray("tags") ?: JSONArray()
+                    val tags = buildList {
+                        for (t in 0 until tagsArr.length()) add(tagsArr.getString(t))
+                    }
+                    add(
+                        VaultAsset(
+                            id = o.optString("id", "v_$i"),
+                            label = o.optString("label", "Asset"),
+                            role = runCatching { AssetRole.valueOf(o.optString("role", "MAIN_SUBJECT")) }
+                                .getOrDefault(AssetRole.MAIN_SUBJECT),
+                            uriString = o.optString("uri", ""),
+                            mediaKind = runCatching { MediaKind.valueOf(o.optString("mediaKind", "IMAGE")) }
+                                .getOrDefault(MediaKind.IMAGE),
+                            tags = tags,
+                            addedAtMs = o.optLong("addedAtMs", 0L)
+                        )
+                    )
+                }
+            }.filter { it.uriString.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveAssetToVault(
+        context: Context,
+        label: String,
+        role: AssetRole,
+        uriString: String,
+        mediaKind: MediaKind,
+        promptHint: String
+    ): List<VaultAsset> {
+        val current = loadVault(context).toMutableList()
+        val tags = extractTags("$label $promptHint")
+        val existingIdx = current.indexOfFirst { it.uriString == uriString }
+        val item = VaultAsset(
+            id = if (existingIdx >= 0) current[existingIdx].id else "vault_${System.currentTimeMillis()}",
+            label = label.ifBlank { "Saved Asset" },
+            role = role,
+            uriString = uriString,
+            mediaKind = mediaKind,
+            tags = if (existingIdx >= 0) (current[existingIdx].tags + tags).distinct().take(16) else tags,
+            addedAtMs = System.currentTimeMillis()
+        )
+        if (existingIdx >= 0) {
+            current[existingIdx] = item
+        } else {
+            current.add(0, item)
+        }
+        val trimmed = current.take(MAX_ITEMS)
+        persist(context, trimmed)
+        return trimmed
+    }
+
+    fun removeAsset(context: Context, id: String): List<VaultAsset> {
+        val updated = loadVault(context).filterNot { it.id == id }
+        persist(context, updated)
+        return updated
+    }
+
+    fun findBestMatch(
+        vault: List<VaultAsset>,
+        role: AssetRole,
+        prompt: String
+    ): VaultAsset? {
+        if (vault.isEmpty()) return null
+        val queryTags = extractTags(prompt).toSet()
+        if (queryTags.isEmpty()) return null
+
+        var best: VaultAsset? = null
+        var bestScore = 0
+        for (asset in vault) {
+            if (asset.role != role) continue
+            val overlap = asset.tags.count { it in queryTags }
+            if (overlap > bestScore) {
+                bestScore = overlap
+                best = asset
+            }
+        }
+        // Require at least 2 meaningful keyword hits to avoid wrong auto-matches
+        return if (bestScore >= 2) best else null
+    }
+
+    private fun extractTags(text: String): List<String> {
+        return text.lowercase()
+            .replace(Regex("""[^a-z0-9\s]"""), " ")
+            .split(Regex("""\s+"""))
+            .filter { it.length >= 3 && it !in stopWords }
+            .distinct()
+            .take(12)
+    }
+
+    private fun persist(context: Context, list: List<VaultAsset>) {
+        val arr = JSONArray()
+        for (a in list) {
+            arr.put(JSONObject().apply {
+                put("id", a.id)
+                put("label", a.label)
+                put("role", a.role.name)
+                put("uri", a.uriString)
+                put("mediaKind", a.mediaKind.name)
+                put("tags", JSONArray(a.tags))
+                put("addedAtMs", a.addedAtMs)
+            })
+        }
+        File(context.filesDir, FILE_NAME).writeText(arr.toString(), Charsets.UTF_8)
+    }
+}

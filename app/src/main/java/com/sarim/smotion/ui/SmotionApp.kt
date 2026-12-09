@@ -3,7 +3,9 @@ package com.sarim.smotion.ui
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +70,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -78,6 +85,9 @@ import com.sarim.smotion.model.AspectFormat
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.VoxGraphicOverlay
+import com.sarim.smotion.model.CreatorStylePreset
+import com.sarim.smotion.model.SceneSfxCue
+import com.sarim.smotion.model.VaultAsset
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
 import com.sarim.smotion.viewmodel.SmotionUiState
@@ -88,6 +98,7 @@ import com.sarim.smotion.viewmodel.SmotionViewModel
 fun SmotionApp(viewModel: SmotionViewModel) {
     val ui by viewModel.ui.collectAsState()
     var showMemoryDialog by remember { mutableStateOf(false) }
+    var showVaultDialog by remember { mutableStateOf(false) }
 
     val modelPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -110,7 +121,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Smotion v3 Pro", fontWeight = FontWeight.ExtraBold)
+                        Text("Smotion v4 • What, If & Why", fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = when (ui.stage) {
                                 WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"
@@ -160,8 +171,13 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onPickBgm = { bgmPicker.launch(arrayOf("audio/*")) },
                     onClearBgm = viewModel::clearBgm,
                     onToggleAutoSfx = viewModel::toggleAutoSfx,
+                    onSelectStylePreset = viewModel::selectStylePreset,
                     onSelectFormat = viewModel::selectFormat,
                     onSelectTheme = viewModel::selectTheme,
+                    onTogglePosterize12Fps = viewModel::togglePosterize12Fps,
+                    onToggleFilmGrain = viewModel::toggleFilmGrain,
+                    onToggleWatermark = viewModel::toggleChannelWatermark,
+                    onWatermarkChange = viewModel::updateChannelWatermark,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -178,7 +194,16 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onScrubPreview = viewModel::updatePreviewScrub,
                     onTogglePlayPreview = viewModel::toggleLivePreviewPlayback,
                     onAiFixScene = viewModel::askAiToFixActiveScene,
-                    onManualEdit = viewModel::editActiveScene,
+                    onManualEdit = { h, l, m, g, c, bg, sc, oy, d ->
+                        viewModel.editActiveScene(h, l, m, g, c, null, null, bg, sc, oy, d)
+                    },
+                    onEditCitation = { cite -> viewModel.editActiveScene(sourceCitation = cite) },
+                    onEditSfx = { sfx -> viewModel.editActiveScene(sfxCue = sfx) },
+                    onTrimTiming = viewModel::trimActiveSceneTiming,
+                    onCanvasTransform = viewModel::nudgeActiveSceneCanvas,
+                    onSmartReframe = viewModel::smartReframeAspect,
+                    onToggleSafeZones = viewModel::toggleSafeZones,
+                    onOpenVault = { showVaultDialog = true },
                     onApproveNext = viewModel::approveActiveSceneAndNext,
                     onGoExport = { viewModel.goToStage(WorkflowStage.FINAL_EXPORT) },
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
@@ -205,6 +230,18 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             onDismiss = { showMemoryDialog = false }
         )
     }
+
+    if (showVaultDialog) {
+        AssetVaultDialog(
+            vault = ui.vaultAssets,
+            onSelectAsset = { asset ->
+                viewModel.applyVaultAssetToActiveSlot(asset)
+                showVaultDialog = false
+            },
+            onDeleteAsset = viewModel::deleteVaultAsset,
+            onDismiss = { showVaultDialog = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -219,8 +256,13 @@ private fun SetupStage(
     onPickBgm: () -> Unit,
     onClearBgm: () -> Unit,
     onToggleAutoSfx: (Boolean) -> Unit,
+    onSelectStylePreset: (CreatorStylePreset) -> Unit,
     onSelectFormat: (AspectFormat) -> Unit,
     onSelectTheme: (VoxTheme) -> Unit,
+    onTogglePosterize12Fps: (Boolean) -> Unit,
+    onToggleFilmGrain: (Boolean) -> Unit,
+    onToggleWatermark: (Boolean) -> Unit,
+    onWatermarkChange: (String) -> Unit,
     onStart: () -> Unit
 ) {
     if (ui.hasSavedProject) {
@@ -320,7 +362,38 @@ private fun SetupStage(
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Format & Vox Collage Style", fontWeight = FontWeight.Bold)
+            Text("Format, Documentary Style & Channel Branding", fontWeight = FontWeight.Bold)
+            Text("Creator Style Preset", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CreatorStylePreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = ui.stylePreset == preset,
+                        onClick = { onSelectStylePreset(preset) },
+                        label = { Text(preset.label) }
+                    )
+                }
+            }
+            Text(ui.stylePreset.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+
+            OutlinedTextField(
+                value = ui.channelWatermark,
+                onValueChange = onWatermarkChange,
+                label = { Text("Channel Watermark Badge") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Show Channel Watermark", style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = ui.showChannelWatermark, onCheckedChange = onToggleWatermark)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("12 fps Stop-Motion Collage Feel", style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = ui.posterize12Fps, onCheckedChange = onTogglePosterize12Fps)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Documentary Film Grain & Vignette", style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = ui.filmGrainVignette, onCheckedChange = onToggleFilmGrain)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AspectFormat.entries.forEach { fmt ->
                     FilterChip(selected = ui.aspectFormat == fmt, onClick = { onSelectFormat(fmt) }, label = { Text(fmt.label) })
@@ -367,6 +440,13 @@ private fun SceneDirectorStage(
     onTogglePlayPreview: () -> Unit,
     onAiFixScene: (String, Boolean) -> Unit,
     onManualEdit: (String?, String?, MotionPreset?, VoxGraphicOverlay?, String?, Float?, Float?, Float?, Long?) -> Unit,
+    onEditCitation: (String) -> Unit,
+    onEditSfx: (SceneSfxCue) -> Unit,
+    onTrimTiming: (Long, Long) -> Unit,
+    onCanvasTransform: (Float, Float, Float, Float) -> Unit,
+    onSmartReframe: () -> Unit,
+    onToggleSafeZones: (Boolean) -> Unit,
+    onOpenVault: () -> Unit,
     onApproveNext: () -> Unit,
     onGoExport: () -> Unit,
     onBackSetup: () -> Unit
@@ -405,21 +485,65 @@ private fun SceneDirectorStage(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 320.dp else 200.dp)
+                    .height(if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 320.dp else 210.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .pointerInput(scene.id) {
+                        detectTransformGestures { _, pan, zoom, rotation ->
+                            val dx = if (size.width > 0) pan.x / size.width.toFloat() * 1.6f else 0f
+                            val dy = if (size.height > 0) pan.y / size.height.toFloat() * 1.6f else 0f
+                            onCanvasTransform(dx, dy, zoom, rotation)
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 ui.previewBitmap?.let { bmp ->
                     Image(
                         bitmap = bmp.asImageBitmap(),
-                        contentDescription = "Live Vox Preview",
+                        contentDescription = "Live Vox Preview (Drag/Pinch to Adjust Subject)",
                         modifier = Modifier
                             .aspectRatio(if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 9f / 16f else 16f / 9f)
                             .fillMaxSize(),
                         contentScale = ContentScale.Fit
                     )
                 } ?: Text("Rendering preview...")
+
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    if (kotlin.math.abs(scene.style.subjectOffsetX) < 0.03f && kotlin.math.abs(scene.style.subjectOffsetY) < 0.03f) {
+                        drawLine(
+                            color = Color(0x4438BDF8),
+                            start = Offset(size.width / 2f, 0f),
+                            end = Offset(size.width / 2f, size.height),
+                            strokeWidth = 2f
+                        )
+                    }
+                    if (ui.showSafeZones) {
+                        val safeMarginX = size.width * 0.08f
+                        val safeTop = size.height * 0.12f
+                        val safeBottom = size.height * 0.78f
+                        drawRect(
+                            color = Color(0x99FACC15),
+                            topLeft = Offset(safeMarginX, safeTop),
+                            size = Size(size.width - safeMarginX * 2f, safeBottom - safeTop),
+                            style = Stroke(width = 3f)
+                        )
+                    }
+                }
+            }
+            Text(
+                "Tip: Drag or pinch-zoom directly on the preview to position your subject",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onSmartReframe, modifier = Modifier.weight(1f)) {
+                    Text(if (ui.aspectFormat == AspectFormat.HORIZONTAL_16_9) "Reframe → 9:16 Shorts" else "Reframe → 16:9 YouTube")
+                }
+                FilterChip(
+                    selected = ui.showSafeZones,
+                    onClick = { onToggleSafeZones(!ui.showSafeZones) },
+                    label = { Text("Safe Zones") }
+                )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onTogglePlayPreview) {
@@ -626,12 +750,41 @@ private fun SceneDirectorStage(
                     onValueChange = { onManualEdit(null, null, null, null, null, null, null, it, null) },
                     valueRange = -0.5f..0.5f
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onManualEdit(null, null, null, null, null, null, null, null, -500L) }, modifier = Modifier.weight(1f)) {
-                        Text("-0.5s Duration")
+                OutlinedTextField(
+                    value = scene.sourceCitation,
+                    onValueChange = onEditCitation,
+                    label = { Text("Documentary Source Citation (e.g. Source: NASA / Nature)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Text("Scene SFX Cue", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SceneSfxCue.entries.forEach { cue ->
+                        FilterChip(
+                            selected = scene.sfxCue == cue,
+                            onClick = { onEditSfx(cue) },
+                            label = { Text(cue.label) }
+                        )
                     }
-                    OutlinedButton(onClick = { onManualEdit(null, null, null, null, null, null, null, null, 500L) }, modifier = Modifier.weight(1f)) {
-                        Text("+0.5s Duration")
+                }
+                Text(
+                    "Scene Timing: ${String.format("%.1f", scene.startMs / 1000f)}s → ${String.format("%.1f", scene.endMs / 1000f)}s",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { onTrimTiming(-500L, 0L) }, modifier = Modifier.weight(1f)) {
+                        Text("Start -0.5s")
+                    }
+                    OutlinedButton(onClick = { onTrimTiming(500L, 0L) }, modifier = Modifier.weight(1f)) {
+                        Text("Start +0.5s")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { onTrimTiming(0L, -500L) }, modifier = Modifier.weight(1f)) {
+                        Text("End -0.5s")
+                    }
+                    OutlinedButton(onClick = { onTrimTiming(0L, 500L) }, modifier = Modifier.weight(1f)) {
+                        Text("End +0.5s")
                     }
                 }
             }
@@ -790,6 +943,58 @@ private fun AiMemoryDialog(
                             Text("• ${lesson.ruleText}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                             IconButton(onClick = { onDeleteRule(lesson.id) }) {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete Rule")
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+
+@Composable
+private fun AssetVaultDialog(
+    vault: List<VaultAsset>,
+    onSelectAsset: (VaultAsset) -> Unit,
+    onDeleteAsset: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Smart Asset Vault (${vault.size})") },
+        text = {
+            if (vault.isEmpty()) {
+                Text("Assets you import into any scene are automatically saved here so future What, If and Why? videos can reuse them in one tap.")
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    vault.take(30).forEach { asset ->
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(asset.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "${asset.role.label} • ${asset.mediaKind.label}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(onClick = { onSelectAsset(asset) }) { Text("Use") }
+                                    IconButton(onClick = { onDeleteAsset(asset.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete from Vault")
+                                    }
+                                }
                             }
                         }
                     }
