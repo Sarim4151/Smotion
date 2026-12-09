@@ -130,6 +130,8 @@ data class SmotionUiState(
     val autoPngTornPaper: Boolean = true,
     val autoConvertImportsToTornPng: Boolean = true,
     val autoPngUseAiCutout: Boolean = true,
+    val applyTornPaperToVideoGif: Boolean = true,
+    val mediaGrainIntensity: Float = 0.55f,
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
     val lastChaptersText: String? = null,
@@ -825,7 +827,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             val prevW = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 270 else 400
             val prevH = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 480 else 225
             val layers = firstScene.assets.mapNotNull { req ->
-                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 320, maxFrames = 1)
+                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 320, maxFrames = 1, applyTornPaperToVideoGif = st.applyTornPaperToVideoGif, grainIntensity = st.mediaGrainIntensity)
             }
             val items = try {
                 presets.map { preset ->
@@ -845,6 +847,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         showRetentionBar = st.showRetentionBar,
                         enablePaperTearHook = st.enablePaperTearHook,
                         showSubscribeStamp = st.showSubscribeStamp,
+                    applyTornPaperToVideoGif = st.applyTornPaperToVideoGif,
+                    grainIntensity = st.mediaGrainIntensity,
                         totalVideoDurationMs = st.scenes.maxOfOrNull { it.endMs } ?: 0L
                     )
                     val sampleTime = firstScene.startMs + ((firstScene.endMs - firstScene.startMs) * 0.6f).toLong()
@@ -1057,6 +1061,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update { it.copy(autoConvertImportsToTornPng = enabled) }
     }
 
+
+    fun toggleTornPaperVideoGif(enabled: Boolean) {
+        _ui.update { it.copy(applyTornPaperToVideoGif = enabled) }
+        refreshLivePreview()
+    }
+
+    fun updateMediaGrainIntensity(intensity: Float) {
+        _ui.update { it.copy(mediaGrainIntensity = intensity.coerceIn(0f, 1f)) }
+        refreshLivePreview()
+    }
+
     fun toggleAutoPngUseAiCutout(enabled: Boolean) {
         _ui.update { it.copy(autoPngUseAiCutout = enabled) }
         rebuildAutoPngPreview()
@@ -1092,7 +1107,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     label = "${candidate.title} (SFX)",
                     role = AssetRole.PROP_OVERLAY,
                     uriString = uri.toString(),
-                    mediaKind = MediaKind.VIDEO,
+                    mediaKind = MediaKind.VIDEO_CLIP,
                     promptHint = "cc0 sfx audio ${candidate.title}"
                 )
                 _ui.update {
@@ -1811,7 +1826,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 540 else 960
             val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 960 else 540
             val layers = scene.assets.mapNotNull { req ->
-                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 14)
+                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 14, applyTornPaperToVideoGif = state.applyTornPaperToVideoGif, grainIntensity = state.mediaGrainIntensity)
             }
             val painter = VoxFramePainter(
                 theme = state.theme,
@@ -2001,7 +2016,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 1280
             val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 1280 else 720
             val layers = scene.assets.mapNotNull { req ->
-                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 8)
+                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 8, applyTornPaperToVideoGif = state.applyTornPaperToVideoGif, grainIntensity = state.mediaGrainIntensity)
             }
             try {
                 val bmp = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)

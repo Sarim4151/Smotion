@@ -1,7 +1,7 @@
-# Smotion — Complete Studio Guide & AI Agent Specification (v9.0.0)
+# Smotion — Complete Studio Guide & AI Agent Specification (v9.1.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `9.0.0` (`versionCode = 16`)  
+> **Current Version:** `9.1.0` (`versionCode = 17`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -161,7 +161,7 @@ git add -A && git commit -m "Update Smotion" && git push
 
 ## 5. Version Changelog
 
-- **v9.0.0 (`versionCode = 16`)**: Added **Auto-PNG + Torn Paper on Import / Online Fetch** toggle right inside the Stage 2 Scene Import Window (automatically converts both local imports and online-fetched Wikimedia/Met/NASA/Openverse images into transparent Torn Paper PNGs & saves them to the Vault), plus a 1-tap **Fine-Tune in Auto-PNG Studio** button on every imported scene slot.
+- **v9.1.0 (`versionCode = 17`)**: Added **Auto-PNG + Torn Paper on Import / Online Fetch** toggle right inside the Stage 2 Scene Import Window (automatically converts both local imports and online-fetched Wikimedia/Met/NASA/Openverse images into transparent Torn Paper PNGs & saves them to the Vault), plus a 1-tap **Fine-Tune in Auto-PNG Studio** button on every imported scene slot.
 - **v8.0.0 (`versionCode = 14`)**: Added **Auto-PNG + Torn Paper Cutout Studio** (auto background removal, sensitivity slider, finger-touch edge cleaner, jagged torn paper border, direct save to Vault), **VS Split-Screen Battle** & **Comic 3-Panel Zoom** overlays, **Retention Progress Bar**, **1s Paper-Tear Hook Opener**, **Subscribe CTA Paper Stamp**, **Custom Channel Logo PNG** in top-right seal, and **Multi-Project Studio Shelf** (Save/Open/Duplicate/Delete).
 - **v7.6.0 (`versionCode = 13`)**: Added optional **Gemini Episode Pack Sync** (`.zip`/`.json`/paste), upgraded **Permanent Studio Asset Vault** with individual/bulk delete & storage MB tracking, polished **Obsidian Studio UI** with 3-step progress stepper, and added **`SMOTION_GUIDE.md`**.
 - **v7.5.0 (`versionCode = 12`)**: Made app 100% standalone Android (removed PC server), added **38+ Paper-Cutout Props** (Science, Myths, Superheroes/Comics, Mysteries), **Myths & Legends** + **Superheroes & Comics** visual worlds, **Lip-Synced Paper Host Puppet**, **Newspaper Clipping Sweeping Highlighter**, **Audio-Burst Word-Level Caption Sync**, **4 Free Zero-API-Key Online Media APIs** (Wikimedia, The Met v1.1, NASA, Openverse), and **1-Tap Offline Hindi Auto-Dub**.
@@ -171,7 +171,7 @@ git add -A && git commit -m "Update Smotion" && git push
 - **v7.1.0 (`versionCode = 8`)**: Added **`FrameLayoutEngine`** strict non-overlapping boundaries, upgraded HD Bezier offline world map, hid center snap-guide unless Safe Zones is ON.
 - **v7.0.0 (`versionCode = 7`)**: Added offline vector world map, 96-bar waveform timeline scrubber, and custom `.ttf`/`.otf` channel font importer.
 
-### v9.0.0 (`versionCode = 16`) — Ultimate Documentary Studio Upgrade
+### v9.1.0 (`versionCode = 17`) — Ultimate Documentary Studio Upgrade
 - **On-Device AI Subject Segmentation (`MlKitSubjectCutoutEngine.kt`)**: Integrates `com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1` (~200 KB APK overhead, 100% on-device) to cleanly cut out people, statues, and superheroes from busy photos & comic panels before wrapping them in Smotion's Torn Paper border (with seamless fallback to flood-fill).
 - **3 New Viral Documentary Overlays (`SpecialSceneEffectsRenderer.kt`)**:
   - `RED_STRING_BOARD` — Corkboard with 3 pinned evidence cards, animated taut crimson yarn, and red `"CONNECTED"` stamp.

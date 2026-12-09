@@ -211,6 +211,32 @@ data class AssetRequirement(
     val skipped: Boolean = false,
     val fromVault: Boolean = false
 ) {
+    fun recommendedMediaKind(): MediaKind {
+        val text = "${mediaHint} ${promptToUser}".lowercase()
+        val gifHints = listOf("gif", "loop", "spark", "arrow", "lightning", "flame", "reaction", "pulse", "glow", "shockwave", "sticker", "animated")
+        val videoHints = listOf("video", "clip", "footage", "timelapse", "flythrough", "crowd", "battle", "explosion", "ocean", "driving", "orbit", "moving", "rain", "fire", "space backdrop", "b-roll")
+        return when {
+            role == AssetRole.PROP_OVERLAY && gifHints.any { text.contains(it) } -> MediaKind.GIF
+            videoHints.any { text.contains(it) } -> MediaKind.VIDEO_CLIP
+            gifHints.any { text.contains(it) } -> MediaKind.GIF
+            role == AssetRole.BACKGROUND -> MediaKind.VIDEO_CLIP
+            role == AssetRole.PROP_OVERLAY -> MediaKind.GIF
+            else -> MediaKind.IMAGE
+        }
+    }
+
+    fun recommendedBadgeText(): String = when (recommendedMediaKind()) {
+        MediaKind.VIDEO_CLIP -> "Recommended: VIDEO CLIP (MP4)"
+        MediaKind.GIF -> "Recommended: ANIMATED GIF"
+        MediaKind.IMAGE -> "Recommended: PHOTO / PNG PIC"
+    }
+
+    fun recommendedImportButtonText(): String = when (recommendedMediaKind()) {
+        MediaKind.VIDEO_CLIP -> "Import Video Clip"
+        MediaKind.GIF -> "Import Animated GIF"
+        MediaKind.IMAGE -> "Import Photo / PNG"
+    }
+} {
     val isResolved: Boolean
         get() = importedUri != null || skipped
 }

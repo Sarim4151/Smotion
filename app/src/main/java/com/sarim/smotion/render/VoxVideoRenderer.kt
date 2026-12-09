@@ -63,6 +63,8 @@ object VoxVideoRenderer {
         showRetentionBar: Boolean = true,
         enablePaperTearHook: Boolean = true,
         showSubscribeStamp: Boolean = true,
+        applyTornPaperToVideoGif: Boolean = true,
+        grainIntensity: Float = 0.55f,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -137,7 +139,7 @@ object VoxVideoRenderer {
                         } else {
                             min(format.width, 760)
                         }
-                        MediaLayerDecoder.loadLayer(context, req, maxDim = maxDim, maxFrames = 24)
+                        MediaLayerDecoder.loadLayer(context, req, maxDim = maxDim, maxFrames = 24, applyTornPaperToVideoGif = applyTornPaperToVideoGif, grainIntensity = grainIntensity)
                     }
                     loadedSceneId = activeScene.id
                 }

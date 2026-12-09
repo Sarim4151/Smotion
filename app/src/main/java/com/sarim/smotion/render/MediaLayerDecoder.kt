@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Movie
 import android.graphics.Paint
 import android.graphics.Path
@@ -51,7 +53,9 @@ object MediaLayerDecoder {
         context: Context,
         req: AssetRequirement,
         maxDim: Int,
-        maxFrames: Int = 24
+        maxFrames: Int = 24,
+        applyTornPaperToVideoGif: Boolean = true,
+        grainIntensity: Float = 0.55f
     ): DecodedMediaLayer? {
         val uri = req.importedUri ?: return null
         if (req.skipped) return null
@@ -68,19 +72,38 @@ object MediaLayerDecoder {
 
         if (rawFrames.first.isEmpty()) return null
 
-        val stylized = rawFrames.first.map { frame ->
-            if (req.useStickerCutout && req.role != AssetRole.BACKGROUND) {
-                val cleaned = if (req.removeLightBackground) {
-                    stripUniformBorderBackground(frame)
+        val isVideoOrGif = kind == MediaKind.VIDEO_CLIP || kind == MediaKind.GIF
+        val stylized = rawFrames.first.mapIndexed { frameIdx, frame ->
+            val graded = if (grainIntensity > 0.04f) {
+                applyArchivalFilmGrain(frame, frameIdx, grainIntensity.coerceIn(0f, 1f))
+            } else {
+                frame
+            }
+
+            val needsTornPaper = if (isVideoOrGif) {
+                applyTornPaperToVideoGif
+            } else {
+                req.useStickerCutout && req.role != AssetRole.BACKGROUND
+            }
+
+            if (needsTornPaper) {
+                val cleaned = if (!isVideoOrGif && req.removeLightBackground) {
+                    stripUniformBorderBackground(graded)
                 } else {
-                    frame
+                    graded
                 }
-                val wrapped = wrapInTornPaperSticker(cleaned)
-                if (cleaned !== frame && !cleaned.isRecycled) cleaned.recycle()
+                val wrapped = if (isVideoOrGif) {
+                    wrapVideoOrGifInTornPaper(cleaned, frameIdx)
+                } else {
+                    wrapInTornPaperSticker(cleaned)
+                }
+                if (cleaned !== graded && !cleaned.isRecycled) cleaned.recycle()
+                if (graded !== frame && !graded.isRecycled) graded.recycle()
                 if (!frame.isRecycled) frame.recycle()
                 wrapped
             } else {
-                frame
+                if (graded !== frame && !frame.isRecycled) frame.recycle()
+                graded
             }
         }
 
@@ -336,4 +359,135 @@ object MediaLayerDecoder {
         path.close()
         return path
     }
+
+    /**
+     * v9.1 Archival Documentary Film Grain & Warm Editorial Grade:
+     * Gives raw modern video clips, GIFs, and photos a cohesive Vox / Johnny Harris
+     * grainy 16mm paper-collage look with zero playback overhead.
+     */
+    private fun applyArchivalFilmGrain(src: Bitmap, frameIdx: Int, intensity: Float): Bitmap {
+        val w = src.width
+        val h = src.height
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+
+        val sat = 1f - 0.16f * intensity
+        val warm = 1f + 0.04f * intensity
+        val cool = 1f - 0.05f * intensity
+        val cm = ColorMatrix().apply { setSaturation(sat) }
+        val tint = ColorMatrix(
+            floatArrayOf(
+                warm, 0f, 0f, 0f, 4f * intensity,
+                0f, 1f, 0f, 0f, 2f * intensity,
+                0f, 0f, cool, 0f, -2f * intensity,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        cm.postConcat(tint)
+        val gradePaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(cm)
+        }
+        canvas.drawBitmap(src, 0f, 0f, gradePaint)
+
+        val speckleCount = ((w * h) / 280).coerceIn(180, 1400)
+        val darkGrain = Paint().apply {
+            color = Color.argb((72 * intensity).toInt().coerceIn(8, 95), 14, 12, 10)
+            strokeWidth = 1.6f
+        }
+        val lightGrain = Paint().apply {
+            color = Color.argb((58 * intensity).toInt().coerceIn(6, 80), 252, 246, 232)
+            strokeWidth = 1.4f
+        }
+        var seed = (frameIdx * 7919 + 104729) xor (w * 31 + h)
+        for (i in 0 until speckleCount) {
+            seed = seed * 1664525 + 1013904223
+            val gx = ((seed ushr 16) and 0x7FFF) % max(1, w)
+            seed = seed * 1664525 + 1013904223
+            val gy = ((seed ushr 16) and 0x7FFF) % max(1, h)
+            val paint = if ((seed and 1) == 0) darkGrain else lightGrain
+            canvas.drawPoint(gx.toFloat(), gy.toFloat(), paint)
+        }
+
+        val fiberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((30 * intensity).toInt().coerceIn(4, 42), 245, 236, 214)
+            strokeWidth = 1.1f
+        }
+        val fiberCount = (10 * intensity).toInt().coerceIn(2, 14)
+        for (f in 0 until fiberCount) {
+            seed = seed * 1664525 + 1013904223
+            val fy = (((seed ushr 16) and 0x7FFF) % max(1, h)).toFloat()
+            val fx = (((seed ushr 4) and 0x7FFF) % max(1, w)).toFloat()
+            val flen = 18f + (f * 7 % 38)
+            canvas.drawLine(fx, fy, fx + flen, fy + ((f % 3) - 1) * 2f, fiberPaint)
+        }
+
+        val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = max(10f, min(w, h) * 0.055f)
+            color = Color.argb((52 * intensity).toInt().coerceIn(6, 68), 10, 10, 14)
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vigPaint)
+        return out
+    }
+
+    /**
+     * v9.1 Torn Paper Effect for Video Clips & Animated GIFs:
+     * Clips the playing video/GIF frame inside a jagged hand-ripped paper silhouette,
+     * backs it with warm cream torn paper + soft shadow + translucent masking tape.
+     */
+    private fun wrapVideoOrGifInTornPaper(src: Bitmap, frameIdx: Int): Bitmap {
+        val pad = max(24, min(src.width, src.height) / 14)
+        val outW = src.width + pad * 2
+        val outH = src.height + pad * 2
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+
+        val outerTorn = buildTornPaperPath(
+            left = pad * 0.45f,
+            top = pad * 0.50f,
+            right = outW - pad * 0.45f,
+            bottom = outH - pad * 0.45f
+        )
+
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(86, 8, 10, 16)
+            style = Paint.Style.FILL
+        }
+        canvas.save()
+        canvas.translate(8f, 11f)
+        canvas.drawPath(outerTorn, shadowPaint)
+        canvas.restore()
+
+        val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(250, 246, 236)
+            style = Paint.Style.FILL
+        }
+        canvas.drawPath(outerTorn, paperPaint)
+
+        val innerTorn = buildTornPaperPath(
+            left = pad.toFloat(),
+            top = pad.toFloat(),
+            right = (outW - pad).toFloat(),
+            bottom = (outH - pad).toFloat()
+        )
+        canvas.save()
+        canvas.clipPath(innerTorn)
+        canvas.drawBitmap(src, pad.toFloat(), pad.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
+        canvas.restore()
+
+        val tapeW = min(outW * 0.30f, 145f)
+        val tapeH = max(18f, pad * 0.72f)
+        val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(170, 238, 224, 174)
+            style = Paint.Style.FILL
+        }
+        canvas.save()
+        canvas.translate(outW / 2f, pad * 0.55f)
+        canvas.rotate(if (frameIdx % 2 == 0) -3.5f else -3.0f)
+        canvas.drawRoundRect(RectF(-tapeW / 2f, -tapeH / 2f, tapeW / 2f, tapeH / 2f), 3f, 3f, tapePaint)
+        canvas.restore()
+
+        return out
+    }
+
 }

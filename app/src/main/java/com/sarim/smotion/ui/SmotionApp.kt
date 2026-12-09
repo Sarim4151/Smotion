@@ -69,6 +69,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,6 +95,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sarim.smotion.model.AspectFormat
 import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.CreatorStylePreset
@@ -170,7 +172,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v9.0", fontWeight = FontWeight.Black)
+                            Text("Smotion v9.1", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -409,6 +411,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onOpenVault = { showVaultDialog = true },
                     onSearchFreeMedia = viewModel::searchFreeMediaForActiveSlot,
                     onToggleAutoConvertPng = viewModel::toggleAutoConvertImportsToTornPng,
+                    onToggleTornPaperVideoGif = viewModel::toggleTornPaperVideoGif,
+                    onUpdateMediaGrain = viewModel::updateMediaGrainIntensity,
                     onOpenSlotInAutoPng = {
                         viewModel.openActiveSlotInAutoPngStudio()
                         showAutoPngDialog = true
@@ -1237,6 +1241,8 @@ private fun SceneDirectorStage(
     onOpenVault: () -> Unit,
     onSearchFreeMedia: () -> Unit,
     onToggleAutoConvertPng: (Boolean) -> Unit,
+    onToggleTornPaperVideoGif: (Boolean) -> Unit,
+    onUpdateMediaGrain: (Float) -> Unit,
     onOpenSlotInAutoPng: () -> Unit,
     onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
@@ -1410,7 +1416,30 @@ private fun SceneDirectorStage(
             activeSlot?.let { slot ->
                 Text(slot.role.label.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 Text(slot.promptToUser, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Accepts: ${slot.mediaHint} (Image, Animated GIF, or MP4 Clip)", style = MaterialTheme.typography.bodySmall)
+                val recKind = slot.recommendedMediaKind()
+                val badgeBg = when (recKind) {
+                    MediaKind.VIDEO_CLIP -> Color(0xFF3B2B0A)
+                    MediaKind.GIF -> Color(0xFF0E3238)
+                    MediaKind.IMAGE -> Color(0xFF2B1F3A)
+                }
+                val badgeFg = when (recKind) {
+                    MediaKind.VIDEO_CLIP -> Color(0xFFFFD54F)
+                    MediaKind.GIF -> Color(0xFF4DD0E1)
+                    MediaKind.IMAGE -> Color(0xFFCE93D8)
+                }
+                Surface(
+                    color = badgeBg,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = slot.recommendedBadgeText(),
+                        color = badgeFg,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+                Text("Tip: ${slot.mediaHint} • Also accepts any Photo, GIF, or MP4 Clip", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 if (slot.role != AssetRole.BACKGROUND) {
                     Row(
@@ -1453,11 +1482,43 @@ private fun SceneDirectorStage(
                         )
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Torn Paper Effect on Video Clips & GIFs", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Rips video clips & animated GIFs into jagged paper frames with masking tape",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = ui.applyTornPaperToVideoGif,
+                        onCheckedChange = onToggleTornPaperVideoGif
+                    )
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Archival Film Grain Look", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                        Text("${(ui.mediaGrainIntensity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Slider(
+                        value = ui.mediaGrainIntensity,
+                        onValueChange = onUpdateMediaGrain,
+                        valueRange = 0f..1f
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onPickMedia, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.PermMedia, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (slot.importedUri != null) "Replace Media" else "Import Image / GIF / Clip")
+                        Text(if (slot.importedUri != null) "Replace Media" else slot.recommendedImportButtonText())
                     }
                     OutlinedButton(onClick = onSkipSlot) {
                         Icon(Icons.Default.SkipNext, contentDescription = null)
