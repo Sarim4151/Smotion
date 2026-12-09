@@ -64,6 +64,9 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import com.sarim.smotion.audio.LocalNeuralVoiceEngine
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Movie
@@ -238,7 +241,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "v10.0",
+                                        text = "v10.1",
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
@@ -457,6 +460,11 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSelectTtsEngine = viewModel::selectLocalTtsEngine,
                     onSelectHostPersona = viewModel::selectHostPersona,
                     onDubHindi = viewModel::dubProjectToHindi,
+                    onSelectNeuralVoicePack = viewModel::selectNeuralVoicePack,
+                    onSelectKokoroSpeaker = viewModel::selectKokoroSpeaker,
+                    onDownloadNeuralVoicePack = viewModel::downloadNeuralVoicePack,
+                    onDeleteNeuralVoicePack = viewModel::deleteNeuralVoicePack,
+                    onGenerateBuiltInNeuralVoice = viewModel::generateBuiltInNeuralVoiceover,
                     onToggleFullAutoPilot = viewModel::toggleFullAutoPilot,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
@@ -1143,6 +1151,11 @@ private fun SetupStage(
     onSelectTtsEngine: (String?) -> Unit,
     onSelectHostPersona: (HostPuppetPersona) -> Unit,
     onDubHindi: () -> Unit,
+    onSelectNeuralVoicePack: (String) -> Unit,
+    onSelectKokoroSpeaker: (Int) -> Unit,
+    onDownloadNeuralVoicePack: (String) -> Unit,
+    onDeleteNeuralVoicePack: (String) -> Unit,
+    onGenerateBuiltInNeuralVoice: () -> Unit,
     onToggleFullAutoPilot: (Boolean) -> Unit,
     onStart: () -> Unit
 ) {
@@ -1485,6 +1498,153 @@ private fun SetupStage(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VoxTheme.entries.forEach { theme ->
                     FilterChip(selected = ui.theme == theme, onClick = { onSelectTheme(theme) }, label = { Text(theme.label) })
+                }
+            }
+        }
+    }
+
+    // v10.1 Built-In 100% Offline Human AI Voice Generator (Sherpa-ONNX: Kokoro-82M & Piper VITS)
+    val selectedPack = LocalNeuralVoiceEngine.CATALOG.firstOrNull { it.id == ui.selectedNeuralVoicePackId }
+        ?: LocalNeuralVoiceEngine.CATALOG.first()
+    val isSelectedPackInstalled = ui.installedNeuralVoiceIds.contains(selectedPack.id)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(
+                        Icons.Default.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column {
+                        Text(
+                            "Built-In Human AI Voice (Offline)",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            "Sherpa-ONNX Kokoro & Piper • 0 API Keys • Auto-Pilot Priority #1",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LocalNeuralVoiceEngine.CATALOG.forEach { pack ->
+                    val installed = ui.installedNeuralVoiceIds.contains(pack.id)
+                    val selected = ui.selectedNeuralVoicePackId == pack.id
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectNeuralVoicePack(pack.id) },
+                        label = {
+                            Text(
+                                text = (if (installed) "✓ " else "") + pack.displayName.substringBefore(" ("),
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+            }
+
+            Text(
+                "${selectedPack.displayName} (${selectedPack.sizeLabel}) — ${selectedPack.subtitle}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (selectedPack.arch == LocalNeuralVoiceEngine.EngineArch.KOKORO) {
+                Text(
+                    "Kokoro Studio Speaker:",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LocalNeuralVoiceEngine.KOKORO_SPEAKERS.forEach { spk ->
+                        FilterChip(
+                            selected = ui.selectedKokoroSpeakerId == spk.sid,
+                            onClick = { onSelectKokoroSpeaker(spk.sid) },
+                            label = { Text(spk.label, maxLines = 1) }
+                        )
+                    }
+                }
+            }
+
+            if (ui.isDownloadingNeuralVoice) {
+                LinearProgressIndicator(
+                    progress = { ui.neuralVoiceDownloadProgress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (!ui.neuralVoiceStatus.isNullOrBlank()) {
+                Text(
+                    ui.neuralVoiceStatus,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!isSelectedPackInstalled) {
+                    Button(
+                        onClick = { onDownloadNeuralVoicePack(selectedPack.id) },
+                        enabled = !ui.isDownloadingNeuralVoice && !ui.isGeneratingNeuralVoice,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (ui.isDownloadingNeuralVoice) "Downloading..." else "Download Voice (${selectedPack.sizeLabel})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onGenerateBuiltInNeuralVoice,
+                        enabled = !ui.isGeneratingNeuralVoice && !ui.isDownloadingNeuralVoice,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        if (ui.isGeneratingNeuralVoice) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(18.dp).width(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Synthesizing...")
+                        } else {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Generate Human AI Voice", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onDeleteNeuralVoicePack(selectedPack.id) },
+                        enabled = !ui.isGeneratingNeuralVoice && !ui.isDownloadingNeuralVoice,
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete voice pack")
+                    }
                 }
             }
         }

@@ -1,4 +1,4 @@
-# Smotion v10.0 — Complete Studio Guide & AI Agent Specification (v9.9.0)
+# Smotion v10.1 — Complete Studio Guide & AI Agent Specification (v9.9.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
 > **Current Version:** `9.5.0` (`versionCode = 25`)  
@@ -8,6 +8,16 @@
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.1 (Built-In 100% Offline Human AI Voice Generator)
+- **Built-In Sherpa-ONNX Neural TTS (`audio/LocalNeuralVoiceEngine.kt`)**: Runs studio-quality human neural voices natively inside Smotion on your phone (arm64-v8a) with **zero external apps, zero PC dependency, and zero API keys**.
+- **5 Curated 1-Tap Voice Packs**:
+  - **Ryan Documentary (US Male, ~64 MB)** — fast, crisp YouTube documentary narrator (recommended).
+  - **Lessac Explainer (US Female, ~64 MB)** — warm Vox-style explainer narrator.
+  - **Ryan Studio HD (US Male, ~110 MB)** — higher-fidelity studio documentary male voice.
+  - **Kokoro-82M Studio (11 Human Voices, ~345 MB)** — ultra-natural English neural TTS with 11 US/UK speakers (`Heart`, `Bella`, `Nicole`, `Sarah`, `Sky`, `Adam`, `Michael`, `Emma`, `Isabella`, `George`, `Lewis`).
+  - **Pratham Hindi (IN Male, ~64 MB)** — 100% offline natural Hindi documentary narrator.
+- **Auto-Pilot Priority #1**: Once you download any voice pack inside Stage 1, **Full Auto-Pilot** automatically uses your built-in human AI voice first (falling back to ElevenLabs if configured, then Android TTS), complete with documentary sentence pauses and broadcast mastering.
 
 ## What's New in v10.0 (Full Auto-Pilot & 100% Connected Engine)
 - **True 1-Tap Full Auto-Pilot Mode (ON by default in Stage 1)**: Paste your script and tap **Run Full Auto-Pilot & Direct Video** to automatically chain:

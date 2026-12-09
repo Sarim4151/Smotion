@@ -17,6 +17,7 @@ import com.sarim.smotion.audio.AudioPackManager
 import com.sarim.smotion.audio.ElevenLabsVoiceClient
 import com.sarim.smotion.audio.LocalTtsEngineOption
 import com.sarim.smotion.audio.LocalVoiceOption
+import com.sarim.smotion.audio.LocalNeuralVoiceEngine
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.SceneAudioPreviewPlayer
 import com.sarim.smotion.media.FreeDocumentaryMediaFetcher
@@ -181,6 +182,13 @@ data class SmotionUiState(
     val enableBoardPaperTear: Boolean = true,
     val smartPaperFoleyEnabled: Boolean = true,
     val fullAutoPilotEnabled: Boolean = true,
+    val installedNeuralVoiceIds: Set<String> = emptySet(),
+    val selectedNeuralVoicePackId: String = "piper_ryan_medium",
+    val selectedKokoroSpeakerId: Int = 6,
+    val isDownloadingNeuralVoice: Boolean = false,
+    val neuralVoiceDownloadProgress: Float = 0f,
+    val isGeneratingNeuralVoice: Boolean = false,
+    val neuralVoiceStatus: String? = null,
     val savedApiKeys: ApiKeysStore.SavedApiKeys = ApiKeysStore.SavedApiKeys(),
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
@@ -236,7 +244,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             pexelsApiKey = ApiKeysStore.load(application).pexelsApiKey,
             customFontName = CustomFontManager.loadSavedFontName(application),
             elevenLabsApiKey = ApiKeysStore.load(application).elevenLabsApiKey,
-            elevenLabsVoiceId = ApiKeysStore.load(application).elevenLabsVoiceId
+            elevenLabsVoiceId = ApiKeysStore.load(application).elevenLabsVoiceId,
+            installedNeuralVoiceIds = LocalNeuralVoiceEngine.listInstalledPackIds(application),
+            selectedNeuralVoicePackId = LocalNeuralVoiceEngine.getSelectedPackId(application),
+            selectedKokoroSpeakerId = LocalNeuralVoiceEngine.getSelectedKokoroSid(application)
         )
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
@@ -802,6 +813,128 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     it.copy(
                         isGeneratingDraftVoice = false,
                         errorMessage = "Offline TTS unavailable on this device—import your voiceover file instead."
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectNeuralVoicePack(packId: String) {
+        val ctx = getApplication<Application>()
+        LocalNeuralVoiceEngine.setSelectedPackId(ctx, packId)
+        _ui.update { it.copy(selectedNeuralVoicePackId = packId) }
+    }
+
+    fun selectKokoroSpeaker(sid: Int) {
+        val ctx = getApplication<Application>()
+        LocalNeuralVoiceEngine.setSelectedKokoroSid(ctx, sid)
+        _ui.update { it.copy(selectedKokoroSpeakerId = sid.coerceIn(0, 10)) }
+    }
+
+    fun downloadNeuralVoicePack(packId: String) {
+        val st = _ui.value
+        if (st.isDownloadingNeuralVoice) return
+        val pack = LocalNeuralVoiceEngine.CATALOG.firstOrNull { it.id == packId } ?: return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isDownloadingNeuralVoice = true,
+                    neuralVoiceDownloadProgress = 0.02f,
+                    neuralVoiceStatus = "Starting download for ${pack.displayName}...",
+                    errorMessage = null
+                )
+            }
+            val res = LocalNeuralVoiceEngine.downloadAndInstallPack(ctx, pack) { pct, msg ->
+                _ui.update {
+                    it.copy(
+                        neuralVoiceDownloadProgress = pct,
+                        neuralVoiceStatus = msg
+                    )
+                }
+            }
+            val installed = LocalNeuralVoiceEngine.listInstalledPackIds(ctx)
+            if (res.isSuccess) {
+                _ui.update {
+                    it.copy(
+                        isDownloadingNeuralVoice = false,
+                        neuralVoiceDownloadProgress = 1f,
+                        installedNeuralVoiceIds = installed,
+                        selectedNeuralVoicePackId = pack.id,
+                        neuralVoiceStatus = "${pack.displayName} installed! 100% offline human voice ready."
+                    )
+                }
+            } else {
+                _ui.update {
+                    it.copy(
+                        isDownloadingNeuralVoice = false,
+                        neuralVoiceDownloadProgress = 0f,
+                        installedNeuralVoiceIds = installed,
+                        errorMessage = "Voice pack download failed: ${res.exceptionOrNull()?.message ?: "check internet"}",
+                        neuralVoiceStatus = null
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteNeuralVoicePack(packId: String) {
+        val ctx = getApplication<Application>()
+        LocalNeuralVoiceEngine.deletePack(ctx, packId)
+        val installed = LocalNeuralVoiceEngine.listInstalledPackIds(ctx)
+        _ui.update {
+            it.copy(
+                installedNeuralVoiceIds = installed,
+                neuralVoiceStatus = "Removed voice pack to free storage."
+            )
+        }
+    }
+
+    fun generateBuiltInNeuralVoiceover() {
+        val st = _ui.value
+        if (st.scriptText.isBlank()) {
+            _ui.update { it.copy(errorMessage = "Enter or paste a script first to generate human AI voiceover.") }
+            return
+        }
+        if (st.isGeneratingNeuralVoice) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isGeneratingNeuralVoice = true,
+                    errorMessage = null,
+                    neuralVoiceStatus = "Loading built-in human neural voice engine..."
+                )
+            }
+            val res = LocalNeuralVoiceEngine.synthesizeScriptToWav(
+                context = ctx,
+                scriptText = st.scriptText,
+                packId = st.selectedNeuralVoicePackId,
+                kokoroSid = st.selectedKokoroSpeakerId,
+                speed = st.voiceSpeed.coerceIn(0.70f, 1.25f),
+                sentencePauseMs = st.sentencePauseMs,
+                onProgress = { msg -> _ui.update { it.copy(neuralVoiceStatus = msg) } }
+            )
+            if (res.uri != null) {
+                val dur = if (res.durationMs > 0L) res.durationMs else VoiceoverAligner.readAudioDurationMs(ctx, res.uri)
+                _ui.update {
+                    it.copy(
+                        isGeneratingNeuralVoice = false,
+                        voiceoverUri = res.uri,
+                        voiceoverName = "AI Human Voice: ${res.usedPackName}",
+                        voiceoverDurationMs = dur,
+                        neuralVoiceStatus = "Human AI voiceover ready (${res.usedPackName}) — 100% offline!",
+                        plannerStatus = "Generated 100% offline human AI voiceover (${res.usedPackName})!"
+                    )
+                }
+                refreshWaveform(res.uri)
+                autoSave()
+            } else {
+                _ui.update {
+                    it.copy(
+                        isGeneratingNeuralVoice = false,
+                        errorMessage = res.error ?: "Built-in human AI voice generation failed.",
+                        neuralVoiceStatus = null
                     )
                 }
             }
@@ -2451,7 +2584,26 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 var autoVoiceTag = ""
 
                 if (state.fullAutoPilotEnabled && activeVoiceUri == null) {
-                    if (keys.elevenLabsApiKey.isNotBlank()) {
+                    val installedNeural = LocalNeuralVoiceEngine.bestInstalledPack(ctx)
+                    if (installedNeural != null) {
+                        _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating 100% offline human AI voice (${installedNeural.displayName})...") }
+                        val neuralRes = LocalNeuralVoiceEngine.synthesizeScriptToWav(
+                            context = ctx,
+                            scriptText = state.scriptText,
+                            packId = installedNeural.id,
+                            kokoroSid = state.selectedKokoroSpeakerId,
+                            speed = state.voiceSpeed.coerceIn(0.70f, 1.25f),
+                            sentencePauseMs = state.sentencePauseMs,
+                            onProgress = { msg -> _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: $msg") } }
+                        )
+                        if (neuralRes.uri != null) {
+                            activeVoiceUri = neuralRes.uri
+                            activeVoiceName = "Auto Human AI: ${neuralRes.usedPackName}"
+                            activeVoiceDur = if (neuralRes.durationMs > 0L) neuralRes.durationMs else VoiceoverAligner.readAudioDurationMs(ctx, neuralRes.uri)
+                            autoVoiceTag = " • Auto Human AI Voice"
+                        }
+                    }
+                    if (activeVoiceUri == null && keys.elevenLabsApiKey.isNotBlank()) {
                         _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating studio voiceover via ElevenLabs...") }
                         val elRes = ElevenLabsVoiceClient.synthesizeSpeech(
                             context = ctx,
@@ -3207,5 +3359,6 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         super.onCleared()
         stopPreviewPlayback()
         brain.release()
+        LocalNeuralVoiceEngine.release()
     }
 }
