@@ -28,6 +28,9 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import kotlin.math.min
 
+/** Max picture subjects stacked in one scene (1 hero + 2 extras). Keeps 6 GB phones safe. */
+const val MAX_SUBJECT_LAYERS = 3
+
 /**
  * Hardware-accelerated 30 fps MP4 renderer with exact synthetic PTS +
  * universal mixed AAC audio (MP3/WAV/M4A voiceover + ducked BGM + auto Vox SFX).
@@ -166,13 +169,17 @@ object VoxVideoRenderer {
 
                 if (activeScene.id != loadedSceneId) {
                     activeLayers.forEach { it.recycle() }
+                    var subjects = 0
                     activeLayers = activeScene.assets.mapNotNull { req ->
-                        val maxDim = if (req.role == AssetRole.BACKGROUND) {
-                            min(format.width, 960)
-                        } else {
-                            min(format.width, 760)
+                        // 6 GB guard: only the first subject may animate; extra stacked layers are small stills.
+                        val extraLayer = req.role == AssetRole.MAIN_SUBJECT && subjects++ > 0
+                        if (extraLayer && subjects > MAX_SUBJECT_LAYERS) return@mapNotNull null
+                        val maxDim = when {
+                            req.role == AssetRole.BACKGROUND -> min(format.width, 960)
+                            extraLayer -> min(format.width, 560)
+                            else -> min(format.width, 760)
                         }
-                        MediaLayerDecoder.loadLayer(context, req, maxDim = maxDim, maxFrames = 24, applyTornPaperToVideoGif = applyTornPaperToVideoGif, grainIntensity = grainIntensity)
+                        MediaLayerDecoder.loadLayer(context, req, maxDim = maxDim, maxFrames = if (extraLayer) 1 else 24, applyTornPaperToVideoGif = applyTornPaperToVideoGif, grainIntensity = grainIntensity)
                     }
                     loadedSceneId = activeScene.id
                 }

@@ -409,7 +409,7 @@ class VoxFramePainter(
         // 4B. Layer stack: every extra MAIN_SUBJECT layer (slot order = z-order) lands in front of the hero,
         // staggered, with its own depth parallax and bob — e.g. "Zeus vs Poseidon" or person + object.
         if (heroRect != null && mainBmp != null) {
-            val extras = layers.filter { it.role == AssetRole.MAIN_SUBJECT }.drop(1).take(3)
+            val extras = layers.filter { it.role == AssetRole.MAIN_SUBJECT }.drop(1).take(MAX_SUBJECT_LAYERS - 1)
             val spots = listOf(0.20f to 0.66f, 0.80f to 0.66f, 0.50f to 0.30f)
             extras.forEachIndexed { i, layer ->
                 val raw = layer.frameAt(elapsed) ?: return@forEachIndexed

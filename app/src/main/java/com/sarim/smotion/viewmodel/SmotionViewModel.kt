@@ -3167,6 +3167,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun addSubjectLayerSlot() {
         val sIdx = _ui.value.activeSceneIndex
         val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        if (scene.assets.count { it.role == AssetRole.MAIN_SUBJECT } >= com.sarim.smotion.render.MAX_SUBJECT_LAYERS) {
+            _ui.update { it.copy(plannerStatus = "Max ${com.sarim.smotion.render.MAX_SUBJECT_LAYERS} subject layers per scene (keeps your phone from running out of memory).") }
+            return
+        }
         val newReq = AssetRequirement(
             assetId = "scene_${scene.id}_layer_${System.currentTimeMillis()}",
             sceneId = scene.id,
