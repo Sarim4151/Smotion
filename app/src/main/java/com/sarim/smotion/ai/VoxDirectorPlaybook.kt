@@ -208,61 +208,35 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
 
     fun inferBoardWriting(line: String): Pair<String, List<String>> {
         val l = line.lowercase()
-        val hasFormula = l.contains("=") || l.contains("equation") || l.contains("formula") ||
-            l.contains("relativity") || l.contains("gravity") || l.contains("newton") ||
-            l.contains("quantum") || l.contains("photon") || l.contains("momentum")
-        val hasExplanation = l.contains("because") || l.contains("means") || l.contains("works") ||
-            l.contains("causes") || l.contains("triggers") || l.contains("law") ||
-            l.contains("principle") || l.contains("step") || l.contains("reason")
-
-        if (!hasFormula && !hasExplanation) return BoardSurface.NONE.key to emptyList()
+        val hasExplicitEquation = line.contains("=") || l.contains("equation") || l.contains("formula") || l.contains("newton's law")
+        val hasDeepExplain = l.contains("because ") || l.contains("principle") || l.contains("derivation")
+        if (!hasExplicitEquation && !hasDeepExplain) return BoardSurface.NONE.key to emptyList()
 
         val surface = when {
             l.contains("history") || l.contains("ancient") || l.contains("century") -> BoardSurface.ARCHIVAL_NOTEBOOK.key
-            l.contains("space") || l.contains("orbit") || l.contains("engine") || l.contains("machine") -> BoardSurface.BLUEPRINT_GRID.key
-            l.contains("brain") || l.contains("psychology") || l.contains("human") || l.contains("body") -> BoardSurface.LAB_WHITEBOARD.key
+            l.contains("space") || l.contains("orbit") || l.contains("engine") -> BoardSurface.BLUEPRINT_GRID.key
+            l.contains("brain") || l.contains("heart") || l.contains("body") -> BoardSurface.LAB_WHITEBOARD.key
             else -> BoardSurface.GREEN_BLACKBOARD.key
         }
 
         val lines = mutableListOf<String>()
-        when {
-            l.contains("relativity") || l.contains("e = mc") -> {
-                lines.add("E = m × c²")
-                lines.add("→ Mass converts to immense energy")
-                lines.add("★ c = 299,792 km/s")
-            }
-            l.contains("gravity") || l.contains("newton") || l.contains("inertia") -> {
-                lines.add("F = G·(m₁·m₂) / r²")
-                lines.add("→ Inertia keeps matter moving")
-                lines.add("★ Sudden stop = massive force")
-            }
-            l.contains("momentum") || l.contains("spin") -> {
-                lines.add("L = I × ω (Angular Momentum)")
-                lines.add("→ Conserved across billions of years")
-                lines.add("★ Zero friction in deep space")
-            }
-            l.contains("quantum") || l.contains("photon") -> {
-                lines.add("E = h × ν (Planck's Law)")
-                lines.add("→ Energy travels in discrete packets")
-            }
-            l.contains("dna") || l.contains("gene") -> {
-                lines.add("DNA → RNA → Protein")
-                lines.add("→ Base pairs: A-T & G-C")
-            }
-            else -> {
-                // Split explanatory sentence into 2-3 clean board lines
-                val clauses = line.split(Regex("[,;:]|\bbecause\b|\bso\b|\bwhich\b", RegexOption.IGNORE_CASE))
-                    .map { it.trim() }
-                    .filter { it.length >= 6 }
-                    .take(3)
-                if (clauses.isNotEmpty()) {
-                    lines.add(clauses[0].take(38))
-                    if (clauses.size > 1) lines.add("→ " + clauses[1].take(36))
-                    if (clauses.size > 2) lines.add("★ " + clauses[2].take(36))
-                }
-            }
+        // Extract actual formula from the user's sentence if present (e.g. "F = m × g")
+        val eqMatch = Regex("""([A-Za-z][A-Za-z0-9²³]?\s*=\s*[^,.;!?]{2,22})""").find(line)
+        if (eqMatch != null) {
+            lines.add(eqMatch.groupValues[1].trim())
         }
-        return surface to lines
+        val clauses = line.split(Regex("[,;:]|\\bbecause\\b|\\bso\\b|\\bwhich\\b", RegexOption.IGNORE_CASE))
+            .map { it.trim() }
+            .filter { it.length >= 8 && (eqMatch == null || !it.contains(eqMatch.groupValues[1].trim())) }
+            .take(2)
+        clauses.forEachIndexed { idx, c ->
+            val prefix = if (idx == 0) "→ " else "★ "
+            lines.add(prefix + c.take(36))
+        }
+        if (lines.isEmpty()) {
+            lines.add(line.take(36))
+        }
+        return surface to lines.take(3)
     }
 
     fun inferScienceDiagram(line: String): String {
@@ -300,6 +274,10 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
     fun applyCraftPolish(scenes: List<LlmScenePayload>): List<LlmScenePayload> {
         val rotation = listOf("pop_in", "ken_burns", "slide_tape", "tilt_wiggle", "paper_wipe", "collage_burst")
         var lastAnim = ""
+        var lastOverlay = ""
+        var lastDiagram = ""
+        var lastBoard = ""
+
         return scenes.mapIndexed { idx, s ->
             var anim = s.animation.trim().lowercase()
             if (anim !in rotation) anim = pickBestAnimationForLine(s.line, idx)
@@ -319,51 +297,78 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 callout = inferGraphicOverlay(s.line, idx).second.ifEmpty { s.headline.take(24) }
             }
 
-            val citation = s.sourceCitation.trim().ifEmpty { inferSourceCitation(s.line, overlay) }
-            val sfx = s.sfxCue.trim().lowercase().let {
-                if (it.isEmpty() || it == "auto") inferSfxCue(overlay, anim, idx) else it
+            // Infer board & diagram, then enforce clean 1-hero-graphic-per-scene variety!
+            val (rawBoard, rawBoardLines) = inferBoardWriting(s.line)
+            var boardSurface = if (s.boardSurface.isNotBlank() && s.boardSurface != "none") s.boardSurface else rawBoard
+            var boardLines = if (s.boardLines.isNotEmpty()) s.boardLines else rawBoardLines
+            var diagram = if (s.scienceDiagram.isNotBlank() && s.scienceDiagram != "none") s.scienceDiagram else inferScienceDiagram(s.line)
+
+            // Prevent consecutive repetition of the same board/diagram/overlay
+            if (boardSurface == lastBoard && boardSurface != "none") {
+                boardSurface = BoardSurface.NONE.key
+                boardLines = emptyList()
+            }
+            if (diagram == lastDiagram && diagram != "none") {
+                diagram = ScienceDiagramType.NONE.key
+            }
+            if (overlay == lastOverlay && overlay != "none") {
+                overlay = VoxGraphicOverlay.NONE.key
             }
 
-            val craftNote = s.techniqueNote.trim().ifEmpty {
-                "Craft: ${anim.replace('_', ' ')} + ${overlay.replace('_', ' ')} (${sfx.replace('_', ' ')} SFX)"
+            // Keep every scene crisp & uncluttered (like a real Vox edit):
+            // Prioritize Map/Timeline/Hypothesis -> Live Board -> Science Diagram -> Stat/Highlight
+            when {
+                overlay in listOf(
+                    VoxGraphicOverlay.WORLD_MAP_ROUTE.key,
+                    VoxGraphicOverlay.TIMELINE_ERAS.key,
+                    VoxGraphicOverlay.HYPOTHESIS_SPLIT.key
+                ) -> {
+                    boardSurface = BoardSurface.NONE.key
+                    boardLines = emptyList()
+                    diagram = ScienceDiagramType.NONE.key
+                }
+                boardSurface != BoardSurface.NONE.key -> {
+                    overlay = VoxGraphicOverlay.NONE.key
+                    diagram = ScienceDiagramType.NONE.key
+                }
+                diagram != ScienceDiagramType.NONE.key -> {
+                    overlay = VoxGraphicOverlay.NONE.key
+                }
             }
 
-            val (inferredBoard, inferredBoardLines) = inferBoardWriting(s.line)
-            val boardSurf = if (s.boardSurface.isBlank() || s.boardSurface == "none") inferredBoard else s.boardSurface
-            val boardLines = if (s.boardLines.isEmpty()) inferredBoardLines else s.boardLines
-            val diagram = if (s.scienceDiagram.isBlank() || s.scienceDiagram == "none") {
-                if (boardSurf == BoardSurface.NONE.key) inferScienceDiagram(s.line) else ScienceDiagramType.NONE.key
-            } else s.scienceDiagram
+            lastOverlay = overlay
+            lastDiagram = diagram
+            lastBoard = boardSurface
 
-            val act = if (s.storyAct.isBlank() || s.storyAct == "none") {
-                inferStoryAct(s.line, idx, scenes.size)
-            } else StoryAct.fromKey(s.storyAct)
-            val isNewAct = idx == 0 || (idx > 0 && inferStoryAct(scenes[idx - 1].line, idx - 1, scenes.size) != act)
+            val act = inferStoryAct(s.line, idx, scenes.size)
+            val prevAct = if (idx > 0) inferStoryAct(scenes[idx - 1].line, idx - 1, scenes.size) else null
+            val showBumper = (idx == 0) || (act != prevAct)
 
-            val smartSfx = when {
-                s.sfxCue.isNotBlank() && s.sfxCue != "auto" -> s.sfxCue
-                boardSurf == BoardSurface.GREEN_BLACKBOARD.key -> SceneSfxCue.CHALK_WRITING_LOOP.key
-                boardSurf == BoardSurface.LAB_WHITEBOARD.key -> SceneSfxCue.MARKER_SQUEAK.key
-                boardSurf == BoardSurface.ARCHIVAL_NOTEBOOK.key -> SceneSfxCue.PAGE_FLIP.key
-                overlay == VoxGraphicOverlay.TIMELINE_ERAS.key -> SceneSfxCue.CLOCK_TICKING.key
-                act == StoryAct.ACT_WHY && isNewAct -> SceneSfxCue.REVEAL_CHORD.key
-                isNewAct -> SceneSfxCue.DRAMATIC_BOOM.key
-                else -> sfx
+            val citation = s.sourceCitation.ifBlank { inferSourceCitation(s.line, overlay) }
+            val sfx = s.sfxCue.ifBlank { inferSfxCue(overlay, anim, idx) }
+            val note = s.techniqueNote.ifBlank {
+                "Tactile paper-collage motion: ${anim.replace('_', ' ')} with ${
+                    when {
+                        boardSurface != "none" -> "live $boardSurface writing"
+                        diagram != "none" -> "animated $diagram diagram"
+                        overlay != "none" -> overlay.replace('_', ' ')
+                        else -> "clean collage focus"
+                    }
+                }"
             }
 
             s.copy(
-                id = idx + 1,
                 animation = anim,
                 graphicOverlay = overlay,
                 graphicCalloutText = callout,
                 sourceCitation = citation,
-                sfxCue = smartSfx,
-                boardSurface = boardSurf,
+                sfxCue = sfx,
+                boardSurface = boardSurface,
                 boardLines = boardLines,
                 scienceDiagram = diagram,
                 storyAct = act.key,
-                showActBumper = s.showActBumper || isNewAct,
-                techniqueNote = craftNote
+                showActBumper = showBumper,
+                techniqueNote = note
             )
         }
     }

@@ -137,7 +137,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Smotion v7.1 • What, If & Why", fontWeight = FontWeight.ExtraBold)
+                        Text("Smotion v7.2 • What, If & Why", fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = when (ui.stage) {
                                 WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"

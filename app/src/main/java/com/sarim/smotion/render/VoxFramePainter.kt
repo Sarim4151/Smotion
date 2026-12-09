@@ -138,48 +138,49 @@ class VoxFramePainter(
         arrowPaint.strokeWidth = 7f * unit
         arrowPaint.pathEffect = DashPathEffect(floatArrayOf(16f * unit, 10f * unit), 0f)
 
-        // 1. Studio-grade editorial backdrop gradient or imported background photo/video/GIF
-        canvas.drawColor(theme.bgHex)
+        val posterStep = if (posterize12Fps) floor(timeMs / 83.33).toInt() else (timeMs / 16).toInt()
+        val wiggleDeg = sin(posterStep * 2.1).toFloat() * 1.4f
+
+        // 0. If the full-screen WHAT / IF / WHY Act Bumper is active (first 850ms), render it cleanly alone
+        if (ScienceDiagramRenderer.drawActBumperIfActive(
+                canvas = canvas,
+                width = width,
+                height = height,
+                act = scene.storyAct,
+                showActBumper = scene.showActBumper,
+                elapsedMs = elapsed,
+                headline = scene.headline,
+                channelWatermark = channelWatermark,
+                unit = unit,
+                accentHex = theme.accentHex
+            )
+        ) {
+            return
+        }
+
+        // 1. Tactile Paper-Cutout Collage World OR imported background photo/video/GIF
         val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
         val bgBitmap = bgLayer?.frameAt(elapsed)
         if (bgBitmap != null) {
+            canvas.drawColor(theme.bgHex)
             drawCoverParallax(canvas, bgBitmap, width, height, progress)
             if (scene.style.backgroundDim > 0.01f) {
                 dimPaint.alpha = (scene.style.backgroundDim.coerceIn(0f, 0.85f) * 255).toInt()
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
             }
         } else {
-            val isDark = theme == VoxTheme.EDITORIAL_DARK || theme == VoxTheme.BLUEPRINT_TECH
-            val centerGlow = if (theme == VoxTheme.BLUEPRINT_TECH) 0xFF12325C.toInt()
-                else if (isDark) 0xFF1A2233.toInt()
-                else 0xFFFFFDF7.toInt()
-            val edgeTone = if (theme == VoxTheme.BLUEPRINT_TECH) 0xFF061326.toInt()
-                else if (isDark) 0xFF090D16.toInt()
-                else 0xFFEAE3D2.toInt()
-            val studioBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    width / 2f, height * 0.42f, max(width, height) * 0.78f,
-                    centerGlow, edgeTone, Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), studioBg)
-
-            gridPaint.alpha = if (isDark) 55 else 90
-            val gridSpacing = 58f * unit
-            var gx = 0f
-            while (gx < width) {
-                canvas.drawLine(gx, 0f, gx, height.toFloat(), gridPaint)
-                gx += gridSpacing
-            }
-            var gy = 0f
-            while (gy < height) {
-                canvas.drawLine(0f, gy, width.toFloat(), gy, gridPaint)
-                gy += gridSpacing
-            }
+            PaperCollageSceneryRenderer.drawPaperCollageWorld(
+                canvas = canvas,
+                width = width,
+                height = height,
+                theme = theme,
+                scene = scene,
+                sceneIndex = sceneIndex,
+                progress = progress,
+                posterStep = posterStep,
+                unit = unit
+            )
         }
-
-        val posterStep = if (posterize12Fps) floor(timeMs / 83.33).toInt() else (timeMs / 16).toInt()
-        val wiggleDeg = sin(posterStep * 2.1).toFloat() * 1.4f
 
         // Determine active non-overlapping middle-stage slots
         val mainLayer = layers.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
@@ -221,43 +222,28 @@ class VoxFramePainter(
         )
         val marginX = layout.marginX
 
-        // 2. Top editorial bar + scene counter + auto-fit watermark (never collide)
-        canvas.drawRect(RectF(marginX, layout.headerTop, width - marginX, layout.headerTop + 10f * unit), accentPaint)
-        val headerHalfW = (width - marginX * 2f) * 0.46f
-        val sceneBadge = "SCENE ${sceneIndex + 1} / $totalScenes"
-        FrameLayoutEngine.fitTextSize(badgePaint, sceneBadge, headerHalfW, 28f * unit, 16f * unit)
-        canvas.drawText(sceneBadge, marginX, layout.headerBaselineY, badgePaint)
-
-        if (showChannelWatermark && channelWatermark.isNotBlank()) {
-            val wmText = channelWatermark.uppercase()
-            val wmPaint = Paint(badgePaint).apply {
-                textAlign = Paint.Align.RIGHT
-                color = theme.accentHex
-            }
-            FrameLayoutEngine.fitTextSize(wmPaint, wmText, headerHalfW, 24f * unit, 14f * unit)
-            val safeWm = FrameLayoutEngine.ellipsizeToFit(wmPaint, wmText, headerHalfW)
-            canvas.drawText(safeWm, width - marginX, layout.headerBaselineY, wmPaint)
-        }
-
-        // 3. Headline with Vox yellow highlighter sweep (strictly auto-fit inside screen width)
+        // 2 & 3. Vintage Torn-Newspaper Masthead Headline + Top-Right Circular Channel Seal (NO debug "SCENE X/Y"!)
         if (scene.style.showHeadline) {
-            val headlineText = scene.headline.ifBlank { "SCENE ${sceneIndex + 1}" }
-            val maxHlTextW = (width - marginX * 2f - 48f * unit).coerceAtLeast(100f)
-            FrameLayoutEngine.fitTextSize(headlinePaint, headlineText, maxHlTextW, 56f * unit, 24f * unit)
-            val safeHeadline = FrameLayoutEngine.ellipsizeToFit(headlinePaint, headlineText, maxHlTextW)
-            val textWidth = headlinePaint.measureText(safeHeadline)
-            val sweep = easeOutCubic((elapsed / 420f).coerceIn(0f, 1f))
-            val hlLeft = (width - textWidth) / 2f - 20f * unit
-            val hlRight = hlLeft + (textWidth + 40f * unit) * sweep
-            val fm = headlinePaint.fontMetrics
-            val baselineY = layout.headlineCenterY - (fm.ascent + fm.descent) / 2f
-            canvas.drawRoundRect(
-                RectF(hlLeft, baselineY + fm.ascent - 10f * unit, hlRight, baselineY + fm.descent + 10f * unit),
-                8f * unit,
-                8f * unit,
-                accentPaint
+            PaperCollageSceneryRenderer.drawTornNewspaperMasthead(
+                canvas = canvas,
+                width = width,
+                topY = layout.headerTop,
+                headline = scene.headline.ifBlank { channelWatermark },
+                elapsedMs = elapsed,
+                unit = unit,
+                customTypeface = customTypeface
             )
-            canvas.drawText(safeHeadline, width / 2f, baselineY, headlinePaint)
+        }
+        if (showChannelWatermark && channelWatermark.isNotBlank()) {
+            PaperCollageSceneryRenderer.drawChannelStampBadge(
+                canvas = canvas,
+                width = width,
+                topY = layout.headerTop,
+                channelName = channelWatermark,
+                wiggleDeg = wiggleDeg,
+                accentHex = theme.accentHex,
+                unit = unit
+            )
         }
 
         // 4. Hero Slot: Main Subject OR Fallback Typography Card (strictly inside heroRect)
@@ -440,20 +426,6 @@ class VoxFramePainter(
                 canvas.drawCircle(gx, gy, 1.8f * unit, grainPaint)
             }
         }
-
-        // 10. Auto "WHAT / IF / WHY" 3-Act Documentary Bumper Card (full-screen first 950ms of new act)
-        ScienceDiagramRenderer.drawActBumperIfActive(
-            canvas = canvas,
-            width = width,
-            height = height,
-            act = scene.storyAct,
-            showActBumper = scene.showActBumper,
-            elapsedMs = elapsed,
-            headline = scene.headline,
-            channelWatermark = channelWatermark,
-            unit = unit,
-            accentHex = theme.accentHex
-        )
 
         // 11. Paper-wipe transition sweep on scene entry (first 220ms)
         if (scene.style.paperWipeTransition && sceneIndex > 0 && elapsed < 220L) {
@@ -804,42 +776,41 @@ class VoxFramePainter(
     ) {
         if (scene.words.isEmpty()) return
         val activeIdx = scene.words.indexOfLast { timeMs >= it.startMs }.coerceAtLeast(0)
-        val chunkSize = if (width < 1100) 4 else 5
+        val chunkSize = if (width < 1100) 4 else 6
         val chunkStart = (activeIdx / chunkSize) * chunkSize
         val chunk = scene.words.subList(chunkStart, min(scene.words.size, chunkStart + chunkSize))
 
         val fullChunkStr = chunk.joinToString(" ") { it.word }
-        val maxCaptionW = (width - marginX * 2f - 48f * unit).coerceAtLeast(120f)
-        val fittedSize = FrameLayoutEngine.fitTextSize(captionPaint, fullChunkStr, maxCaptionW, 42f * unit, 20f * unit)
-        captionActivePaint.textSize = fittedSize
+        val maxCaptionW = (width - marginX * 2f - 24f * unit).coerceAtLeast(120f)
+        val fittedSize = FrameLayoutEngine.fitTextSize(captionPaint, fullChunkStr, maxCaptionW, 44f * unit, 22f * unit)
 
-        val spaceW = captionPaint.measureText(" ")
-        val wordWidths = chunk.map { captionPaint.measureText(it.word) }
+        val outlinePaint = Paint(captionPaint).apply {
+            textSize = fittedSize
+            color = 0xEE0B0E14.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 7f * unit
+            strokeJoin = Paint.Join.ROUND
+        }
+        val normalFill = Paint(captionPaint).apply {
+            textSize = fittedSize
+            color = Color.WHITE
+            style = Paint.Style.FILL
+            setShadowLayer(8f * unit, 0f, 3f * unit, 0xCC000000.toInt())
+        }
+        val activeFill = Paint(normalFill).apply {
+            color = theme.accentHex
+        }
+
+        val spaceW = normalFill.measureText(" ")
+        val wordWidths = chunk.map { normalFill.measureText(it.word) }
         val totalW = wordWidths.sum() + spaceW * max(0, chunk.size - 1)
-        val fm = captionPaint.fontMetrics
-        val pillRect = RectF(
-            ((width - totalW) / 2f - 24f * unit).coerceAtLeast(marginX * 0.5f),
-            bottomY + fm.ascent - 12f * unit,
-            ((width + totalW) / 2f + 24f * unit).coerceAtMost(width - marginX * 0.5f),
-            bottomY + fm.descent + 12f * unit
-        )
-        canvas.drawRoundRect(pillRect, 14f * unit, 14f * unit, captionBgPaint)
 
         var x = (width - totalW) / 2f
         chunk.forEachIndexed { idx, cw ->
             val isCurrent = (chunkStart + idx) == activeIdx
             val w = wordWidths[idx]
-            if (isCurrent) {
-                canvas.drawRoundRect(
-                    RectF(x - 7f * unit, bottomY + fm.ascent - 4f * unit, x + w + 7f * unit, bottomY + fm.descent + 4f * unit),
-                    8f * unit,
-                    8f * unit,
-                    accentPaint
-                )
-                canvas.drawText(cw.word, x, bottomY, captionActivePaint)
-            } else {
-                canvas.drawText(cw.word, x, bottomY, captionPaint)
-            }
+            canvas.drawText(cw.word, x, bottomY, outlinePaint)
+            canvas.drawText(cw.word, x, bottomY, if (isCurrent) activeFill else normalFill)
             x += w + spaceW
         }
     }
