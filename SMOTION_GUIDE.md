@@ -1,7 +1,7 @@
-# Smotion — Complete Studio Guide & AI Agent Specification (v8.0.0)
+# Smotion — Complete Studio Guide & AI Agent Specification (v8.1.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `8.0.0` (`versionCode = 14`)  
+> **Current Version:** `8.1.0` (`versionCode = 15`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -161,6 +161,7 @@ git add -A && git commit -m "Update Smotion" && git push
 
 ## 5. Version Changelog
 
+- **v8.1.0 (`versionCode = 15`)**: Added **Auto-PNG + Torn Paper on Import / Online Fetch** toggle right inside the Stage 2 Scene Import Window (automatically converts both local imports and online-fetched Wikimedia/Met/NASA/Openverse images into transparent Torn Paper PNGs & saves them to the Vault), plus a 1-tap **Fine-Tune in Auto-PNG Studio** button on every imported scene slot.
 - **v8.0.0 (`versionCode = 14`)**: Added **Auto-PNG + Torn Paper Cutout Studio** (auto background removal, sensitivity slider, finger-touch edge cleaner, jagged torn paper border, direct save to Vault), **VS Split-Screen Battle** & **Comic 3-Panel Zoom** overlays, **Retention Progress Bar**, **1s Paper-Tear Hook Opener**, **Subscribe CTA Paper Stamp**, **Custom Channel Logo PNG** in top-right seal, and **Multi-Project Studio Shelf** (Save/Open/Duplicate/Delete).
 - **v7.6.0 (`versionCode = 13`)**: Added optional **Gemini Episode Pack Sync** (`.zip`/`.json`/paste), upgraded **Permanent Studio Asset Vault** with individual/bulk delete & storage MB tracking, polished **Obsidian Studio UI** with 3-step progress stepper, and added **`SMOTION_GUIDE.md`**.
 - **v7.5.0 (`versionCode = 12`)**: Made app 100% standalone Android (removed PC server), added **38+ Paper-Cutout Props** (Science, Myths, Superheroes/Comics, Mysteries), **Myths & Legends** + **Superheroes & Comics** visual worlds, **Lip-Synced Paper Host Puppet**, **Newspaper Clipping Sweeping Highlighter**, **Audio-Burst Word-Level Caption Sync**, **4 Free Zero-API-Key Online Media APIs** (Wikimedia, The Met v1.1, NASA, Openverse), and **1-Tap Offline Hindi Auto-Dub**.

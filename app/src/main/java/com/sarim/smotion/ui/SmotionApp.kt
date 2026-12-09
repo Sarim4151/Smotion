@@ -168,7 +168,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v8.0", fontWeight = FontWeight.Black)
+                            Text("Smotion v8.1", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -406,6 +406,11 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleSafeZones = viewModel::toggleSafeZones,
                     onOpenVault = { showVaultDialog = true },
                     onSearchFreeMedia = viewModel::searchFreeMediaForActiveSlot,
+                    onToggleAutoConvertPng = viewModel::toggleAutoConvertImportsToTornPng,
+                    onOpenSlotInAutoPng = {
+                        viewModel.openActiveSlotInAutoPngStudio()
+                        showAutoPngDialog = true
+                    },
                     onOpenBakeOff = viewModel::generateStyleBakeOff,
                     onApproveNext = viewModel::approveActiveSceneAndNext,
                     onGoExport = { viewModel.goToStage(WorkflowStage.FINAL_EXPORT) },
@@ -1210,6 +1215,8 @@ private fun SceneDirectorStage(
     onToggleSafeZones: (Boolean) -> Unit,
     onOpenVault: () -> Unit,
     onSearchFreeMedia: () -> Unit,
+    onToggleAutoConvertPng: (Boolean) -> Unit,
+    onOpenSlotInAutoPng: () -> Unit,
     onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
     onGoExport: () -> Unit,
@@ -1405,6 +1412,26 @@ private fun SceneDirectorStage(
                     }
                 }
 
+                if (slot.role != AssetRole.BACKGROUND) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-PNG + Torn Paper on Import / Fetch", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "Automatically converts imported & online-fetched images into transparent Torn Paper PNGs",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = ui.autoConvertImportsToTornPng,
+                            onCheckedChange = onToggleAutoConvertPng
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onPickMedia, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.PermMedia, contentDescription = null)
@@ -1427,6 +1454,16 @@ private fun SceneDirectorStage(
                     }
                     OutlinedButton(onClick = onOpenVault) {
                         Text("Vault (${ui.vaultAssets.size})")
+                    }
+                }
+                if (slot.importedUri != null && slot.role != AssetRole.BACKGROUND) {
+                    OutlinedButton(
+                        onClick = onOpenSlotInAutoPng,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ContentCut, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Fine-Tune Cutout / Edges in Auto-PNG Studio")
                     }
                 }
                 if (scene.assets.size > 1) {

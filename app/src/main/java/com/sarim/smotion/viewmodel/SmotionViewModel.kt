@@ -124,6 +124,7 @@ data class SmotionUiState(
     val autoPngRemoveBg: Boolean = true,
     val autoPngSensitivity: Int = 54,
     val autoPngTornPaper: Boolean = true,
+    val autoConvertImportsToTornPng: Boolean = true,
     val autoPngErasedPoints: List<Pair<Float, Float>> = emptyList(),
     val selectedLocalVoiceName: String? = null,
     val voiceSpeed: Float = 0.84f,
@@ -1043,6 +1044,18 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // ---- Interactive Auto-PNG + Torn Paper Cutout Studio ----
+    fun toggleAutoConvertImportsToTornPng(enabled: Boolean) {
+        _ui.update { it.copy(autoConvertImportsToTornPng = enabled) }
+    }
+
+    fun openActiveSlotInAutoPngStudio() {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val slot = scene.assets.getOrNull(st.activeAssetSlotIndex) ?: return
+        val uri = slot.importedUri ?: return
+        loadAutoPngSource(uri)
+    }
+
     fun loadAutoPngSource(uri: Uri) {
         val ctx = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
@@ -1128,7 +1141,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
                 if (attachToActiveScene && _ui.value.stage == WorkflowStage.SCENE_DIRECTOR) {
-                    attachMediaToActiveSlot(savedUri)
+                    attachMediaToActiveSlot(savedUri, skipAutoConvert = true)
                 }
             }
         }
@@ -1352,7 +1365,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun attachMediaToActiveSlot(uri: Uri) {
+    fun attachMediaToActiveSlot(uri: Uri, skipAutoConvert: Boolean = false) {
         val ctx = getApplication<Application>()
         try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
         val state = _ui.value
@@ -1364,6 +1377,67 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val kind = MediaLayerDecoder.detectMediaKind(ctx, uri)
         val slot = scene.assets[aIdx]
         val displayName = queryDisplayName(uri) ?: slot.role.label
+        val shouldAutoPng = !skipAutoConvert &&
+            state.autoConvertImportsToTornPng &&
+            kind == MediaKind.IMAGE &&
+            slot.role != AssetRole.BACKGROUND
+
+        if (shouldAutoPng) {
+            viewModelScope.launch(Dispatchers.IO) {
+                _ui.update { it.copy(plannerStatus = "Converting image to Auto-PNG + Torn Paper cutout...") }
+                val rawBmp = runCatching {
+                    if (uri.scheme == "file") {
+                        BitmapFactory.decodeFile(uri.path)
+                    } else {
+                        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    }
+                }.getOrNull()
+                val convertedUri = if (rawBmp != null) {
+                    val tornBmp = StickerCutoutProcessor.makeAutoPngTornPaper(
+                        source = rawBmp,
+                        autoRemoveBg = slot.removeLightBackground,
+                        sensitivity = state.autoPngSensitivity,
+                        addTornPaperEffect = true,
+                        erasedPoints = emptyList(),
+                        seed = scene.id + aIdx * 7
+                    )
+                    val saved = StickerCutoutProcessor.saveAutoPngToVaultFile(ctx, tornBmp, displayName)
+                    if (tornBmp !== rawBmp) tornBmp.recycle()
+                    rawBmp.recycle()
+                    saved ?: uri
+                } else uri
+
+                val updatedVault = AssetVaultStore.saveAssetToVault(
+                    context = ctx,
+                    label = "$displayName (Torn PNG)",
+                    role = slot.role,
+                    uriString = convertedUri.toString(),
+                    mediaKind = MediaKind.IMAGE,
+                    promptHint = "${scene.headline} ${slot.promptToUser} torn paper png"
+                )
+                val latestState = _ui.value
+                val latestScene = latestState.scenes.getOrNull(sIdx) ?: return@launch
+                if (aIdx !in latestScene.assets.indices) return@launch
+                val updatedAssets = latestScene.assets.toMutableList()
+                updatedAssets[aIdx] = updatedAssets[aIdx].copy(
+                    importedUri = convertedUri,
+                    mediaKind = MediaKind.IMAGE,
+                    useStickerCutout = false,
+                    skipped = false
+                )
+                val nextSlot = updatedAssets.indexOfFirst { !it.isResolved }.let { if (it >= 0) it else aIdx }
+                _ui.update {
+                    it.copy(
+                        vaultAssets = updatedVault,
+                        vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
+                        plannerStatus = "Auto-converted to Torn Paper PNG & saved to Vault!"
+                    )
+                }
+                updateSceneAt(sIdx, latestScene.copy(assets = updatedAssets), nextSlot)
+            }
+            return
+        }
+
         val updatedVault = AssetVaultStore.saveAssetToVault(
             context = ctx,
             label = displayName,
@@ -1372,11 +1446,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             mediaKind = kind,
             promptHint = "${scene.headline} ${slot.promptToUser}"
         )
-        _ui.update { it.copy(vaultAssets = updatedVault) }
+        _ui.update {
+            it.copy(
+                vaultAssets = updatedVault,
+                vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx)
+            )
+        }
         val updatedAssets = scene.assets.toMutableList()
         updatedAssets[aIdx] = updatedAssets[aIdx].copy(
             importedUri = uri,
             mediaKind = kind,
+            useStickerCutout = if (skipAutoConvert) false else updatedAssets[aIdx].useStickerCutout,
             skipped = false
         )
         val nextSlot = updatedAssets.indexOfFirst { !it.isResolved }.let { if (it >= 0) it else aIdx }
