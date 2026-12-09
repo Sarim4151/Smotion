@@ -1,4 +1,4 @@
-# Smotion — Complete Studio Guide & AI Agent Specification (v9.9.0)
+# Smotion v10.0 — Complete Studio Guide & AI Agent Specification (v9.9.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
 > **Current Version:** `9.5.0` (`versionCode = 25`)  
@@ -8,6 +8,15 @@
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.0 (Full Auto-Pilot & 100% Connected Engine)
+- **True 1-Tap Full Auto-Pilot Mode (ON by default in Stage 1)**: Paste your script and tap **Run Full Auto-Pilot & Direct Video** to automatically chain:
+  1. **Auto-Voiceover**: Uses your saved ElevenLabs key if configured, otherwise generates a 100% offline narrator draft WAV automatically.
+  2. **3-Tier AI Directing**: Local on-device LiteRT-LM (`.litertlm`) → Saved Gemini API key (if configured in the Permanent Vault) → Built-in zero-key offline `VoxDirectorPlaybook`.
+  3. **Auto Geo-Route Prefetch**: Automatically fetches real GPS flight coordinates via OpenStreetMap Nominatim for every `GEO_FLIGHT_PATH` / `WORLD_MAP_ROUTE` scene.
+  4. **Genre-Aware Multi-API Visual Auto-Fill + Torn-Paper Cutouts**: Automatically fills empty slots across all scenes using your Vault, **Pexels**, **Pixabay**, **Unsplash**, **NASA APOD/Archive**, **Art Institute of Chicago**, **Cleveland Museum of Art**, **Wikimedia Commons**, and **Openverse**, automatically applying Vox torn-paper cutouts to foreground subjects and populating source citations.
+- **All 7 Permanent Vault API Keys Live-Wired**: `Pexels`, `Pixabay`, `Unsplash`, `NASA`, `Freesound`, `ElevenLabs` (+ Voice ID), and `Gemini` are all permanently persisted in `ApiKeysStore` and actively queried by their respective engines (`FreeDocumentaryMediaFetcher`, `FreeSfxArchiveFetcher`, `ResearchPaperAndScienceClient`, `ElevenLabsVoiceClient`, `LocalScriptBrain`).
+- **Full Global Toggle Persistence**: `ProjectStorage` auto-save/resume now persists `autoVfxDirectorEnabled`, `showRetentionBar`, `enablePaperTearHook`, `showSubscribeStamp`, `enableEndScreenOutro`, `hostPersona`, and `fullAutoPilotEnabled` across app restarts.
 
 ## 1. Quick Start for Creators (Step-by-Step)
 

@@ -27,12 +27,18 @@ object FreeSfxArchiveFetcher {
         val license: String
     )
 
-    suspend fun searchFreeSfx(query: String): List<SfxCandidate> = withContext(Dispatchers.IO) {
+    suspend fun searchFreeSfx(
+        query: String,
+        freesoundApiKey: String = ""
+    ): List<SfxCandidate> = withContext(Dispatchers.IO) {
         val clean = query.trim().ifBlank { "thunder" }
         val encoded = URLEncoder.encode("mediatype:(audio) AND (subject:(\"sound effects\") OR title:(\"sound effect\") OR title:(sfx)) AND ($clean)", "UTF-8")
         val searchUrl = "https://archive.org/advancedsearch.php?q=$encoded&fl[]=identifier&fl[]=title&fl[]=licenseurl&rows=8&page=1&output=json"
 
         val results = mutableListOf<SfxCandidate>()
+        if (freesoundApiKey.isNotBlank()) {
+            results.addAll(searchFreesound(clean, freesoundApiKey.trim()))
+        }
         runCatching {
             val json = httpGetText(searchUrl) ?: return@runCatching
             val docs = JSONObject(json).optJSONObject("response")?.optJSONArray("docs") ?: return@runCatching
@@ -97,5 +103,44 @@ object FreeSfxArchiveFetcher {
             if (conn.responseCode !in 200..299) return null
             conn.inputStream.bufferedReader().use { it.readText() }
         }.getOrNull()
+    }
+
+    private fun searchFreesound(query: String, apiKey: String): List<SfxCandidate> {
+        return runCatching {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val url = "https://freesound.org/apiv2/search/text/?query=$enc&fields=id,name,previews,license&page_size=5"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6500
+                readTimeout = 9000
+                setRequestProperty("Authorization", "Token $apiKey")
+                setRequestProperty("User-Agent", "SmotionDocumentaryStudio/10.0")
+            }
+            if (conn.responseCode !in 200..299) {
+                conn.disconnect()
+                return@runCatching emptyList()
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
+            val out = mutableListOf<SfxCandidate>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optLong("id", i.toLong()).toString()
+                val name = obj.optString("name", query).take(54)
+                val previews = obj.optJSONObject("previews") ?: continue
+                val mp3 = previews.optString("preview-hq-mp3", "").ifBlank { previews.optString("preview-lq-mp3", "") }
+                if (mp3.startsWith("http")) {
+                    out += SfxCandidate(
+                        id = "fs_$id",
+                        title = name,
+                        source = "Freesound HQ",
+                        downloadUrl = mp3,
+                        fileExtension = "mp3",
+                        license = obj.optString("license", "Creative Commons").take(36)
+                    )
+                }
+            }
+            out
+        }.getOrElse { emptyList() }
     }
 }

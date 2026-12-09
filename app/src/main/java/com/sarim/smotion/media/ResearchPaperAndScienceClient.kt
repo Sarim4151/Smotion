@@ -390,4 +390,39 @@ object ResearchPaperAndScienceClient {
             }
         }.trim()
     }
+
+    /**
+     * Fetches NASA Astronomy Picture of the Day using the user's saved NASA API key (or DEMO_KEY).
+     */
+    fun fetchNasaApodCandidate(nasaApiKey: String = "DEMO_KEY"): FreeMediaCandidate? {
+        return runCatching {
+            val cleanKey = nasaApiKey.trim().ifBlank { "DEMO_KEY" }
+            val url = "https://api.nasa.gov/planetary/apod?api_key=${URLEncoder.encode(cleanKey, "UTF-8")}"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "SmotionDocumentaryStudio/10.0")
+            }
+            if (conn.responseCode !in 200..299) {
+                conn.disconnect()
+                return@runCatching null
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val obj = JSONObject(body)
+            if (obj.optString("media_type") != "image") return@runCatching null
+            val hd = obj.optString("hdurl", "").ifBlank { obj.optString("url", "") }
+            val thumb = obj.optString("url", hd)
+            val title = obj.optString("title", "NASA APOD").take(64)
+            if (!hd.startsWith("http")) return@runCatching null
+            FreeMediaCandidate(
+                id = "nasa_apod_${obj.optString("date", "today")}",
+                title = title,
+                source = "NASA APOD",
+                thumbnailUrl = thumb,
+                downloadUrl = hd,
+                attribution = "NASA APOD (${obj.optString("date", "")})"
+            )
+        }.getOrNull()
+    }
 }

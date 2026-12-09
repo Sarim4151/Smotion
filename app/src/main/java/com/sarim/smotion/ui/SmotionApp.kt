@@ -238,7 +238,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "v9.9",
+                                        text = "v10.0",
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
@@ -457,6 +457,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSelectTtsEngine = viewModel::selectLocalTtsEngine,
                     onSelectHostPersona = viewModel::selectHostPersona,
                     onDubHindi = viewModel::dubProjectToHindi,
+                    onToggleFullAutoPilot = viewModel::toggleFullAutoPilot,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -1142,6 +1143,7 @@ private fun SetupStage(
     onSelectTtsEngine: (String?) -> Unit,
     onSelectHostPersona: (HostPuppetPersona) -> Unit,
     onDubHindi: () -> Unit,
+    onToggleFullAutoPilot: (Boolean) -> Unit,
     onStart: () -> Unit
 ) {
     Card(
@@ -1488,19 +1490,63 @@ private fun SetupStage(
         }
     }
 
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            1.dp,
+            if (ui.fullAutoPilotEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            else MaterialTheme.colorScheme.outline
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Full Auto-Pilot Mode",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    "1-Tap: Auto Voiceover • AI Directing • All 7 APIs + Museum Art • Geo-Maps • Torn-Paper Cutouts",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Switch(
+                checked = ui.fullAutoPilotEnabled,
+                onCheckedChange = onToggleFullAutoPilot
+            )
+        }
+    }
+
     Button(
         onClick = onStart,
         modifier = Modifier.fillMaxWidth().height(54.dp),
+        shape = RoundedCornerShape(16.dp),
         enabled = !ui.isPlanning && !ui.isCopyingModel
     ) {
         if (ui.isPlanning) {
             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(20.dp).width(20.dp))
             Spacer(Modifier.width(10.dp))
-            Text("Directing Scenes...")
+            Text(
+                ui.plannerStatus.ifBlank { "Running Auto-Pilot..." },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         } else {
             Icon(Icons.Default.AutoAwesome, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Start Scene-by-Scene Vox Director", fontWeight = FontWeight.Bold)
+            Text(
+                if (ui.fullAutoPilotEnabled) "Run Full Auto-Pilot & Direct Video" else "Start Scene-by-Scene Vox Director",
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

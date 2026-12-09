@@ -106,6 +106,13 @@ data class SavedProjectDto(
     val sfxGain: Float = 1.0f,
     val enableBoardPaperTear: Boolean = true,
     val smartPaperFoleyEnabled: Boolean = true,
+    val autoVfxDirectorEnabled: Boolean = true,
+    val showRetentionBar: Boolean = true,
+    val enablePaperTearHook: Boolean = true,
+    val showSubscribeStamp: Boolean = true,
+    val enableEndScreenOutro: Boolean = true,
+    val hostPersonaName: String = "NONE",
+    val fullAutoPilotEnabled: Boolean = true,
     val scenes: List<SavedSceneDto> = emptyList()
 )
 

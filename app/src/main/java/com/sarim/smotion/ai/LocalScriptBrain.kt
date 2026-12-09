@@ -17,7 +17,12 @@ import com.sarim.smotion.model.SceneBeat
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 class LocalScriptBrain(private val context: Context) {
@@ -48,7 +53,8 @@ class LocalScriptBrain(private val context: Context) {
     suspend fun planScript(
         scriptText: String,
         modelFilePath: String?,
-        lessons: List<DirectorLesson>
+        lessons: List<DirectorLesson>,
+        geminiApiKey: String = ""
     ): PlanResult = withContext(aiDispatcher) {
         val cleaned = scriptText.trim()
         if (cleaned.isEmpty()) {
@@ -73,6 +79,24 @@ class LocalScriptBrain(private val context: Context) {
             }
         }
 
+        if (geminiApiKey.isNotBlank()) {
+            try {
+                val cloudPlan = runGeminiCloudPlan(cleaned, lessons, geminiApiKey.trim())
+                if (cloudPlan != null && cloudPlan.scenes.isNotEmpty()) {
+                    val polished = cloudPlan.copy(
+                        scenes = VoxDirectorPlaybook.applyCraftPolish(cloudPlan.scenes)
+                    )
+                    return@withContext PlanResult(
+                        plan = polished,
+                        usedLocalLlm = true,
+                        note = "Directed ${polished.scenes.size} Vox scenes via Saved Gemini API + Motion Playbook."
+                    )
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Gemini API planning failed; using built-in offline playbook director", t)
+            }
+        }
+
         val fallback = buildTrainedOfflinePlan(cleaned)
         PlanResult(
             plan = fallback,
@@ -85,7 +109,8 @@ class LocalScriptBrain(private val context: Context) {
         scene: SceneBeat,
         userFeedback: String,
         modelFilePath: String?,
-        lessons: List<DirectorLesson>
+        lessons: List<DirectorLesson>,
+        geminiApiKey: String = ""
     ): SceneFixResult = withContext(aiDispatcher) {
         val feedback = userFeedback.trim()
         val learnedRule = feedback.take(140)
@@ -103,6 +128,22 @@ class LocalScriptBrain(private val context: Context) {
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "LiteRT-LM scene fix failed; applying smart offline patch", t)
+            }
+        }
+
+        if (geminiApiKey.isNotBlank()) {
+            try {
+                val fixed = runGeminiCloudSceneFix(scene, feedback, lessons, geminiApiKey.trim())
+                if (fixed != null) {
+                    return@withContext SceneFixResult(
+                        updatedScene = fixed.copy(id = scene.id),
+                        usedLocalLlm = true,
+                        learnedRule = learnedRule,
+                        note = "Fixed Scene ${scene.id} via Saved Gemini API & saved lesson."
+                    )
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Gemini API scene fix failed; applying smart offline patch", t)
             }
         }
 
@@ -401,6 +442,85 @@ class LocalScriptBrain(private val context: Context) {
     fun release() {
         closeEngineInternal()
         aiDispatcher.close()
+    }
+
+    
+    private fun runGeminiCloudPlan(
+        script: String,
+        lessons: List<DirectorLesson>,
+        apiKey: String
+    ): LlmPlanPayload? {
+        val lessonsBlock = formatLessonsBlock(lessons)
+        val prompt = """
+            You are an expert Vox paper-collage motion graphics director for YouTube documentaries, science, mythology, and comics.
+            ${VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT}
+            $lessonsBlock
+            Return ONLY valid JSON matching this schema (use "auto" for sfxCue/particlePreset/vfxPreset unless a specific hero cue fits best):
+            {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken line","headline":"2-4 WORD HEADLINE","surroundings":"environment description","techniqueNote":"why you chose this motion + overlay","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight|vs_split_screen|comic_panel_pan|red_string_board|redaction_censor|geo_flight_path|academic_paper_highlight|data_line_chart|data_donut_chart|scale_magnitude_ruler|magnifier_loupe|verdict_stamp_card|scientist_bio_dossier|year_scrubber_ruler|anatomy_callout_pointers|claim_vs_evidence_matrix|archival_quote_waveform|myth_family_tree|deity_lore_codex|prophecy_scroll_reveal|myth_realms_map|myth_artifact_compare|ancient_odyssey_map|myth_constellation_sky|ancient_temple_blueprint|myth_vs_science_split|comic_speech_bubble|comic_sfx_onomatopoeia|comic_issue_cover_card|comic_guided_panel_pan|comic_vs_movie_card|comic_arc_timeline|comic_page_layout_preview","graphicCalloutText":"short stat or callout","sourceCitation":"Source: NASA or empty","sfxCue":"auto|paper_tear_board|paper_pop_sticker|paper_slide_card|paper_crumple_snap|paper_tape_zip|paper_unfold_map|dramatic_boom|ancient_war_horn|temple_gong|thunderbolt_crack|underworld_drone|comic_punch_impact|laser_repulsor_blast|energy_powerup_charge|comic_page_snap","boardSurface":"none|green_blackboard|lab_whiteboard|blueprint_grid|archival_notebook","boardLines":[],"scienceDiagram":"none|orbit_gravity|atom_electrons|dna_helix|wave_frequency|function_graph_2d|equation_morph|vector_field|cause_flowchart","particlePreset":"auto|none|floating_dust|embers|snow|rain|starfield|matrix_code|paper_confetti|tartarus_ash_fog|kirby_krackle","vfxPreset":"auto|none|vhs_crt|halftone_dots|chromatic_aberration|film_burn|god_rays|blood_moon_eclipse|diagonal_ink_slash|manga_screentone","transitionType":"paper_wipe|crossfade|dip_to_black|flash_white|whip_pan|hard_cut","cameraMotion":"zoom_in|zoom_out|pan_lr|pan_rl|static_lock","chapterTitle":"","chartDataSpec":"","guidedComicPanelPan":false,"assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"motion GIF or sticker"}]}]}
+
+            Script:
+            $script
+        """.trimIndent()
+        val raw = callGeminiJson(prompt, apiKey) ?: return null
+        val jsonText = extractJsonObject(raw) ?: return null
+        val parsed = json.decodeFromString<LlmPlanPayload>(jsonText)
+        val normalized = parsed.scenes.mapIndexed { idx, s -> normalizeScene(idx + 1, s) }
+        return parsed.copy(scenes = normalized)
+    }
+
+    private fun runGeminiCloudSceneFix(
+        scene: SceneBeat,
+        feedback: String,
+        lessons: List<DirectorLesson>,
+        apiKey: String
+    ): LlmScenePayload? {
+        val lessonsBlock = formatLessonsBlock(lessons)
+        val currentAssetsDesc = scene.assets.joinToString("; ") { "${it.role.key}: ${it.promptToUser}" }
+        val prompt = """
+            Revise ONLY Scene ${scene.id} of a Vox paper-collage explainer based on user feedback.
+            $lessonsBlock
+            Current Scene ${scene.id}: Line="${scene.line}", Headline="${scene.headline}", Overlay="${scene.graphicOverlay.key}", Board="${scene.boardSurface.key}", SFX="${scene.sfxCue.key}", Assets="$currentAssetsDesc".
+            User Feedback: "$feedback"
+            Return ONLY one valid JSON object matching LlmScenePayload with id=${scene.id}.
+        """.trimIndent()
+        val raw = callGeminiJson(prompt, apiKey) ?: return null
+        val jsonText = extractJsonObject(raw) ?: return null
+        return normalizeScene(scene.id, json.decodeFromString<LlmScenePayload>(jsonText))
+    }
+
+    private fun callGeminiJson(prompt: String, apiKey: String): String? {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${URLEncoder.encode(apiKey, "UTF-8")}"
+        val payload = JSONObject().apply {
+            put("contents", JSONArray().put(
+                JSONObject().put("parts", JSONArray().put(
+                    JSONObject().put("text", prompt)
+                ))
+            ))
+            put("generationConfig", JSONObject().apply {
+                put("temperature", 0.35)
+                put("responseMimeType", "application/json")
+            })
+        }
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 10000
+            readTimeout = 25000
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        if (conn.responseCode !in 200..299) {
+            conn.disconnect()
+            return null
+        }
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val root = JSONObject(body)
+        val candidates = root.optJSONArray("candidates") ?: return null
+        if (candidates.length() == 0) return null
+        val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: return null
+        if (parts.length() == 0) return null
+        return parts.optJSONObject(0)?.optString("text")
     }
 
     companion object {

@@ -27,7 +27,10 @@ object FreeDocumentaryMediaFetcher {
 
     suspend fun searchFreeMedia(
         rawQuery: String,
-        pexelsApiKey: String = ""
+        pexelsApiKey: String = "",
+        pixabayApiKey: String = "",
+        unsplashApiKey: String = "",
+        nasaApiKey: String = "DEMO_KEY"
     ): List<FreeMediaCandidate> = withContext(Dispatchers.IO) {
         val cleanQuery = cleanSearchQuery(rawQuery)
         if (cleanQuery.isBlank()) return@withContext emptyList()
@@ -38,9 +41,15 @@ object FreeDocumentaryMediaFetcher {
 
         val results = mutableListOf<FreeMediaCandidate>()
 
-        // 1. Optional Pexels HD Photos if user supplied a free key
+        // 1. Saved Vault API Keys (Pexels, Pixabay, Unsplash) — automatically queried when saved
         if (pexelsApiKey.isNotBlank()) {
             results.addAll(searchPexels(cleanQuery, pexelsApiKey.trim()))
+        }
+        if (pixabayApiKey.isNotBlank()) {
+            results.addAll(searchPixabay(cleanQuery, pixabayApiKey.trim()))
+        }
+        if (unsplashApiKey.isNotBlank()) {
+            results.addAll(searchUnsplash(cleanQuery, unsplashApiKey.trim()))
         }
 
         // 2. Topic-prioritized zero-key APIs
@@ -52,6 +61,9 @@ object FreeDocumentaryMediaFetcher {
         }
         if (isSpace) {
             results.addAll(searchNasaImages(cleanQuery))
+            if (nasaApiKey.isNotBlank() && !nasaApiKey.equals("DEMO_KEY", ignoreCase = true)) {
+                ResearchPaperAndScienceClient.fetchNasaApodCandidate(nasaApiKey.trim())?.let { results.add(it) }
+            }
         }
 
         // 3. Always query Wikimedia Commons + Openverse (covers comics, superheroes, science, everything!)
@@ -321,5 +333,74 @@ object FreeDocumentaryMediaFetcher {
             .distinct()
             .take(4)
         return tokens.joinToString(" ").ifBlank { raw.take(32) }
+    }
+
+    private fun searchPixabay(query: String, apiKey: String): List<FreeMediaCandidate> {
+        return runCatching {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val url = "https://pixabay.com/api/?key=${URLEncoder.encode(apiKey, "UTF-8")}&q=$enc&image_type=photo&per_page=4&safesearch=true"
+            val body = httpGetText(url) ?: return@runCatching emptyList()
+            val hits = JSONObject(body).optJSONArray("hits") ?: return@runCatching emptyList()
+            val out = mutableListOf<FreeMediaCandidate>()
+            for (i in 0 until hits.length()) {
+                val hit = hits.optJSONObject(i) ?: continue
+                val id = hit.optLong("id", i.toLong()).toString()
+                val large = hit.optString("largeImageURL", "")
+                val thumb = hit.optString("webformatURL", large)
+                val tags = hit.optString("tags", query).take(60)
+                val user = hit.optString("user", "Pixabay")
+                if (large.startsWith("http")) {
+                    out += FreeMediaCandidate(
+                        id = "pixabay_$id",
+                        title = tags.ifBlank { query },
+                        source = "Pixabay HD",
+                        thumbnailUrl = thumb.ifBlank { large },
+                        downloadUrl = large,
+                        attribution = "Pixabay ($user)"
+                    )
+                }
+            }
+            out
+        }.getOrElse { emptyList() }
+    }
+
+    private fun searchUnsplash(query: String, apiKey: String): List<FreeMediaCandidate> {
+        return runCatching {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val conn = (URL("https://api.unsplash.com/search/photos?query=$enc&per_page=4").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 8000
+                setRequestProperty("Authorization", "Client-ID $apiKey")
+                setRequestProperty("User-Agent", "SmotionDocumentaryApp/10.0")
+            }
+            if (conn.responseCode !in 200..299) {
+                conn.disconnect()
+                return@runCatching emptyList()
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
+            val out = mutableListOf<FreeMediaCandidate>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val id = item.optString("id", "u$i")
+                val urls = item.optJSONObject("urls") ?: continue
+                val regular = urls.optString("regular", "")
+                val small = urls.optString("small", regular)
+                val desc = item.optString("alt_description", "").ifBlank { item.optString("description", query) }.take(60)
+                val author = item.optJSONObject("user")?.optString("name", "Unsplash") ?: "Unsplash"
+                if (regular.startsWith("http")) {
+                    out += FreeMediaCandidate(
+                        id = "unsplash_$id",
+                        title = desc.ifBlank { query },
+                        source = "Unsplash HD",
+                        thumbnailUrl = small.ifBlank { regular },
+                        downloadUrl = regular,
+                        attribution = "Photo by $author on Unsplash"
+                    )
+                }
+            }
+            out
+        }.getOrElse { emptyList() }
     }
 }

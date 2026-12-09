@@ -180,6 +180,7 @@ data class SmotionUiState(
     val generalToolStatus: String? = null,
     val enableBoardPaperTear: Boolean = true,
     val smartPaperFoleyEnabled: Boolean = true,
+    val fullAutoPilotEnabled: Boolean = true,
     val savedApiKeys: ApiKeysStore.SavedApiKeys = ApiKeysStore.SavedApiKeys(),
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
@@ -847,7 +848,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val query = "${scene.headline} ${slot.promptToUser}"
         viewModelScope.launch {
             _ui.update { it.copy(isSearchingFreeMedia = true, freeMediaResults = emptyList(), errorMessage = null) }
-            val results = FreeDocumentaryMediaFetcher.searchFreeMedia(query, st.pexelsApiKey)
+            val keys = ApiKeysStore.load(getApplication())
+            val results = FreeDocumentaryMediaFetcher.searchFreeMedia(
+                rawQuery = query,
+                pexelsApiKey = keys.pexelsApiKey,
+                pixabayApiKey = keys.pixabayApiKey,
+                unsplashApiKey = keys.unsplashApiKey,
+                nasaApiKey = keys.nasaApiKey
+            )
             _ui.update {
                 it.copy(
                     isSearchingFreeMedia = false,
@@ -1626,6 +1634,21 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 generalToolStatus = if (enabled) "Smart Non-Repetitive Paper Foley SFX ON" else "Smart Paper Foley SFX OFF"
             )
         }
+        autoSave()
+    }
+
+    fun toggleFullAutoPilot(enabled: Boolean) {
+        _ui.update {
+            it.copy(
+                fullAutoPilotEnabled = enabled,
+                generalToolStatus = if (enabled) {
+                    "Full Auto-Pilot ON (Auto Voice + AI + Multi-API Media + Maps)"
+                } else {
+                    "Full Auto-Pilot OFF (Manual step-by-step control)"
+                }
+            )
+        }
+        autoSave()
     }
 
     fun toggleLetterbox235(enabled: Boolean) {
@@ -1684,41 +1707,126 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         refreshLivePreview()
     }
 
+    private suspend fun autoFillScenesWithAllApis(
+        ctx: Application,
+        scenes: List<SceneBeat>,
+        keys: ApiKeysStore.SavedApiKeys,
+        autoCutoutForeground: Boolean,
+        useAiCutout: Boolean,
+        cutoutSensitivity: Int,
+        onProgress: (String) -> Unit
+    ): Pair<List<SceneBeat>, Int> {
+        val updated = scenes.toMutableList()
+        var filledCount = 0
+        for (i in updated.indices) {
+            val sc = updated[i]
+            if ((sc.graphicOverlay == VoxGraphicOverlay.GEO_FLIGHT_PATH || sc.graphicOverlay == VoxGraphicOverlay.WORLD_MAP_ROUTE) &&
+                sc.graphicCalloutText.isNotBlank()
+            ) {
+                runCatching { NominatimGeoResolver.prefetchRouteOnline(sc.graphicCalloutText) }
+            }
+
+            val emptySlotIdx = sc.assets.indexOfFirst { !it.isResolved }
+            if (emptySlotIdx < 0) continue
+            val slot = sc.assets[emptySlotIdx]
+            val query = "${sc.headline} ${slot.promptToUser}".take(72)
+            onProgress("Auto-filling Scene ${sc.id}/${updated.size} across all connected APIs...")
+
+            val isMythOverlay = sc.graphicOverlay.key.startsWith("myth_") ||
+                sc.graphicOverlay == VoxGraphicOverlay.DEITY_LORE_CODEX ||
+                sc.graphicOverlay == VoxGraphicOverlay.PROPHECY_SCROLL_REVEAL ||
+                sc.graphicOverlay == VoxGraphicOverlay.ANCIENT_ODYSSEY_MAP ||
+                sc.graphicOverlay == VoxGraphicOverlay.ANCIENT_TEMPLE_BLUEPRINT
+
+            val candidates = if (isMythOverlay) {
+                val chicago = MythologyArchiveAndLoreLibrary.searchArtInstituteChicago(query, limit = 3)
+                val cleveland = if (chicago.size < 2) MythologyArchiveAndLoreLibrary.searchClevelandMuseum(query, limit = 3) else emptyList()
+                val mythHits = (chicago + cleveland).distinctBy { it.downloadUrl }
+                if (mythHits.isNotEmpty()) mythHits
+                else FreeDocumentaryMediaFetcher.searchFreeMedia(
+                    rawQuery = query,
+                    pexelsApiKey = keys.pexelsApiKey,
+                    pixabayApiKey = keys.pixabayApiKey,
+                    unsplashApiKey = keys.unsplashApiKey,
+                    nasaApiKey = keys.nasaApiKey
+                )
+            } else {
+                FreeDocumentaryMediaFetcher.searchFreeMedia(
+                    rawQuery = query,
+                    pexelsApiKey = keys.pexelsApiKey,
+                    pixabayApiKey = keys.pixabayApiKey,
+                    unsplashApiKey = keys.unsplashApiKey,
+                    nasaApiKey = keys.nasaApiKey
+                )
+            }
+
+            val best = candidates.firstOrNull() ?: continue
+            var localUri = FreeDocumentaryMediaFetcher.downloadToLocalCache(ctx, best) ?: continue
+
+            if (autoCutoutForeground && slot.role != AssetRole.BACKGROUND) {
+                val rawBmp = runCatching {
+                    if (localUri.scheme == "file") BitmapFactory.decodeFile(localUri.path) else null
+                }.getOrNull()
+                if (rawBmp != null) {
+                    val tornBmp = runCatching {
+                        StickerCutoutProcessor.makeAutoPngTornPaperWithAi(
+                            source = rawBmp,
+                            useAiSegmentation = useAiCutout,
+                            autoRemoveBg = slot.removeLightBackground,
+                            sensitivity = cutoutSensitivity,
+                            addTornPaperEffect = true,
+                            erasedPoints = emptyList(),
+                            seed = sc.id + emptySlotIdx * 7
+                        )
+                    }.getOrNull()
+                    if (tornBmp != null) {
+                        val saved = StickerCutoutProcessor.saveAutoPngToVaultFile(ctx, tornBmp, "auto_${sc.id}_${slot.role.key}")
+                        if (tornBmp !== rawBmp) tornBmp.recycle()
+                        if (saved != null) localUri = saved
+                    }
+                    rawBmp.recycle()
+                }
+            }
+
+            val newAssets = sc.assets.toMutableList()
+            newAssets[emptySlotIdx] = slot.copy(
+                importedUri = localUri,
+                mediaKind = MediaKind.IMAGE,
+                skipped = false
+            )
+            val updatedCitation = if (sc.sourceCitation.isBlank() && best.attribution.isNotBlank()) {
+                "Source: ${best.attribution.take(48)}"
+            } else sc.sourceCitation
+            updated[i] = sc.copy(assets = newAssets, sourceCitation = updatedCitation)
+            filledCount++
+        }
+        return updated to filledCount
+    }
+
     fun batchAutoFillEmptyScenes() {
         val st = _ui.value
         if (st.isBatchAutoFilling || st.scenes.isEmpty()) return
         val ctx = getApplication<Application>()
         viewModelScope.launch {
-            _ui.update { it.copy(isBatchAutoFilling = true, generalToolStatus = "Auto-filling empty scenes from CC0/open archives...") }
+            _ui.update { it.copy(isBatchAutoFilling = true, generalToolStatus = "Auto-filling empty scenes across all connected APIs...") }
             pushUndoSnapshot(st.scenes)
-            val updated = st.scenes.toMutableList()
-            var filledCount = 0
-            for (i in updated.indices) {
-                val sc = updated[i]
-                val emptySlotIdx = sc.assets.indexOfFirst { !it.isResolved }
-                if (emptySlotIdx < 0) continue
-                val slot = sc.assets[emptySlotIdx]
-                val query = "${sc.headline} ${slot.promptToUser}".take(70)
-                _ui.update { it.copy(generalToolStatus = "Auto-filling Scene ${sc.id}/${updated.size}...") }
-                val candidates = FreeDocumentaryMediaFetcher.searchFreeMedia(query, st.pexelsApiKey)
-                val best = candidates.firstOrNull() ?: continue
-                val localUri = FreeDocumentaryMediaFetcher.downloadToLocalCache(ctx, best) ?: continue
-                val newAssets = sc.assets.toMutableList()
-                newAssets[emptySlotIdx] = slot.copy(
-                    importedUri = localUri,
-                    mediaKind = MediaKind.IMAGE,
-                    skipped = false
-                )
-                updated[i] = sc.copy(assets = newAssets)
-                filledCount++
-            }
+            val keys = ApiKeysStore.load(ctx)
+            val (updated, filledCount) = autoFillScenesWithAllApis(
+                ctx = ctx,
+                scenes = st.scenes,
+                keys = keys,
+                autoCutoutForeground = st.autoConvertImportsToTornPng,
+                useAiCutout = st.autoPngUseAiCutout,
+                cutoutSensitivity = st.autoPngSensitivity,
+                onProgress = { msg -> _ui.update { it.copy(generalToolStatus = msg) } }
+            )
             _ui.update {
                 it.copy(
                     scenes = updated,
                     isBatchAutoFilling = false,
                     canUndo = undoStack.isNotEmpty(),
                     canRedo = redoStack.isNotEmpty(),
-                    generalToolStatus = if (filledCount > 0) "Auto-filled $filledCount empty scenes!" else "All scenes already have visuals (or no archive hits)."
+                    generalToolStatus = if (filledCount > 0) "Auto-filled $filledCount empty scenes (with citations & cutouts)!" else "All scenes already have visuals (or no archive hits)."
                 )
             }
             autoSave()
@@ -1945,7 +2053,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val q = query.trim().ifBlank { "thunder" }
         viewModelScope.launch {
             _ui.update { it.copy(isSearchingSfx = true, plannerStatus = "Searching Internet Archive CC0 SFX for '$q'...") }
-            val results = FreeSfxArchiveFetcher.searchFreeSfx(q)
+            val keys = ApiKeysStore.load(getApplication())
+            val results = FreeSfxArchiveFetcher.searchFreeSfx(q, keys.freesoundApiKey)
             _ui.update {
                 it.copy(
                     isSearchingSfx = false,
@@ -2301,6 +2410,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 sfxGain = dto.sfxGain.coerceIn(0f, 2f),
                 enableBoardPaperTear = dto.enableBoardPaperTear,
                 smartPaperFoleyEnabled = dto.smartPaperFoleyEnabled,
+                autoVfxDirectorEnabled = dto.autoVfxDirectorEnabled,
+                showRetentionBar = dto.showRetentionBar,
+                enablePaperTearHook = dto.enablePaperTearHook,
+                showSubscribeStamp = dto.showSubscribeStamp,
+                enableEndScreenOutro = dto.enableEndScreenOutro,
+                hostPersona = HostPuppetPersona.entries.firstOrNull { h -> h.name == dto.hostPersonaName } ?: HostPuppetPersona.NONE,
+                fullAutoPilotEnabled = dto.fullAutoPilotEnabled,
                 scenes = restoredScenes,
                 activeSceneIndex = dto.activeSceneIndex.coerceIn(0, (restoredScenes.size - 1).coerceAtLeast(0)),
                 stage = if (restoredScenes.isNotEmpty()) WorkflowStage.SCENE_DIRECTOR else WorkflowStage.SETUP,
@@ -2328,11 +2444,60 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             try {
-                val result = brain.planScript(state.scriptText, state.localModelPath, state.lessons)
-                val rawAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, state.voiceoverUri)
+                val keys = ApiKeysStore.load(ctx)
+                var activeVoiceUri = state.voiceoverUri
+                var activeVoiceName = state.voiceoverName
+                var activeVoiceDur = state.voiceoverDurationMs
+                var autoVoiceTag = ""
+
+                if (state.fullAutoPilotEnabled && activeVoiceUri == null) {
+                    if (keys.elevenLabsApiKey.isNotBlank()) {
+                        _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating studio voiceover via ElevenLabs...") }
+                        val elRes = ElevenLabsVoiceClient.synthesizeSpeech(
+                            context = ctx,
+                            apiKey = keys.elevenLabsApiKey,
+                            voiceId = keys.elevenLabsVoiceId,
+                            scriptText = state.scriptText,
+                            speed = state.voiceSpeed.coerceIn(0.75f, 1.15f)
+                        )
+                        if (elRes.uri != null) {
+                            activeVoiceUri = elRes.uri
+                            activeVoiceName = "Auto ElevenLabs Narration"
+                            activeVoiceDur = VoiceoverAligner.readAudioDurationMs(ctx, elRes.uri)
+                            autoVoiceTag = " • Auto Voiceover (ElevenLabs)"
+                        }
+                    }
+                    if (activeVoiceUri == null) {
+                        _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating 100% offline draft voiceover...") }
+                        val wavUri = OfflineNarratorDraft.synthesizeDraftWav(
+                            context = ctx,
+                            scriptText = state.scriptText,
+                            enginePackageName = state.selectedTtsEnginePkg,
+                            voiceName = state.selectedLocalVoiceName,
+                            speechRate = state.voiceSpeed,
+                            pitch = state.voicePitch,
+                            sentencePauseMs = state.sentencePauseMs
+                        )
+                        if (wavUri != null) {
+                            activeVoiceUri = wavUri
+                            activeVoiceName = "Auto Offline Narrator (WAV)"
+                            activeVoiceDur = VoiceoverAligner.readAudioDurationMs(ctx, wavUri)
+                            autoVoiceTag = " • Auto Voiceover (Offline)"
+                        }
+                    }
+                }
+
+                _ui.update { it.copy(plannerStatus = if (state.fullAutoPilotEnabled) "Auto-Pilot 2/4: Directing scenes, overlays, boards & paper foley..." else "Directing scenes with Vox Motion Playbook...") }
+                val result = brain.planScript(
+                    scriptText = state.scriptText,
+                    modelFilePath = state.localModelPath,
+                    lessons = state.lessons,
+                    geminiApiKey = keys.geminiApiKey
+                )
+                val rawAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, activeVoiceUri)
                 val vault = AssetVaultStore.loadVault(ctx)
                 var autoMatched = 0
-                val aligned = rawAligned.map { sc ->
+                val vaultMatched = rawAligned.map { sc ->
                     sc.copy(
                         assets = sc.assets.map { req ->
                             val match = if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
@@ -2340,8 +2505,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             } else AssetVaultStore.findBestMatch(vault, req.role, req.promptToUser)
                             if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
                                 req.copy(importedUri = state.talkingHeadUri, mediaKind = com.sarim.smotion.model.MediaKind.VIDEO_CLIP)
-                            } else
-                            if (match != null) {
+                            } else if (match != null) {
                                 autoMatched++
                                 req.copy(
                                     importedUri = Uri.parse(match.uriString),
@@ -2352,20 +2516,48 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         }
                     )
                 }
+
+                var autoApiFilled = 0
+                val finalScenes = if (state.fullAutoPilotEnabled) {
+                    val (filled, count) = autoFillScenesWithAllApis(
+                        ctx = ctx,
+                        scenes = vaultMatched,
+                        keys = keys,
+                        autoCutoutForeground = state.autoConvertImportsToTornPng,
+                        useAiCutout = state.autoPngUseAiCutout,
+                        cutoutSensitivity = state.autoPngSensitivity,
+                        onProgress = { msg -> _ui.update { it.copy(plannerStatus = "Auto-Pilot 3/4: $msg") } }
+                    )
+                    autoApiFilled = count
+                    filled
+                } else {
+                    vaultMatched
+                }
+
+                val statusSummary = buildString {
+                    append(result.note)
+                    append(autoVoiceTag)
+                    if (autoMatched > 0) append(" • $autoMatched Vault")
+                    if (autoApiFilled > 0) append(" • $autoApiFilled Auto-Filled")
+                }
+
                 _ui.update {
                     it.copy(
                         isPlanning = false,
                         projectTitle = result.plan.title,
+                        voiceoverUri = activeVoiceUri,
+                        voiceoverName = activeVoiceName,
+                        voiceoverDurationMs = activeVoiceDur,
                         vaultAssets = vault,
                         vaultAutoMatchedCount = autoMatched,
-                        plannerStatus = result.note + if (autoMatched > 0) " • Auto-filled $autoMatched from Vault" else "",
-                        scenes = aligned,
+                        plannerStatus = statusSummary,
+                        scenes = finalScenes,
                         activeSceneIndex = 0,
                         activeAssetSlotIndex = 0,
                         stage = WorkflowStage.SCENE_DIRECTOR
                     )
                 }
-                refreshWaveform(state.voiceoverUri)
+                refreshWaveform(activeVoiceUri)
                 autoSave()
                 refreshLivePreview()
             } catch (t: Throwable) {
@@ -2606,11 +2798,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _ui.update { it.copy(isFixingScene = true, errorMessage = null) }
             try {
+                val keys = ApiKeysStore.load(getApplication())
                 val fix = brain.fixSingleScene(
                     scene = scene,
                     userFeedback = feedback,
                     modelFilePath = state.localModelPath,
-                    lessons = state.lessons
+                    lessons = state.lessons,
+                    geminiApiKey = keys.geminiApiKey
                 )
                 val updatedLessons = if (saveAsLesson) {
                     memoryStore.addLesson(fix.learnedRule)
@@ -2929,6 +3123,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 sfxGain = s.sfxGain,
                 enableBoardPaperTear = s.enableBoardPaperTear,
                 smartPaperFoleyEnabled = s.smartPaperFoleyEnabled,
+                autoVfxDirectorEnabled = s.autoVfxDirectorEnabled,
+                showRetentionBar = s.showRetentionBar,
+                enablePaperTearHook = s.enablePaperTearHook,
+                showSubscribeStamp = s.showSubscribeStamp,
+                enableEndScreenOutro = s.enableEndScreenOutro,
+                hostPersonaName = s.hostPersona.name,
+                fullAutoPilotEnabled = s.fullAutoPilotEnabled,
                 scenes = s.scenes.map { storage.toDto(it) }
             )
         )
