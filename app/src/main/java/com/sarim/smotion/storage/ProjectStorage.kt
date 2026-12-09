@@ -13,6 +13,9 @@ import com.sarim.smotion.model.SceneStyleConfig
 import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.CreatorStylePreset
 import com.sarim.smotion.model.SceneSfxCue
+import com.sarim.smotion.model.BoardSurface
+import com.sarim.smotion.model.ScienceDiagramType
+import com.sarim.smotion.model.StoryAct
 import com.sarim.smotion.model.VoxTheme
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -45,6 +48,11 @@ data class SavedSceneDto(
     val graphicCalloutText: String = "",
     val sourceCitation: String = "",
     val sfxCueKey: String = "auto",
+    val boardSurfaceKey: String = "none",
+    val boardLines: List<String> = emptyList(),
+    val scienceDiagramKey: String = "none",
+    val storyActKey: String = "none",
+    val showActBumper: Boolean = false,
     val startMs: Long,
     val endMs: Long,
     val words: List<CaptionWord>,
@@ -70,6 +78,7 @@ data class SavedProjectDto(
     val filmGrainVignette: Boolean = true,
     val channelWatermark: String = "WHAT, IF AND WHY?",
     val showChannelWatermark: Boolean = true,
+    val voiceEnhancerEnabled: Boolean = true,
     val activeSceneIndex: Int = 0,
     val scenes: List<SavedSceneDto> = emptyList()
 )

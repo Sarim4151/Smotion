@@ -21,6 +21,11 @@ data class LlmScenePayload(
     val graphicCalloutText: String = "",
     val sourceCitation: String = "",
     val sfxCue: String = "auto",
+    val boardSurface: String = "none",
+    val boardLines: List<String> = emptyList(),
+    val scienceDiagram: String = "none",
+    val storyAct: String = "none",
+    val showActBumper: Boolean = false,
     val assets: List<LlmAssetPayload> = emptyList()
 )
 
@@ -98,7 +103,15 @@ enum class SceneSfxCue(val key: String, val label: String) {
     CAMERA_SHUTTER("camera_shutter", "Camera Shutter"),
     TYPEWRITER_DING("typewriter_ding", "Typewriter Ding"),
     SCI_FI_PING("sci_fi_ping", "Science Ping"),
-    CHALK_SCRATCH("chalk_scratch", "Chalkboard Scratch"),
+    CHALK_SCRATCH("chalk_scratch", "Chalk Scratch"),
+    CHALK_WRITING_LOOP("chalk_writing_loop", "Chalk Writing"),
+    MARKER_SQUEAK("marker_squeak", "Marker Squeak"),
+    WHOOSH_FAST("whoosh_fast", "Fast Whoosh"),
+    CLOCK_TICKING("clock_ticking", "Suspense Clock"),
+    HEARTBEAT_TENSE("heartbeat_tense", "Tense Heartbeat"),
+    PAGE_FLIP("page_flip", "Page Flip"),
+    GLITCH_STATIC("glitch_static", "Glitch Static"),
+    REVEAL_CHORD("reveal_chord", "Reveal Chord"),
     DRAMATIC_BOOM("dramatic_boom", "Documentary Boom"),
     NONE("none", "Silent");
 
@@ -109,6 +122,66 @@ enum class SceneSfxCue(val key: String, val label: String) {
         }
     }
 }
+
+enum class BoardSurface(val key: String, val label: String) {
+    NONE("none", "No Board"),
+    GREEN_BLACKBOARD("green_blackboard", "Green Blackboard"),
+    LAB_WHITEBOARD("lab_whiteboard", "Lab Whiteboard"),
+    BLUEPRINT_GRID("blueprint_grid", "Blueprint Grid"),
+    ARCHIVAL_NOTEBOOK("archival_notebook", "Archival Notebook");
+
+    companion object {
+        fun fromKey(raw: String): BoardSurface {
+            val n = raw.trim().lowercase()
+            return entries.firstOrNull { it.key == n } ?: NONE
+        }
+    }
+}
+
+enum class ScienceDiagramType(val key: String, val label: String) {
+    NONE("none", "No Diagram"),
+    ORBIT_GRAVITY("orbit_gravity", "Orbit & Gravity"),
+    ATOM_PARTICLES("atom_particles", "Atom & Particles"),
+    DNA_HELIX("dna_helix", "DNA Double Helix"),
+    WAVE_FREQUENCY("wave_frequency", "Wave Oscilloscope"),
+    CAUSE_FLOWCHART("cause_flowchart", "Cause → Effect Flow");
+
+    companion object {
+        fun fromKey(raw: String): ScienceDiagramType {
+            val n = raw.trim().lowercase()
+            return entries.firstOrNull { it.key == n } ?: NONE
+        }
+    }
+}
+
+enum class StoryAct(val key: String, val label: String, val roman: String) {
+    NONE("none", "No Act", ""),
+    ACT_WHAT("act_what", "WHAT", "ACT I"),
+    ACT_IF("act_if", "IF", "ACT II"),
+    ACT_WHY("act_why", "WHY", "ACT III");
+
+    companion object {
+        fun fromKey(raw: String): StoryAct {
+            val n = raw.trim().lowercase()
+            return entries.firstOrNull { it.key == n } ?: NONE
+        }
+    }
+}
+
+data class BgmMoodTrack(
+    val id: String,
+    val title: String,
+    val mood: String,
+    val remoteUrl: String,
+    val fileName: String,
+    val isCached: Boolean = false
+)
+
+data class YouTubePackaging(
+    val titles: List<String> = emptyList(),
+    val thumbnailConcept: String = "",
+    val chaptersText: String = ""
+)
 
 @Serializable
 data class CaptionWord(
@@ -158,6 +231,11 @@ data class SceneBeat(
     val graphicCalloutText: String = "",
     val sourceCitation: String = "",
     val sfxCue: SceneSfxCue = SceneSfxCue.AUTO,
+    val boardSurface: BoardSurface = BoardSurface.NONE,
+    val boardLines: List<String> = emptyList(),
+    val scienceDiagram: ScienceDiagramType = ScienceDiagramType.NONE,
+    val storyAct: StoryAct = StoryAct.NONE,
+    val showActBumper: Boolean = false,
     val startMs: Long,
     val endMs: Long,
     val words: List<CaptionWord>,

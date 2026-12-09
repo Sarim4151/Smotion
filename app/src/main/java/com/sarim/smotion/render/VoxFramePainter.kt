@@ -15,6 +15,8 @@ import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.VoxGraphicOverlay
+import com.sarim.smotion.model.BoardSurface
+import com.sarim.smotion.model.ScienceDiagramType
 import com.sarim.smotion.model.VoxTheme
 import kotlin.math.cos
 import kotlin.math.exp
@@ -269,6 +271,50 @@ class VoxFramePainter(
 
         // 6. Signature Vox Motion Graphics Overlay (Counters, Charts, Red-Pen Circle, Arrows, Newspaper)
         drawVoxGraphicOverlay(canvas, width, height, elapsed, scene, wiggleDeg, unit)
+
+        // 6B. Live Script-Driven Blackboard / Whiteboard / Blueprint / Notebook Writer
+        if (scene.boardSurface != BoardSurface.NONE) {
+            BoardWriterRenderer.drawLiveBoard(
+                canvas = canvas,
+                width = width,
+                height = height,
+                surface = scene.boardSurface,
+                rawLines = scene.boardLines,
+                fallbackText = scene.graphicCalloutText.ifBlank { scene.line },
+                progress = progress,
+                unit = unit,
+                accentHex = theme.accentHex
+            )
+        }
+
+        // 6C. Built-In Animated Science Diagram (Orbit, Atom, DNA, Wave, Flowchart)
+        if (scene.scienceDiagram != ScienceDiagramType.NONE) {
+            ScienceDiagramRenderer.drawScienceDiagram(
+                canvas = canvas,
+                width = width,
+                height = height,
+                type = scene.scienceDiagram,
+                calloutText = scene.graphicCalloutText.ifBlank { scene.headline },
+                elapsedMs = elapsed,
+                progress = progress,
+                unit = unit,
+                accentHex = theme.accentHex
+            )
+        }
+
+        // 6D. Auto "WHAT / IF / WHY" 3-Act Documentary Bumper Card (first 950ms of new act)
+        ScienceDiagramRenderer.drawActBumperIfActive(
+            canvas = canvas,
+            width = width,
+            height = height,
+            act = scene.storyAct,
+            showActBumper = scene.showActBumper,
+            elapsedMs = elapsed,
+            headline = scene.headline,
+            channelWatermark = channelWatermark,
+            unit = unit,
+            accentHex = theme.accentHex
+        )
 
         // 7. Word-synced captions
         if (scene.style.showCaptions) {

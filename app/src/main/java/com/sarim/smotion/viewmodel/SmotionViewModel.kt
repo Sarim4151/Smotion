@@ -10,7 +10,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sarim.smotion.ai.DirectorMemoryStore
 import com.sarim.smotion.ai.LocalScriptBrain
+import com.sarim.smotion.audio.AudioPackManager
 import com.sarim.smotion.audio.VoiceoverAligner
+import com.sarim.smotion.model.BgmMoodTrack
+import com.sarim.smotion.model.BoardSurface
+import com.sarim.smotion.model.ScienceDiagramType
+import com.sarim.smotion.model.StoryAct
+import com.sarim.smotion.model.YouTubePackaging
 import com.sarim.smotion.model.AspectFormat
 import com.sarim.smotion.model.AssetRequirement
 import com.sarim.smotion.model.AssetRole
@@ -64,6 +70,10 @@ data class SmotionUiState(
     val showSafeZones: Boolean = false,
     val vaultAssets: List<VaultAsset> = emptyList(),
     val vaultAutoMatchedCount: Int = 0,
+    val voiceEnhancerEnabled: Boolean = true,
+    val bgmCatalog: List<BgmMoodTrack> = emptyList(),
+    val isDownloadingAudioPack: Boolean = false,
+    val packaging: YouTubePackaging? = null,
     val isPlanning: Boolean = false,
     val isFixingScene: Boolean = false,
     val plannerStatus: String? = null,
@@ -235,6 +245,110 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
         val nextUnresolved = updatedAssets.indexOfFirst { !it.isResolved }.let { if (it >= 0) it else slotIdx }
         updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets), nextUnresolved)
+    }
+
+
+    fun toggleVoiceEnhancer(enabled: Boolean) {
+        _ui.update { it.copy(voiceEnhancerEnabled = enabled) }
+        autoSave()
+    }
+
+    fun autoDownloadBgmAndSfxPacks() {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isDownloadingAudioPack = true,
+                    plannerStatus = "Fetching & caching royalty-free documentary BGM + 14 SFX cues..."
+                )
+            }
+            val updatedCatalog = AudioPackManager.autoDownloadAllPacks(ctx)
+            val recId = AudioPackManager.recommendTrackIdForScript(_ui.value.scriptText)
+            val recTrack = updatedCatalog.firstOrNull { it.id == recId } ?: updatedCatalog.firstOrNull()
+            val recUri = recTrack?.let { AudioPackManager.downloadOrGenerateTrack(ctx, it) }
+            _ui.update {
+                it.copy(
+                    isDownloadingAudioPack = false,
+                    bgmCatalog = updatedCatalog,
+                    bgmUri = recUri ?: it.bgmUri,
+                    bgmName = recTrack?.let { t -> "${t.title} (Auto-Matched)" } ?: it.bgmName,
+                    enableAutoSfx = true,
+                    plannerStatus = "Ready! All 4 documentary BGM moods & 14 SFX cues cached offline."
+                )
+            }
+            autoSave()
+        }
+    }
+
+    fun selectBgmMoodTrack(track: BgmMoodTrack) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(isDownloadingAudioPack = true) }
+            val uri = AudioPackManager.downloadOrGenerateTrack(ctx, track)
+            val refreshed = AudioPackManager.getCatalog(ctx)
+            _ui.update {
+                it.copy(
+                    isDownloadingAudioPack = false,
+                    bgmCatalog = refreshed,
+                    bgmUri = uri,
+                    bgmName = "${track.title} (Cached Offline)",
+                    plannerStatus = "Loaded BGM: ${track.title}"
+                )
+            }
+            autoSave()
+        }
+    }
+
+    fun editActiveBoardAndDiagram(
+        boardSurface: BoardSurface? = null,
+        boardLinesText: String? = null,
+        scienceDiagram: ScienceDiagramType? = null,
+        storyAct: StoryAct? = null,
+        showActBumper: Boolean? = null
+    ) {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val newLines = boardLinesText?.split("\n")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: scene.boardLines
+        updateSceneAt(
+            st.activeSceneIndex,
+            scene.copy(
+                boardSurface = boardSurface ?: scene.boardSurface,
+                boardLines = newLines,
+                scienceDiagram = scienceDiagram ?: scene.scienceDiagram,
+                storyAct = storyAct ?: scene.storyAct,
+                showActBumper = showActBumper ?: scene.showActBumper
+            )
+        )
+    }
+
+    fun generateYouTubePackaging() {
+        val st = _ui.value
+        val titleBase = st.projectTitle.ifBlank { "What If Everything Changed?" }
+        val firstHeadline = st.scenes.firstOrNull()?.headline?.ifBlank { titleBase } ?: titleBase
+        val titles = listOf(
+            "What If $firstHeadline? (The Real Science)",
+            "Why $titleBase Changes Everything We Knew",
+            "$titleBase — Explained in ${((st.scenes.lastOrNull()?.endMs ?: 60_000L) / 1000L)} Seconds"
+        )
+        val thumbnail = "Left: High-contrast subject cutout with red arrow • Right: Bold yellow 'WHAT IF?' text on dark slate grid • Bottom badge: ${st.channelWatermark}"
+        val chapters = buildString {
+            var lastAct: StoryAct? = null
+            st.scenes.forEach { sc ->
+                val sec = (sc.startMs / 1000L).toInt()
+                val mm = sec / 60
+                val ss = sec % 60
+                val ts = String.format("%d:%02d", mm, ss)
+                if (sc.storyAct != StoryAct.NONE && sc.storyAct != lastAct) {
+                    appendLine("$ts ${sc.storyAct.roman}: ${sc.storyAct.label} — ${sc.headline}")
+                    lastAct = sc.storyAct
+                } else if (sc.id == 1) {
+                    appendLine("$ts Intro — ${sc.headline}")
+                }
+            }
+        }.trim()
+        _ui.update {
+            it.copy(packaging = YouTubePackaging(titles = titles, thumbnailConcept = thumbnail, chaptersText = chapters))
+        }
     }
 
     fun deleteVaultAsset(id: String) {
@@ -728,6 +842,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     voiceoverUri = state.voiceoverUri,
                     bgmUri = state.bgmUri,
                     enableAutoSfx = state.enableAutoSfx,
+                    voiceEnhancerEnabled = state.voiceEnhancerEnabled,
                     posterize12Fps = state.posterize12Fps,
                     filmGrainVignette = state.filmGrainVignette,
                     channelWatermark = state.channelWatermark,

@@ -48,7 +48,8 @@ object AudioMixerTranscoder {
         voiceoverUri: Uri?,
         bgmUri: Uri?,
         enableAutoSfx: Boolean,
-        scenes: List<SceneBeat>
+        scenes: List<SceneBeat>,
+        voiceEnhancerEnabled: Boolean = true
     ): EncodedAacTrack? {
         if (voiceoverUri == null && bgmUri == null && !enableAutoSfx) return null
 
@@ -59,9 +60,10 @@ object AudioMixerTranscoder {
 
         val voicePcm = voiceoverUri?.let { decodeAudioToMono44100(context, it, totalSamples) }
         if (voicePcm != null) {
-            val n = min(totalSamples, voicePcm.size)
+            val processedVoice = if (voiceEnhancerEnabled) enhanceDocumentaryVoice(voicePcm) else voicePcm
+            val n = min(totalSamples, processedVoice.size)
             for (i in 0 until n) {
-                mix[i] += voicePcm[i]
+                mix[i] += processedVoice[i]
             }
         }
 
@@ -104,6 +106,30 @@ object AudioMixerTranscoder {
                     }
                     SceneSfxCue.DRAMATIC_BOOM -> {
                         addDramaticBoom(mix, startSample, gain = 0.34f)
+                    }
+                    SceneSfxCue.CHALK_WRITING_LOOP -> {
+                        addChalkWritingLoop(mix, startSample + (SAMPLE_RATE * 0.12f).toInt(), gain = 0.20f)
+                    }
+                    SceneSfxCue.MARKER_SQUEAK -> {
+                        addMarkerSqueak(mix, startSample + (SAMPLE_RATE * 0.10f).toInt(), gain = 0.18f)
+                    }
+                    SceneSfxCue.WHOOSH_FAST -> {
+                        addFastWhoosh(mix, startSample, gain = 0.28f)
+                    }
+                    SceneSfxCue.CLOCK_TICKING -> {
+                        addClockTicking(mix, startSample, gain = 0.22f)
+                    }
+                    SceneSfxCue.HEARTBEAT_TENSE -> {
+                        addHeartbeatTense(mix, startSample, gain = 0.30f)
+                    }
+                    SceneSfxCue.PAGE_FLIP -> {
+                        addPageFlip(mix, startSample, gain = 0.24f)
+                    }
+                    SceneSfxCue.GLITCH_STATIC -> {
+                        addGlitchStatic(mix, startSample, gain = 0.18f)
+                    }
+                    SceneSfxCue.REVEAL_CHORD -> {
+                        addRevealChord(mix, startSample, gain = 0.24f)
                     }
                     SceneSfxCue.AUTO -> Unit
                 }
@@ -208,6 +234,149 @@ object AudioMixerTranscoder {
             val freq = 42.0 + 78.0 * exp(-9.0 * t)
             val env = sin(min(1.0, t * 90.0) * PI * 0.5).toFloat() * exp(-4.8 * t).toFloat()
             mix[pos] += sin(2.0 * PI * freq * t).toFloat() * env * gain
+        }
+    }
+
+    private fun enhanceDocumentaryVoice(raw: FloatArray): FloatArray {
+        val out = FloatArray(raw.size)
+        val alpha = 0.988f
+        var prevIn = 0f
+        var prevOut = 0f
+        var sumSq = 0.0
+        for (i in raw.indices) {
+            val hp = alpha * (prevOut + raw[i] - prevIn)
+            prevIn = raw[i]
+            prevOut = hp
+            val a = abs(hp)
+            val comp = if (a > 0.25f) {
+                val excess = a - 0.25f
+                val compressed = 0.25f + excess * 0.45f
+                if (hp >= 0f) compressed else -compressed
+            } else hp
+            out[i] = comp
+            sumSq += (comp * comp).toDouble()
+        }
+        val rms = kotlin.math.sqrt(sumSq / max(1, out.size)).toFloat()
+        val gain = if (rms > 0.005f) (0.19f / rms).coerceIn(0.6f, 2.8f) else 1.0f
+        for (i in out.indices) {
+            out[i] = (out[i] * gain).coerceIn(-0.92f, 0.92f)
+        }
+        return out
+    }
+
+    private fun addChalkWritingLoop(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 1.15f).toInt()
+        val rng = Random(startIdx + 101)
+        var prev = 0f
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val t = i.toFloat() / SAMPLE_RATE
+            val strokePulse = (0.45f + 0.55f * sin(2.0 * PI * 6.5 * t).toFloat()).coerceAtLeast(0f)
+            val fade = sin(min(1f, i.toFloat() / len) * PI).toFloat()
+            val n = rng.nextFloat() * 2f - 1f
+            val hp = n - prev * 0.86f
+            prev = n
+            mix[pos] += hp * strokePulse * fade * gain
+        }
+    }
+
+    private fun addMarkerSqueak(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.45f).toInt()
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val t = i.toFloat() / SAMPLE_RATE
+            val freq = 2400.0 + 480.0 * sin(2.0 * PI * 9.0 * t)
+            val env = sin(min(1f, i.toFloat() / len) * PI).toFloat() * exp(-2.5 * t).toFloat()
+            mix[pos] += sin(2.0 * PI * freq * t).toFloat() * env * gain
+        }
+    }
+
+    private fun addFastWhoosh(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.28f).toInt()
+        val rng = Random(startIdx + 211)
+        var lp = 0f
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val f = i.toFloat() / len
+            val env = sin(f * PI).toFloat()
+            val cutoff = 0.08f + 0.55f * env
+            val n = rng.nextFloat() * 2f - 1f
+            lp += (n - lp) * cutoff
+            mix[pos] += lp * env * gain
+        }
+    }
+
+    private fun addClockTicking(mix: FloatArray, startIdx: Int, gain: Float) {
+        for (tick in 0 until 3) {
+            val offset = startIdx + (tick * SAMPLE_RATE * 0.5f).toInt()
+            val len = (SAMPLE_RATE * 0.03f).toInt()
+            val freq = if (tick % 2 == 0) 1450.0 else 1180.0
+            for (i in 0 until len) {
+                val pos = offset + i
+                if (pos !in mix.indices) break
+                val t = i.toFloat() / SAMPLE_RATE
+                val env = exp(-120.0 * t).toFloat()
+                mix[pos] += sin(2.0 * PI * freq * t).toFloat() * env * gain
+            }
+        }
+    }
+
+    private fun addHeartbeatTense(mix: FloatArray, startIdx: Int, gain: Float) {
+        val beats = listOf(0f, 0.24f)
+        for (b in beats) {
+            val offset = startIdx + (b * SAMPLE_RATE).toInt()
+            val len = (SAMPLE_RATE * 0.18f).toInt()
+            for (i in 0 until len) {
+                val pos = offset + i
+                if (pos !in mix.indices) break
+                val t = i.toFloat() / SAMPLE_RATE
+                val freq = 58.0 + 35.0 * exp(-25.0 * t)
+                val env = exp(-14.0 * t).toFloat()
+                mix[pos] += sin(2.0 * PI * freq * t).toFloat() * env * gain
+            }
+        }
+    }
+
+    private fun addPageFlip(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.20f).toInt()
+        val rng = Random(startIdx + 307)
+        var lp = 0f
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val f = i.toFloat() / len
+            val env = sin(f * PI).toFloat() * (0.7f + 0.3f * sin(f * 20.0).toFloat())
+            val n = rng.nextFloat() * 2f - 1f
+            lp = lp * 0.5f + n * 0.5f
+            mix[pos] += (n - lp) * env * gain
+        }
+    }
+
+    private fun addGlitchStatic(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.12f).toInt()
+        val rng = Random(startIdx + 409)
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val gate = if ((i / 600) % 2 == 0) 1f else 0.15f
+            mix[pos] += (rng.nextFloat() * 2f - 1f) * gate * gain
+        }
+    }
+
+    private fun addRevealChord(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.75f).toInt()
+        val freqs = doubleArrayOf(261.63, 329.63, 392.00, 523.25)
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val t = i.toFloat() / SAMPLE_RATE
+            val env = sin(min(1.0, t * 25.0) * PI * 0.5).toFloat() * exp(-3.4 * t).toFloat()
+            var chord = 0.0
+            for (f in freqs) chord += sin(2.0 * PI * f * t) * 0.25
+            mix[pos] += chord.toFloat() * env * gain
         }
     }
 

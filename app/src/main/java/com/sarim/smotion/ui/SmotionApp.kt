@@ -87,6 +87,10 @@ import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.CreatorStylePreset
 import com.sarim.smotion.model.SceneSfxCue
+import com.sarim.smotion.model.BgmMoodTrack
+import com.sarim.smotion.model.BoardSurface
+import com.sarim.smotion.model.ScienceDiagramType
+import com.sarim.smotion.model.StoryAct
 import com.sarim.smotion.model.VaultAsset
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
@@ -121,7 +125,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Smotion v4 • What, If & Why", fontWeight = FontWeight.ExtraBold)
+                        Text("Smotion v5 • What, If & Why", fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = when (ui.stage) {
                                 WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"
@@ -178,6 +182,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleFilmGrain = viewModel::toggleFilmGrain,
                     onToggleWatermark = viewModel::toggleChannelWatermark,
                     onWatermarkChange = viewModel::updateChannelWatermark,
+                    onToggleVoiceEnhancer = viewModel::toggleVoiceEnhancer,
+                    onAutoDownloadAudio = viewModel::autoDownloadBgmAndSfxPacks,
+                    onSelectBgmMood = viewModel::selectBgmMoodTrack,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -199,6 +206,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     },
                     onEditCitation = { cite -> viewModel.editActiveScene(sourceCitation = cite) },
                     onEditSfx = { sfx -> viewModel.editActiveScene(sfxCue = sfx) },
+                    onEditBoardAndDiagram = viewModel::editActiveBoardAndDiagram,
                     onTrimTiming = viewModel::trimActiveSceneTiming,
                     onCanvasTransform = viewModel::nudgeActiveSceneCanvas,
                     onSmartReframe = viewModel::smartReframeAspect,
@@ -216,6 +224,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         viewModel.goToStage(WorkflowStage.SCENE_DIRECTOR)
                     },
                     onBackToDirector = { viewModel.goToStage(WorkflowStage.SCENE_DIRECTOR) },
+                    onGeneratePackaging = viewModel::generateYouTubePackaging,
                     onRender = viewModel::renderFinalVideo
                 )
             }
@@ -263,6 +272,9 @@ private fun SetupStage(
     onToggleFilmGrain: (Boolean) -> Unit,
     onToggleWatermark: (Boolean) -> Unit,
     onWatermarkChange: (String) -> Unit,
+    onToggleVoiceEnhancer: (Boolean) -> Unit,
+    onAutoDownloadAudio: () -> Unit,
+    onSelectBgmMood: (BgmMoodTrack) -> Unit,
     onStart: () -> Unit
 ) {
     if (ui.hasSavedProject) {
@@ -394,6 +406,27 @@ private fun SetupStage(
                 Text("Documentary Film Grain & Vignette", style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = ui.filmGrainVignette, onCheckedChange = onToggleFilmGrain)
             }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Documentary Voice Enhancer (-14 LUFS)", style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = ui.voiceEnhancerEnabled, onCheckedChange = onToggleVoiceEnhancer)
+            }
+            Text("Auto-Download Royalty-Free BGM & 14 SFX Pack", style = MaterialTheme.typography.labelLarge)
+            Button(
+                onClick = onAutoDownloadAudio,
+                enabled = !ui.isDownloadingAudioPack,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (ui.isDownloadingAudioPack) "Downloading & Caching Audio Pack..." else "Auto-Download All Documentary BGM & SFX")
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ui.bgmCatalog.forEach { track ->
+                    FilterChip(
+                        selected = ui.bgmName?.contains(track.title) == true,
+                        onClick = { onSelectBgmMood(track) },
+                        label = { Text(if (track.isCached) "✓ ${track.title}" else track.title) }
+                    )
+                }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AspectFormat.entries.forEach { fmt ->
                     FilterChip(selected = ui.aspectFormat == fmt, onClick = { onSelectFormat(fmt) }, label = { Text(fmt.label) })
@@ -442,6 +475,7 @@ private fun SceneDirectorStage(
     onManualEdit: (String?, String?, MotionPreset?, VoxGraphicOverlay?, String?, Float?, Float?, Float?, Long?) -> Unit,
     onEditCitation: (String) -> Unit,
     onEditSfx: (SceneSfxCue) -> Unit,
+    onEditBoardAndDiagram: (BoardSurface?, String?, ScienceDiagramType?, StoryAct?, Boolean?) -> Unit,
     onTrimTiming: (Long, Long) -> Unit,
     onCanvasTransform: (Float, Float, Float, Float) -> Unit,
     onSmartReframe: () -> Unit,
@@ -750,6 +784,51 @@ private fun SceneDirectorStage(
                     onValueChange = { onManualEdit(null, null, null, null, null, null, null, it, null) },
                     valueRange = -0.5f..0.5f
                 )
+                Text("Live Blackboard / Whiteboard Writer", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BoardSurface.entries.forEach { surf ->
+                        FilterChip(
+                            selected = scene.boardSurface == surf,
+                            onClick = { onEditBoardAndDiagram(surf, null, null, null, null) },
+                            label = { Text(surf.label) }
+                        )
+                    }
+                }
+                if (scene.boardSurface != BoardSurface.NONE) {
+                    OutlinedTextField(
+                        value = scene.boardLines.joinToString("\n"),
+                        onValueChange = { onEditBoardAndDiagram(null, it, null, null, null) },
+                        label = { Text("Lines Written Live on Board (1 per line)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                }
+                Text("Animated Science Diagram", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ScienceDiagramType.entries.forEach { diag ->
+                        FilterChip(
+                            selected = scene.scienceDiagram == diag,
+                            onClick = { onEditBoardAndDiagram(null, null, diag, null, null) },
+                            label = { Text(diag.label) }
+                        )
+                    }
+                }
+                Text("3-Act Documentary Bumper (WHAT / IF / WHY)", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StoryAct.entries.forEach { act ->
+                        FilterChip(
+                            selected = scene.storyAct == act,
+                            onClick = { onEditBoardAndDiagram(null, null, null, act, act != StoryAct.NONE) },
+                            label = { Text(act.label) }
+                        )
+                    }
+                }
+                if (scene.storyAct != StoryAct.NONE) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show 1s Full-Screen Act Bumper", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = scene.showActBumper, onCheckedChange = { onEditBoardAndDiagram(null, null, null, null, it) })
+                    }
+                }
                 OutlinedTextField(
                     value = scene.sourceCitation,
                     onValueChange = onEditCitation,
@@ -812,6 +891,7 @@ private fun FinalExportStage(
     ui: SmotionUiState,
     onJumpToScene: (Int) -> Unit,
     onBackToDirector: () -> Unit,
+    onGeneratePackaging: () -> Unit,
     onRender: () -> Unit
 ) {
     val context = LocalContext.current
@@ -895,6 +975,25 @@ private fun FinalExportStage(
         enabled = !ui.isRendering
     ) {
         Text("← Back to Scene-by-Scene Editor")
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("YouTube Packaging & Chapters (What, If and Why?)", fontWeight = FontWeight.Bold)
+            OutlinedButton(onClick = onGeneratePackaging, modifier = Modifier.fillMaxWidth()) {
+                Text("Generate Titles, Thumbnail Idea & Chapters")
+            }
+            ui.packaging?.let { pkg ->
+                Text("Curiosity-Gap Titles:", style = MaterialTheme.typography.labelMedium)
+                pkg.titles.forEach { t -> Text("• $t", style = MaterialTheme.typography.bodySmall) }
+                Text("Thumbnail Concept:", style = MaterialTheme.typography.labelMedium)
+                Text(pkg.thumbnailConcept, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                if (pkg.chaptersText.isNotBlank()) {
+                    Text("YouTube Description Chapters:", style = MaterialTheme.typography.labelMedium)
+                    Text(pkg.chaptersText, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 

@@ -12,7 +12,10 @@ import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.LlmPlanPayload
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.SceneSfxCue
+import com.sarim.smotion.model.ScienceDiagramType
+import com.sarim.smotion.model.StoryAct
 import com.sarim.smotion.model.VoxGraphicOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -88,6 +91,11 @@ object VoiceoverAligner {
                 graphicCalloutText = scene.graphicCalloutText,
                 sourceCitation = scene.sourceCitation,
                 sfxCue = SceneSfxCue.fromKey(scene.sfxCue),
+                boardSurface = BoardSurface.fromKey(scene.boardSurface),
+                boardLines = scene.boardLines,
+                scienceDiagram = ScienceDiagramType.fromKey(scene.scienceDiagram),
+                storyAct = StoryAct.fromKey(scene.storyAct),
+                showActBumper = scene.showActBumper,
                 startMs = startMs,
                 endMs = endMs,
                 words = words,
