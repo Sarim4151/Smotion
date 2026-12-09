@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,7 +100,10 @@ import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.CreatorStylePreset
+import com.sarim.smotion.ai.AutoVfxDirector
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.SceneParticlePreset
+import com.sarim.smotion.model.SceneVfxPreset
 import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.BgmMoodTrack
 import com.sarim.smotion.model.BoardSurface
@@ -172,7 +176,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v9.1", fontWeight = FontWeight.Black)
+                            Text("Smotion v9.2", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -413,6 +417,14 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleAutoConvertPng = viewModel::toggleAutoConvertImportsToTornPng,
                     onToggleTornPaperVideoGif = viewModel::toggleTornPaperVideoGif,
                     onUpdateMediaGrain = viewModel::updateMediaGrainIntensity,
+                    onToggleAutoVfxDirector = viewModel::toggleAutoVfxDirector,
+                    onSetParticlePreset = viewModel::setSceneParticlePreset,
+                    onSetVfxPreset = viewModel::setSceneVfxPreset,
+                    onToggleImpactShake = viewModel::toggleSceneImpactShake,
+                    onMoveSceneUp = viewModel::moveActiveSceneUp,
+                    onMoveSceneDown = viewModel::moveActiveSceneDown,
+                    onSplitScene = viewModel::splitActiveScene,
+                    onDuplicateScene = viewModel::duplicateActiveScene,
                     onOpenSlotInAutoPng = {
                         viewModel.openActiveSlotInAutoPngStudio()
                         showAutoPngDialog = true
@@ -436,7 +448,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onExportChaptersSrt = viewModel::exportYouTubeChaptersAndSrt,
                     onResyncCaptions = viewModel::resyncCaptionsToSpeechEnvelope,
                     onSearchFreeSfx = viewModel::searchFreeSfxOnline,
-                    onDownloadFreeSfx = viewModel::downloadFreeSfxCandidate
+                    onDownloadFreeSfx = viewModel::downloadFreeSfxCandidate,
+                    onRunRetentionAudit = viewModel::runRetentionPacingAudit,
+                    onToggleEndScreenOutro = viewModel::toggleEndScreenOutro
                 )
             }
         }
@@ -1243,6 +1257,14 @@ private fun SceneDirectorStage(
     onToggleAutoConvertPng: (Boolean) -> Unit,
     onToggleTornPaperVideoGif: (Boolean) -> Unit,
     onUpdateMediaGrain: (Float) -> Unit,
+    onToggleAutoVfxDirector: (Boolean) -> Unit,
+    onSetParticlePreset: (SceneParticlePreset) -> Unit,
+    onSetVfxPreset: (SceneVfxPreset) -> Unit,
+    onToggleImpactShake: (Boolean) -> Unit,
+    onMoveSceneUp: () -> Unit,
+    onMoveSceneDown: () -> Unit,
+    onSplitScene: () -> Unit,
+    onDuplicateScene: () -> Unit,
     onOpenSlotInAutoPng: () -> Unit,
     onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
@@ -1752,6 +1774,102 @@ private fun SceneDirectorStage(
         }
     }
 
+    // v9.2 Timeline Tools: Move Up / Move Down / Split / Duplicate
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Timeline Scene Controls (v9.2)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onMoveSceneUp,
+                    enabled = ui.activeSceneIndex > 0,
+                    modifier = Modifier.weight(1f)
+                ) { Text("↑ Up", maxLines = 1) }
+                OutlinedButton(
+                    onClick = onMoveSceneDown,
+                    enabled = ui.activeSceneIndex < ui.scenes.size - 1,
+                    modifier = Modifier.weight(1f)
+                ) { Text("↓ Down", maxLines = 1) }
+                OutlinedButton(
+                    onClick = onSplitScene,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Split", maxLines = 1) }
+                OutlinedButton(
+                    onClick = onDuplicateScene,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Dup", maxLines = 1) }
+            }
+        }
+    }
+
+    // v9.2 AI Auto-VFX & Procedural Particle Director Card
+    val autoResolved = AutoVfxDirector.resolveForScene(
+        scene = scene,
+        sceneIndex = ui.activeSceneIndex,
+        autoEnabled = ui.autoVfxDirectorEnabled
+    )
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("AI Auto-VFX & Particle Director (v9.2)", fontWeight = FontWeight.Bold)
+                    Text(
+                        autoResolved.reason,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Switch(
+                    checked = ui.autoVfxDirectorEnabled,
+                    onCheckedChange = onToggleAutoVfxDirector
+                )
+            }
+
+            Text("Particles (Active: ${autoResolved.particle.label})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(SceneParticlePreset.entries) { preset ->
+                    FilterChip(
+                        selected = scene.particlePreset == preset,
+                        onClick = { onSetParticlePreset(preset) },
+                        label = { Text(preset.label, maxLines = 1) }
+                    )
+                }
+            }
+
+            Text("Visual FX / Transition (Active: ${autoResolved.vfx.label})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(SceneVfxPreset.entries) { preset ->
+                    FilterChip(
+                        selected = scene.vfxPreset == preset,
+                        onClick = { onSetVfxPreset(preset) },
+                        label = { Text(preset.label, maxLines = 1) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Impact Camera Shake on Beat Hit", style = MaterialTheme.typography.bodySmall)
+                Switch(
+                    checked = scene.enableImpactShake || autoResolved.impactShake,
+                    onCheckedChange = onToggleImpactShake
+                )
+            }
+        }
+    }
+
     Button(onClick = onApproveNext, modifier = Modifier.fillMaxWidth().height(54.dp)) {
         Icon(Icons.Default.CheckCircle, contentDescription = null)
         Spacer(Modifier.width(8.dp))
@@ -1779,10 +1897,52 @@ private fun FinalExportStage(
     onExportChaptersSrt: () -> Unit,
     onResyncCaptions: () -> Unit,
     onSearchFreeSfx: (String) -> Unit,
-    onDownloadFreeSfx: (FreeSfxArchiveFetcher.SfxCandidate) -> Unit
+    onDownloadFreeSfx: (FreeSfxArchiveFetcher.SfxCandidate) -> Unit,
+    onRunRetentionAudit: () -> Unit,
+    onToggleEndScreenOutro: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var sfxQuery by remember { mutableStateOf("thunder") }
+
+    // v9.2 Retention Pacing Audit ("What, If and Why?" Check) & End-Screen Outro
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Retention Pacing Audit & End-Screen Outro (v9.2)", fontWeight = FontWeight.Bold)
+            Button(onClick = onRunRetentionAudit, modifier = Modifier.fillMaxWidth()) {
+                Text("Run Retention Pacing Audit (0–100% Score)")
+            }
+            ui.retentionAuditReport?.let { report ->
+                Text(
+                    "Retention Score: ${report.score}%",
+                    fontWeight = FontWeight.Black,
+                    color = if (report.score >= 80) Color(0xFF2E7D32) else Color(0xFFD84315)
+                )
+                report.findings.forEach { finding ->
+                    Text("• $finding", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("YouTube End-Screen Outro Card (Last 8s)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Adds paper-collage Watch Next boxes & circular channel subscribe ring aligned to YouTube Studio.",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Switch(
+                    checked = ui.enableEndScreenOutro,
+                    onCheckedChange = onToggleEndScreenOutro
+                )
+            }
+        }
+    }
 
     // v9.0 YouTube Studio, Captions & Free CC0 SFX Power Tools
     Card(

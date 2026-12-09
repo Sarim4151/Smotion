@@ -162,6 +162,48 @@ enum class ScienceDiagramType(val key: String, val label: String) {
     }
 }
 
+enum class SceneParticlePreset(val key: String, val label: String) {
+    AUTO("auto", "Auto (AI Director)"),
+    NONE("none", "No Particles"),
+    ARCHIVE_DUST("archive_dust", "Archive Dust Motes"),
+    FIRE_EMBERS("fire_embers", "Fire Embers"),
+    COMIC_SPEEDLINES("comic_speedlines", "Comic Speedlines"),
+    SPACE_STARFIELD("space_starfield", "Space Starfield"),
+    STORM_RAIN_LIGHTNING("storm_rain_lightning", "Storm Rain + Lightning"),
+    FLYING_PAPER_DOCS("flying_paper_docs", "Flying Paper Docs"),
+    SNOW_MIST("snow_mist", "Snow / Mist"),
+    DIGITAL_DATA_RAIN("digital_data_rain", "Digital Data Rain"),
+    GOLDEN_MYTHIC_MOTES("golden_mythic_motes", "Golden Mythic Motes"),
+    FLOATING_CURRENCY("floating_currency", "Floating Currency");
+
+    companion object {
+        fun fromKey(raw: String): SceneParticlePreset {
+            val n = raw.trim().lowercase()
+            return entries.firstOrNull { it.key == n } ?: AUTO
+        }
+    }
+}
+
+enum class SceneVfxPreset(val key: String, val label: String) {
+    AUTO("auto", "Auto (AI Director)"),
+    NONE("none", "None"),
+    FILM_BURN_LEAK("film_burn_leak", "Film Burn / Light Leak"),
+    INK_BLEED_REVEAL("ink_bleed_reveal", "Ink-Bleed Reveal"),
+    CRT_VHS_GLITCH("crt_vhs_glitch", "CRT / VHS Glitch"),
+    IMPACT_CAMERA_SHAKE("impact_camera_shake", "Impact Camera Shake"),
+    SPOTLIGHT_DIMMER("spotlight_dimmer", "Spotlight Dimmer"),
+    RADAR_SONAR_SWEEP("radar_sonar_sweep", "Radar / Sonar Sweep"),
+    COMIC_HALFTONE_DOTS("comic_halftone_dots", "Comic Halftone Dots"),
+    BEFORE_AFTER_WIPE("before_after_wipe", "Before / After Wipe");
+
+    companion object {
+        fun fromKey(raw: String): SceneVfxPreset {
+            val n = raw.trim().lowercase()
+            return entries.firstOrNull { it.key == n } ?: AUTO
+        }
+    }
+}
+
 enum class StoryAct(val key: String, val label: String, val roman: String) {
     NONE("none", "No Act", ""),
     ACT_WHAT("act_what", "WHAT", "ACT I"),
@@ -236,7 +278,7 @@ data class AssetRequirement(
         MediaKind.GIF -> "Import Animated GIF"
         MediaKind.IMAGE -> "Import Photo / PNG"
     }
-} {
+
     val isResolved: Boolean
         get() = importedUri != null || skipped
 }
@@ -275,7 +317,11 @@ data class SceneBeat(
     val words: List<CaptionWord>,
     val assets: List<AssetRequirement>,
     val style: SceneStyleConfig = SceneStyleConfig(),
-    val approved: Boolean = false
+    val approved: Boolean = false,
+    val particlePreset: SceneParticlePreset = SceneParticlePreset.AUTO,
+    val vfxPreset: SceneVfxPreset = SceneVfxPreset.AUTO,
+    val enableParallax3D: Boolean = true,
+    val enableImpactShake: Boolean = false
 )
 
 enum class MotionPreset(val key: String, val label: String) {

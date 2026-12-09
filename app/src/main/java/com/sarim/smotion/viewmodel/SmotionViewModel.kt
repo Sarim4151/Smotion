@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sarim.smotion.ai.AutoVfxDirector
 import com.sarim.smotion.ai.DirectorMemoryStore
 import com.sarim.smotion.ai.LocalScriptBrain
 import android.content.Context
@@ -38,6 +39,8 @@ import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.DirectorLesson
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.SceneParticlePreset
+import com.sarim.smotion.model.SceneVfxPreset
 import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.HostPuppetPersona
 import com.sarim.smotion.model.VoxTheme
@@ -132,6 +135,9 @@ data class SmotionUiState(
     val autoPngUseAiCutout: Boolean = true,
     val applyTornPaperToVideoGif: Boolean = true,
     val mediaGrainIntensity: Float = 0.55f,
+    val autoVfxDirectorEnabled: Boolean = true,
+    val enableEndScreenOutro: Boolean = false,
+    val retentionAuditReport: AutoVfxDirector.RetentionAuditReport? = null,
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
     val lastChaptersText: String? = null,
@@ -847,9 +853,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         showRetentionBar = st.showRetentionBar,
                         enablePaperTearHook = st.enablePaperTearHook,
                         showSubscribeStamp = st.showSubscribeStamp,
-                    applyTornPaperToVideoGif = st.applyTornPaperToVideoGif,
-                    grainIntensity = st.mediaGrainIntensity,
-                        totalVideoDurationMs = st.scenes.maxOfOrNull { it.endMs } ?: 0L
+                        totalVideoDurationMs = st.scenes.maxOfOrNull { it.endMs } ?: 0L,
+                        autoVfxDirectorEnabled = st.autoVfxDirectorEnabled,
+                        enableEndScreenOutro = false
                     )
                     val sampleTime = firstScene.startMs + ((firstScene.endMs - firstScene.startMs) * 0.6f).toLong()
                     painter.drawFrame(canvas, prevW, prevH, sampleTime, firstScene, 0, st.scenes.size, layers)
@@ -1069,6 +1075,156 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun updateMediaGrainIntensity(intensity: Float) {
         _ui.update { it.copy(mediaGrainIntensity = intensity.coerceIn(0f, 1f)) }
+        refreshLivePreview()
+    }
+
+    // --- v9.2 AI Auto-VFX Director, Timeline Reorder/Split/Duplicate, Retention Audit & End-Screen Outro ---
+
+    fun toggleAutoVfxDirector(enabled: Boolean) {
+        _ui.update { it.copy(autoVfxDirectorEnabled = enabled) }
+        refreshLivePreview()
+    }
+
+    fun toggleEndScreenOutro(enabled: Boolean) {
+        _ui.update { it.copy(enableEndScreenOutro = enabled) }
+        refreshLivePreview()
+    }
+
+    fun setSceneParticlePreset(preset: SceneParticlePreset) {
+        val idx = _ui.value.activeSceneIndex
+        _ui.update { st ->
+            val updated = st.scenes.mapIndexed { i, s -> if (i == idx) s.copy(particlePreset = preset) else s }
+            st.copy(scenes = updated)
+        }
+        refreshLivePreview()
+    }
+
+    fun setSceneVfxPreset(preset: SceneVfxPreset) {
+        val idx = _ui.value.activeSceneIndex
+        _ui.update { st ->
+            val updated = st.scenes.mapIndexed { i, s -> if (i == idx) s.copy(vfxPreset = preset) else s }
+            st.copy(scenes = updated)
+        }
+        refreshLivePreview()
+    }
+
+    fun toggleSceneImpactShake(enabled: Boolean) {
+        val idx = _ui.value.activeSceneIndex
+        _ui.update { st ->
+            val updated = st.scenes.mapIndexed { i, s -> if (i == idx) s.copy(enableImpactShake = enabled) else s }
+            st.copy(scenes = updated)
+        }
+        refreshLivePreview()
+    }
+
+    fun runRetentionPacingAudit() {
+        val report = AutoVfxDirector.auditRetentionPacing(_ui.value.scenes)
+        _ui.update { it.copy(retentionAuditReport = report) }
+    }
+
+    private fun reindexTimeline(rawScenes: List<SceneBeat>): List<SceneBeat> {
+        var cursor = 0L
+        return rawScenes.mapIndexed { i, s ->
+            val dur = (s.endMs - s.startMs).coerceAtLeast(1500L)
+            val start = cursor
+            val end = cursor + dur
+            cursor = end
+            val newId = i + 1
+            s.copy(
+                id = newId,
+                startMs = start,
+                endMs = end,
+                assets = s.assets.mapIndexed { aIdx, a ->
+                    a.copy(assetId = "s${newId}_a${aIdx + 1}", sceneId = newId)
+                }
+            )
+        }
+    }
+
+    fun moveActiveSceneUp() {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        if (idx <= 0 || idx >= st.scenes.size) return
+        val mutable = st.scenes.toMutableList()
+        val moved = mutable.removeAt(idx)
+        mutable.add(idx - 1, moved)
+        val reindexed = reindexTimeline(mutable)
+        _ui.update { it.copy(scenes = reindexed, activeSceneIndex = idx - 1, activeAssetSlotIndex = 0) }
+        refreshLivePreview()
+    }
+
+    fun moveActiveSceneDown() {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        if (idx < 0 || idx >= st.scenes.size - 1) return
+        val mutable = st.scenes.toMutableList()
+        val moved = mutable.removeAt(idx)
+        mutable.add(idx + 1, moved)
+        val reindexed = reindexTimeline(mutable)
+        _ui.update { it.copy(scenes = reindexed, activeSceneIndex = idx + 1, activeAssetSlotIndex = 0) }
+        refreshLivePreview()
+    }
+
+    fun splitActiveScene() {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        val scene = st.scenes.getOrNull(idx) ?: return
+        val dur = (scene.endMs - scene.startMs).coerceAtLeast(2400L)
+        val halfDur = (dur / 2L).coerceAtLeast(1200L)
+        val words = scene.line.trim().split(Regex("\s+")).filter { it.isNotBlank() }
+        val midWord = (words.size / 2).coerceAtLeast(1)
+        val firstLine = if (words.size >= 2) words.take(midWord).joinToString(" ") else scene.line
+        val secondLine = if (words.size >= 2) words.drop(midWord).joinToString(" ") else scene.line
+
+        val capMid = (scene.words.size / 2).coerceAtLeast(1)
+        val firstCaps = if (scene.words.size >= 2) scene.words.take(capMid) else scene.words
+        val secondCaps = if (scene.words.size >= 2) scene.words.drop(capMid) else emptyList()
+
+        val firstHalf = scene.copy(
+            line = firstLine,
+            endMs = scene.startMs + halfDur,
+            words = firstCaps,
+            approved = false
+        )
+        val secondHalf = scene.copy(
+            headline = "${scene.headline} (Part 2)",
+            line = secondLine,
+            startMs = scene.startMs + halfDur,
+            endMs = scene.startMs + halfDur * 2L,
+            words = secondCaps,
+            approved = false
+        )
+        val mutable = st.scenes.toMutableList()
+        mutable[idx] = firstHalf
+        mutable.add(idx + 1, secondHalf)
+        val reindexed = reindexTimeline(mutable)
+        _ui.update {
+            it.copy(
+                scenes = reindexed,
+                activeSceneIndex = idx,
+                activeAssetSlotIndex = 0,
+                plannerStatus = "Split Scene ${idx + 1} into two faster beats!"
+            )
+        }
+        refreshLivePreview()
+    }
+
+    fun duplicateActiveScene() {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        val scene = st.scenes.getOrNull(idx) ?: return
+        val copy = scene.copy(headline = "${scene.headline} (Copy)", approved = false)
+        val mutable = st.scenes.toMutableList()
+        mutable.add(idx + 1, copy)
+        val reindexed = reindexTimeline(mutable)
+        _ui.update {
+            it.copy(
+                scenes = reindexed,
+                activeSceneIndex = idx + 1,
+                activeAssetSlotIndex = 0,
+                plannerStatus = "Duplicated Scene ${idx + 1}!"
+            )
+        }
         refreshLivePreview()
     }
 
@@ -1842,7 +1998,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 showRetentionBar = state.showRetentionBar,
                 enablePaperTearHook = state.enablePaperTearHook,
                 showSubscribeStamp = state.showSubscribeStamp,
-                totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L
+                totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L,
+                autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
+                enableEndScreenOutro = state.enableEndScreenOutro
             )
             val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
             var tMs = 0L
@@ -1944,6 +2102,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     showRetentionBar = state.showRetentionBar,
                     enablePaperTearHook = state.enablePaperTearHook,
                     showSubscribeStamp = state.showSubscribeStamp,
+                    applyTornPaperToVideoGif = state.applyTornPaperToVideoGif,
+                    grainIntensity = state.mediaGrainIntensity,
+                    autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
+                    enableEndScreenOutro = state.enableEndScreenOutro,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
@@ -2035,7 +2197,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 showRetentionBar = state.showRetentionBar,
                 enablePaperTearHook = state.enablePaperTearHook,
                 showSubscribeStamp = state.showSubscribeStamp,
-                totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L
+                totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L,
+                autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
+                enableEndScreenOutro = state.enableEndScreenOutro
             )
                 val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
                 painter.drawFrame(

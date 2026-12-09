@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.sarim.smotion.ai.AutoVfxDirector
 import com.sarim.smotion.audio.VoiceoverWaveformExtractor
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.HostPuppetPersona
@@ -48,7 +49,9 @@ class VoxFramePainter(
     private val showRetentionBar: Boolean = true,
     private val enablePaperTearHook: Boolean = true,
     private val showSubscribeStamp: Boolean = true,
-    private val totalVideoDurationMs: Long = 0L
+    private val totalVideoDurationMs: Long = 0L,
+    private val autoVfxDirectorEnabled: Boolean = true,
+    private val enableEndScreenOutro: Boolean = false
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -168,6 +171,27 @@ class VoxFramePainter(
             return
         }
 
+        // v9.2 AI Auto-VFX Director resolution + Impact Camera Shake + 3D Parallax Drift
+        val resolvedVfx = AutoVfxDirector.resolveForScene(
+            scene = scene,
+            sceneIndex = sceneIndex,
+            autoEnabled = autoVfxDirectorEnabled
+        )
+        val (shakeDx, shakeDy) = ViralParticlesAndVfxRenderer.computeImpactShakeOffset(
+            elapsedMs = elapsed,
+            enabled = resolvedVfx.impactShake,
+            unit = unit
+        )
+        val (parallaxDx, parallaxDy) = if (resolvedVfx.parallax3D) {
+            ViralParticlesAndVfxRenderer.computeParallaxDrift(progress, unit)
+        } else {
+            0f to 0f
+        }
+        val cameraSaved = canvas.save()
+        if (shakeDx != 0f || shakeDy != 0f || parallaxDx != 0f || parallaxDy != 0f) {
+            canvas.translate(shakeDx + parallaxDx * 0.35f, shakeDy + parallaxDy * 0.35f)
+        }
+
         // 1. Tactile Paper-Cutout Collage World OR imported background photo/video/GIF
         val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
         val bgBitmap = bgLayer?.frameAt(elapsed)
@@ -191,6 +215,16 @@ class VoxFramePainter(
                 unit = unit
             )
         }
+
+        // v9.2 Procedural Particle System layer (ambient behind foreground cutouts & overlays)
+        ViralParticlesAndVfxRenderer.drawParticles(
+            canvas = canvas,
+            preset = resolvedVfx.particle,
+            width = width,
+            height = height,
+            elapsedMs = elapsed,
+            unit = unit
+        )
 
         // Determine active non-overlapping middle-stage slots
         val mainLayer = layers.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
@@ -448,6 +482,37 @@ class VoxFramePainter(
         }
         if (enablePaperTearHook && sceneIndex == 0 && elapsed <= 650L) {
             SpecialSceneEffectsRenderer.drawPaperTearHookOpener(canvas, width, height, elapsed, unit)
+        }
+
+        // v9.2 Viral Documentary Visual FX & Transitions (Film Burn, Ink-Bleed, CRT Glitch, Spotlight, Radar, Halftone, Before/After Wipe)
+        ViralParticlesAndVfxRenderer.drawVfxOverlay(
+            canvas = canvas,
+            preset = resolvedVfx.vfx,
+            width = width,
+            height = height,
+            progress = progress,
+            elapsedMs = elapsed,
+            unit = unit
+        )
+
+        canvas.restoreToCount(cameraSaved)
+
+        // v9.2 YouTube End-Screen Outro Card (Last 8s of full video)
+        if (enableEndScreenOutro && totalVideoDurationMs > 10_000L) {
+            val outroStartMs = totalVideoDurationMs - 8_000L
+            if (timeMs >= outroStartMs) {
+                val outroProg = ((timeMs - outroStartMs) / 8_000f).coerceIn(0f, 1f)
+                ViralParticlesAndVfxRenderer.drawYouTubeEndScreenOutro(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    outroProgress = outroProg,
+                    channelName = channelWatermark,
+                    channelLogoBitmap = channelLogoBitmap,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
+            }
         }
 
         if (filmGrainVignette) {

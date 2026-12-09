@@ -1,7 +1,7 @@
-# Smotion — Complete Studio Guide & AI Agent Specification (v9.1.0)
+# Smotion — Complete Studio Guide & AI Agent Specification (v9.2.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `9.1.0` (`versionCode = 17`)  
+> **Current Version:** `9.2.0` (`versionCode = 18`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -183,3 +183,12 @@ git add -A && git commit -m "Update Smotion" && git push
 - **Precision Speech-Envelope Word Alignment (`VoiceoverAligner.kt`)**: Snaps imported voiceover karaoke captions to actual spoken bursts so words never drift across pauses.
 - **Creator YouTube Studio Publishing (`YouTubeExportHelper.kt`)**: 1-Tap **9:16 Shorts Auto-Reframe** across all scenes + 1-Tap **YouTube Chapters + `.srt` Subtitles Exporter** to `Downloads/Smotion/`.
 
+---
+
+## What's New in v9.2.0 (`versionCode = 18`)
+1. **10 Hardware-Accelerated Procedural Particle Systems** (`ViralParticlesAndVfxRenderer.kt`): Archive Dust Motes, Fire Embers, Comic Speedlines, Space Starfield, Storm Rain + Lightning, Flying Paper Docs, Snow/Mist, Digital Data Rain, Golden Mythic Motes, and Floating Currency.
+2. **8 Viral Documentary Visual FX & Transitions**: Film Burn / Organic Light Leak, Ink-Bleed Reveal, CRT/VHS Scanlines & RGB Glitch, Impact Camera Shake, 3D Parallax Depth Drift, Spotlight Focus Dimmer, Radar/Sonar Sweep, Comic Halftone Ben-Day Dots, plus Before vs. After Curtain Wipe.
+3. **AI Auto-VFX Director (`AutoVfxDirector.kt`)**: Automatically analyzes every scene's script line, headline, surroundings, SFX cue, and overlay to pick the ideal particles, visual FX, 3D parallax drift, and impact shake automatically (with 1-tap per-scene override in Stage 2).
+4. **Timeline Scene Controls**: Move Up, Move Down, Split Scene, and Duplicate Scene right inside Stage 2 with automatic re-indexing.
+5. **Retention Pacing Audit ("What, If and Why?" Check)**: Scores your timeline `0–100%` in Stage 3, flagging slow hooks (> 5.5s), static scenes (> 6.5s without overlays), and empty asset slots before you export.
+6. **YouTube End-Screen Outro Card (Last 8s)**: Optional paper-collage outro aligned to YouTube Studio's clickable Watch Next boxes & circular channel subscribe ring.

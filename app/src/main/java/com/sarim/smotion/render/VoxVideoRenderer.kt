@@ -65,6 +65,8 @@ object VoxVideoRenderer {
         showSubscribeStamp: Boolean = true,
         applyTornPaperToVideoGif: Boolean = true,
         grainIntensity: Float = 0.55f,
+        autoVfxDirectorEnabled: Boolean = true,
+        enableEndScreenOutro: Boolean = false,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -121,7 +123,9 @@ object VoxVideoRenderer {
             showRetentionBar = showRetentionBar,
             enablePaperTearHook = enablePaperTearHook,
             showSubscribeStamp = showSubscribeStamp,
-            totalVideoDurationMs = totalDurationMs
+            totalVideoDurationMs = totalDurationMs,
+            autoVfxDirectorEnabled = autoVfxDirectorEnabled,
+            enableEndScreenOutro = enableEndScreenOutro
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
