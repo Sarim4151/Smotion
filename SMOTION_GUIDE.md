@@ -1,0 +1,167 @@
+# Smotion — Complete Studio Guide & AI Agent Specification (v7.6.0)
+
+> **App:** Smotion (`com.sarim.smotion`)  
+> **Current Version:** `7.6.0` (`versionCode = 13`)  
+> **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
+> **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
+> **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
+> **Repository:** `https://github.com/Sarim4151/Smotion`
+
+---
+
+## 1. Quick Start for Creators (Step-by-Step)
+
+### Step 1: Install Optional On-Device AI Models (100% Phone-Only)
+You can use Smotion completely offline without any PC:
+1. **On-Device Script AI (LiteRT-LM `.litertlm`)**: Download an ungated 6 GB RAM-friendly model such as `Qwen2.5-1.5B-Instruct` or `Gemma-4-E2B` from Hugging Face (`litert-community`), then tap **Import Local AI Model** in Stage 1.
+2. **On-Device Human-Like AI Voice (Sherpa-ONNX Kokoro-82M / Piper)**: In Stage 1, tap **Download Free On-Device AI Voice APK (Sherpa-ONNX Kokoro / Piper)** (opens `https://k2-fsa.github.io/sherpa/onnx/tts/apk-engine.html`), install a Kokoro or Piper `arm64-v8a` APK, and select the `★ Sherpa (AI)` engine chip inside Smotion.
+3. **Optional Cloud Voice (ElevenLabs)**: Paste your `xi-api-key` in Stage 1 and choose from curated documentary presets.
+
+### Step 2: Create a Video (3 Stages)
+1. **Stage 1 — Setup (`1. Setup`)**:
+   - Paste or write your script (or tap **Sync Pack** in the top bar to load a full Episode Pack from an AI agent).
+   - Choose your **Voice** (Offline Local Neural / Sherpa-ONNX with Speed, Pitch & Breath Pause sliders, ElevenLabs, or Import MP3/WAV).
+   - Pick your **Visual World / Theme** (`Vox Classic Yellow`, `What, If & Why Slate`, `Newsprint Crimson`, `Science Blueprint`, `Myths & Legends`, `Superheroes & Comics`).
+   - Pick your **Paper-Cutout Host Puppet** (`Doc Narrator`, `Myth Sage`, `Comic Hero`, `Detective`, or `No Puppet`).
+   - Optionally select **BGM**, **Custom `.ttf`/`.otf` Font**, or tap **1-Tap Offline Hindi Auto-Dub** to generate a Hindi version automatically.
+   - Tap **Analyze Script & Start Scene-by-Scene Director**.
+2. **Stage 2 — Scene Director (`2. Direct`)**:
+   - Tap any scene pill or scrub the **96-bar Visual Waveform Timeline** (yellow = scene cuts, cyan = SFX cues).
+   - Drag or pinch-zoom directly on the live HD preview to position subjects.
+   - **Auto-Illustrated Scenes**: Even if you import zero photos, Smotion automatically assigns one of **38+ built-in paper-cutout vector props** matched to the scene's topic.
+   - **Free Online Media Search (Zero API Key)**: Tap **Auto-Fetch Free Media** to search **Wikimedia Commons**, **The Met Museum Open Access API v1.1** (myths, paintings, sculptures), **NASA Image Library** (space, planets), and **Openverse** (comics, pop culture, CC art).
+   - **Reusable Studio Asset Vault**: Tap the **Folder icon** in the top bar anytime to search stored assets, filter by role, reuse an asset in 1 tap, **delete individual assets** (frees disk space immediately), **Clear All**, or **Delete Draft**.
+3. **Stage 3 — Export (`3. Export`)**:
+   - Tap **Render Final MP4** to hardware-encode a 30 fps `1080×1920` (9:16 Shorts) or `1920×1080` (16:9 YouTube) video with mastered voiceover, ducked BGM, auto SFX, lip-synced host puppet, and audio-burst-synced captions.
+
+---
+
+## 2. Optional AI Agent Sync System (`EpisodePackImporter.kt`)
+
+Any AI agent (Gemini, Claude, ChatGPT, or a local model) can prepare a complete episode for Smotion so the user imports everything in **1 tap** via **Sync Pack** (top bar download icon).
+
+### Supported Formats
+1. **Raw JSON** (pasted directly into the Sync Pack dialog) or a **`.json`** file.
+2. **`.zip` Episode Pack** containing `episode.json` at the root plus any custom PNG/JPG/GIF/MP4/MP3/WAV assets inside the ZIP (e.g., `assets/zeus.png`, `voiceover.wav`). All unpacked assets are automatically saved into the permanent **Studio Asset Vault**.
+
+### Exact `episode.json` Schema (Copy-Paste Template for AI Agents)
+
+```json
+{
+  "title": "What If Gravity Stopped for 5 Seconds?",
+  "aspectFormat": "9:16",
+  "theme": "EDITORIAL_DARK",
+  "hostPersona": "DOCUMENTARY_HOST",
+  "channelWatermark": "WHAT, IF AND WHY?",
+  "voiceoverFile": "",
+  "bgmFile": "",
+  "scenes": [
+    {
+      "id": 1,
+      "storyAct": "act_what",
+      "showActBumper": true,
+      "headline": "GRAVITY TURNS OFF",
+      "line": "What if Earth's gravity suddenly vanished for just five seconds?",
+      "surroundings": "Warm editorial paper collage sky with drifting clouds",
+      "animation": "pop_in",
+      "graphicOverlay": "newspaper_quote",
+      "graphicCalloutText": "9.8 m/s² -> 0.0 m/s²",
+      "sourceCitation": "NASA Earth Fact Sheet",
+      "sfxCue": "dramatic_boom",
+      "boardSurface": "none",
+      "boardLines": [],
+      "scienceDiagram": "none",
+      "assetRole": "main_subject",
+      "assetPrompt": "Earth planet floating in space",
+      "assetFile": "",
+      "assetUrl": ""
+    }
+  ]
+}
+```
+
+### Allowed Enum Values for AI Agents
+- **`theme`**: `VOX_YELLOW`, `EDITORIAL_DARK`, `NEWSPRINT_RED`, `COBALT_ZINE`, `MYTHOLOGY_GOLD`, `COMIC_POP`
+- **`hostPersona`**: `NONE`, `DOCUMENTARY_HOST`, `MYTH_SAGE`, `COMIC_HERO`, `DETECTIVE`
+- **`aspectFormat`**: `9:16` or `16:9`
+- **`storyAct`**: `none`, `act_what`, `act_if`, `act_why`
+- **`animation`**: `pop_in`, `ken_burns`, `slide_tape`, `tilt_wiggle`, `paper_wipe`, `collage_burst`
+- **`graphicOverlay`**: `none`, `stat_counter`, `bar_chart`, `highlight_circle`, `callout_arrow`, `newspaper_quote`, `world_map_route`, `timeline_eras`, `formula_blackboard`, `hypothesis_split`, `kinetic_highlight`
+- **`sfxCue`**: `auto`, `paper_rip`, `camera_shutter`, `typewriter_ding`, `sci_fi_ping`, `chalk_scratch`, `chalk_writing_loop`, `marker_squeak`, `whoosh_fast`, `clock_ticking`, `heartbeat_tense`, `page_flip`, `glitch_static`, `reveal_chord`, `dramatic_boom`, `none`
+- **`boardSurface`**: `none`, `green_blackboard`, `lab_whiteboard`, `blueprint_grid`, `archival_notebook`
+- **`scienceDiagram`**: `none`, `orbit_gravity`, `atom_particles`, `dna_helix`, `wave_frequency`, `cause_flowchart`, `function_graph_2d`, `equation_morph`, `vector_field`
+- **`assetRole`**: `background`, `main_subject`, `prop_overlay`
+
+---
+
+## 3. Complete Architecture Map (32 Kotlin Files)
+
+| Package | File | Purpose |
+| :--- | :--- | :--- |
+| `com.sarim.smotion` | `MainActivity.kt` | Edge-to-edge Compose host activity |
+| `ai/` | `LocalScriptBrain.kt` | On-device LiteRT-LM (`.litertlm`) inference engine |
+| `ai/` | `VoxDirectorPlaybook.kt` | Deterministic & LLM scene planner (1 clean hero per scene) |
+| `ai/` | `DirectorMemoryStore.kt` | Persistent user rules & learned director lessons |
+| `audio/` | `OfflineNarratorDraft.kt` | Sentence-by-sentence offline TTS with breath pauses, warm EQ, Sherpa-ONNX engine selector, and Hindi (`hi-IN`) + English (`en-US`) support |
+| `audio/` | `ElevenLabsVoiceClient.kt` | Optional ElevenLabs studio narration client |
+| `audio/` | `VoiceoverWaveformExtractor.kt` | 96-bar timeline waveform, 100ms lip-sync speech envelope, and audio-burst word-level caption aligner |
+| `audio/` | `VoiceoverAligner.kt` | Audio duration reader & scene timing alignment |
+| `audio/` | `AudioMixerTranscoder.kt` | Master AAC mixer (voice enhancer + ducked BGM + procedural SFX) |
+| `audio/` | `AudioPackManager.kt` | Mood BGM pack downloader & offline cache |
+| `audio/` | `SceneAudioPreviewPlayer.kt` | Live scene audio playback synced with preview canvas |
+| `media/` | `FreeDocumentaryMediaFetcher.kt` | Zero-API-key fetcher: Wikimedia Commons, The Met Museum v1.1, NASA Library, Openverse + optional Pexels |
+| `model/` | `SmotionModels.kt` | Core data classes & enums (`SceneBeat`, `VoxTheme`, `HostPuppetPersona`, `CreatorStylePreset`, `VaultAsset`) |
+| `render/` | `VoxFramePainter.kt` | Master Canvas renderer shared by live preview & MP4 export |
+| `render/` | `VoxVideoRenderer.kt` | Hardware-accelerated 30 fps H.264/AAC MP4 encoder |
+| `render/` | `FrameLayoutEngine.kt` | Strict non-overlapping boundary engine for 9:16 & 16:9 + text auto-fit |
+| `render/` | `PaperCollageSceneryRenderer.kt` | 6 tactile paper-collage worlds (incl. Myths & Legends + Comic Halftone), torn masthead, channel seal, and sweeping yellow highlighter clipping |
+| `render/` | `PaperCutoutPropLibrary.kt` | 38+ procedural HD paper-cutout vector props across Science, Myths, Superheroes/Comics, and Mysteries |
+| `render/` | `PaperHostPuppetRenderer.kt` | 100% on-device lip-synced paper-cutout host puppet (4 personas) |
+| `render/` | `OfflineGeoMapRenderer.kt` | High-detail offline vector world map with Bezier coastlines & route arcs |
+| `render/` | `ScienceDiagramRenderer.kt` | Animated science diagrams + full-screen `WHAT / IF / WHY` act bumpers |
+| `render/` | `ManimScienceRenderer.kt` | 2D function graphs, equation morphs & physics vector fields |
+| `render/` | `BoardWriterRenderer.kt` | Live chalk/marker blackboard, whiteboard, blueprint & notebook writer |
+| `render/` | `StickerCutoutProcessor.kt` | Automatic light-background removal & white paper-sticker border generator |
+| `render/` | `MediaLayerDecoder.kt` | Memory-safe Bitmap/GIF/Video frame decoder for 6 GB RAM |
+| `storage/` | `EpisodePackImporter.kt` | Optional `.zip` / `.json` / paste Gemini Episode Pack sync importer |
+| `storage/` | `AssetVaultStore.kt` | Permanent on-device asset storage with search, reuse, individual delete, clear all, and MB usage tracker |
+| `storage/` | `ProjectStorage.kt` | Auto-save & resume project persistence |
+| `storage/` | `CustomFontManager.kt` | Custom `.ttf` / `.otf` channel font importer |
+| `ui/` | `SmotionTheme.kt` | Pro Obsidian Studio dark Material 3 palette & rounded shapes |
+| `ui/` | `SmotionApp.kt` | Full Compose UI: Top bar, 3-step stepper, Setup, Director, Export, Sync Pack & Asset Vault modals |
+| `viewmodel/` | `SmotionViewModel.kt` | Central reactive state & coroutine orchestration |
+
+---
+
+## 4. Build, Signing & GitHub Actions Rules (For Developers & AI Agents)
+
+- **Build Stack:** AGP `8.11.1` • Kotlin `2.4.20` • Gradle `8.14.4` • JDK `17` • `litertlm-android:0.19.1`
+- **Persistent Updateable Signing Keystore (NEVER REPLACE):**
+  - Path: `app/signing/smotion-update.keystore`
+  - Alias: `smotion`
+  - SHA-256: `D6:72:38:38:05:3A:6B:95:FA:22:A1:A8:D8:9E:4E:3B:D4:C8:2F:E1:32:76:EC:84:F9:43:8F:7A:46:47:79:C2`
+- **Hard Project Constraints:**
+  1. **100% Standalone Android**: Never add features that depend on a PC or external server.
+  2. **No YouTube Thumbnail Exporter**: Explicitly excluded by the channel owner.
+  3. **Keep `SMOTION_GUIDE.md` Updated**: Every future version bump MUST update the version header, changelog, architecture table, and Episode Pack schema in this file.
+  4. **Zero-Error Pre-Push Audit**: Verify brace/string balance, `@OptIn` annotations, nullable types, and `versionCode` bump before zipping.
+
+### Standard Termux Push Command
+```bash
+cd ~/Smotion
+LATEST_ZIP=$(ls -t ~/storage/downloads/Smotion-v*.zip | head -n 1)
+unzip -o "$LATEST_ZIP" -d .
+git add -A && git commit -m "Update Smotion" && git push
+```
+
+---
+
+## 5. Version Changelog
+
+- **v7.6.0 (`versionCode = 13`)**: Added optional **Gemini Episode Pack Sync** (`.zip`/`.json`/paste), upgraded **Permanent Studio Asset Vault** with individual/bulk delete & storage MB tracking, polished **Obsidian Studio UI** with 3-step progress stepper, and added **`SMOTION_GUIDE.md`**.
+- **v7.5.0 (`versionCode = 12`)**: Made app 100% standalone Android (removed PC server), added **38+ Paper-Cutout Props** (Science, Myths, Superheroes/Comics, Mysteries), **Myths & Legends** + **Superheroes & Comics** visual worlds, **Lip-Synced Paper Host Puppet**, **Newspaper Clipping Sweeping Highlighter**, **Audio-Burst Word-Level Caption Sync**, **4 Free Zero-API-Key Online Media APIs** (Wikimedia, The Met v1.1, NASA, Openverse), and **1-Tap Offline Hindi Auto-Dub**.
+- **v7.4.0 (`versionCode = 11`)**: Added on-device **Sherpa-ONNX / Piper TTS Engine Selector** with Android `TTS_SERVICE` manifest queries.
+- **v7.3.0 (`versionCode = 10`)**: Upgraded offline TTS to sentence-by-sentence synthesis with real silent breath pauses, speed/pitch/pause sliders, warm vocal EQ, and optional **ElevenLabs** client.
+- **v7.2.0 (`versionCode = 9`)**: Added tactile **Paper-Collage Scenery Renderer**, removed `"SCENE X/Y"` debug label, upgraded to floating documentary subtitles, isolated `WHAT / IF / WHY` act bumpers.
+- **v7.1.0 (`versionCode = 8`)**: Added **`FrameLayoutEngine`** strict non-overlapping boundaries, upgraded HD Bezier offline world map, hid center snap-guide unless Safe Zones is ON.
+- **v7.0.0 (`versionCode = 7`)**: Added offline vector world map, 96-bar waveform timeline scrubber, and custom `.ttf`/`.otf` channel font importer.
