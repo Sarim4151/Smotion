@@ -1,0 +1,2 @@
+-keep class com.sarim.smotion.model.** { *; }
+-keep class com.google.ai.edge.litertlm.** { *; }

@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.Smotion" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#FF121316</item>
+        <item name="android:navigationBarColor">#FF121316</item>
+    </style>
+</resources>

@@ -1,0 +1,284 @@
+package com.sarim.smotion.audio
+
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import com.sarim.smotion.model.AssetRequirement
+import com.sarim.smotion.model.CaptionWord
+import com.sarim.smotion.model.LlmPlanPayload
+import com.sarim.smotion.model.MotionPreset
+import com.sarim.smotion.model.SceneBeat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Aligns every script scene line to the imported voiceover automatically:
+ * 1. Measures exact audio duration via MediaMetadataRetriever.
+ * 2. Decodes PCM energy envelope via MediaExtractor + MediaCodec to locate natural
+ *    speech pauses/silences.
+ * 3. Distributes scene boundaries proportionally by spoken syllable/character weight
+ *    and snaps each cut to the nearest speech pause, then computes word-level caption
+ *    timestamps for Vox-style highlighted subtitles.
+ */
+object VoiceoverAligner {
+
+    suspend fun alignScenesToVoiceover(
+        context: Context,
+        plan: LlmPlanPayload,
+        audioUri: Uri?
+    ): List<SceneBeat> = withContext(Dispatchers.Default) {
+        if (plan.scenes.isEmpty()) return@withContext emptyList()
+
+        val totalDurationMs = if (audioUri != null) {
+            readAudioDurationMs(context, audioUri) ?: estimateDurationMs(plan)
+        } else {
+            estimateDurationMs(plan)
+        }
+
+        val pauseTimestampsMs = if (audioUri != null) {
+            detectSpeechPausesMs(context, audioUri, totalDurationMs)
+        } else {
+            emptyList()
+        }
+
+        val weights = plan.scenes.map { scene ->
+            max(8, scene.line.replace(Regex("\s+"), "").length)
+        }
+        val totalWeight = weights.sum().toDouble().coerceAtLeast(1.0)
+
+        val boundaries = mutableListOf<Long>()
+        boundaries.add(0L)
+        var cumulative = 0.0
+        for (i in 0 until plan.scenes.size - 1) {
+            cumulative += weights[i]
+            val targetMs = ((cumulative / totalWeight) * totalDurationMs).toLong()
+            val snappedMs = snapToNearestPause(targetMs, pauseTimestampsMs, windowMs = 900L)
+            val prev = boundaries.last()
+            val minAllowed = prev + 600L
+            val maxAllowed = (totalDurationMs - (plan.scenes.size - 1 - i) * 600L).coerceAtLeast(minAllowed)
+            boundaries.add(snappedMs.coerceIn(minAllowed, maxAllowed))
+        }
+        boundaries.add(totalDurationMs)
+
+        plan.scenes.mapIndexed { idx, scene ->
+            val startMs = boundaries[idx]
+            val endMs = boundaries[idx + 1]
+            val words = buildWordTimings(scene.line, startMs, endMs)
+            val req = if (scene.assetPrompt.isNotBlank()) {
+                AssetRequirement(
+                    assetId = "scene_${scene.id}_asset",
+                    sceneId = scene.id,
+                    sceneLine = scene.line,
+                    promptToUser = scene.assetPrompt
+                )
+            } else {
+                null
+            }
+            SceneBeat(
+                id = scene.id,
+                line = scene.line,
+                headline = scene.headline,
+                animation = MotionPreset.fromKey(scene.animation),
+                startMs = startMs,
+                endMs = endMs,
+                words = words,
+                assetRequirement = req
+            )
+        }
+    }
+
+    fun readAudioDurationMs(context: Context, uri: Uri): Long? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val raw = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            raw?.toLongOrNull()?.takeIf { it > 0L }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun estimateDurationMs(plan: LlmPlanPayload): Long {
+        val totalWords = plan.scenes.sumOf { it.line.split(Regex("\s+")).count { w -> w.isNotBlank() } }
+        return max(3000L, (totalWords * 400L))
+    }
+
+    private fun snapToNearestPause(targetMs: Long, pauses: List<Long>, windowMs: Long): Long {
+        if (pauses.isEmpty()) return targetMs
+        var best = targetMs
+        var bestDist = windowMs + 1
+        for (p in pauses) {
+            val d = abs(p - targetMs)
+            if (d < bestDist) {
+                bestDist = d
+                best = p
+            }
+        }
+        return best
+    }
+
+    private fun buildWordTimings(line: String, startMs: Long, endMs: Long): List<CaptionWord> {
+        val tokens = line.split(Regex("\s+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return emptyList()
+        val span = (endMs - startMs).coerceAtLeast(300L)
+        val totalChars = tokens.sumOf { max(2, it.length) }.toDouble()
+        var cursor = startMs
+        return tokens.mapIndexed { index, word ->
+            val weight = max(2, word.length) / totalChars
+            val wordEnd = if (index == tokens.lastIndex) {
+                endMs
+            } else {
+                (cursor + (span * weight).toLong()).coerceAtMost(endMs)
+            }
+            val item = CaptionWord(word = word, startMs = cursor, endMs = max(cursor + 60L, wordEnd))
+            cursor = wordEnd
+            item
+        }
+    }
+
+    /**
+     * Decodes audio PCM in 100ms buckets and returns timestamps where RMS energy dips
+     * below a quiet speech threshold (natural pause centers).
+     */
+    private fun detectSpeechPausesMs(
+        context: Context,
+        uri: Uri,
+        totalDurationMs: Long
+    ): List<Long> {
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        return try {
+            extractor.setDataSource(context, uri, null)
+            var audioTrack = -1
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    audioTrack = i
+                    format = f
+                    break
+                }
+            }
+            if (audioTrack < 0 || format == null) return emptyList()
+            extractor.selectTrack(audioTrack)
+
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return emptyList()
+            val sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            } else 44100
+            val channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            } else 1
+
+            codec = MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
+
+            val bucketCount = ((totalDurationMs / 100L) + 1L).toInt().coerceIn(1, 6000)
+            val bucketEnergySum = DoubleArray(bucketCount)
+            val bucketSamples = IntArray(bucketCount)
+
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            var totalDecodedFrames = 0L
+
+            while (!outputDone) {
+                if (!inputDone) {
+                    val inIdx = codec.dequeueInputBuffer(5000)
+                    if (inIdx >= 0) {
+                        val buf = codec.getInputBuffer(inIdx)
+                        if (buf != null) {
+                            val size = extractor.readSampleData(buf, 0)
+                            if (size < 0) {
+                                codec.queueInputBuffer(
+                                    inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                                )
+                                inputDone = true
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, size, extractor.sampleTime, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                }
+
+                val outIdx = codec.dequeueOutputBuffer(info, 5000)
+                if (outIdx >= 0) {
+                    val outBuf = codec.getOutputBuffer(outIdx)
+                    if (outBuf != null && info.size > 0) {
+                        outBuf.position(info.offset)
+                        outBuf.limit(info.offset + info.size)
+                        val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                        val shorts = ShortArray(shortBuf.remaining())
+                        shortBuf.get(shorts)
+                        val frames = shorts.size / max(1, channels)
+                        val bucketIdx = (((totalDecodedFrames * 1000L) / max(1, sampleRate)) / 100L)
+                            .toInt()
+                            .coerceIn(0, bucketCount - 1)
+                        var sumSq = 0.0
+                        for (s in shorts) {
+                            val n = s / 32768.0
+                            sumSq += n * n
+                        }
+                        bucketEnergySum[bucketIdx] += sumSq
+                        bucketSamples[bucketIdx] += shorts.size
+                        totalDecodedFrames += frames
+                    }
+                    codec.releaseOutputBuffer(outIdx, false)
+                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outputDone = true
+                    }
+                }
+            }
+
+            val rms = DoubleArray(bucketCount) { i ->
+                if (bucketSamples[i] > 0) sqrt(bucketEnergySum[i] / bucketSamples[i]) else 0.0
+            }
+            val avgRms = rms.average().coerceAtLeast(0.01)
+            val silenceThreshold = avgRms * 0.35
+
+            val pauses = mutableListOf<Long>()
+            var runStart = -1
+            for (i in rms.indices) {
+                if (rms[i] < silenceThreshold) {
+                    if (runStart == -1) runStart = i
+                } else if (runStart != -1) {
+                    val runLen = i - runStart
+                    if (runLen >= 2) {
+                        val centerBucket = runStart + runLen / 2
+                        pauses.add(centerBucket * 100L)
+                    }
+                    runStart = -1
+                }
+            }
+            pauses
+        } catch (_: Throwable) {
+            emptyList()
+        } finally {
+            try {
+                codec?.stop()
+                codec?.release()
+            } catch (_: Throwable) {
+            }
+            try {
+                extractor.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+}
