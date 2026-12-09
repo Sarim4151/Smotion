@@ -126,8 +126,8 @@ class LocalScriptBrain(private val context: Context) {
             You are an expert Vox paper-collage motion graphics director.
             ${VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT}
             $lessonsBlock
-            Return ONLY valid JSON:
-            {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken line","headline":"2-4 WORD HEADLINE","surroundings":"environment description","techniqueNote":"why you chose this motion + overlay","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight","graphicCalloutText":"short stat or callout","sourceCitation":"Source: NASA or empty","sfxCue":"paper_rip|camera_shutter|typewriter_ding|sci_fi_ping|chalk_scratch|dramatic_boom","assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"motion GIF or sticker"}]}]}
+            Return ONLY valid JSON (use "auto" for sfxCue/particlePreset/vfxPreset unless a specific hero cue fits best):
+            {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken line","headline":"2-4 WORD HEADLINE","surroundings":"environment description","techniqueNote":"why you chose this motion + overlay","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight|vs_split_screen|comic_panel_pan|red_string_board|redaction_censor|geo_flight_path|academic_paper_highlight|data_line_chart|data_donut_chart|scale_magnitude_ruler|magnifier_loupe|verdict_stamp_card|scientist_bio_dossier|year_scrubber_ruler|anatomy_callout_pointers|claim_vs_evidence_matrix|archival_quote_waveform|myth_family_tree|deity_lore_codex|prophecy_scroll_reveal|myth_realms_map|myth_artifact_compare|ancient_odyssey_map|myth_constellation_sky|ancient_temple_blueprint|myth_vs_science_split|comic_speech_bubble|comic_sfx_onomatopoeia|comic_issue_cover_card|comic_guided_panel_pan|comic_vs_movie_card|comic_arc_timeline|comic_page_layout_preview","graphicCalloutText":"short stat or callout","sourceCitation":"Source: NASA or empty","sfxCue":"auto|paper_tear_board|paper_pop_sticker|paper_slide_card|paper_crumple_snap|paper_tape_zip|paper_unfold_map|paper_rip|camera_shutter|typewriter_ding|sci_fi_ping|chalk_scratch|dramatic_boom|ancient_war_horn|temple_gong|thunderbolt_crack|underworld_drone|comic_punch_impact|laser_repulsor_blast|energy_powerup_charge|comic_page_snap","boardSurface":"none|green_blackboard|lab_whiteboard|blueprint_grid|archival_notebook","boardLines":["line 1","line 2"],"scienceDiagram":"none|orbit_gravity|atom_electrons|dna_helix|wave_frequency|function_graph_2d|equation_morph|vector_field|cause_flowchart","particlePreset":"auto|none|floating_dust|embers|snow|rain|starfield|matrix_code|paper_confetti|tartarus_ash_fog|kirby_krackle","vfxPreset":"auto|none|vhs_crt|halftone_dots|chromatic_aberration|film_burn|god_rays|blood_moon_eclipse|diagonal_ink_slash|manga_screentone","transitionType":"paper_wipe|crossfade|dip_to_black|flash_white|whip_pan|hard_cut","cameraMotion":"zoom_in|zoom_out|pan_lr|pan_rl|static_lock","chapterTitle":"optional chapter title","chartDataSpec":"optional label:value;label:value","guidedComicPanelPan":false,"assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"motion GIF or sticker"}]}]}
         """.trimIndent()
 
         val raw = runPrompt(activeEngine, systemPrompt, "Script:\n$script\n\nReturn ONLY JSON:")
@@ -150,8 +150,8 @@ class LocalScriptBrain(private val context: Context) {
             You are revising ONLY Scene ${scene.id} of a Vox paper-collage explainer based on user feedback.
             ${VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT}
             $lessonsBlock
-            Return ONLY one JSON object:
-            {"id":${scene.id},"line":"spoken line","headline":"2-4 WORD HEADLINE","surroundings":"updated environment","techniqueNote":"updated technique note","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight","graphicCalloutText":"short callout","sourceCitation":"Source: citation or empty","sfxCue":"paper_rip|camera_shutter|typewriter_ding|sci_fi_ping|chalk_scratch|dramatic_boom","assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"motion GIF or sticker"}]}
+            Return ONLY one JSON object supporting all Science, Mythology, Comics, Paper Foley, VFX, Board & Transition keys:
+            {"id":${scene.id},"line":"spoken line","headline":"2-4 WORD HEADLINE","surroundings":"updated environment","techniqueNote":"updated technique note","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight|vs_split_screen|comic_panel_pan|red_string_board|academic_paper_highlight|data_line_chart|data_donut_chart|scientist_bio_dossier|verdict_stamp_card|myth_family_tree|deity_lore_codex|prophecy_scroll_reveal|myth_realms_map|ancient_odyssey_map|myth_constellation_sky|comic_speech_bubble|comic_sfx_onomatopoeia|comic_issue_cover_card|comic_vs_movie_card|comic_arc_timeline|comic_page_layout_preview","graphicCalloutText":"short callout","sourceCitation":"Source: citation or empty","sfxCue":"auto|paper_tear_board|paper_pop_sticker|paper_slide_card|paper_crumple_snap|paper_tape_zip|paper_unfold_map|dramatic_boom|ancient_war_horn|temple_gong|thunderbolt_crack|underworld_drone|comic_punch_impact|laser_repulsor_blast|energy_powerup_charge|comic_page_snap","boardSurface":"none|green_blackboard|lab_whiteboard|blueprint_grid|archival_notebook","boardLines":[],"scienceDiagram":"none|orbit_gravity|atom_electrons|dna_helix|wave_frequency|function_graph_2d|equation_morph|vector_field|cause_flowchart","particlePreset":"auto|none|floating_dust|embers|snow|rain|starfield|tartarus_ash_fog|kirby_krackle","vfxPreset":"auto|none|vhs_crt|halftone_dots|chromatic_aberration|god_rays|blood_moon_eclipse|diagonal_ink_slash|manga_screentone","transitionType":"paper_wipe|crossfade|dip_to_black|flash_white|whip_pan|hard_cut","cameraMotion":"zoom_in|zoom_out|pan_lr|pan_rl|static_lock","chapterTitle":"","chartDataSpec":"","guidedComicPanelPan":false,"assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"motion GIF or sticker"}]}
         """.trimIndent()
 
         val userPrompt = """
@@ -161,6 +161,8 @@ class LocalScriptBrain(private val context: Context) {
             Surroundings: "${scene.surroundings}"
             Animation: "${scene.animation.key}"
             GraphicOverlay: "${scene.graphicOverlay.key}" ("${scene.graphicCalloutText}")
+            Board: "${scene.boardSurface.key}" | SFX: "${scene.sfxCue.key}" | Transition: "${scene.transitionType.key}" | Camera: "${scene.cameraMotion.key}"
+            Particles: "${scene.particlePreset.key}" | VFX: "${scene.vfxPreset.key}" | Chapter: "${scene.chapterTitle}"
             Current Assets: $currentAssetsDesc
 
             User Fix Request: "$feedback"
@@ -255,7 +257,7 @@ class LocalScriptBrain(private val context: Context) {
                 graphicOverlay = overlay,
                 graphicCalloutText = callout,
                 sourceCitation = VoxDirectorPlaybook.inferSourceCitation(sentence, overlay),
-                sfxCue = VoxDirectorPlaybook.inferSfxCue(overlay, VoxDirectorPlaybook.pickBestAnimationForLine(sentence, idx), idx),
+                sfxCue = VoxDirectorPlaybook.inferSfxCue(overlay, VoxDirectorPlaybook.pickBestAnimationForLine(sentence, idx), idx, sentence),
                 assets = VoxDirectorPlaybook.inferExpertAssets(sentence, headline)
             )
         }
@@ -278,12 +280,61 @@ class LocalScriptBrain(private val context: Context) {
         }
         val newOverlay = when {
             lower.contains("no chart") || lower.contains("remove chart") || lower.contains("no graphic") || lower.contains("clean") -> "none"
+            lower.contains("speech bubble") || lower.contains("comic bubble") -> "comic_speech_bubble"
+            lower.contains("pow") || lower.contains("bam") || lower.contains("comic sfx") -> "comic_sfx_onomatopoeia"
+            lower.contains("power radar") || lower.contains("power scale") -> "comic_vs_movie_card"
+            lower.contains("comic cover") || lower.contains("issue cover") -> "comic_issue_cover_card"
+            lower.contains("manga") || lower.contains("speed line") -> "comic_sfx_onomatopoeia"
+            lower.contains("family tree") || lower.contains("pantheon") -> "myth_family_tree"
+            lower.contains("scroll") || lower.contains("prophecy") -> "prophecy_scroll_reveal"
+            lower.contains("constellation") -> "myth_constellation_sky"
+            lower.contains("codex") || lower.contains("deity") -> "deity_lore_codex"
+            lower.contains("line chart") || lower.contains("line graph") -> "data_line_chart"
+            lower.contains("donut") || lower.contains("pie chart") -> "data_donut_chart"
+            lower.contains("paper") || lower.contains("study") -> "academic_paper_highlight"
+            lower.contains("verdict") || lower.contains("stamp") -> "verdict_stamp_card"
             lower.contains("chart") || lower.contains("graph") -> "bar_chart"
             lower.contains("counter") || lower.contains("number") || lower.contains("stat") -> "stat_counter"
             lower.contains("circle") || lower.contains("highlight") -> "highlight_circle"
             lower.contains("arrow") -> "callout_arrow"
             lower.contains("newspaper") || lower.contains("quote") -> "newspaper_quote"
             else -> scene.graphicOverlay.key
+        }
+        val newBoard = when {
+            lower.contains("no board") || lower.contains("remove board") -> "none"
+            lower.contains("blackboard") || lower.contains("chalkboard") -> "green_blackboard"
+            lower.contains("whiteboard") -> "lab_whiteboard"
+            lower.contains("blueprint") -> "blueprint_grid"
+            lower.contains("notebook") -> "archival_notebook"
+            else -> scene.boardSurface.key
+        }
+        val newTransition = when {
+            lower.contains("whip") -> "whip_pan"
+            lower.contains("flash") -> "flash_white"
+            lower.contains("fade to black") || lower.contains("dip") -> "dip_to_black"
+            lower.contains("crossfade") -> "crossfade"
+            lower.contains("hard cut") -> "hard_cut"
+            lower.contains("paper wipe") || lower.contains("tear") -> "paper_wipe"
+            else -> scene.transitionType.key
+        }
+        val newCam = when {
+            lower.contains("zoom out") -> "zoom_out"
+            lower.contains("zoom in") -> "zoom_in"
+            lower.contains("pan right") -> "pan_lr"
+            lower.contains("pan left") -> "pan_rl"
+            lower.contains("static") || lower.contains("lock camera") -> "static_lock"
+            else -> scene.cameraMotion.key
+        }
+        val newSfx = when {
+            lower.contains("paper tear") -> "paper_tear_board"
+            lower.contains("paper pop") -> "paper_pop_sticker"
+            lower.contains("thunder") -> "thunderbolt_crack"
+            lower.contains("gong") -> "temple_gong"
+            lower.contains("war horn") -> "ancient_war_horn"
+            lower.contains("punch") -> "comic_punch_impact"
+            lower.contains("laser") -> "laser_repulsor_blast"
+            lower.contains("silent") || lower.contains("no sfx") -> "none"
+            else -> scene.sfxCue.key
         }
         val updatedAssets = scene.assets.map { req ->
             when {
@@ -301,10 +352,24 @@ class LocalScriptBrain(private val context: Context) {
             line = scene.line,
             headline = scene.headline,
             surroundings = "${scene.surroundings} (Revised: $feedback)",
-            techniqueNote = "Revised: $newAnim + $newOverlay",
+            techniqueNote = "Revised: $newAnim + $newOverlay ($newTransition / $newCam)",
             animation = newAnim,
             graphicOverlay = newOverlay,
             graphicCalloutText = scene.graphicCalloutText,
+            sourceCitation = scene.sourceCitation,
+            sfxCue = newSfx,
+            boardSurface = newBoard,
+            boardLines = scene.boardLines,
+            scienceDiagram = scene.scienceDiagram.key,
+            storyAct = scene.storyAct.key,
+            showActBumper = scene.showActBumper,
+            particlePreset = scene.particlePreset.key,
+            vfxPreset = scene.vfxPreset.key,
+            transitionType = newTransition,
+            cameraMotion = newCam,
+            chartDataSpec = scene.chartDataSpec,
+            chapterTitle = scene.chapterTitle,
+            guidedComicPanelPan = scene.guidedComicPanelPan,
             assets = updatedAssets
         )
     }

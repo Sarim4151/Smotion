@@ -16,6 +16,10 @@ import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.ScienceDiagramType
 import com.sarim.smotion.model.StoryAct
+import com.sarim.smotion.model.CameraMotionPreset
+import com.sarim.smotion.model.SceneParticlePreset
+import com.sarim.smotion.model.SceneTransitionType
+import com.sarim.smotion.model.SceneVfxPreset
 import com.sarim.smotion.model.VoxGraphicOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -99,7 +103,14 @@ object VoiceoverAligner {
                 startMs = startMs,
                 endMs = endMs,
                 words = words,
-                assets = assetReqs
+                assets = assetReqs,
+                particlePreset = SceneParticlePreset.fromKey(scene.particlePreset),
+                vfxPreset = SceneVfxPreset.fromKey(scene.vfxPreset),
+                transitionType = SceneTransitionType.fromKey(scene.transitionType),
+                cameraMotion = CameraMotionPreset.fromKey(scene.cameraMotion),
+                chartDataSpec = scene.chartDataSpec,
+                chapterTitle = scene.chapterTitle,
+                guidedComicPanelPan = scene.guidedComicPanelPan
             )
         }
     }

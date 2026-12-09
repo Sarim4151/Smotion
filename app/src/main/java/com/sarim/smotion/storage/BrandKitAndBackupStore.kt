@@ -6,7 +6,19 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.sarim.smotion.model.ExportQualityProfile
+import android.net.Uri
+import com.sarim.smotion.audio.VoiceoverAligner
+import com.sarim.smotion.model.AssetRequirement
+import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.BoardSurface
+import com.sarim.smotion.model.CameraMotionPreset
+import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.SceneParticlePreset
+import com.sarim.smotion.model.SceneSfxCue
+import com.sarim.smotion.model.SceneTransitionType
+import com.sarim.smotion.model.SceneVfxPreset
+import com.sarim.smotion.model.VoxGraphicOverlay
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -93,6 +105,9 @@ object BrandKitAndBackupStore {
                     put("cameraMotion", s.cameraMotion.key)
                     put("chapterTitle", s.chapterTitle)
                     put("chartDataSpec", s.chartDataSpec)
+                    put("animation", s.animation.key)
+                    put("boardSurface", s.boardSurface.key)
+                    put("guidedComicPanelPan", s.guidedComicPanelPan)
                 })
             }
             put("scenes", arr)
@@ -121,6 +136,61 @@ object BrandKitAndBackupStore {
                 outFile.writeText(jsonText, Charsets.UTF_8)
                 outFile.absolutePath
             }
+        }.getOrNull()
+    }
+
+    data class ImportedProjectBackup(
+        val title: String,
+        val scenes: List<SceneBeat>
+    )
+
+    fun importProjectJsonBackup(context: Context, uri: Uri): ImportedProjectBackup? {
+        return runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: return@runCatching null
+            val root = JSONObject(raw)
+            val title = root.optString("title", "Restored Smotion Project").ifBlank { "Restored Smotion Project" }
+            val arr = root.optJSONArray("scenes") ?: return@runCatching null
+            val restored = mutableListOf<SceneBeat>()
+            for (i in 0 until arr.length()) {
+                val s = arr.getJSONObject(i)
+                val id = s.optInt("id", i + 1)
+                val line = s.optString("line", "")
+                val headline = s.optString("headline", "SCENE $id")
+                val startMs = s.optLong("startMs", i * 4000L)
+                val endMs = s.optLong("endMs", startMs + 4000L).coerceAtLeast(startMs + 1000L)
+                val words = VoiceoverAligner.buildWordTimings(line, startMs, endMs)
+                val defaultAssets = listOf(
+                    AssetRequirement("backup_${id}_bg", id, AssetRole.BACKGROUND, "Background for $headline", "photo or video clip"),
+                    AssetRequirement("backup_${id}_sub", id, AssetRole.MAIN_SUBJECT, "Main visual for $headline", "photo or PNG cutout")
+                )
+                restored.add(
+                    SceneBeat(
+                        id = id,
+                        line = line,
+                        headline = headline,
+                        surroundings = s.optString("surroundings", ""),
+                        animation = MotionPreset.fromKey(s.optString("animation", "pop_in")),
+                        graphicOverlay = VoxGraphicOverlay.fromKey(s.optString("graphicOverlay", "none")),
+                        graphicCalloutText = s.optString("graphicCalloutText", ""),
+                        sourceCitation = s.optString("sourceCitation", ""),
+                        sfxCue = SceneSfxCue.fromKey(s.optString("sfxCue", "auto")),
+                        boardSurface = BoardSurface.fromKey(s.optString("boardSurface", "none")),
+                        startMs = startMs,
+                        endMs = endMs,
+                        words = words,
+                        assets = defaultAssets,
+                        particlePreset = SceneParticlePreset.fromKey(s.optString("particlePreset", "auto")),
+                        vfxPreset = SceneVfxPreset.fromKey(s.optString("vfxPreset", "auto")),
+                        transitionType = SceneTransitionType.fromKey(s.optString("transitionType", "paper_wipe")),
+                        cameraMotion = CameraMotionPreset.fromKey(s.optString("cameraMotion", "zoom_in")),
+                        chapterTitle = s.optString("chapterTitle", ""),
+                        chartDataSpec = s.optString("chartDataSpec", ""),
+                        guidedComicPanelPan = s.optBoolean("guidedComicPanelPan", false)
+                    )
+                )
+            }
+            if (restored.isEmpty()) null else ImportedProjectBackup(title, restored)
         }.getOrNull()
     }
 }

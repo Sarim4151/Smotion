@@ -16,6 +16,13 @@ import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.ScienceDiagramType
 import com.sarim.smotion.model.StoryAct
+import com.sarim.smotion.model.CameraMotionPreset
+import com.sarim.smotion.model.CaptionStylePreset
+import com.sarim.smotion.model.CinemaColorGrade
+import com.sarim.smotion.model.ExportQualityProfile
+import com.sarim.smotion.model.SceneParticlePreset
+import com.sarim.smotion.model.SceneTransitionType
+import com.sarim.smotion.model.SceneVfxPreset
 import com.sarim.smotion.model.VoxTheme
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -58,7 +65,16 @@ data class SavedSceneDto(
     val words: List<CaptionWord>,
     val assets: List<SavedAssetDto>,
     val style: SceneStyleConfig = SceneStyleConfig(),
-    val approved: Boolean = false
+    val approved: Boolean = false,
+    val particlePresetKey: String = "auto",
+    val vfxPresetKey: String = "auto",
+    val enableParallax3D: Boolean = true,
+    val enableImpactShake: Boolean = false,
+    val chartDataSpec: String = "",
+    val chapterTitle: String = "",
+    val guidedComicPanelPan: Boolean = false,
+    val transitionTypeKey: String = "paper_wipe",
+    val cameraMotionKey: String = "zoom_in"
 )
 
 @Serializable
@@ -80,6 +96,16 @@ data class SavedProjectDto(
     val showChannelWatermark: Boolean = true,
     val voiceEnhancerEnabled: Boolean = true,
     val activeSceneIndex: Int = 0,
+    val colorGradeName: String = CinemaColorGrade.ORIGINAL.name,
+    val captionStyleName: String = CaptionStylePreset.VOX_CLASSIC_BAR.name,
+    val captionVerticalPos: Float = 0.0f,
+    val letterbox235: Boolean = false,
+    val exportProfileName: String = ExportQualityProfile.YOUTUBE_STANDARD_1080P.name,
+    val voiceGain: Float = 1.0f,
+    val bgmGain: Float = 1.0f,
+    val sfxGain: Float = 1.0f,
+    val enableBoardPaperTear: Boolean = true,
+    val smartPaperFoleyEnabled: Boolean = true,
     val scenes: List<SavedSceneDto> = emptyList()
 )
 
@@ -140,7 +166,16 @@ class ProjectStorage(context: Context) {
             )
         },
         style = scene.style,
-        approved = scene.approved
+        approved = scene.approved,
+        particlePresetKey = scene.particlePreset.key,
+        vfxPresetKey = scene.vfxPreset.key,
+        enableParallax3D = scene.enableParallax3D,
+        enableImpactShake = scene.enableImpactShake,
+        chartDataSpec = scene.chartDataSpec,
+        chapterTitle = scene.chapterTitle,
+        guidedComicPanelPan = scene.guidedComicPanelPan,
+        transitionTypeKey = scene.transitionType.key,
+        cameraMotionKey = scene.cameraMotion.key
     )
 
     fun fromDto(dto: SavedSceneDto): SceneBeat = SceneBeat(
@@ -177,6 +212,15 @@ class ProjectStorage(context: Context) {
             )
         },
         style = dto.style,
-        approved = dto.approved
+        approved = dto.approved,
+        particlePreset = SceneParticlePreset.fromKey(dto.particlePresetKey),
+        vfxPreset = SceneVfxPreset.fromKey(dto.vfxPresetKey),
+        enableParallax3D = dto.enableParallax3D,
+        enableImpactShake = dto.enableImpactShake,
+        chartDataSpec = dto.chartDataSpec,
+        chapterTitle = dto.chapterTitle,
+        guidedComicPanelPan = dto.guidedComicPanelPan,
+        transitionType = SceneTransitionType.fromKey(dto.transitionTypeKey),
+        cameraMotion = CameraMotionPreset.fromKey(dto.cameraMotionKey)
     )
 }

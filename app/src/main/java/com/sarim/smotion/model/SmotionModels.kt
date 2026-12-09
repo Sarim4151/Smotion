@@ -26,6 +26,13 @@ data class LlmScenePayload(
     val scienceDiagram: String = "none",
     val storyAct: String = "none",
     val showActBumper: Boolean = false,
+    val particlePreset: String = "auto",
+    val vfxPreset: String = "auto",
+    val transitionType: String = "paper_wipe",
+    val cameraMotion: String = "zoom_in",
+    val chartDataSpec: String = "",
+    val chapterTitle: String = "",
+    val guidedComicPanelPan: Boolean = false,
     val assets: List<LlmAssetPayload> = emptyList()
 )
 
@@ -278,6 +285,13 @@ enum class SceneTransitionType(val key: String, val label: String) {
     FLASH_WHITE("flash_white", "Flash White"),
     WHIP_PAN_SLIDE("whip_pan", "Whip-Pan Slide"),
     HARD_CUT("hard_cut", "Hard Cut");
+
+    companion object {
+        fun fromKey(raw: String): SceneTransitionType {
+            val n = raw.trim().lowercase()
+            return entries.firstOrNull { it.key == n || it.name.equals(raw.trim(), ignoreCase = true) } ?: PAPER_WIPE
+        }
+    }
 }
 
 enum class CameraMotionPreset(val key: String, val label: String) {
@@ -286,6 +300,13 @@ enum class CameraMotionPreset(val key: String, val label: String) {
     PAN_LEFT_RIGHT("pan_lr", "Pan Left → Right"),
     PAN_RIGHT_LEFT("pan_rl", "Pan Right → Left"),
     STATIC_LOCK("static_lock", "Static Lock");
+
+    companion object {
+        fun fromKey(raw: String): CameraMotionPreset {
+            val n = raw.trim().lowercase()
+            return entries.firstOrNull { it.key == n || it.name.equals(raw.trim(), ignoreCase = true) } ?: ZOOM_IN
+        }
+    }
 }
 
 enum class ExportQualityProfile(val label: String, val is720p: Boolean, val fps: Int, val bitrate: Int) {

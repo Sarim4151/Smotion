@@ -1742,6 +1742,30 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update { it.copy(generalToolStatus = "Saved Brand Kit defaults! Auto-loads on next launch.") }
     }
 
+    fun importProjectBackupUri(uri: Uri) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val restored = BrandKitAndBackupStore.importProjectJsonBackup(ctx, uri)
+            if (restored == null) {
+                _ui.update { it.copy(generalToolStatus = "Could not import .smotion.json backup.") }
+                return@launch
+            }
+            _ui.update {
+                it.copy(
+                    projectTitle = restored.title,
+                    scriptText = restored.scenes.joinToString("\n\n") { sc -> sc.line },
+                    scenes = restored.scenes,
+                    activeSceneIndex = 0,
+                    activeAssetSlotIndex = 0,
+                    stage = WorkflowStage.SCENE_DIRECTOR,
+                    generalToolStatus = "Restored '${restored.title}' (${restored.scenes.size} scenes) from backup!"
+                )
+            }
+            autoSave()
+            refreshLivePreview()
+        }
+    }
+
     fun exportProjectBackupJson() {
         val st = _ui.value
         if (st.scenes.isEmpty()) {
@@ -2249,6 +2273,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 channelWatermark = dto.channelWatermark,
                 showChannelWatermark = dto.showChannelWatermark,
                 voiceEnhancerEnabled = dto.voiceEnhancerEnabled,
+                colorGrade = CinemaColorGrade.entries.firstOrNull { c -> c.name == dto.colorGradeName } ?: CinemaColorGrade.ORIGINAL,
+                captionStyle = CaptionStylePreset.entries.firstOrNull { c -> c.name == dto.captionStyleName } ?: CaptionStylePreset.VOX_CLASSIC_BAR,
+                captionVerticalPos = dto.captionVerticalPos.coerceIn(0f, 1f),
+                letterbox235 = dto.letterbox235,
+                exportProfile = ExportQualityProfile.entries.firstOrNull { p -> p.name == dto.exportProfileName } ?: ExportQualityProfile.YOUTUBE_STANDARD_1080P,
+                voiceGain = dto.voiceGain.coerceIn(0f, 2f),
+                bgmGain = dto.bgmGain.coerceIn(0f, 2f),
+                sfxGain = dto.sfxGain.coerceIn(0f, 2f),
+                enableBoardPaperTear = dto.enableBoardPaperTear,
+                smartPaperFoleyEnabled = dto.smartPaperFoleyEnabled,
                 scenes = restoredScenes,
                 activeSceneIndex = dto.activeSceneIndex.coerceIn(0, (restoredScenes.size - 1).coerceAtLeast(0)),
                 stage = if (restoredScenes.isNotEmpty()) WorkflowStage.SCENE_DIRECTOR else WorkflowStage.SETUP,
@@ -2585,6 +2619,18 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     animation = MotionPreset.fromKey(fix.updatedScene.animation),
                     graphicOverlay = VoxGraphicOverlay.fromKey(fix.updatedScene.graphicOverlay),
                     graphicCalloutText = fix.updatedScene.graphicCalloutText,
+                    sourceCitation = fix.updatedScene.sourceCitation.ifBlank { scene.sourceCitation },
+                    sfxCue = SceneSfxCue.fromKey(fix.updatedScene.sfxCue),
+                    boardSurface = BoardSurface.fromKey(fix.updatedScene.boardSurface),
+                    boardLines = fix.updatedScene.boardLines.ifEmpty { scene.boardLines },
+                    scienceDiagram = ScienceDiagramType.fromKey(fix.updatedScene.scienceDiagram),
+                    particlePreset = SceneParticlePreset.fromKey(fix.updatedScene.particlePreset),
+                    vfxPreset = SceneVfxPreset.fromKey(fix.updatedScene.vfxPreset),
+                    transitionType = SceneTransitionType.fromKey(fix.updatedScene.transitionType),
+                    cameraMotion = CameraMotionPreset.fromKey(fix.updatedScene.cameraMotion),
+                    chartDataSpec = fix.updatedScene.chartDataSpec.ifBlank { scene.chartDataSpec },
+                    chapterTitle = fix.updatedScene.chapterTitle.ifBlank { scene.chapterTitle },
+                    guidedComicPanelPan = fix.updatedScene.guidedComicPanelPan,
                     assets = mergedAssets,
                     approved = false
                 )
@@ -2855,6 +2901,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 showChannelWatermark = s.showChannelWatermark,
                 voiceEnhancerEnabled = s.voiceEnhancerEnabled,
                 activeSceneIndex = s.activeSceneIndex,
+                colorGradeName = s.colorGrade.name,
+                captionStyleName = s.captionStyle.name,
+                captionVerticalPos = s.captionVerticalPos,
+                letterbox235 = s.letterbox235,
+                exportProfileName = s.exportProfile.name,
+                voiceGain = s.voiceGain,
+                bgmGain = s.bgmGain,
+                sfxGain = s.sfxGain,
+                enableBoardPaperTear = s.enableBoardPaperTear,
+                smartPaperFoleyEnabled = s.smartPaperFoleyEnabled,
                 scenes = s.scenes.map { storage.toDto(it) }
             )
         )

@@ -194,6 +194,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importCustomFont(it) } }
 
+    val backupJsonPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importProjectBackupUri(it) } }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -205,7 +209,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v9.7", fontWeight = FontWeight.Black)
+                            Text("Smotion v9.8", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -526,7 +530,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSelectExportProfile = viewModel::setExportProfile,
                     onAudioMixChange = viewModel::setAudioMixGains,
                     onSaveBrandKit = viewModel::saveBrandKitDefaults,
-                    onExportProjectBackup = viewModel::exportProjectBackupJson
+                    onExportProjectBackup = viewModel::exportProjectBackupJson,
+                    onImportProjectBackup = { backupJsonPicker.launch(arrayOf("application/json", "*/*")) }
                 )
             }
         }
@@ -2431,7 +2436,8 @@ private fun FinalExportStage(
     onSelectExportProfile: (ExportQualityProfile) -> Unit,
     onAudioMixChange: (Float, Float, Float) -> Unit,
     onSaveBrandKit: () -> Unit,
-    onExportProjectBackup: () -> Unit
+    onExportProjectBackup: () -> Unit,
+    onImportProjectBackup: () -> Unit
 ) {
     val context = LocalContext.current
     var sfxQuery by remember { mutableStateOf("thunder") }
@@ -2482,7 +2488,10 @@ private fun FinalExportStage(
                     Text("Save Brand Kit", maxLines = 1)
                 }
                 OutlinedButton(onClick = onExportProjectBackup, modifier = Modifier.weight(1f)) {
-                    Text("Backup .smotion.json", maxLines = 1)
+                    Text("Backup JSON", maxLines = 1)
+                }
+                OutlinedButton(onClick = onImportProjectBackup, modifier = Modifier.weight(1f)) {
+                    Text("Restore JSON", maxLines = 1)
                 }
             }
             Text(

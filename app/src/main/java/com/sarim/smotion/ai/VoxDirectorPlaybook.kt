@@ -6,6 +6,8 @@ import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.ScienceDiagramType
 import com.sarim.smotion.model.StoryAct
+import com.sarim.smotion.model.CameraMotionPreset
+import com.sarim.smotion.model.SceneTransitionType
 import com.sarim.smotion.model.VoxGraphicOverlay
 
 /**
@@ -108,6 +110,33 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 val stat = numberRegex.find(line)?.value?.trim().orEmpty().ifEmpty { "100%" }
                 VoxGraphicOverlay.STAT_COUNTER.key to stat
             }
+            l.contains("zeus") || l.contains("odin") || l.contains("shiva") || l.contains("myth") || l.contains("gods") || l.contains("pantheon") -> {
+                VoxGraphicOverlay.MYTH_FAMILY_TREE.key to line.trim().take(28).uppercase()
+            }
+            l.contains("prophecy") || l.contains("oracle") || l.contains("ancient scroll") || l.contains("curse") -> {
+                VoxGraphicOverlay.PROPHECY_SCROLL_REVEAL.key to line.trim().take(36)
+            }
+            l.contains("constellation") || l.contains("zodiac") || l.contains("star myth") -> {
+                VoxGraphicOverlay.MYTH_CONSTELLATION_SKY.key to line.trim().take(28).uppercase()
+            }
+            l.contains("underworld") || l.contains("tartarus") || l.contains("valhalla") || l.contains("olympus") -> {
+                VoxGraphicOverlay.MYTH_REALMS_MAP.key to line.trim().take(28).uppercase()
+            }
+            l.contains("superhero") || l.contains("comic") || l.contains("villain") || l.contains("multiverse") || l.contains("manga") -> {
+                VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA.key to "POW! " + line.trim().take(18).uppercase()
+            }
+            l.contains("power level") || l.contains("stronger than") || l.contains("vs ") || l.contains("versus") -> {
+                VoxGraphicOverlay.VS_SPLIT_SCREEN.key to line.trim().take(28).uppercase()
+            }
+            l.contains("study") || l.contains("journal") || l.contains("paper") || l.contains("peer-reviewed") -> {
+                VoxGraphicOverlay.ACADEMIC_PAPER_HIGHLIGHT.key to line.trim().take(38)
+            }
+            l.contains("scientist") || l.contains("einstein") || l.contains("newton") || l.contains("tesla") || l.contains("darwin") -> {
+                VoxGraphicOverlay.SCIENTIST_BIO_DOSSIER.key to line.trim().take(28)
+            }
+            l.contains("verdict") || l.contains("debunked") || l.contains("confirmed") || l.contains("myth busted") -> {
+                VoxGraphicOverlay.VERDICT_STAMP_CARD.key to "VERDICT"
+            }
             l.contains("why ") || l.endsWith("?") -> {
                 VoxGraphicOverlay.KINETIC_HIGHLIGHT.key to line.trim().take(42).uppercase()
             }
@@ -140,15 +169,52 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         }
     }
 
-    fun inferSfxCue(overlayKey: String, animationKey: String, index: Int): String {
+    fun inferSfxCue(overlayKey: String, animationKey: String, index: Int, line: String = ""): String {
+        val l = line.lowercase()
         return when {
-            index == 0 || overlayKey == VoxGraphicOverlay.HYPOTHESIS_SPLIT.key -> SceneSfxCue.DRAMATIC_BOOM.key
-            overlayKey == VoxGraphicOverlay.FORMULA_BLACKBOARD.key -> SceneSfxCue.CHALK_SCRATCH.key
-            overlayKey == VoxGraphicOverlay.NEWSPAPER_QUOTE.key || overlayKey == VoxGraphicOverlay.TIMELINE_ERAS.key -> SceneSfxCue.TYPEWRITER_DING.key
-            overlayKey == VoxGraphicOverlay.WORLD_MAP_ROUTE.key || overlayKey == VoxGraphicOverlay.STAT_COUNTER.key -> SceneSfxCue.SCI_FI_PING.key
-            animationKey == "paper_wipe" || animationKey == "slide_tape" -> SceneSfxCue.PAPER_RIP.key
-            else -> SceneSfxCue.CAMERA_SHUTTER.key
+            l.contains("thunder") || l.contains("lightning") || l.contains("zeus") -> SceneSfxCue.THUNDERBOLT_CRACK.key
+            l.contains("war horn") || l.contains("battle") || l.contains("sparta") || l.contains("viking") -> SceneSfxCue.ANCIENT_WAR_HORN.key
+            l.contains("temple") || l.contains("sacred") || l.contains("shiva") || l.contains("monk") -> SceneSfxCue.TEMPLE_GONG.key
+            l.contains("underworld") || l.contains("tartarus") || l.contains("abyss") -> SceneSfxCue.UNDERWORLD_DRONE.key
+            l.contains("punch") || l.contains("smash") || overlayKey == VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA.key -> SceneSfxCue.COMIC_PUNCH_IMPACT.key
+            l.contains("laser") || l.contains("beam") || l.contains("repulsor") -> SceneSfxCue.LASER_REPULSOR_BLAST.key
+            l.contains("power up") || l.contains("super saiyan") || l.contains("transform") -> SceneSfxCue.ENERGY_POWERUP_CHARGE.key
+            // Default to AUTO so v9.7 Smart Non-Repetitive Paper Foley + Board Paper-Tear Sync handles pacing cleanly!
+            else -> SceneSfxCue.AUTO.key
         }
+    }
+
+    fun inferTransitionType(line: String, boardSurface: String, index: Int, lastTransition: String): String {
+        val l = line.lowercase()
+        val raw = when {
+            index == 0 -> SceneTransitionType.DIP_TO_BLACK.key
+            boardSurface != BoardSurface.NONE.key -> SceneTransitionType.PAPER_WIPE.key
+            l.contains("suddenly") || l.contains("explode") || l.contains("flash") || l.contains("lightning") || l.contains("punch") -> SceneTransitionType.FLASH_WHITE.key
+            l.contains("however") || l.contains("meanwhile") || l.contains("next") -> SceneTransitionType.WHIP_PAN_SLIDE.key
+            l.contains("dark") || l.contains("death") || l.contains("abyss") || l.contains("night") -> SceneTransitionType.DIP_TO_BLACK.key
+            index % 3 == 0 -> SceneTransitionType.CROSSFADE.key
+            else -> SceneTransitionType.HARD_CUT.key
+        }
+        return if (raw == lastTransition && raw != SceneTransitionType.HARD_CUT.key) {
+            SceneTransitionType.CROSSFADE.key
+        } else raw
+    }
+
+    fun inferCameraMotion(line: String, index: Int, lastMotion: String): String {
+        val l = line.lowercase()
+        val raw = when {
+            l.contains("zoom out") || l.contains("reveal") || l.contains("entire") || l.contains("universe") -> CameraMotionPreset.ZOOM_OUT.key
+            l.contains("map") || l.contains("timeline") || l.contains("journey") || l.contains("across") -> CameraMotionPreset.PAN_LEFT_RIGHT.key
+            l.contains("return") || l.contains("back") || l.contains("rewind") -> CameraMotionPreset.PAN_RIGHT_LEFT.key
+            l.contains("formula") || l.contains("equation") || l.contains("chart") -> CameraMotionPreset.STATIC_LOCK.key
+            else -> listOf(
+                CameraMotionPreset.ZOOM_IN.key,
+                CameraMotionPreset.PAN_LEFT_RIGHT.key,
+                CameraMotionPreset.ZOOM_OUT.key,
+                CameraMotionPreset.PAN_RIGHT_LEFT.key
+            )[index % 4]
+        }
+        return if (raw == lastMotion) CameraMotionPreset.ZOOM_IN.key else raw
     }
 
     fun pickBestAnimationForLine(line: String, index: Int): String {
@@ -277,6 +343,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         var lastOverlay = ""
         var lastDiagram = ""
         var lastBoard = ""
+        var lastTransition = ""
+        var lastCam = ""
 
         return scenes.mapIndexed { idx, s ->
             var anim = s.animation.trim().lowercase()
@@ -345,11 +413,24 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             val showBumper = (idx == 0) || (act != prevAct)
 
             val citation = s.sourceCitation.ifBlank { inferSourceCitation(s.line, overlay) }
-            val sfx = s.sfxCue.ifBlank { inferSfxCue(overlay, anim, idx) }
+            val sfx = if (s.sfxCue.isBlank() || s.sfxCue == "auto") inferSfxCue(overlay, anim, idx, s.line) else s.sfxCue
+            val transition = if (s.transitionType.isBlank() || s.transitionType == "paper_wipe") {
+                inferTransitionType(s.line, boardSurface, idx, lastTransition)
+            } else s.transitionType
+            lastTransition = transition
+
+            val camMotion = if (s.cameraMotion.isBlank() || s.cameraMotion == "zoom_in") {
+                inferCameraMotion(s.line, idx, lastCam)
+            } else s.cameraMotion
+            lastCam = camMotion
+
+            val chapter = s.chapterTitle.ifBlank {
+                if (showBumper && idx > 0) "${act.roman}: ${s.headline.take(24)}" else ""
+            }
             val note = s.techniqueNote.ifBlank {
-                "Tactile paper-collage motion: ${anim.replace('_', ' ')} with ${
+                "Tactile paper-collage motion: ${anim.replace('_', ' ')} ($transition / $camMotion) with ${
                     when {
-                        boardSurface != "none" -> "live $boardSurface writing"
+                        boardSurface != "none" -> "live $boardSurface writing + paper-tear reveal"
                         diagram != "none" -> "animated $diagram diagram"
                         overlay != "none" -> overlay.replace('_', ' ')
                         else -> "clean collage focus"
@@ -368,6 +449,9 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 scienceDiagram = diagram,
                 storyAct = act.key,
                 showActBumper = showBumper,
+                transitionType = transition,
+                cameraMotion = camMotion,
+                chapterTitle = chapter,
                 techniqueNote = note
             )
         }

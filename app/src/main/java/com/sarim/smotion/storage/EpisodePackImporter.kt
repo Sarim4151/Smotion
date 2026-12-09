@@ -15,6 +15,10 @@ import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.ScienceDiagramType
 import com.sarim.smotion.model.StoryAct
 import com.sarim.smotion.model.VoxGraphicOverlay
+import com.sarim.smotion.model.CameraMotionPreset
+import com.sarim.smotion.model.SceneParticlePreset
+import com.sarim.smotion.model.SceneTransitionType
+import com.sarim.smotion.model.SceneVfxPreset
 import com.sarim.smotion.model.VoxTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -215,7 +219,14 @@ object EpisodePackImporter {
                     startMs = startMs,
                     endMs = endMs,
                     words = captionWords,
-                    assets = assets
+                    assets = assets,
+                    particlePreset = SceneParticlePreset.fromKey(s.optString("particlePreset", "auto")),
+                    vfxPreset = SceneVfxPreset.fromKey(s.optString("vfxPreset", "auto")),
+                    transitionType = SceneTransitionType.fromKey(s.optString("transitionType", "paper_wipe")),
+                    cameraMotion = CameraMotionPreset.fromKey(s.optString("cameraMotion", "zoom_in")),
+                    chartDataSpec = s.optString("chartDataSpec", ""),
+                    chapterTitle = s.optString("chapterTitle", ""),
+                    guidedComicPanelPan = s.optBoolean("guidedComicPanelPan", false)
                 )
             )
         }
