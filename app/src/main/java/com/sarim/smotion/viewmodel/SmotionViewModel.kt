@@ -2718,10 +2718,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 var activeBgmUri = state.bgmUri
                 var activeBgmName = state.bgmName
                 if (state.fullAutoPilotEnabled && activeBgmUri == null) {
-                    val downloadedTrack = AudioPackManager.getCatalog(ctx).firstOrNull { it.localUriString != null }
-                    if (downloadedTrack?.localUriString != null) {
-                        activeBgmUri = Uri.parse(downloadedTrack.localUriString)
-                        activeBgmName = "Auto BGM: ${downloadedTrack.title}"
+                    val downloadedTrack = AudioPackManager.getCatalog(ctx).firstOrNull { it.isCached }
+                    if (downloadedTrack != null) {
+                        val resolvedUri = AudioPackManager.downloadOrGenerateTrack(ctx, downloadedTrack)
+                        if (resolvedUri != null) {
+                            activeBgmUri = resolvedUri
+                            activeBgmName = "Auto BGM: ${downloadedTrack.title}"
+                        }
                     }
                 }
                 val autoRetentionReport = AutoVfxDirector.auditRetentionPacing(finalScenes)
