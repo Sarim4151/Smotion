@@ -18,8 +18,7 @@ object BoardWriterRenderer {
 
     fun drawLiveBoard(
         canvas: Canvas,
-        width: Int,
-        height: Int,
+        bounds: RectF,
         surface: BoardSurface,
         rawLines: List<String>,
         fallbackText: String,
@@ -32,10 +31,12 @@ object BoardWriterRenderer {
             fallbackText.split("|", "->", "→").map { it.trim() }.filter { it.isNotBlank() }.take(4)
         }.ifEmpty { listOf("EXPLANATION") }.take(4)
 
-        val boardW = width * 0.86f
-        val boardH = min(height * 0.36f, (125f + lines.size * 68f) * unit)
-        val left = (width - boardW) / 2f
-        val top = height * 0.45f - boardH * 0.12f
+        val s = FrameLayoutEngine.slotScale(bounds, unit)
+        val u = unit * s
+        val boardW = bounds.width()
+        val boardH = bounds.height()
+        val left = bounds.left
+        val top = bounds.top
         val rect = RectF(left, top, left + boardW, top + boardH)
 
         // Surface palette
@@ -130,37 +131,44 @@ object BoardWriterRenderer {
             }
         }
 
-        var cursorX = left + 30f * unit
-        var cursorY = top + 92f * unit
+        canvas.save()
+        canvas.clipRect(RectF(left + 8f * u, top + 8f * u, left + boardW - 8f * u, top + boardH - 8f * u))
+
+        var cursorX = left + 26f * u
+        var cursorY = top + 72f * u
         var isActivelyWriting = false
 
-        val stepY = (boardH - 84f * unit) / lines.size.coerceAtLeast(1)
+        val headerReserve = 52f * u
+        val usableH = (boardH - headerReserve - 16f * u).coerceAtLeast(40f * u)
+        val stepY = usableH / lines.size.coerceAtLeast(1)
+        val maxLineW = (boardW - 52f * u).coerceAtLeast(40f)
+
         for (i in lines.indices) {
             val fullLine = lines[i]
-            val y = top + 92f * unit + i * stepY
+            val y = top + headerReserve + stepY * (i + 0.65f)
             val isFormulaOrStar = fullLine.contains("=") || fullLine.startsWith("★") || fullLine.startsWith("→")
             linePaint.color = if (isFormulaOrStar) highlightColor else textColor
-            linePaint.textSize = if (i == 0 && fullLine.contains("=")) 44f * unit else 34f * unit
+            val idealSz = min(stepY * 0.62f, if (i == 0 && fullLine.contains("=")) 44f * u else 34f * u)
+            FrameLayoutEngine.fitTextSize(linePaint, fullLine, maxLineW, idealSz, 16f * u)
 
             if (charsLeft <= 0) break
             val count = min(fullLine.length, charsLeft)
-            val shown = fullLine.substring(0, count)
-            canvas.drawText(shown, left + 30f * unit, y, linePaint)
+            val shown = FrameLayoutEngine.ellipsizeToFit(linePaint, fullLine.substring(0, count), maxLineW)
+            canvas.drawText(shown, left + 26f * u, y, linePaint)
 
-            val measured = linePaint.measureText(shown).coerceAtMost(boardW - 60f * unit)
+            val measured = linePaint.measureText(shown).coerceAtMost(maxLineW)
             if (count == fullLine.length && isFormulaOrStar) {
-                // Draw subtle chalk/marker underline once the formula line completes
                 val ulPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = highlightColor
-                    strokeWidth = 3.5f * unit
+                    strokeWidth = 3f * u
                     alpha = 180
                 }
-                canvas.drawLine(left + 30f * unit, y + 10f * unit, left + 30f * unit + measured, y + 10f * unit, ulPaint)
+                canvas.drawLine(left + 26f * u, y + 8f * u, left + 26f * u + measured, y + 8f * u, ulPaint)
             }
 
             if (count < fullLine.length) {
-                cursorX = left + 32f * unit + measured
-                cursorY = y - 6f * unit
+                cursorX = (left + 28f * u + measured).coerceAtMost(left + boardW - 18f * u)
+                cursorY = y - 6f * u
                 isActivelyWriting = true
             }
             charsLeft -= count
@@ -169,14 +177,15 @@ object BoardWriterRenderer {
         // Animated moving chalk/marker tip + dust puffs while writing
         if (isActivelyWriting) {
             val tipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tipColor }
-            val jitter = sin(progress * 90.0).toFloat() * 4f * unit
-            canvas.drawCircle(cursorX, cursorY + jitter, 7f * unit, tipPaint)
+            val jitter = sin(progress * 90.0).toFloat() * 4f * u
+            canvas.drawCircle(cursorX, cursorY + jitter, 6.5f * u, tipPaint)
             if (surface == BoardSurface.GREEN_BLACKBOARD) {
                 val dustPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF }
-                canvas.drawCircle(cursorX - 10f * unit, cursorY + 12f * unit + jitter, 4f * unit, dustPaint)
-                canvas.drawCircle(cursorX + 8f * unit, cursorY + 16f * unit - jitter, 3f * unit, dustPaint)
+                canvas.drawCircle(cursorX - 9f * u, cursorY + 11f * u + jitter, 3.5f * u, dustPaint)
+                canvas.drawCircle(cursorX + 7f * u, cursorY + 14f * u - jitter, 2.8f * u, dustPaint)
             }
         }
+        canvas.restore()
     }
 
     private data class BoardPalette(

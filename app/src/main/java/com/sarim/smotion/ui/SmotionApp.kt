@@ -137,7 +137,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Smotion v7 • What, If & Why", fontWeight = FontWeight.ExtraBold)
+                        Text("Smotion v7.1 • What, If & Why", fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = when (ui.stage) {
                                 WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"
@@ -619,7 +619,7 @@ private fun SceneDirectorStage(
                 } ?: Text("Rendering preview...")
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    if (kotlin.math.abs(scene.style.subjectOffsetX) < 0.03f && kotlin.math.abs(scene.style.subjectOffsetY) < 0.03f) {
+                    if (ui.showSafeZones && kotlin.math.abs(scene.style.subjectOffsetX) < 0.03f && kotlin.math.abs(scene.style.subjectOffsetY) < 0.03f) {
                         drawLine(
                             color = Color(0x4438BDF8),
                             start = Offset(size.width / 2f, 0f),

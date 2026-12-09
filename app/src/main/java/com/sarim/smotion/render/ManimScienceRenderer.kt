@@ -23,8 +23,7 @@ object ManimScienceRenderer {
 
     fun drawManimPrimitive(
         canvas: Canvas,
-        width: Int,
-        height: Int,
+        bounds: RectF,
         type: ScienceDiagramType,
         calloutText: String,
         elapsedMs: Long,
@@ -32,12 +31,16 @@ object ManimScienceRenderer {
         unit: Float,
         accentHex: Int
     ) {
-        val boxW = width * 0.80f
-        val boxH = 280f * unit
-        val left = (width - boxW) / 2f
-        val top = height * 0.43f
-        val cx = width / 2f
-        val cy = top + boxH / 2f
+        val s = FrameLayoutEngine.slotScale(bounds, unit)
+        val u = unit * s
+        val boxW = bounds.width()
+        val boxH = bounds.height()
+        val left = bounds.left
+        val top = bounds.top
+        val cx = bounds.centerX()
+        val cy = bounds.centerY()
+        canvas.save()
+        canvas.clipRect(bounds)
 
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEE090D16.toInt() }
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -109,7 +112,8 @@ object ManimScienceRenderer {
                     typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                     textAlign = Paint.Align.CENTER
                 }
-                canvas.drawText(eqLabel.take(36), cx, top + boxH - 16f * unit, lblP)
+                FrameLayoutEngine.fitTextSize(lblP, eqLabel, boxW - 36f * u, 24f * u, 14f * u)
+                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(lblP, eqLabel, boxW - 36f * u), cx, top + boxH - 14f * u, lblP)
             }
 
             ScienceDiagramType.EQUATION_MORPH -> {
@@ -134,8 +138,10 @@ object ManimScienceRenderer {
                     textAlign = Paint.Align.CENTER
                     alpha = (120 + 135 * sin(localP * PI * 0.5).toFloat()).toInt().coerceIn(0, 255)
                 }
-                val slideY = (1f - localP) * 24f * unit
-                canvas.drawText(activeEq.take(28), cx, cy + 16f * unit + slideY, eqPaint)
+                FrameLayoutEngine.fitTextSize(eqPaint, activeEq, boxW - 48f * u, 52f * u, 20f * u)
+                val safeEq = FrameLayoutEngine.ellipsizeToFit(eqPaint, activeEq, boxW - 48f * u)
+                val slideY = (1f - localP) * 18f * u
+                canvas.drawText(safeEq, cx, cy + 14f * u + slideY, eqPaint)
 
                 // Subtle previous equation ghost above
                 if (stageIdx > 0) {
@@ -184,10 +190,13 @@ object ManimScienceRenderer {
                     typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                     textAlign = Paint.Align.CENTER
                 }
-                canvas.drawText(calloutText.ifBlank { "FORCE / VECTOR FIELD" }.take(34).uppercase(), cx, top + boxH - 16f * unit, lblP)
+                val vfLbl = calloutText.ifBlank { "FORCE / VECTOR FIELD" }.uppercase()
+                FrameLayoutEngine.fitTextSize(lblP, vfLbl, boxW - 36f * u, 22f * u, 13f * u)
+                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(lblP, vfLbl, boxW - 36f * u), cx, top + boxH - 14f * u, lblP)
             }
 
             else -> Unit
         }
+        canvas.restore()
     }
 }

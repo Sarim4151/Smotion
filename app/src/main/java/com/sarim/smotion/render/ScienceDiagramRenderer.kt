@@ -3,6 +3,8 @@ package com.sarim.smotion.render
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -22,8 +24,7 @@ object ScienceDiagramRenderer {
 
     fun drawScienceDiagram(
         canvas: Canvas,
-        width: Int,
-        height: Int,
+        bounds: RectF,
         type: ScienceDiagramType,
         calloutText: String,
         elapsedMs: Long,
@@ -38,8 +39,7 @@ object ScienceDiagramRenderer {
         ) {
             ManimScienceRenderer.drawManimPrimitive(
                 canvas = canvas,
-                width = width,
-                height = height,
+                bounds = bounds,
                 type = type,
                 calloutText = calloutText,
                 elapsedMs = elapsedMs,
@@ -49,19 +49,34 @@ object ScienceDiagramRenderer {
             )
             return
         }
-        val boxW = width * 0.78f
-        val boxH = 260f * unit
-        val left = (width - boxW) / 2f
-        val top = height * 0.44f
-        val cx = width / 2f
-        val cy = top + boxH / 2f
+        val s = FrameLayoutEngine.slotScale(bounds, unit)
+        val u = unit * s
+        val boxW = bounds.width()
+        val boxH = bounds.height()
+        val left = bounds.left
+        val top = bounds.top
+        val cx = bounds.centerX()
+        val cy = bounds.centerY() - 8f * u
+        canvas.save()
+        canvas.clipRect(bounds)
 
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE80B1320.toInt() }
-        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 4f * unit; color = accentHex
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                left, top, left, top + boxH,
+                0xF2101D33.toInt(), 0xF5070D19.toInt(), Shader.TileMode.CLAMP
+            )
         }
-        canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 18f * unit, 18f * unit, bg)
-        canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 18f * unit, 18f * unit, border)
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 3f * u; color = accentHex
+        }
+        canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 18f * u, 18f * u, bg)
+        canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 18f * u, 18f * u, border)
+        val simHdr = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF7DD3FC.toInt()
+            textSize = 15f * u
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        canvas.drawText("LAB // ${type.label.uppercase()}", left + 16f * u, top + 24f * u, simHdr)
 
         val tSec = elapsedMs / 1000f
 
@@ -97,8 +112,8 @@ object ScienceDiagramRenderer {
                     style = Paint.Style.STROKE; strokeWidth = 3f * unit; color = 0x8838BDF8.toInt()
                 }
                 val electronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentHex }
-                val rX = 110f * unit
-                val rY = 42f * unit
+                val rX = min(boxW * 0.34f, 110f * u)
+                val rY = min(boxH * 0.19f, 42f * u)
                 for (i in 0 until 3) {
                     canvas.save()
                     canvas.rotate(i * 60f, cx, cy)
@@ -196,7 +211,9 @@ object ScienceDiagramRenderer {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(type.label.uppercase(), cx, top + boxH - 16f * unit, lbl)
+        FrameLayoutEngine.fitTextSize(lbl, type.label.uppercase(), boxW - 32f * u, 22f * u, 13f * u)
+        canvas.drawText(type.label.uppercase(), cx, top + boxH - 12f * u, lbl)
+        canvas.restore()
     }
 
     /**

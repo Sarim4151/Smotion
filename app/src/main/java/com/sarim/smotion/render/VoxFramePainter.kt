@@ -6,17 +6,17 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
-import com.sarim.smotion.model.VoxGraphicOverlay
-import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.ScienceDiagramType
+import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.VoxTheme
 import kotlin.math.cos
 import kotlin.math.exp
@@ -27,10 +27,10 @@ import kotlin.math.sin
 
 /**
  * Pro Vox Paper-Collage Frame Painter (shared by live playback preview & 30 fps MP4 export):
- * - Multi-layer parallax (background, main subject, corner props/GIFs)
- * - Signature Vox motion graphics overlays (rolling stat counter, rising bar chart,
- *   hand-drawn red-pen circle, callout arrow, newspaper clipping)
- * - Paper-wipe scene entry transition + word-highlighted captions
+ * - Powered by FrameLayoutEngine: every header, headline, subject, science diagram,
+ *   blackboard, Vox overlay, citation, and caption gets its own non-overlapping screen boundary.
+ * - Auto-fits all text inside its container so nothing ever overlaps or clips off-screen on
+ *   either 9:16 Vertical Shorts or 16:9 Horizontal YouTube.
  */
 class VoxFramePainter(
     private val theme: VoxTheme,
@@ -128,17 +128,17 @@ class VoxFramePainter(
         val elapsed = (timeMs - scene.startMs).coerceAtLeast(0L)
         val progress = (elapsed / sceneDur).coerceIn(0f, 1f)
 
-        badgePaint.textSize = 30f * unit
-        headlinePaint.textSize = 64f * unit
-        quotePaint.textSize = 42f * unit
-        statTextPaint.textSize = 54f * unit
-        captionPaint.textSize = 44f * unit
-        captionActivePaint.textSize = 44f * unit
-        redPenPaint.strokeWidth = 9f * unit
-        arrowPaint.strokeWidth = 8f * unit
-        arrowPaint.pathEffect = DashPathEffect(floatArrayOf(18f * unit, 12f * unit), 0f)
+        badgePaint.textSize = 28f * unit
+        headlinePaint.textSize = 58f * unit
+        quotePaint.textSize = 38f * unit
+        statTextPaint.textSize = 50f * unit
+        captionPaint.textSize = 42f * unit
+        captionActivePaint.textSize = 42f * unit
+        redPenPaint.strokeWidth = 8f * unit
+        arrowPaint.strokeWidth = 7f * unit
+        arrowPaint.pathEffect = DashPathEffect(floatArrayOf(16f * unit, 10f * unit), 0f)
 
-        // 1. Base editorial paper or imported background photo/video/GIF with parallax
+        // 1. Studio-grade editorial backdrop gradient or imported background photo/video/GIF
         canvas.drawColor(theme.bgHex)
         val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
         val bgBitmap = bgLayer?.frameAt(elapsed)
@@ -149,7 +149,23 @@ class VoxFramePainter(
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
             }
         } else {
-            val gridSpacing = 54f * unit
+            val isDark = theme == VoxTheme.EDITORIAL_DARK || theme == VoxTheme.BLUEPRINT_TECH
+            val centerGlow = if (theme == VoxTheme.BLUEPRINT_TECH) 0xFF12325C.toInt()
+                else if (isDark) 0xFF1A2233.toInt()
+                else 0xFFFFFDF7.toInt()
+            val edgeTone = if (theme == VoxTheme.BLUEPRINT_TECH) 0xFF061326.toInt()
+                else if (isDark) 0xFF090D16.toInt()
+                else 0xFFEAE3D2.toInt()
+            val studioBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    width / 2f, height * 0.42f, max(width, height) * 0.78f,
+                    centerGlow, edgeTone, Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), studioBg)
+
+            gridPaint.alpha = if (isDark) 55 else 90
+            val gridSpacing = 58f * unit
             var gx = 0f
             while (gx < width) {
                 canvas.drawLine(gx, 0f, gx, height.toFloat(), gridPaint)
@@ -165,40 +181,7 @@ class VoxFramePainter(
         val posterStep = if (posterize12Fps) floor(timeMs / 83.33).toInt() else (timeMs / 16).toInt()
         val wiggleDeg = sin(posterStep * 2.1).toFloat() * 1.4f
 
-        // 2. Top editorial bar + scene counter
-        val topPad = height * 0.055f
-        val marginX = 56f * unit
-        canvas.drawRect(RectF(marginX, topPad, width - marginX, topPad + 12f * unit), accentPaint)
-        canvas.drawText("SCENE ${sceneIndex + 1} / $totalScenes", marginX, topPad + 52f * unit, badgePaint)
-        if (showChannelWatermark && channelWatermark.isNotBlank()) {
-            val wmPaint = Paint(badgePaint).apply {
-                textAlign = Paint.Align.RIGHT
-                textSize = 26f * unit
-                color = theme.accentHex
-            }
-            canvas.drawText(channelWatermark.uppercase(), width - marginX, topPad + 52f * unit, wmPaint)
-        }
-
-        // 3. Headline with Vox yellow highlighter sweep
-        if (scene.style.showHeadline) {
-            val headlineY = topPad + 136f * unit
-            val headlineText = scene.headline.ifBlank { "SCENE ${sceneIndex + 1}" }
-            val textWidth = headlinePaint.measureText(headlineText).coerceAtMost(width - marginX * 2)
-            val sweep = easeOutCubic((elapsed / 420f).coerceIn(0f, 1f))
-            val hlLeft = (width - textWidth) / 2f - 22f * unit
-            val hlRight = hlLeft + (textWidth + 44f * unit) * sweep
-            canvas.drawRoundRect(
-                RectF(hlLeft, headlineY - 62f * unit, hlRight, headlineY + 20f * unit),
-                8f * unit,
-                8f * unit,
-                accentPaint
-            )
-            canvas.drawText(headlineText, width / 2f, headlineY, headlinePaint)
-        }
-
-        // 4. Main Subject layer
-        val centerX = width / 2f + scene.style.subjectOffsetX * width * 0.35f
-        val centerY = height * 0.50f + scene.style.subjectOffsetY * height * 0.25f
+        // Determine active non-overlapping middle-stage slots
         val mainLayer = layers.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
         val rawMainBmp = mainLayer?.frameAt(elapsed)
         val useCutout = scene.assets.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }?.useStickerCutout ?: true
@@ -208,59 +191,140 @@ class VoxFramePainter(
             rawMainBmp
         }
 
-        if (mainBmp != null) {
-            val targetMax = min(width * 0.74f, height * 0.42f) * scene.style.subjectScale
-            val baseScale = min(targetMax / mainBmp.width, targetMax / mainBmp.height)
+        val hasBoard = scene.boardSurface != BoardSurface.NONE
+        val hasDiagram = scene.scienceDiagram != ScienceDiagramType.NONE
+        // Prevent drawing two blackboards on top of each other when live board is active
+        val effectiveOverlay = if (hasBoard && scene.graphicOverlay == VoxGraphicOverlay.FORMULA_BLACKBOARD) {
+            VoxGraphicOverlay.NONE
+        } else {
+            scene.graphicOverlay
+        }
+        val hasOverlay = effectiveOverlay != VoxGraphicOverlay.NONE
+        val showTypographyFallback = mainBmp == null && bgBitmap == null && !hasBoard && !hasDiagram && !hasOverlay
+        val hasHero = mainBmp != null || showTypographyFallback
 
-            var scale = baseScale
-            var tx = 0f
-            var ty = 0f
-            var rot = wiggleDeg
-
-            when (scene.animation) {
-                MotionPreset.POP_IN -> {
-                    val spring = springOvershoot((elapsed / 500f).coerceIn(0f, 1f))
-                    scale = baseScale * (0.2f + 0.8f * spring)
-                    rot = -3.2f + wiggleDeg
-                }
-                MotionPreset.KEN_BURNS -> {
-                    scale = baseScale * (0.94f + 0.15f * progress)
-                    tx = (progress - 0.5f) * 44f * unit
-                }
-                MotionPreset.SLIDE_TAPE -> {
-                    val slide = easeOutCubic((elapsed / 460f).coerceIn(0f, 1f))
-                    ty = (1f - slide) * 240f * unit
-                    rot = 2.5f + wiggleDeg
-                }
-                MotionPreset.TILT_WIGGLE -> {
-                    val spring = springOvershoot((elapsed / 420f).coerceIn(0f, 1f))
-                    scale = baseScale * (0.65f + 0.35f * spring)
-                    rot = sin(posterStep * 1.7).toFloat() * 4.8f
-                }
-                MotionPreset.PAPER_WIPE -> {
-                    val slide = easeOutCubic((elapsed / 380f).coerceIn(0f, 1f))
-                    tx = (1f - slide) * -width * 0.55f
-                    rot = (1f - slide) * -12f + wiggleDeg
-                }
-                MotionPreset.COLLAGE_BURST -> {
-                    val spring = springOvershoot((elapsed / 360f).coerceIn(0f, 1f))
-                    scale = baseScale * (0.1f + 0.95f * spring)
-                    rot = sin(posterStep * 2.4).toFloat() * 3.5f
-                }
-            }
-
-            canvas.save()
-            canvas.translate(centerX + tx, centerY + ty)
-            canvas.rotate(rot + scene.style.subjectRotationDeg)
-            canvas.scale(scale, scale)
-            canvas.drawBitmap(mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, bitmapPaint)
-            canvas.restore()
-        } else if (bgBitmap == null && scene.graphicOverlay != VoxGraphicOverlay.NEWSPAPER_QUOTE) {
-            drawTypographyCard(canvas, scene.line, centerX, centerY, width, height, wiggleDeg, unit)
+        val activeSlots = buildList {
+            if (hasHero) add(FrameLayoutEngine.SlotType.HERO)
+            if (hasDiagram) add(FrameLayoutEngine.SlotType.DIAGRAM)
+            if (hasBoard) add(FrameLayoutEngine.SlotType.BOARD)
+            if (hasOverlay) add(FrameLayoutEngine.SlotType.OVERLAY)
         }
 
-        // 5. Supporting Prop / Motion GIF Overlays
+        val layout = FrameLayoutEngine.compute(
+            width = width,
+            height = height,
+            unit = unit,
+            showHeadline = scene.style.showHeadline,
+            showCaptions = scene.style.showCaptions && scene.words.isNotEmpty(),
+            hasCitation = scene.sourceCitation.isNotBlank(),
+            activeSlots = activeSlots
+        )
+        val marginX = layout.marginX
+
+        // 2. Top editorial bar + scene counter + auto-fit watermark (never collide)
+        canvas.drawRect(RectF(marginX, layout.headerTop, width - marginX, layout.headerTop + 10f * unit), accentPaint)
+        val headerHalfW = (width - marginX * 2f) * 0.46f
+        val sceneBadge = "SCENE ${sceneIndex + 1} / $totalScenes"
+        FrameLayoutEngine.fitTextSize(badgePaint, sceneBadge, headerHalfW, 28f * unit, 16f * unit)
+        canvas.drawText(sceneBadge, marginX, layout.headerBaselineY, badgePaint)
+
+        if (showChannelWatermark && channelWatermark.isNotBlank()) {
+            val wmText = channelWatermark.uppercase()
+            val wmPaint = Paint(badgePaint).apply {
+                textAlign = Paint.Align.RIGHT
+                color = theme.accentHex
+            }
+            FrameLayoutEngine.fitTextSize(wmPaint, wmText, headerHalfW, 24f * unit, 14f * unit)
+            val safeWm = FrameLayoutEngine.ellipsizeToFit(wmPaint, wmText, headerHalfW)
+            canvas.drawText(safeWm, width - marginX, layout.headerBaselineY, wmPaint)
+        }
+
+        // 3. Headline with Vox yellow highlighter sweep (strictly auto-fit inside screen width)
+        if (scene.style.showHeadline) {
+            val headlineText = scene.headline.ifBlank { "SCENE ${sceneIndex + 1}" }
+            val maxHlTextW = (width - marginX * 2f - 48f * unit).coerceAtLeast(100f)
+            FrameLayoutEngine.fitTextSize(headlinePaint, headlineText, maxHlTextW, 56f * unit, 24f * unit)
+            val safeHeadline = FrameLayoutEngine.ellipsizeToFit(headlinePaint, headlineText, maxHlTextW)
+            val textWidth = headlinePaint.measureText(safeHeadline)
+            val sweep = easeOutCubic((elapsed / 420f).coerceIn(0f, 1f))
+            val hlLeft = (width - textWidth) / 2f - 20f * unit
+            val hlRight = hlLeft + (textWidth + 40f * unit) * sweep
+            val fm = headlinePaint.fontMetrics
+            val baselineY = layout.headlineCenterY - (fm.ascent + fm.descent) / 2f
+            canvas.drawRoundRect(
+                RectF(hlLeft, baselineY + fm.ascent - 10f * unit, hlRight, baselineY + fm.descent + 10f * unit),
+                8f * unit,
+                8f * unit,
+                accentPaint
+            )
+            canvas.drawText(safeHeadline, width / 2f, baselineY, headlinePaint)
+        }
+
+        // 4. Hero Slot: Main Subject OR Fallback Typography Card (strictly inside heroRect)
+        val heroRect = layout.slots[FrameLayoutEngine.SlotType.HERO]
+        if (heroRect != null) {
+            if (mainBmp != null) {
+                val maxW = heroRect.width() * 0.92f * scene.style.subjectScale
+                val maxH = heroRect.height() * 0.92f * scene.style.subjectScale
+                val baseScale = min(maxW / mainBmp.width, maxH / mainBmp.height)
+
+                var scale = baseScale
+                var tx = 0f
+                var ty = 0f
+                var rot = wiggleDeg
+
+                when (scene.animation) {
+                    MotionPreset.POP_IN -> {
+                        val spring = springOvershoot((elapsed / 500f).coerceIn(0f, 1f))
+                        scale = baseScale * (0.2f + 0.8f * spring)
+                        rot = -3.2f + wiggleDeg
+                    }
+                    MotionPreset.KEN_BURNS -> {
+                        scale = baseScale * (0.94f + 0.12f * progress)
+                        tx = (progress - 0.5f) * 32f * unit
+                    }
+                    MotionPreset.SLIDE_TAPE -> {
+                        val slide = easeOutCubic((elapsed / 460f).coerceIn(0f, 1f))
+                        ty = (1f - slide) * min(180f * unit, heroRect.height() * 0.4f)
+                        rot = 2.5f + wiggleDeg
+                    }
+                    MotionPreset.TILT_WIGGLE -> {
+                        val spring = springOvershoot((elapsed / 420f).coerceIn(0f, 1f))
+                        scale = baseScale * (0.65f + 0.35f * spring)
+                        rot = sin(posterStep * 1.7).toFloat() * 4.5f
+                    }
+                    MotionPreset.PAPER_WIPE -> {
+                        val slide = easeOutCubic((elapsed / 380f).coerceIn(0f, 1f))
+                        tx = (1f - slide) * -heroRect.width() * 0.45f
+                        rot = (1f - slide) * -10f + wiggleDeg
+                    }
+                    MotionPreset.COLLAGE_BURST -> {
+                        val spring = springOvershoot((elapsed / 360f).coerceIn(0f, 1f))
+                        scale = baseScale * (0.1f + 0.92f * spring)
+                        rot = sin(posterStep * 2.4).toFloat() * 3.2f
+                    }
+                }
+
+                val cx = (heroRect.centerX() + scene.style.subjectOffsetX * layout.stageRect.width() * 0.35f)
+                    .coerceIn(layout.stageRect.left + 40f * unit, layout.stageRect.right - 40f * unit)
+                val cy = (heroRect.centerY() + scene.style.subjectOffsetY * layout.stageRect.height() * 0.25f)
+                    .coerceIn(layout.stageRect.top + 40f * unit, layout.stageRect.bottom - 40f * unit)
+
+                canvas.save()
+                canvas.clipRect(layout.stageRect)
+                canvas.translate(cx + tx, cy + ty)
+                canvas.rotate(rot + scene.style.subjectRotationDeg)
+                canvas.scale(scale, scale)
+                canvas.drawBitmap(mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, bitmapPaint)
+                canvas.restore()
+            } else if (showTypographyFallback) {
+                drawTypographyCardInBounds(canvas, scene.line, heroRect, wiggleDeg, unit)
+            }
+        }
+
+        // 5. Supporting Prop / Motion GIF Overlays (anchored neatly inside stage corners, never covering headline/captions)
         val propLayers = layers.filter { it.role == AssetRole.PROP_OVERLAY }
+        val propContainer = heroRect ?: layout.stageRect
         propLayers.forEachIndexed { idx, propLayer ->
             val propBmp = propLayer.frameAt(elapsed) ?: return@forEachIndexed
             val propDelay = 280L + idx * 180L
@@ -268,13 +332,15 @@ class VoxFramePainter(
             val spring = springOvershoot((propElapsed / 420f).coerceIn(0f, 1f))
             if (spring <= 0.02f) return@forEachIndexed
 
-            val targetProp = min(width, height) * scene.style.propScale.coerceIn(0.22f, 0.65f)
+            val targetProp = min(propContainer.width(), propContainer.height()) *
+                scene.style.propScale.coerceIn(0.20f, 0.38f)
             val pScale = min(targetProp / propBmp.width, targetProp / propBmp.height) * spring
-            val anchorX = if (idx % 2 == 0) width * 0.77f else width * 0.23f
-            val anchorY = if (idx % 2 == 0) height * 0.34f else height * 0.66f
-            val pRot = (if (idx % 2 == 0) 7f else -8f) + wiggleDeg * 1.4f
+            val anchorX = if (idx % 2 == 0) propContainer.right - targetProp * 0.45f else propContainer.left + targetProp * 0.45f
+            val anchorY = if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f
+            val pRot = (if (idx % 2 == 0) 6f else -7f) + wiggleDeg * 1.2f
 
             canvas.save()
+            canvas.clipRect(layout.stageRect)
             canvas.translate(anchorX, anchorY)
             canvas.rotate(pRot)
             canvas.scale(pScale, pScale)
@@ -282,30 +348,11 @@ class VoxFramePainter(
             canvas.restore()
         }
 
-        // 6. Signature Vox Motion Graphics Overlay (Counters, Charts, Red-Pen Circle, Arrows, Newspaper)
-        drawVoxGraphicOverlay(canvas, width, height, elapsed, scene, wiggleDeg, unit)
-
-        // 6B. Live Script-Driven Blackboard / Whiteboard / Blueprint / Notebook Writer
-        if (scene.boardSurface != BoardSurface.NONE) {
-            BoardWriterRenderer.drawLiveBoard(
-                canvas = canvas,
-                width = width,
-                height = height,
-                surface = scene.boardSurface,
-                rawLines = scene.boardLines,
-                fallbackText = scene.graphicCalloutText.ifBlank { scene.line },
-                progress = progress,
-                unit = unit,
-                accentHex = theme.accentHex
-            )
-        }
-
-        // 6C. Built-In Animated Science Diagram (Orbit, Atom, DNA, Wave, Flowchart)
-        if (scene.scienceDiagram != ScienceDiagramType.NONE) {
+        // 6A. Built-In Animated Science Diagram / Manim Primitive (strictly inside diagramRect)
+        layout.slots[FrameLayoutEngine.SlotType.DIAGRAM]?.let { diagRect ->
             ScienceDiagramRenderer.drawScienceDiagram(
                 canvas = canvas,
-                width = width,
-                height = height,
+                bounds = diagRect,
                 type = scene.scienceDiagram,
                 calloutText = scene.graphicCalloutText.ifBlank { scene.headline },
                 elapsedMs = elapsed,
@@ -315,42 +362,52 @@ class VoxFramePainter(
             )
         }
 
-        // 6D. Auto "WHAT / IF / WHY" 3-Act Documentary Bumper Card (first 950ms of new act)
-        ScienceDiagramRenderer.drawActBumperIfActive(
-            canvas = canvas,
-            width = width,
-            height = height,
-            act = scene.storyAct,
-            showActBumper = scene.showActBumper,
-            elapsedMs = elapsed,
-            headline = scene.headline,
-            channelWatermark = channelWatermark,
-            unit = unit,
-            accentHex = theme.accentHex
-        )
+        // 6B. Live Script-Driven Blackboard / Whiteboard / Blueprint / Notebook Writer (strictly inside boardRect)
+        layout.slots[FrameLayoutEngine.SlotType.BOARD]?.let { boardRect ->
+            BoardWriterRenderer.drawLiveBoard(
+                canvas = canvas,
+                bounds = boardRect,
+                surface = scene.boardSurface,
+                rawLines = scene.boardLines,
+                fallbackText = scene.graphicCalloutText.ifBlank { scene.line },
+                progress = progress,
+                unit = unit,
+                accentHex = theme.accentHex
+            )
+        }
 
-        // 7. Word-synced captions
-        if (scene.style.showCaptions) {
-        // Documentary Source Citation bar (bottom-left above captions)
+        // 6C. Signature Vox Motion Graphics Overlay (strictly inside overlayRect)
+        layout.slots[FrameLayoutEngine.SlotType.OVERLAY]?.let { overlayRect ->
+            drawVoxGraphicOverlay(canvas, overlayRect, elapsed, scene, effectiveOverlay, wiggleDeg, unit)
+        }
+
+        // 7. Documentary Source Citation bar (cleanly above captions, never colliding)
         if (scene.sourceCitation.isNotBlank()) {
             val citePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xCCFFFFFF.toInt()
-                textSize = 24f * unit
+                color = 0xDDFFFFFF.toInt()
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
             }
-            val citeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() }
-            val cw = citePaint.measureText(scene.sourceCitation).coerceAtMost(width * 0.72f)
-            val cy = height * 0.815f
+            val maxCiteW = (width - marginX * 2f - 28f * unit).coerceAtLeast(100f)
+            FrameLayoutEngine.fitTextSize(citePaint, scene.sourceCitation, maxCiteW, 22f * unit, 13f * unit)
+            val safeCite = FrameLayoutEngine.ellipsizeToFit(citePaint, scene.sourceCitation, maxCiteW)
+            val cw = citePaint.measureText(safeCite)
+            val citeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAA000000.toInt() }
+            val cy = layout.citationBaselineY
             canvas.drawRoundRect(
-                RectF(marginX - 10f * unit, cy - 28f * unit, marginX + cw + 16f * unit, cy + 12f * unit),
+                RectF(marginX - 10f * unit, cy - 24f * unit, marginX + cw + 14f * unit, cy + 10f * unit),
                 6f * unit,
                 6f * unit,
                 citeBg
             )
-            canvas.drawText(scene.sourceCitation.take(64), marginX, cy, citePaint)
+            canvas.drawText(safeCite, marginX, cy, citePaint)
         }
 
-        // Documentary Film Grain & Vignette finish
+        // 8. Word-synced captions (auto-fit inside screen margins, safe for Shorts & 16:9)
+        if (scene.style.showCaptions) {
+            drawSyncedCaptions(canvas, width, marginX, layout.captionBaselineY, timeMs, scene, unit)
+        }
+
+        // 9. Documentary Film Grain, Halftone Accent & Vignette finish
         if (filmGrainVignette) {
             val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(
@@ -362,7 +419,6 @@ class VoxFramePainter(
             }
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), vigPaint)
 
-            // Subtle Vox editorial halftone dot accent in upper-right corner
             val htPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x18FFFFFF }
             for (hr in 0 until 5) {
                 for (hc in 0 until 7) {
@@ -385,10 +441,21 @@ class VoxFramePainter(
             }
         }
 
-            drawSyncedCaptions(canvas, width, height * 0.87f, timeMs, scene, unit)
-        }
+        // 10. Auto "WHAT / IF / WHY" 3-Act Documentary Bumper Card (full-screen first 950ms of new act)
+        ScienceDiagramRenderer.drawActBumperIfActive(
+            canvas = canvas,
+            width = width,
+            height = height,
+            act = scene.storyAct,
+            showActBumper = scene.showActBumper,
+            elapsedMs = elapsed,
+            headline = scene.headline,
+            channelWatermark = channelWatermark,
+            unit = unit,
+            accentHex = theme.accentHex
+        )
 
-        // 8. Paper-wipe transition sweep on scene entry (first 220ms)
+        // 11. Paper-wipe transition sweep on scene entry (first 220ms)
         if (scene.style.paperWipeTransition && sceneIndex > 0 && elapsed < 220L) {
             val wipeT = easeOutCubic(elapsed / 220f)
             val edgeX = width * wipeT
@@ -399,96 +466,109 @@ class VoxFramePainter(
 
     private fun drawVoxGraphicOverlay(
         canvas: Canvas,
-        width: Int,
-        height: Int,
+        bounds: RectF,
         elapsedMs: Long,
         scene: SceneBeat,
+        overlayType: VoxGraphicOverlay,
         wiggleDeg: Float,
         unit: Float
     ) {
         val t = easeOutCubic(((elapsedMs - 160L).coerceAtLeast(0L) / 650f).coerceIn(0f, 1f))
         if (t <= 0.01f) return
-        val label = scene.graphicCalloutText.ifBlank { scene.headline }.take(20)
+        val s = FrameLayoutEngine.slotScale(bounds, unit)
+        val u = unit * s
+        val label = scene.graphicCalloutText.ifBlank { scene.headline }.take(28)
 
-        when (scene.graphicOverlay) {
+        when (overlayType) {
             VoxGraphicOverlay.NONE -> Unit
 
             VoxGraphicOverlay.STAT_COUNTER -> {
-                val badgeW = min(width * 0.62f, 520f * unit)
-                val badgeH = 126f * unit
-                val cx = width * 0.50f
-                val cy = height * 0.72f
+                val badgeW = min(bounds.width() * 0.90f, 640f * unit)
+                val badgeH = min(bounds.height() * 0.72f, 150f * unit)
+                val cx = bounds.centerX()
+                val cy = bounds.centerY()
                 val displayText = animateNumericLabel(label, t)
                 canvas.save()
+                canvas.clipRect(bounds)
                 canvas.translate(cx, cy)
-                canvas.rotate(-2.2f + wiggleDeg * 0.7f)
-                canvas.scale(0.5f + 0.5f * t, 0.5f + 0.5f * t)
+                canvas.rotate(-1.8f + wiggleDeg * 0.5f)
+                canvas.scale(0.55f + 0.45f * t, 0.55f + 0.45f * t)
                 val rect = RectF(-badgeW / 2f, -badgeH / 2f, badgeW / 2f, badgeH / 2f)
-                canvas.drawRoundRect(RectF(rect.left + 10f * unit, rect.top + 12f * unit, rect.right + 10f * unit, rect.bottom + 12f * unit), 14f * unit, 14f * unit, shadowPaint)
-                canvas.drawRoundRect(rect, 14f * unit, 14f * unit, accentPaint)
-                canvas.drawRoundRect(rect, 14f * unit, 14f * unit, cardStrokePaint)
-                canvas.drawText(displayText, 0f, 18f * unit, statTextPaint)
+                canvas.drawRoundRect(RectF(rect.left + 8f * u, rect.top + 10f * u, rect.right + 8f * u, rect.bottom + 10f * u), 14f * u, 14f * u, shadowPaint)
+                canvas.drawRoundRect(rect, 14f * u, 14f * u, accentPaint)
+                canvas.drawRoundRect(rect, 14f * u, 14f * u, cardStrokePaint)
+                FrameLayoutEngine.fitTextSize(statTextPaint, displayText, badgeW - 36f * u, 50f * u, 20f * u)
+                val safeText = FrameLayoutEngine.ellipsizeToFit(statTextPaint, displayText, badgeW - 36f * u)
+                val fm = statTextPaint.fontMetrics
+                canvas.drawText(safeText, 0f, -(fm.ascent + fm.descent) / 2f, statTextPaint)
                 canvas.restore()
             }
 
             VoxGraphicOverlay.BAR_CHART -> {
-                val boxW = 340f * unit
-                val boxH = 220f * unit
-                val left = width * 0.08f
-                val top = height * 0.60f
+                val boxW = min(bounds.width() * 0.92f, 520f * unit)
+                val boxH = min(bounds.height() * 0.90f, 260f * unit)
+                val left = bounds.centerX() - boxW / 2f
+                val top = bounds.centerY() - boxH / 2f
                 val rect = RectF(left, top, left + boxW, top + boxH)
                 canvas.save()
-                canvas.rotate(-2f + wiggleDeg * 0.5f, rect.centerX(), rect.centerY())
-                canvas.drawRoundRect(rect, 14f * unit, 14f * unit, cardFillPaint)
-                canvas.drawRoundRect(rect, 14f * unit, 14f * unit, cardStrokePaint)
+                canvas.clipRect(bounds)
+                canvas.drawRoundRect(rect, 14f * u, 14f * u, cardFillPaint)
+                canvas.drawRoundRect(rect, 14f * u, 14f * u, cardStrokePaint)
                 val heights = listOf(0.35f, 0.62f, 0.92f)
-                val barW = 54f * unit
-                val baseY = rect.bottom - 26f * unit
+                val barW = boxW * 0.16f
+                val gap = (boxW - barW * 3f) / 4f
+                val baseY = rect.bottom - 22f * u
+                val maxBarH = (boxH - 72f * u).coerceAtLeast(24f)
                 heights.forEachIndexed { idx, hRatio ->
-                    val bx = rect.left + 44f * unit + idx * 92f * unit
-                    val bh = (boxH - 82f * unit) * hRatio * t
+                    val bx = rect.left + gap + idx * (barW + gap)
+                    val bh = maxBarH * hRatio * t
                     val barPaint = if (idx == 2) accentPaint else cardStrokePaint
                     canvas.drawRect(RectF(bx, baseY - bh, bx + barW, baseY), barPaint)
                 }
-                badgePaint.textSize = 24f * unit
-                canvas.drawText(label, rect.left + 20f * unit, rect.top + 36f * unit, badgePaint)
+                FrameLayoutEngine.fitTextSize(badgePaint, label, boxW - 32f * u, 24f * u, 14f * u)
+                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(badgePaint, label, boxW - 32f * u), rect.left + 16f * u, rect.top + 32f * u, badgePaint)
                 canvas.restore()
             }
 
             VoxGraphicOverlay.HIGHLIGHT_CIRCLE -> {
-                val r = min(width, height) * 0.25f
-                val oval = RectF(width / 2f - r, height * 0.50f - r, width / 2f + r, height * 0.50f + r)
+                val r = min(bounds.width(), bounds.height()) * 0.36f
+                val oval = RectF(bounds.centerX() - r, bounds.centerY() - r, bounds.centerX() + r, bounds.centerY() + r)
                 canvas.drawArc(oval, -90f, 360f * t, false, redPenPaint)
             }
 
             VoxGraphicOverlay.CALLOUT_ARROW -> {
-                val startX = width * 0.16f
-                val startY = height * 0.68f
-                val endX = width * 0.44f
-                val endY = height * 0.54f
+                canvas.save()
+                canvas.clipRect(bounds)
+                val startX = bounds.left + bounds.width() * 0.14f
+                val startY = bounds.top + bounds.height() * 0.62f
+                val endX = bounds.left + bounds.width() * 0.72f
+                val endY = bounds.top + bounds.height() * 0.28f
                 val curX = startX + (endX - startX) * t
                 val curY = startY + (endY - startY) * t
                 val path = Path().apply {
                     moveTo(startX, startY)
-                    quadTo(startX + 40f * unit, endY - 40f * unit, curX, curY)
+                    quadTo((startX + endX) / 2f, bounds.top + bounds.height() * 0.18f, curX, curY)
                 }
                 canvas.drawPath(path, arrowPaint)
-                val pill = RectF(startX - 24f * unit, startY + 8f * unit, startX + 260f * unit, startY + 72f * unit)
-                canvas.drawRoundRect(pill, 10f * unit, 10f * unit, accentPaint)
-                canvas.drawRoundRect(pill, 10f * unit, 10f * unit, cardStrokePaint)
-                statTextPaint.textSize = 28f * unit
-                canvas.drawText(label, pill.centerX(), pill.centerY() + 10f * unit, statTextPaint)
+                val pillW = min(bounds.width() * 0.78f, 380f * u)
+                val pillH = min(bounds.height() * 0.36f, 64f * u)
+                val pill = RectF(bounds.centerX() - pillW / 2f, bounds.bottom - pillH - 10f * u, bounds.centerX() + pillW / 2f, bounds.bottom - 10f * u)
+                canvas.drawRoundRect(pill, 10f * u, 10f * u, accentPaint)
+                canvas.drawRoundRect(pill, 10f * u, 10f * u, cardStrokePaint)
+                FrameLayoutEngine.fitTextSize(statTextPaint, label, pillW - 24f * u, 26f * u, 14f * u)
+                val fm = statTextPaint.fontMetrics
+                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(statTextPaint, label, pillW - 24f * u), pill.centerX(), pill.centerY() - (fm.ascent + fm.descent) / 2f, statTextPaint)
+                canvas.restore()
             }
 
             VoxGraphicOverlay.NEWSPAPER_QUOTE -> {
-                drawTypographyCard(canvas, scene.line, width / 2f, height * 0.68f, width, height, wiggleDeg, unit)
+                drawTypographyCardInBounds(canvas, scene.line, bounds, wiggleDeg, unit)
             }
 
             VoxGraphicOverlay.WORLD_MAP_ROUTE -> {
                 OfflineGeoMapRenderer.drawRealWorldMap(
                     canvas = canvas,
-                    width = width,
-                    height = height,
+                    bounds = bounds,
                     calloutText = scene.graphicCalloutText.ifBlank { scene.headline },
                     elapsedMs = elapsedMs,
                     progress = t,
@@ -499,29 +579,31 @@ class VoxFramePainter(
             }
 
             VoxGraphicOverlay.TIMELINE_ERAS -> {
-                val callout = scene.graphicCalloutText
-                val milestones = callout.split("|").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty {
+                val milestones = scene.graphicCalloutText.split("|").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty {
                     listOf("PAST", "TURNING POINT", "TODAY")
                 }.take(4)
-                val boxW = width * 0.82f
-                val boxH = 170f * unit
-                val left = (width - boxW) / 2f
-                val top = height * 0.62f
+                val boxW = bounds.width()
+                val boxH = min(bounds.height(), 190f * unit)
+                val left = bounds.left
+                val top = bounds.centerY() - boxH / 2f
+                canvas.save()
+                canvas.clipRect(bounds)
                 val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6141821.toInt() }
-                canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 16f * unit, 16f * unit, bg)
+                canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 16f * u, 16f * u, bg)
 
-                val railY = top + boxH * 0.44f
-                val railStart = left + 56f * unit
-                val railEnd = left + boxW - 56f * unit
-                val railBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF334155.toInt(); strokeWidth = 8f * unit }
-                val railFg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accentHex; strokeWidth = 8f * unit }
+                val railY = top + boxH * 0.42f
+                val padX = min(56f * u, boxW * 0.12f)
+                val railStart = left + padX
+                val railEnd = left + boxW - padX
+                val railBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF334155.toInt(); strokeWidth = 7f * u }
+                val railFg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accentHex; strokeWidth = 7f * u }
                 canvas.drawLine(railStart, railY, railEnd, railY, railBg)
                 canvas.drawLine(railStart, railY, railStart + (railEnd - railStart) * t, railY, railFg)
 
+                val slotW = (boxW - padX) / milestones.size.coerceAtLeast(1)
                 val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.WHITE
-                    textSize = 28f * unit
-                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    typeface = customTypeface ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                     textAlign = Paint.Align.CENTER
                 }
                 milestones.forEachIndexed { idx, mLabel ->
@@ -531,99 +613,119 @@ class VoxFramePainter(
                     val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = if (active) theme.accentHex else 0xFF64748B.toInt()
                     }
-                    canvas.drawCircle(nx, railY, if (active) 16f * unit else 11f * unit, nodePaint)
-                    canvas.drawText(mLabel.take(14), nx, railY + 54f * unit, lblPaint)
+                    canvas.drawCircle(nx, railY, if (active) 14f * u else 10f * u, nodePaint)
+                    FrameLayoutEngine.fitTextSize(lblPaint, mLabel, slotW * 0.90f, 24f * u, 13f * u)
+                    canvas.drawText(FrameLayoutEngine.ellipsizeToFit(lblPaint, mLabel, slotW * 0.90f), nx, railY + 46f * u, lblPaint)
                 }
+                canvas.restore()
             }
 
             VoxGraphicOverlay.FORMULA_BLACKBOARD -> {
                 val parts = scene.graphicCalloutText.split("|").map { it.trim() }
                 val formula = parts.getOrElse(0) { "E = mc²" }.ifBlank { "E = mc²" }
                 val meaning = parts.getOrElse(1) { "SCIENTIFIC PRINCIPLE" }
-                val boxW = width * 0.78f
-                val boxH = 190f * unit
-                val left = (width - boxW) / 2f
-                val top = height * 0.60f
+                val boxW = bounds.width()
+                val boxH = min(bounds.height(), 210f * unit)
+                val left = bounds.left
+                val top = bounds.centerY() - boxH / 2f
+                canvas.save()
+                canvas.clipRect(bounds)
                 val boardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF00F2420.toInt() }
                 val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; strokeWidth = 6f * unit; color = 0xFFD4A373.toInt()
+                    style = Paint.Style.STROKE; strokeWidth = 5f * u; color = 0xFFD4A373.toInt()
                 }
-                canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 14f * unit, 14f * unit, boardPaint)
-                canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 14f * unit, 14f * unit, framePaint)
+                canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 14f * u, 14f * u, boardPaint)
+                canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 14f * u, 14f * u, framePaint)
 
                 val eqPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = 0xFFFAF8F0.toInt()
-                    textSize = 54f * unit
                     typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
                     textAlign = Paint.Align.CENTER
                 }
-                canvas.drawText(formula, width / 2f, top + 86f * unit, eqPaint)
+                FrameLayoutEngine.fitTextSize(eqPaint, formula, boxW - 44f * u, 50f * u, 20f * u)
+                val safeFormula = FrameLayoutEngine.ellipsizeToFit(eqPaint, formula, boxW - 44f * u)
+                val eqY = top + boxH * 0.48f
+                canvas.drawText(safeFormula, bounds.centerX(), eqY, eqPaint)
 
-                val ulW = eqPaint.measureText(formula).coerceAtMost(boxW - 60f * unit) * t
-                val ulPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accentHex; strokeWidth = 5f * unit }
-                canvas.drawLine(width / 2f - ulW / 2f, top + 104f * unit, width / 2f + ulW / 2f, top + 104f * unit, ulPaint)
+                val ulW = eqPaint.measureText(safeFormula).coerceAtMost(boxW - 48f * u) * t
+                val ulPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accentHex; strokeWidth = 4f * u }
+                canvas.drawLine(bounds.centerX() - ulW / 2f, eqY + 14f * u, bounds.centerX() + ulW / 2f, eqY + 14f * u, ulPaint)
 
                 val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = theme.accentHex
-                    textSize = 28f * unit
                     typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                     textAlign = Paint.Align.CENTER
                 }
-                canvas.drawText(meaning.uppercase(), width / 2f, top + 150f * unit, subPaint)
+                FrameLayoutEngine.fitTextSize(subPaint, meaning.uppercase(), boxW - 40f * u, 24f * u, 13f * u)
+                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(subPaint, meaning.uppercase(), boxW - 40f * u), bounds.centerX(), top + boxH * 0.80f, subPaint)
+                canvas.restore()
             }
 
             VoxGraphicOverlay.HYPOTHESIS_SPLIT -> {
                 val sides = scene.graphicCalloutText.split("|").map { it.trim() }
                 val leftSide = sides.getOrElse(0) { "WHAT IF?" }.ifBlank { "WHAT IF?" }
                 val rightSide = sides.getOrElse(1) { "REALITY" }.ifBlank { "REALITY" }
-                val boxW = width * 0.84f
-                val boxH = 152f * unit
-                val left = (width - boxW) / 2f
-                val top = height * 0.62f
-                val halfW = boxW / 2f - 10f * unit
+                val boxW = bounds.width()
+                val boxH = min(bounds.height(), 168f * unit)
+                val left = bounds.left
+                val top = bounds.centerY() - boxH / 2f
+                val halfW = boxW / 2f - 10f * u
+                canvas.save()
+                canvas.clipRect(bounds)
 
                 val leftBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accentHex }
                 val rightBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEE18181B.toInt() }
-                canvas.drawRoundRect(RectF(left, top, left + halfW * t, top + boxH), 14f * unit, 14f * unit, leftBg)
-                canvas.drawRoundRect(RectF(width / 2f + 10f * unit, top, width / 2f + 10f * unit + halfW * t, top + boxH), 14f * unit, 14f * unit, rightBg)
+                canvas.drawRoundRect(RectF(left, top, left + halfW * t, top + boxH), 14f * u, 14f * u, leftBg)
+                canvas.drawRoundRect(RectF(bounds.centerX() + 10f * u, top, bounds.centerX() + 10f * u + halfW * t, top + boxH), 14f * u, 14f * u, rightBg)
 
                 val lText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFF111111.toInt(); textSize = 34f * unit; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+                    color = 0xFF111111.toInt(); typeface = customTypeface ?: Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
                 }
                 val rText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE; textSize = 34f * unit; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+                    color = Color.WHITE; typeface = customTypeface ?: Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
                 }
-                canvas.drawText(leftSide.take(18), left + halfW / 2f, top + boxH * 0.58f, lText)
-                canvas.drawText(rightSide.take(18), width / 2f + 10f * unit + halfW / 2f, top + boxH * 0.58f, rText)
+                FrameLayoutEngine.fitTextSize(lText, leftSide, halfW - 36f * u, 32f * u, 15f * u)
+                FrameLayoutEngine.fitTextSize(rText, rightSide, halfW - 36f * u, 32f * u, 15f * u)
+                val fmL = lText.fontMetrics
+                val textY = top + boxH / 2f - (fmL.ascent + fmL.descent) / 2f
+                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(lText, leftSide, halfW - 36f * u), left + halfW / 2f, textY, lText)
+                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(rText, rightSide, halfW - 36f * u), bounds.centerX() + 10f * u + halfW / 2f, textY, rText)
 
                 val vsBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE53935.toInt() }
-                canvas.drawCircle(width / 2f, top + boxH / 2f, 34f * unit, vsBg)
+                canvas.drawCircle(bounds.centerX(), top + boxH / 2f, 28f * u, vsBg)
                 val vsTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE; textSize = 26f * unit; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+                    color = Color.WHITE; textSize = 22f * u; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
                 }
-                canvas.drawText("VS", width / 2f, top + boxH / 2f + 9f * unit, vsTxt)
+                canvas.drawText("VS", bounds.centerX(), top + boxH / 2f + 8f * u, vsTxt)
+                canvas.restore()
             }
 
             VoxGraphicOverlay.KINETIC_HIGHLIGHT -> {
                 val phrase = scene.graphicCalloutText.ifBlank { scene.headline.ifBlank { "WHY DOES THIS HAPPEN?" } }
                 val kpPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = 0xFF111111.toInt()
-                    textSize = 46f * unit
-                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    typeface = customTypeface ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                     textAlign = Paint.Align.CENTER
                 }
-                val tw = kpPaint.measureText(phrase).coerceAtMost(width * 0.80f)
-                val cy = height * 0.67f
-                val padX = 28f * unit
-                val hlLeft = width / 2f - tw / 2f - padX
-                val hlRight = hlLeft + (tw + padX * 2) * t
+                val maxW = (bounds.width() - 48f * u).coerceAtLeast(80f)
+                FrameLayoutEngine.fitTextSize(kpPaint, phrase, maxW, 42f * u, 18f * u)
+                val safePhrase = FrameLayoutEngine.ellipsizeToFit(kpPaint, phrase, maxW)
+                val tw = kpPaint.measureText(safePhrase)
+                val fm = kpPaint.fontMetrics
+                val cy = bounds.centerY() - (fm.ascent + fm.descent) / 2f
+                val padX = 22f * u
+                val hlLeft = bounds.centerX() - tw / 2f - padX
+                val hlRight = hlLeft + (tw + padX * 2f) * t
+                canvas.save()
+                canvas.clipRect(bounds)
                 canvas.drawRoundRect(
-                    RectF(hlLeft, cy - 48f * unit, hlRight, cy + 20f * unit),
-                    10f * unit,
-                    10f * unit,
+                    RectF(hlLeft, cy + fm.ascent - 10f * u, hlRight, cy + fm.descent + 10f * u),
+                    10f * u,
+                    10f * u,
                     accentPaint
                 )
-                canvas.drawText(phrase.take(36), width / 2f, cy, kpPaint)
+                canvas.drawText(safePhrase, bounds.centerX(), cy, kpPaint)
+                canvas.restore()
             }
         }
     }
@@ -645,36 +747,56 @@ class VoxFramePainter(
         canvas.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), RectF(dx, dy, dx + drawW, dy + drawH), bitmapPaint)
     }
 
-    private fun drawTypographyCard(
+    private fun drawTypographyCardInBounds(
         canvas: Canvas,
         line: String,
-        centerX: Float,
-        centerY: Float,
-        width: Int,
-        height: Int,
+        bounds: RectF,
         wiggleDeg: Float,
         unit: Float
     ) {
-        val cardW = width * 0.80f
-        val cardH = height * 0.22f
-        val cardRect = RectF(centerX - cardW / 2f, centerY - cardH / 2f, centerX + cardW / 2f, centerY + cardH / 2f)
+        val s = FrameLayoutEngine.slotScale(bounds, unit)
+        val u = unit * s
+        val cardW = bounds.width() * 0.96f
+        val cardH = min(bounds.height() * 0.90f, 340f * unit)
+        val cx = bounds.centerX()
+        val cy = bounds.centerY()
+        val cardRect = RectF(cx - cardW / 2f, cy - cardH / 2f, cx + cardW / 2f, cy + cardH / 2f)
         canvas.save()
-        canvas.rotate(wiggleDeg * 0.6f, centerX, centerY)
+        canvas.clipRect(bounds)
+        canvas.rotate(wiggleDeg * 0.5f, cx, cy)
         canvas.drawRoundRect(
-            RectF(cardRect.left + 10f * unit, cardRect.top + 12f * unit, cardRect.right + 10f * unit, cardRect.bottom + 12f * unit),
-            16f * unit,
-            16f * unit,
+            RectF(cardRect.left + 8f * u, cardRect.top + 10f * u, cardRect.right + 8f * u, cardRect.bottom + 10f * u),
+            16f * u,
+            16f * u,
             shadowPaint
         )
-        canvas.drawRoundRect(cardRect, 16f * unit, 16f * unit, cardFillPaint)
-        canvas.drawRoundRect(cardRect, 16f * unit, 16f * unit, cardStrokePaint)
-        drawWrappedText(canvas, line, centerX, centerY, cardW - 64f * unit, quotePaint, 50f * unit)
+        canvas.drawRoundRect(cardRect, 16f * u, 16f * u, cardFillPaint)
+        canvas.drawRoundRect(cardRect, 16f * u, 16f * u, cardStrokePaint)
+
+        // Auto-fit quote font size so wrapped lines fit cleanly inside cardH
+        val maxTextW = (cardW - 56f * u).coerceAtLeast(80f)
+        var qSize = 38f * u
+        quotePaint.textSize = qSize
+        var lines = wrapText(line, maxTextW, quotePaint)
+        while ((lines.size * qSize * 1.28f > cardH - 36f * u) && qSize > 16f * u) {
+            qSize -= 2f * u
+            quotePaint.textSize = qSize
+            lines = wrapText(line, maxTextW, quotePaint)
+        }
+        val lineH = qSize * 1.25f
+        val maxLines = max(1, ((cardH - 28f * u) / lineH).toInt())
+        val shown = lines.take(maxLines)
+        val startY = cy - ((shown.size - 1) * lineH) / 2f + qSize * 0.34f
+        shown.forEachIndexed { i, ln ->
+            canvas.drawText(ln, cx, startY + i * lineH, quotePaint)
+        }
         canvas.restore()
     }
 
     private fun drawSyncedCaptions(
         canvas: Canvas,
         width: Int,
+        marginX: Float,
         bottomY: Float,
         timeMs: Long,
         scene: SceneBeat,
@@ -682,17 +804,24 @@ class VoxFramePainter(
     ) {
         if (scene.words.isEmpty()) return
         val activeIdx = scene.words.indexOfLast { timeMs >= it.startMs }.coerceAtLeast(0)
-        val chunkStart = (activeIdx / 5) * 5
-        val chunk = scene.words.subList(chunkStart, min(scene.words.size, chunkStart + 5))
+        val chunkSize = if (width < 1100) 4 else 5
+        val chunkStart = (activeIdx / chunkSize) * chunkSize
+        val chunk = scene.words.subList(chunkStart, min(scene.words.size, chunkStart + chunkSize))
+
+        val fullChunkStr = chunk.joinToString(" ") { it.word }
+        val maxCaptionW = (width - marginX * 2f - 48f * unit).coerceAtLeast(120f)
+        val fittedSize = FrameLayoutEngine.fitTextSize(captionPaint, fullChunkStr, maxCaptionW, 42f * unit, 20f * unit)
+        captionActivePaint.textSize = fittedSize
 
         val spaceW = captionPaint.measureText(" ")
         val wordWidths = chunk.map { captionPaint.measureText(it.word) }
         val totalW = wordWidths.sum() + spaceW * max(0, chunk.size - 1)
+        val fm = captionPaint.fontMetrics
         val pillRect = RectF(
-            (width - totalW) / 2f - 30f * unit,
-            bottomY - 54f * unit,
-            (width + totalW) / 2f + 30f * unit,
-            bottomY + 24f * unit
+            ((width - totalW) / 2f - 24f * unit).coerceAtLeast(marginX * 0.5f),
+            bottomY + fm.ascent - 12f * unit,
+            ((width + totalW) / 2f + 24f * unit).coerceAtMost(width - marginX * 0.5f),
+            bottomY + fm.descent + 12f * unit
         )
         canvas.drawRoundRect(pillRect, 14f * unit, 14f * unit, captionBgPaint)
 
@@ -702,7 +831,7 @@ class VoxFramePainter(
             val w = wordWidths[idx]
             if (isCurrent) {
                 canvas.drawRoundRect(
-                    RectF(x - 8f * unit, bottomY - 44f * unit, x + w + 8f * unit, bottomY + 12f * unit),
+                    RectF(x - 7f * unit, bottomY + fm.ascent - 4f * unit, x + w + 7f * unit, bottomY + fm.descent + 4f * unit),
                     8f * unit,
                     8f * unit,
                     accentPaint
@@ -715,16 +844,8 @@ class VoxFramePainter(
         }
     }
 
-    private fun drawWrappedText(
-        canvas: Canvas,
-        text: String,
-        centerX: Float,
-        centerY: Float,
-        maxWidth: Float,
-        paint: Paint,
-        lineHeight: Float
-    ) {
-        val words = text.split(Regex("\\s+"))
+    private fun wrapText(text: String, maxWidth: Float, paint: Paint): List<String> {
+        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val lines = mutableListOf<String>()
         var current = ""
         for (w in words) {
@@ -737,10 +858,7 @@ class VoxFramePainter(
             }
         }
         if (current.isNotEmpty()) lines.add(current)
-        val offsetY = centerY - ((lines.size - 1) * lineHeight) / 2f
-        lines.take(4).forEachIndexed { i, line ->
-            canvas.drawText(line, centerX, offsetY + i * lineHeight, paint)
-        }
+        return lines
     }
 
     private fun easeOutCubic(t: Float): Float {

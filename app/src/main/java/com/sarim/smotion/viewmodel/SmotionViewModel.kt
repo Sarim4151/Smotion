@@ -1017,8 +1017,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
         previewAudioPlayer.startSlice(ctx, state.voiceoverUri, scene.startMs)
         previewPlayJob = viewModelScope.launch(Dispatchers.Default) {
-            val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 432 else 640
-            val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 768 else 360
+            val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 540 else 960
+            val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 960 else 540
             val layers = scene.assets.mapNotNull { req ->
                 MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 14)
             }
@@ -1192,8 +1192,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val scene = state.scenes.getOrNull(state.activeSceneIndex) ?: return
         val ctx = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
-            val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 432 else 640
-            val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 768 else 360
+            val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 1280
+            val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 1280 else 720
             val layers = scene.assets.mapNotNull { req ->
                 MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 8)
             }
