@@ -77,7 +77,7 @@ object ScienceDiagramRenderer {
 
             ScienceDiagramType.ATOM_PARTICLES -> {
                 val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; strokeWidth = 3f * unit; color = 0x8838BDF8
+                    style = Paint.Style.STROKE; strokeWidth = 3f * unit; color = 0x8838BDF8.toInt()
                 }
                 val electronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentHex }
                 val rX = 110f * unit
