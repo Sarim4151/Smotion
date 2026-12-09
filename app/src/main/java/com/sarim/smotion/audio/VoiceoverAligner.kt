@@ -310,10 +310,10 @@ object VoiceoverAligner {
             val endBin = (scene.endMs / binMs).toInt().coerceIn(startBin, envelope.lastIndex)
             val activeBins = (startBin..endBin).filter { envelope[it] > 0.14f }
             if (activeBins.size < 2) return@map scene
-            val totalChars = scene.words.sumOf { it.text.length.coerceAtLeast(1) }.coerceAtLeast(1)
+            val totalChars = scene.words.sumOf { it.word.length.coerceAtLeast(1) }.coerceAtLeast(1)
             var cursor = 0
             val refined = scene.words.map { word ->
-                val weight = word.text.length.coerceAtLeast(1)
+                val weight = word.word.length.coerceAtLeast(1)
                 val binStartIdx = ((cursor.toFloat() / totalChars) * activeBins.size).toInt()
                     .coerceIn(0, activeBins.lastIndex)
                 cursor += weight

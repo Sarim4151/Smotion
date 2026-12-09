@@ -40,7 +40,7 @@ object YouTubeExportHelper {
                 for (chunk in chunks) {
                     val start = chunk.first().startMs
                     val end = chunk.last().endMs.coerceAtLeast(start + 350L)
-                    val text = chunk.joinToString(" ") { it.text }.trim()
+                    val text = chunk.joinToString(" ") { it.word }.trim()
                     if (text.isNotBlank()) {
                         sb.appendLine(cueIndex++)
                         sb.appendLine("${formatSrtTime(start)} --> ${formatSrtTime(end)}")

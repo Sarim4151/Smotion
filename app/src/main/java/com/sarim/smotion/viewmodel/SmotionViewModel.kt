@@ -34,6 +34,7 @@ import com.sarim.smotion.model.YouTubePackaging
 import com.sarim.smotion.model.AspectFormat
 import com.sarim.smotion.model.AssetRequirement
 import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.DirectorLesson
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
@@ -1099,7 +1100,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         bgmUri = uri,
                         bgmName = candidate.title,
                         vaultAssets = updatedVault,
-                        vaultStorageMb = AssetVaultStore.getTotalStorageMb(ctx),
+                        vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
                         plannerStatus = "Saved CC0 SFX '${candidate.title}' to Vault & loaded into Audio Mixer!"
                     )
                 }

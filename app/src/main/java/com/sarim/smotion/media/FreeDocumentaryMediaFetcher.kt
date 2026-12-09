@@ -285,10 +285,9 @@ object FreeDocumentaryMediaFetcher {
                 out += FreeMediaCandidate(
                     id = "loc_$id",
                     title = title,
-                    source = "Library of Congress",
-                    thumbUrl = bestUrl,
-                    downloadUrl = bestUrl,
-                    license = "Public Domain (LoC)"
+                    sourceName = "Library of Congress",
+                    licenseLabel = "Public Domain (LoC)",
+                    downloadUrl = bestUrl
                 )
             }
             out.take(4)
