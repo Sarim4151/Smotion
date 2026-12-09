@@ -243,7 +243,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "v10.2",
+                                        text = "v10.3",
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
@@ -410,6 +410,36 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                             selected = ui.hasChannelLogo,
                             onClick = { logoPicker.launch(arrayOf("image/*")) },
                             label = { Text(if (ui.hasChannelLogo) "Logo ✓" else "Logo PNG") }
+                        )
+                    }
+                    if (ui.hasChannelLogo) {
+                        item {
+                            FilterChip(
+                                selected = false,
+                                onClick = viewModel::clearChannelLogo,
+                                label = { Text("Clear Logo") }
+                            )
+                        }
+                    }
+                    item {
+                        FilterChip(
+                            selected = ui.showRetentionBar,
+                            onClick = { viewModel.toggleRetentionBar(!ui.showRetentionBar) },
+                            label = { Text("Progress Bar") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = ui.enablePaperTearHook,
+                            onClick = { viewModel.togglePaperTearHook(!ui.enablePaperTearHook) },
+                            label = { Text("1s Tear Hook") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = ui.showSubscribeStamp,
+                            onClick = { viewModel.toggleSubscribeStamp(!ui.showSubscribeStamp) },
+                            label = { Text("Subscribe Stamp") }
                         )
                     }
                     if (ui.hasSavedProject) {

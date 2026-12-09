@@ -616,16 +616,30 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 st.scriptText
             }
             val hindiScript = translateToHindiOffline(sourceScript)
-            val uri = OfflineNarratorDraft.synthesizeDraftWav(
-                context = ctx,
-                scriptText = hindiScript,
-                enginePackageName = st.selectedTtsEnginePkg,
-                voiceName = null,
-                speechRate = st.voiceSpeed,
-                pitch = st.voicePitch,
-                sentencePauseMs = st.sentencePauseMs,
-                languageTag = "hi"
-            )
+            var uri: Uri? = null
+            if (LocalNeuralVoiceEngine.isPackInstalled(ctx, "piper_hi_pratham")) {
+                _ui.update { it.copy(plannerStatus = "Dubbing to Hindi with Built-In Pratham Human AI Voice...") }
+                val neuralHi = LocalNeuralVoiceEngine.synthesizeScriptToWav(
+                    context = ctx,
+                    scriptText = hindiScript,
+                    packId = "piper_hi_pratham",
+                    speed = st.voiceSpeed.coerceIn(0.75f, 1.20f),
+                    sentencePauseMs = st.sentencePauseMs
+                )
+                uri = neuralHi.uri
+            }
+            if (uri == null) {
+                uri = OfflineNarratorDraft.synthesizeDraftWav(
+                    context = ctx,
+                    scriptText = hindiScript,
+                    enginePackageName = st.selectedTtsEnginePkg,
+                    voiceName = null,
+                    speechRate = st.voiceSpeed,
+                    pitch = st.voicePitch,
+                    sentencePauseMs = st.sentencePauseMs,
+                    languageTag = "hi"
+                )
+            }
             if (uri != null) {
                 val dur = VoiceoverAligner.readAudioDurationMs(ctx, uri)
                 val safeDur = (dur ?: 12_000L).coerceAtLeast(1500L)
@@ -1231,6 +1245,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     put("scienceDiagram", sc.scienceDiagram.key)
                     put("storyAct", sc.storyAct.key)
                     put("showActBumper", sc.showActBumper)
+                    put("boardLines", org.json.JSONArray(sc.boardLines))
+                    put("particlePreset", sc.particlePreset.key)
+                    put("vfxPreset", sc.vfxPreset.key)
+                    put("transitionType", sc.transitionType.key)
+                    put("cameraMotion", sc.cameraMotion.key)
+                    put("chapterTitle", sc.chapterTitle)
+                    put("chartDataSpec", sc.chartDataSpec)
+                    put("guidedComicPanelPan", sc.guidedComicPanelPan)
                     put("durationMs", (sc.endMs - sc.startMs).coerceAtLeast(1500L))
                 })
             }
@@ -2693,6 +2715,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     if (autoApiFilled > 0) append(" • $autoApiFilled Auto-Filled")
                 }
 
+                var activeBgmUri = state.bgmUri
+                var activeBgmName = state.bgmName
+                if (state.fullAutoPilotEnabled && activeBgmUri == null) {
+                    val downloadedTrack = AudioPackManager.getCatalog(ctx).firstOrNull { it.localUriString != null }
+                    if (downloadedTrack?.localUriString != null) {
+                        activeBgmUri = Uri.parse(downloadedTrack.localUriString)
+                        activeBgmName = "Auto BGM: ${downloadedTrack.title}"
+                    }
+                }
+                val autoRetentionReport = AutoVfxDirector.auditRetentionPacing(finalScenes)
+
                 _ui.update {
                     it.copy(
                         isPlanning = false,
@@ -2700,8 +2733,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         voiceoverUri = activeVoiceUri,
                         voiceoverName = activeVoiceName,
                         voiceoverDurationMs = activeVoiceDur,
+                        bgmUri = activeBgmUri,
+                        bgmName = activeBgmName,
                         vaultAssets = vault,
                         vaultAutoMatchedCount = autoMatched,
+                        retentionAuditReport = autoRetentionReport,
                         plannerStatus = statusSummary,
                         scenes = finalScenes,
                         activeSceneIndex = 0,
@@ -3053,7 +3089,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         _ui.update { it.copy(isPlayingPreview = true) }
 
-        previewAudioPlayer.startSlice(ctx, state.voiceoverUri, scene.startMs)
+        previewAudioPlayer.startSlice(
+            context = ctx,
+            uri = state.voiceoverUri,
+            startMs = scene.startMs,
+            voiceGain = state.voiceGain,
+            bgmUri = state.bgmUri,
+            bgmGain = state.bgmGain
+        )
         previewPlayJob = viewModelScope.launch(Dispatchers.Default) {
             val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 540 else 960
             val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 960 else 540

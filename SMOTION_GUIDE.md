@@ -1,4 +1,4 @@
-# Smotion v10.2 — Complete Studio Guide & AI Agent Specification (v9.9.0)
+# Smotion v10.3 — Complete Studio Guide & AI Agent Specification (v9.9.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
 > **Current Version:** `9.5.0` (`versionCode = 25`)  
@@ -8,6 +8,13 @@
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.3 (Zero-Gap Full Automation Polish)
+- **Built-In Hindi Human AI Dubbing**: **Dub to Hindi** automatically uses your installed **Pratham Hindi (`piper_hi_pratham`)** offline neural voice pack first before falling back to system TTS.
+- **Complete Multi-Project Shelf Serialization**: Saving to the Project Shelf now persists all v9.2–v10.3 scene fields (`particlePreset`, `vfxPreset`, `transitionType`, `cameraMotion`, `chapterTitle`, `chartDataSpec`, `guidedComicPanelPan`, `boardLines`).
+- **Full Auto-Pilot Auto-BGM & Retention Pacing Audit**: Automatically attaches a downloaded mood BGM track (if none is picked yet) and populates your Stage 3 Retention Pacing Audit score immediately upon planning.
+- **Stage 1 Quick-Dock Brand Polish Chips**: Restored compact 1-row toggles for **Progress Bar**, **1s Tear Hook**, **Subscribe Stamp**, and **Clear Logo**.
+- **Live Audio Mix Preview**: Stage 2 playback now previews both voiceover and BGM honoring your live `voiceGain` and `bgmGain` sliders.
 
 ## What's New in v10.2 (Direct 1-Tap API Key Links Inside Vault)
 - **Direct "Get Key ↗" Links in Permanent API Keys Vault**: Every API key field (`Pexels`, `ElevenLabs`, `NASA`, `Pixabay`, `Unsplash`, `Freesound`, and `Gemini`) now has a direct clickable **Get Key ↗** button that opens the official developer portal right from inside Smotion so you can grab and paste your free key in seconds.
