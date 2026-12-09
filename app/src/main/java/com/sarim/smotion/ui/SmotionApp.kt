@@ -33,8 +33,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PermMedia
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import com.sarim.smotion.model.AspectFormat
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MotionPreset
+import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
 import com.sarim.smotion.viewmodel.SmotionUiState
@@ -92,6 +97,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importVoiceover(it) } }
 
+    val bgmPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importBgm(it) } }
+
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.attachMediaToActiveSlot(it) } }
@@ -101,12 +110,12 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Smotion v2", fontWeight = FontWeight.ExtraBold)
+                        Text("Smotion v3 Pro", fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = when (ui.stage) {
-                                WorkflowStage.SETUP -> "1. Script, Voiceover & Local AI"
-                                WorkflowStage.SCENE_DIRECTOR -> "2. Scene-by-Scene Director & Editor"
-                                WorkflowStage.FINAL_EXPORT -> "3. Combine & Render MP4"
+                                WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"
+                                WorkflowStage.SCENE_DIRECTOR -> "2. Scene-by-Scene Vox Director"
+                                WorkflowStage.FINAL_EXPORT -> "3. Master Audio & MP4 Export"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
@@ -114,6 +123,11 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     }
                 },
                 actions = {
+                    if (ui.hasSavedProject && ui.stage == WorkflowStage.SETUP) {
+                        IconButton(onClick = viewModel::resumeSavedProject) {
+                            Icon(Icons.Default.Restore, contentDescription = "Resume Saved Project")
+                        }
+                    }
                     IconButton(onClick = { showMemoryDialog = true }) {
                         Icon(Icons.Default.Psychology, contentDescription = "AI Learned Memory")
                     }
@@ -140,8 +154,12 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ui = ui,
                     onScriptChange = viewModel::updateScript,
                     onLoadDemo = viewModel::loadDemoScript,
+                    onResumeSaved = viewModel::resumeSavedProject,
                     onPickModel = { modelPicker.launch(arrayOf("*/*")) },
                     onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                    onPickBgm = { bgmPicker.launch(arrayOf("audio/*")) },
+                    onClearBgm = viewModel::clearBgm,
+                    onToggleAutoSfx = viewModel::toggleAutoSfx,
                     onSelectFormat = viewModel::selectFormat,
                     onSelectTheme = viewModel::selectTheme,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
@@ -158,6 +176,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onAddManualProp = viewModel::addManualPropSlot,
                     onRemoveSlot = viewModel::removeAssetSlot,
                     onScrubPreview = viewModel::updatePreviewScrub,
+                    onTogglePlayPreview = viewModel::toggleLivePreviewPlayback,
                     onAiFixScene = viewModel::askAiToFixActiveScene,
                     onManualEdit = viewModel::editActiveScene,
                     onApproveNext = viewModel::approveActiveSceneAndNext,
@@ -194,12 +213,24 @@ private fun SetupStage(
     ui: SmotionUiState,
     onScriptChange: (String) -> Unit,
     onLoadDemo: () -> Unit,
+    onResumeSaved: () -> Unit,
     onPickModel: () -> Unit,
     onPickAudio: () -> Unit,
+    onPickBgm: () -> Unit,
+    onClearBgm: () -> Unit,
+    onToggleAutoSfx: (Boolean) -> Unit,
     onSelectFormat: (AspectFormat) -> Unit,
     onSelectTheme: (VoxTheme) -> Unit,
     onStart: () -> Unit
 ) {
+    if (ui.hasSavedProject) {
+        OutlinedButton(onClick = onResumeSaved, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Restore, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Resume Auto-Saved Project")
+        }
+    }
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -213,54 +244,73 @@ private fun SetupStage(
             OutlinedTextField(
                 value = ui.scriptText,
                 onValueChange = onScriptChange,
-                modifier = Modifier.fillMaxWidth().height(148.dp),
-                placeholder = { Text("Paste your script here. Smotion will infer surroundings, backgrounds, subjects & props...") }
+                modifier = Modifier.fillMaxWidth().height(145.dp),
+                placeholder = { Text("Paste your script here. Smotion's trained Vox Playbook plans surroundings, layers, charts, counters & motion rhythm...") }
             )
         }
     }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Voiceover & Local AI Model (CMF Phone 1 / 6 GB RAM)", fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Audio Mix (Any MP3/WAV/M4A) & Local AI", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onPickAudio, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.AudioFile, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (ui.voiceoverUri != null) "Change Audio" else "Import Voiceover")
+                    Text(if (ui.voiceoverUri != null) "Voiceover ✓" else "Voiceover")
                 }
-                OutlinedButton(
-                    onClick = onPickModel,
-                    modifier = Modifier.weight(1f),
-                    enabled = !ui.isCopyingModel
-                ) {
-                    Icon(Icons.Default.Memory, contentDescription = null)
+                OutlinedButton(onClick = onPickBgm, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Default.MusicNote, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (ui.localModelPath != null) "Change Model" else "Import .litertlm")
+                    Text(if (ui.bgmUri != null) "BGM ✓" else "Add BGM")
                 }
             }
-
             if (ui.voiceoverName != null) {
                 val sec = (ui.voiceoverDurationMs ?: 0L) / 1000.0
                 Text(
-                    "Voiceover: ${ui.voiceoverName} (${String.format("%.1f", sec)}s)",
+                    "Voiceover: ${ui.voiceoverName} (${String.format("%.1f", sec)}s) — auto-transcoded to AAC",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary
                 )
             }
+            if (ui.bgmName != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "BGM: ${ui.bgmName} (auto-ducked under speech)",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onClearBgm) { Text("Remove") }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Auto Vox SFX (Paper Rip & Sticker Pops)")
+                Switch(checked = ui.enableAutoSfx, onCheckedChange = onToggleAutoSfx)
+            }
+
+            OutlinedButton(
+                onClick = onPickModel,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !ui.isCopyingModel
+            ) {
+                Icon(Icons.Default.Memory, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (ui.localModelPath != null) "Local AI: ${ui.localModelName}" else "Import Local .litertlm Model (Optional)")
+            }
             if (ui.isCopyingModel) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text("Copying local .litertlm model...", style = MaterialTheme.typography.bodySmall)
-            } else if (ui.localModelName != null) {
-                Text("Local AI Ready: ${ui.localModelName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            } else {
-                Text(
-                    "Recommended for 6 GB RAM: Qwen2.5-1.5B-Instruct (q8) or Qwen3.5-0.8B (int8). Built-in offline director works immediately even without a model.",
-                    style = MaterialTheme.typography.bodySmall
-                )
             }
             if (ui.lessons.isNotEmpty()) {
                 Text(
-                    "AI Memory Active: ${ui.lessons.size} learned rule(s) will guide this project.",
+                    "AI Memory Active: ${ui.lessons.size} learned rule(s) + Built-In Vox Playbook.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -292,11 +342,11 @@ private fun SetupStage(
         if (ui.isPlanning) {
             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(20.dp).width(20.dp))
             Spacer(Modifier.width(10.dp))
-            Text("Analyzing Surroundings & Scenes...")
+            Text("Directing Scenes...")
         } else {
             Icon(Icons.Default.AutoAwesome, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Start Scene-by-Scene Director", fontWeight = FontWeight.Bold)
+            Text("Start Scene-by-Scene Vox Director", fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -314,8 +364,9 @@ private fun SceneDirectorStage(
     onAddManualProp: () -> Unit,
     onRemoveSlot: (Int) -> Unit,
     onScrubPreview: (Float) -> Unit,
+    onTogglePlayPreview: () -> Unit,
     onAiFixScene: (String, Boolean) -> Unit,
-    onManualEdit: (String?, String?, MotionPreset?, Float?, Float?, Float?, Float?, Long?) -> Unit,
+    onManualEdit: (String?, String?, MotionPreset?, VoxGraphicOverlay?, String?, Float?, Float?, Float?, Long?) -> Unit,
     onApproveNext: () -> Unit,
     onGoExport: () -> Unit,
     onBackSetup: () -> Unit
@@ -327,13 +378,9 @@ private fun SceneDirectorStage(
     var saveAsLesson by remember { mutableStateOf(true) }
     var showManualEditor by remember(scene.id) { mutableStateOf(false) }
 
-    // Scene Selector Strip (jump to any scene without restarting)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(ui.scenes) { idx, s ->
-            val label = buildString {
-                append("Scene ${s.id}")
-                if (s.approved) append(" ✓")
-            }
+            val label = if (s.approved) "Scene ${s.id} ✓" else "Scene ${s.id}"
             FilterChip(
                 selected = idx == ui.activeSceneIndex,
                 onClick = { onSelectScene(idx) },
@@ -342,7 +389,6 @@ private fun SceneDirectorStage(
         }
     }
 
-    // Live Scene Preview Card
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -351,7 +397,7 @@ private fun SceneDirectorStage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Scene ${scene.id} Preview (${String.format("%.1f", scene.startMs / 1000.0)}s – ${String.format("%.1f", scene.endMs / 1000.0)}s)",
+                    "Scene ${scene.id} (${String.format("%.1f", scene.startMs / 1000.0)}s – ${String.format("%.1f", scene.endMs / 1000.0)}s)",
                     fontWeight = FontWeight.Bold
                 )
                 Text(scene.animation.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -376,23 +422,25 @@ private fun SceneDirectorStage(
                 } ?: Text("Rendering preview...")
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Scrub", style = MaterialTheme.typography.labelSmall)
-                Spacer(Modifier.width(8.dp))
+                IconButton(onClick = onTogglePlayPreview) {
+                    Icon(
+                        if (ui.isPlayingPreview) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = "Play/Pause Live Preview"
+                    )
+                }
                 Slider(
                     value = ui.previewProgress,
                     onValueChange = onScrubPreview,
                     modifier = Modifier.weight(1f)
                 )
             }
-            Text(
-                "Surroundings: ${scene.surroundings}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
+            Text("Surroundings: ${scene.surroundings}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            if (scene.techniqueNote.isNotBlank()) {
+                Text("Director Craft: ${scene.techniqueNote}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 
-    // Multi-Layer Asset Request Card (Background + Subject + Props/GIFs)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -400,7 +448,7 @@ private fun SceneDirectorStage(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Scene ${scene.id} Visual Layers (${scene.assets.count { it.isResolved }}/${scene.assets.size})", fontWeight = FontWeight.Bold)
+                Text("Scene ${scene.id} Layers (${scene.assets.count { it.isResolved }}/${scene.assets.size})", fontWeight = FontWeight.Bold)
                 TextButton(onClick = onAddManualProp) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Text("Add Prop/GIF")
@@ -423,11 +471,7 @@ private fun SceneDirectorStage(
             }
 
             activeSlot?.let { slot ->
-                Text(
-                    slot.role.label.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Text(slot.role.label.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 Text(slot.promptToUser, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("Accepts: ${slot.mediaHint} (Image, Animated GIF, or MP4 Clip)", style = MaterialTheme.typography.bodySmall)
 
@@ -475,7 +519,6 @@ private fun SceneDirectorStage(
         }
     }
 
-    // Ask AI to Fix ONLY This Scene + Learn From Mistake
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -487,11 +530,11 @@ private fun SceneDirectorStage(
                 value = fixFeedback,
                 onValueChange = { fixFeedback = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("e.g. Make background a dark desk at night, ask for a laptop instead of a clock...") }
+                placeholder = { Text("e.g. Add a rolling stat counter, make background darker, ask for a laptop...") }
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = saveAsLesson, onCheckedChange = { saveAsLesson = it })
-                Text("Remember this so AI learns for future scenes", style = MaterialTheme.typography.bodySmall)
+                Text("Save to AI Memory so it learns for future scenes", style = MaterialTheme.typography.bodySmall)
             }
             OutlinedButton(
                 onClick = {
@@ -512,7 +555,6 @@ private fun SceneDirectorStage(
         }
     }
 
-    // Manual Self-Edit Toggle & Controls
     OutlinedButton(
         onClick = { showManualEditor = !showManualEditor },
         modifier = Modifier.fillMaxWidth()
@@ -528,49 +570,67 @@ private fun SceneDirectorStage(
                 Text("Manual Scene Editor", fontWeight = FontWeight.Bold)
                 OutlinedTextField(
                     value = scene.headline,
-                    onValueChange = { onManualEdit(it, null, null, null, null, null, null, null) },
+                    onValueChange = { onManualEdit(it, null, null, null, null, null, null, null, null) },
                     label = { Text("Headline") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = scene.line,
-                    onValueChange = { onManualEdit(null, it, null, null, null, null, null, null) },
+                    onValueChange = { onManualEdit(null, it, null, null, null, null, null, null, null) },
                     label = { Text("Spoken Line / Captions") },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Motion Style", style = MaterialTheme.typography.labelMedium)
+                Text("Motion Technique", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MotionPreset.entries.forEach { preset ->
                         FilterChip(
                             selected = scene.animation == preset,
-                            onClick = { onManualEdit(null, null, preset, null, null, null, null, null) },
+                            onClick = { onManualEdit(null, null, preset, null, null, null, null, null, null) },
                             label = { Text(preset.label) }
                         )
                     }
                 }
+                Text("Vox Graphic Overlay", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VoxGraphicOverlay.entries.forEach { g ->
+                        FilterChip(
+                            selected = scene.graphicOverlay == g,
+                            onClick = { onManualEdit(null, null, null, g, null, null, null, null, null) },
+                            label = { Text(g.label) }
+                        )
+                    }
+                }
+                if (scene.graphicOverlay != VoxGraphicOverlay.NONE) {
+                    OutlinedTextField(
+                        value = scene.graphicCalloutText,
+                        onValueChange = { onManualEdit(null, null, null, null, it, null, null, null, null) },
+                        label = { Text("Counter / Callout Label (e.g. 2 BILLION)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Text("Background Dim: ${(scene.style.backgroundDim * 100).toInt()}%")
                 Slider(
                     value = scene.style.backgroundDim,
-                    onValueChange = { onManualEdit(null, null, null, it, null, null, null, null) },
+                    onValueChange = { onManualEdit(null, null, null, null, null, it, null, null, null) },
                     valueRange = 0f..0.75f
                 )
                 Text("Main Subject Scale: ${String.format("%.2f", scene.style.subjectScale)}x")
                 Slider(
                     value = scene.style.subjectScale,
-                    onValueChange = { onManualEdit(null, null, null, null, it, null, null, null) },
+                    onValueChange = { onManualEdit(null, null, null, null, null, null, it, null, null) },
                     valueRange = 0.5f..1.6f
                 )
                 Text("Subject Vertical Position")
                 Slider(
                     value = scene.style.subjectOffsetY,
-                    onValueChange = { onManualEdit(null, null, null, null, null, it, null, null) },
+                    onValueChange = { onManualEdit(null, null, null, null, null, null, null, it, null) },
                     valueRange = -0.5f..0.5f
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onManualEdit(null, null, null, null, null, null, null, -500L) }, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { onManualEdit(null, null, null, null, null, null, null, null, -500L) }, modifier = Modifier.weight(1f)) {
                         Text("-0.5s Duration")
                     }
-                    OutlinedButton(onClick = { onManualEdit(null, null, null, null, null, null, null, 500L) }, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { onManualEdit(null, null, null, null, null, null, null, null, 500L) }, modifier = Modifier.weight(1f)) {
                         Text("+0.5s Duration")
                     }
                 }
@@ -578,19 +638,12 @@ private fun SceneDirectorStage(
         }
     }
 
-    // Approve & Move to Next Scene OR Go to Export
-    Button(
-        onClick = onApproveNext,
-        modifier = Modifier.fillMaxWidth().height(54.dp)
-    ) {
+    Button(onClick = onApproveNext, modifier = Modifier.fillMaxWidth().height(54.dp)) {
         Icon(Icons.Default.CheckCircle, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text(
-            if (ui.activeSceneIndex + 1 < ui.scenes.size) {
-                "Approve Scene ${scene.id} & Next Scene →"
-            } else {
-                "Approve Final Scene & Export Video →"
-            },
+            if (ui.activeSceneIndex + 1 < ui.scenes.size) "Approve Scene ${scene.id} & Next Scene →"
+            else "Approve Final Scene & Export Video →",
             fontWeight = FontWeight.Bold
         )
     }
@@ -621,8 +674,9 @@ private fun FinalExportStage(
                     Text("Scene ${scene.id}: ${scene.headline}", fontWeight = FontWeight.Bold)
                     Text(scene.line, style = MaterialTheme.typography.bodySmall)
                     val importedCount = scene.assets.count { it.importedUri != null }
+                    val gLabel = if (scene.graphicOverlay != VoxGraphicOverlay.NONE) " • ${scene.graphicOverlay.label}" else ""
                     Text(
-                        "${String.format("%.1f", scene.startMs / 1000.0)}s – ${String.format("%.1f", scene.endMs / 1000.0)}s • $importedCount layer(s) • ${scene.animation.label}",
+                        "${String.format("%.1f", scene.startMs / 1000.0)}s – ${String.format("%.1f", scene.endMs / 1000.0)}s • $importedCount layer(s) • ${scene.animation.label}$gLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -705,7 +759,7 @@ private fun AiMemoryDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Smotion remembers corrections you give so the local AI won't repeat mistakes in future scenes or projects.",
+                    "Smotion combines its built-in Vox Motion Graphics Playbook with your personal learned rules below.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(
@@ -725,7 +779,7 @@ private fun AiMemoryDialog(
                     Text("Save Rule to AI Memory")
                 }
                 if (ui.lessons.isEmpty()) {
-                    Text("No learned rules yet.", style = MaterialTheme.typography.bodySmall)
+                    Text("No custom rules yet.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     ui.lessons.forEach { lesson ->
                         Row(

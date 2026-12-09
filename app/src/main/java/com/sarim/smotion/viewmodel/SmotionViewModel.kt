@@ -17,16 +17,22 @@ import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.DirectorLesson
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
 import com.sarim.smotion.render.MediaLayerDecoder
 import com.sarim.smotion.render.VoxFramePainter
 import com.sarim.smotion.render.VoxVideoRenderer
+import com.sarim.smotion.storage.ProjectStorage
+import com.sarim.smotion.storage.SavedProjectDto
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -41,6 +47,9 @@ data class SmotionUiState(
     val voiceoverUri: Uri? = null,
     val voiceoverName: String? = null,
     val voiceoverDurationMs: Long? = null,
+    val bgmUri: Uri? = null,
+    val bgmName: String? = null,
+    val enableAutoSfx: Boolean = true,
     val aspectFormat: AspectFormat = AspectFormat.VERTICAL_9_16,
     val theme: VoxTheme = VoxTheme.VOX_YELLOW,
     val isPlanning: Boolean = false,
@@ -50,7 +59,9 @@ data class SmotionUiState(
     val activeSceneIndex: Int = 0,
     val activeAssetSlotIndex: Int = 0,
     val previewProgress: Float = 0.55f,
+    val isPlayingPreview: Boolean = false,
     val previewBitmap: Bitmap? = null,
+    val hasSavedProject: Boolean = false,
     val lessons: List<DirectorLesson> = emptyList(),
     val isRendering: Boolean = false,
     val renderProgress: Float = 0f,
@@ -64,9 +75,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     private val brain = LocalScriptBrain(application.applicationContext)
     private val memoryStore = DirectorMemoryStore(application.applicationContext)
+    private val storage = ProjectStorage(application.applicationContext)
+
+    private var previewPlayJob: Job? = null
 
     private val _ui = MutableStateFlow(
-        SmotionUiState(lessons = memoryStore.loadLessons())
+        SmotionUiState(
+            lessons = memoryStore.loadLessons(),
+            hasSavedProject = storage.hasSavedProject()
+        )
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
 
@@ -86,12 +103,19 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectFormat(format: AspectFormat) {
         _ui.update { it.copy(aspectFormat = format) }
+        autoSave()
         refreshLivePreview()
     }
 
     fun selectTheme(theme: VoxTheme) {
         _ui.update { it.copy(theme = theme) }
+        autoSave()
         refreshLivePreview()
+    }
+
+    fun toggleAutoSfx(enabled: Boolean) {
+        _ui.update { it.copy(enableAutoSfx = enabled) }
+        autoSave()
     }
 
     fun importLocalModel(uri: Uri) {
@@ -138,7 +162,45 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     errorMessage = null
                 )
             }
+            autoSave()
         }
+    }
+
+    fun importBgm(uri: Uri) {
+        val ctx = getApplication<Application>()
+        try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
+        val name = queryDisplayName(uri) ?: "background_music"
+        _ui.update { it.copy(bgmUri = uri, bgmName = name, errorMessage = null) }
+        autoSave()
+    }
+
+    fun clearBgm() {
+        _ui.update { it.copy(bgmUri = null, bgmName = null) }
+        autoSave()
+    }
+
+    fun resumeSavedProject() {
+        val dto = storage.load() ?: return
+        val restoredScenes = dto.scenes.map { storage.fromDto(it) }
+        _ui.update {
+            it.copy(
+                projectTitle = dto.title,
+                scriptText = dto.scriptText,
+                voiceoverUri = dto.voiceoverUri?.let { u -> Uri.parse(u) },
+                voiceoverName = dto.voiceoverName,
+                voiceoverDurationMs = dto.voiceoverDurationMs,
+                bgmUri = dto.bgmUri?.let { u -> Uri.parse(u) },
+                bgmName = dto.bgmName,
+                enableAutoSfx = dto.enableAutoSfx,
+                aspectFormat = AspectFormat.entries.firstOrNull { f -> f.name == dto.aspectName } ?: AspectFormat.VERTICAL_9_16,
+                theme = VoxTheme.entries.firstOrNull { t -> t.name == dto.themeName } ?: VoxTheme.VOX_YELLOW,
+                scenes = restoredScenes,
+                activeSceneIndex = dto.activeSceneIndex.coerceIn(0, (restoredScenes.size - 1).coerceAtLeast(0)),
+                stage = if (restoredScenes.isNotEmpty()) WorkflowStage.SCENE_DIRECTOR else WorkflowStage.SETUP,
+                plannerStatus = "Resumed saved project (${restoredScenes.size} scenes)."
+            )
+        }
+        refreshLivePreview()
     }
 
     fun analyzeScriptAndBeginSceneByScene() {
@@ -148,12 +210,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val ctx = getApplication<Application>()
+        stopPreviewPlayback()
         viewModelScope.launch {
             _ui.update {
                 it.copy(
                     isPlanning = true,
                     errorMessage = null,
-                    plannerStatus = "Understanding surroundings, scenes & syncing voiceover..."
+                    plannerStatus = "Directing scenes with Vox Motion Playbook & syncing voiceover..."
                 )
             }
             try {
@@ -170,6 +233,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         stage = WorkflowStage.SCENE_DIRECTOR
                     )
                 }
+                autoSave()
                 refreshLivePreview()
             } catch (t: Throwable) {
                 _ui.update {
@@ -181,6 +245,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectScene(index: Int) {
         if (index !in _ui.value.scenes.indices) return
+        stopPreviewPlayback()
         val nextUnresolved = _ui.value.scenes[index].assets.indexOfFirst { !it.isResolved }.coerceAtLeast(0)
         _ui.update {
             it.copy(
@@ -189,6 +254,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 errorMessage = null
             )
         }
+        autoSave()
         refreshLivePreview()
     }
 
@@ -273,17 +339,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         updateSceneAt(sIdx, scene.copy(assets = updated), nextSlot)
     }
 
-    /**
-     * Manual Scene Editor mutations — fix any detail directly without touching other scenes.
-     */
     fun editActiveScene(
         headline: String? = null,
         line: String? = null,
         animation: MotionPreset? = null,
+        graphicOverlay: VoxGraphicOverlay? = null,
+        graphicCalloutText: String? = null,
         bgDim: Float? = null,
         subjectScale: Float? = null,
         subjectOffsetY: Float? = null,
-        propScale: Float? = null,
         durationDeltaMs: Long? = null
     ) {
         val sIdx = _ui.value.activeSceneIndex
@@ -303,26 +367,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             headline = headline ?: scene.headline,
             line = newLine,
             animation = animation ?: scene.animation,
+            graphicOverlay = graphicOverlay ?: scene.graphicOverlay,
+            graphicCalloutText = graphicCalloutText ?: scene.graphicCalloutText,
             endMs = newEndMs,
             words = newWords,
             style = scene.style.copy(
                 backgroundDim = bgDim ?: scene.style.backgroundDim,
                 subjectScale = subjectScale ?: scene.style.subjectScale,
-                subjectOffsetY = subjectOffsetY ?: scene.style.subjectOffsetY,
-                propScale = propScale ?: scene.style.propScale
+                subjectOffsetY = subjectOffsetY ?: scene.style.subjectOffsetY
             )
         )
         updateSceneAt(sIdx, updated)
     }
 
-    /**
-     * Ask the local AI to fix ONLY the currently active scene and learn from the mistake.
-     */
     fun askAiToFixActiveScene(feedback: String, saveAsLesson: Boolean) {
         val state = _ui.value
         val sIdx = state.activeSceneIndex
         val scene = state.scenes.getOrNull(sIdx) ?: return
         if (feedback.isBlank()) return
+        stopPreviewPlayback()
 
         viewModelScope.launch {
             _ui.update { it.copy(isFixingScene = true, errorMessage = null) }
@@ -338,7 +401,6 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 } else {
                     state.lessons
                 }
-                // Preserve already-imported URIs for matching roles where prompt didn't change
                 val mergedAssets = fix.updatedScene.assets.mapIndexed { idx, a ->
                     val role = AssetRole.fromKey(a.role)
                     val existing = scene.assets.firstOrNull {
@@ -355,7 +417,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val revised = scene.copy(
                     headline = fix.updatedScene.headline,
                     surroundings = fix.updatedScene.surroundings,
+                    techniqueNote = fix.updatedScene.techniqueNote,
                     animation = MotionPreset.fromKey(fix.updatedScene.animation),
+                    graphicOverlay = VoxGraphicOverlay.fromKey(fix.updatedScene.graphicOverlay),
+                    graphicCalloutText = fix.updatedScene.graphicCalloutText,
                     assets = mergedAssets,
                     approved = false
                 )
@@ -370,6 +435,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         plannerStatus = fix.note
                     )
                 }
+                autoSave()
                 refreshLivePreview()
             } catch (t: Throwable) {
                 _ui.update {
@@ -380,6 +446,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun approveActiveSceneAndNext() {
+        stopPreviewPlayback()
         val state = _ui.value
         val sIdx = state.activeSceneIndex
         val scene = state.scenes.getOrNull(sIdx) ?: return
@@ -394,18 +461,67 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     activeAssetSlotIndex = 0
                 )
             }
+            autoSave()
             refreshLivePreview()
         } else {
-            _ui.update {
-                it.copy(
-                    scenes = list,
-                    stage = WorkflowStage.FINAL_EXPORT
-                )
+            _ui.update { it.copy(scenes = list, stage = WorkflowStage.FINAL_EXPORT) }
+            autoSave()
+        }
+    }
+
+    fun toggleLivePreviewPlayback() {
+        if (_ui.value.isPlayingPreview) {
+            stopPreviewPlayback()
+            return
+        }
+        val state = _ui.value
+        val scene = state.scenes.getOrNull(state.activeSceneIndex) ?: return
+        val ctx = getApplication<Application>()
+        _ui.update { it.copy(isPlayingPreview = true) }
+
+        previewPlayJob = viewModelScope.launch(Dispatchers.Default) {
+            val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 432 else 640
+            val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 768 else 360
+            val layers = scene.assets.mapNotNull { req ->
+                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 14)
+            }
+            val painter = VoxFramePainter(state.theme)
+            val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
+            var tMs = 0L
+            try {
+                while (isActive && _ui.value.isPlayingPreview) {
+                    val bmp = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bmp)
+                    painter.drawFrame(
+                        canvas = canvas,
+                        width = prevW,
+                        height = prevH,
+                        timeMs = scene.startMs + tMs,
+                        scene = scene,
+                        sceneIndex = state.activeSceneIndex,
+                        totalScenes = state.scenes.size,
+                        layers = layers
+                    )
+                    val pct = (tMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
+                    _ui.update { it.copy(previewBitmap = bmp, previewProgress = pct) }
+                    delay(66L) // ~15 fps live preview
+                    tMs = (tMs + 66L) % durMs
+                }
+            } finally {
+                layers.forEach { it.recycle() }
+                _ui.update { it.copy(isPlayingPreview = false) }
             }
         }
     }
 
+    private fun stopPreviewPlayback() {
+        previewPlayJob?.cancel()
+        previewPlayJob = null
+        _ui.update { it.copy(isPlayingPreview = false) }
+    }
+
     fun updatePreviewScrub(progress: Float) {
+        stopPreviewPlayback()
         _ui.update { it.copy(previewProgress = progress.coerceIn(0f, 1f)) }
         refreshLivePreview()
     }
@@ -419,11 +535,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun goToStage(stage: WorkflowStage) {
+        stopPreviewPlayback()
         _ui.update { it.copy(stage = stage, errorMessage = null) }
         if (stage == WorkflowStage.SCENE_DIRECTOR) refreshLivePreview()
     }
 
     fun renderFinalVideo() {
+        stopPreviewPlayback()
         val state = _ui.value
         if (state.isRendering || state.scenes.isEmpty()) return
         val ctx = getApplication<Application>()
@@ -432,7 +550,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     isRendering = true,
                     renderProgress = 0.01f,
-                    renderStatus = "Starting hardware video encoder...",
+                    renderStatus = "Starting master audio & hardware video encoder...",
                     exportedVideoUri = null,
                     exportedVideoNote = null,
                     errorMessage = null
@@ -446,6 +564,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     format = state.aspectFormat,
                     theme = state.theme,
                     voiceoverUri = state.voiceoverUri,
+                    bgmUri = state.bgmUri,
+                    enableAutoSfx = state.enableAutoSfx,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
@@ -468,6 +588,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun updateSceneAt(index: Int, scene: SceneBeat, newSlotIndex: Int? = null) {
+        stopPreviewPlayback()
         val list = _ui.value.scenes.toMutableList()
         if (index !in list.indices) return
         list[index] = scene
@@ -477,7 +598,30 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 activeAssetSlotIndex = newSlotIndex ?: it.activeAssetSlotIndex
             )
         }
+        autoSave()
         refreshLivePreview()
+    }
+
+    private fun autoSave() {
+        val s = _ui.value
+        if (s.scenes.isEmpty() && s.scriptText.isBlank()) return
+        storage.save(
+            SavedProjectDto(
+                title = s.projectTitle,
+                scriptText = s.scriptText,
+                voiceoverUri = s.voiceoverUri?.toString(),
+                voiceoverName = s.voiceoverName,
+                voiceoverDurationMs = s.voiceoverDurationMs,
+                bgmUri = s.bgmUri?.toString(),
+                bgmName = s.bgmName,
+                enableAutoSfx = s.enableAutoSfx,
+                aspectName = s.aspectFormat.name,
+                themeName = s.theme.name,
+                activeSceneIndex = s.activeSceneIndex,
+                scenes = s.scenes.map { storage.toDto(it) }
+            )
+        )
+        _ui.update { it.copy(hasSavedProject = true) }
     }
 
     private fun refreshLivePreview() {
@@ -526,6 +670,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
+        stopPreviewPlayback()
         brain.release()
     }
 }

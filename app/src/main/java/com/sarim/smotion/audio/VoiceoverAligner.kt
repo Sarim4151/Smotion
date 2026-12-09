@@ -12,6 +12,7 @@ import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.LlmPlanPayload
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.VoxGraphicOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
@@ -80,7 +81,10 @@ object VoiceoverAligner {
                 line = scene.line,
                 headline = scene.headline,
                 surroundings = scene.surroundings,
+                techniqueNote = scene.techniqueNote,
                 animation = MotionPreset.fromKey(scene.animation),
+                graphicOverlay = VoxGraphicOverlay.fromKey(scene.graphicOverlay),
+                graphicCalloutText = scene.graphicCalloutText,
                 startMs = startMs,
                 endMs = endMs,
                 words = words,

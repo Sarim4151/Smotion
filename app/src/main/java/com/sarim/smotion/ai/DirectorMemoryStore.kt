@@ -5,10 +5,6 @@ import com.sarim.smotion.model.DirectorLesson
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-/**
- * Persists corrections and preferences the user teaches Smotion when fixing scenes,
- * so the local AI learns from its mistakes across scenes and future projects.
- */
 class DirectorMemoryStore(context: Context) {
 
     private val prefs = context.getSharedPreferences("smotion_director_memory", Context.MODE_PRIVATE)
@@ -39,11 +35,6 @@ class DirectorMemoryStore(context: Context) {
         val updated = loadLessons().filterNot { it.id == id }
         saveLessons(updated)
         return updated
-    }
-
-    fun clearAll(): List<DirectorLesson> {
-        prefs.edit().remove(KEY_LESSONS).apply()
-        return emptyList()
     }
 
     private fun saveLessons(lessons: List<DirectorLesson>) {

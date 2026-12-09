@@ -1,24 +1,11 @@
-# Smotion v2 — Offline Vox-Style AI Motion Graphics Studio for Android
+# Smotion v3 — Pro Offline Vox Motion Graphics Studio for Android
 
-An on-device Android (Kotlin + Jetpack Compose) Vox paper-collage motion graphics creator — **100% free, offline, signed for seamless updates, and tuned for 6 GB RAM phones (like CMF Phone 1)**.
+An on-device Android (Kotlin + Jetpack Compose) Vox paper-collage motion graphics creator — **100% free, offline, trained with an editorial Vox Motion Graphics Playbook, signed with your persistent keystore, and tuned for 6 GB RAM phones (CMF Phone 1)**.
 
-## What's New in v2
-- **Persistent Signing Key (`app/signing/smotion-update.keystore`)**: Every GitHub Actions build is signed with the same persistent key so you can install updates directly over the previous APK without losing your learned AI rules.
-- **Surroundings-Aware Multi-Layer Scene Director**: Understands the setting, mood, background environment, main subject, and supporting props — not just literal nouns in the script.
-- **Scene-by-Scene Live Preview & Single-Scene AI Fixer**: Build and preview one scene at a time. If something is wrong in Scene 3, tell the AI what to fix for *only Scene 3* without restarting the project.
-- **AI Director Memory (Learns From Mistakes)**: Every correction you give is saved as a persistent rule and automatically injected into future scenes and projects.
-- **Manual Scene Editor**: Directly edit headlines, spoken lines, timings, motion presets, background dim, sticker scale/position, and individual layers yourself.
-- **Images + Animated GIFs + Video Clips**: Import static photos, looping GIFs, or MP4 clips into any layer (background, subject, or prop overlay) with Vox torn-paper cutouts and parallax motion.
-
-## Best Local `.litertlm` Models for CMF Phone 1 (6 GB RAM)
-1. **Best Reasoning & JSON Quality**: `Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm` (`litert-community/Qwen2.5-1.5B-Instruct`)
-2. **Fastest & Lowest RAM (Safest with heavy GIFs/clips)**: `Qwen3.5-0.8B_int8.litertlm` (`litert-community/Qwen3.5-0.8B`)
-
-## Push Update from Termux
-```bash
-cd ~/Smotion
-unzip -o /sdcard/Download/Smotion-v2-android-project.zip -d .
-git add .
-git commit -m "Upgrade Smotion v2: signing key, scene-by-scene editor, AI memory, GIF & clip support"
-git push -u origin main
-```
+## What's New in v3.0
+- **Trained Vox Motion Graphics Director Playbook**: Teaches the local AI (and offline director) *which motion technique, graphic overlay, and rhythm to use for each story beat* (hooks, statistics, comparisons, timelines, quotes) with anti-repetition pacing and persistent self-learning memory.
+- **Universal Audio Mixer & Transcoder**: Import **any** `.mp3`, `.wav`, `.m4a`, `.aac`, or `.ogg` voiceover — automatically decoded, mixed with optional **Background Music (auto-ducked under speech)** + **Procedural Vox SFX (paper-rip transitions & sticker pop sounds)**, and encoded cleanly to AAC inside your MP4.
+- **Signature Vox Motion Graphics Overlays**: Animated rolling number counters, rising editorial bar charts, hand-drawn red-pen highlighter circles, curved callout arrows, newspaper clipping frames, and paper-wipe scene transitions.
+- **Real-Time Animated Scene Preview**: Tap **Play Preview** on any scene to watch your stickers, GIFs, video clips, counters, and captions animate live before exporting.
+- **Auto-Save & Resume Projects**: Never lose your storyboard or edits if you close the app.
+- **Gradle 8.14.4 + Persistent Keystore (`versionCode 3`)**: Zero Gradle deprecation warnings and seamless in-place updates over Smotion v2.

@@ -3,13 +3,16 @@ package com.sarim.smotion.render
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.VoxTheme
 import kotlin.math.cos
 import kotlin.math.exp
@@ -19,8 +22,11 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Shared Vox paper-collage frame renderer used by BOTH the live scene-by-scene preview
- * and the 30 fps hardware MediaCodec MP4 exporter, ensuring 100% WYSIWYG output.
+ * Pro Vox Paper-Collage Frame Painter (shared by live playback preview & 30 fps MP4 export):
+ * - Multi-layer parallax (background, main subject, corner props/GIFs)
+ * - Signature Vox motion graphics overlays (rolling stat counter, rising bar chart,
+ *   hand-drawn red-pen circle, callout arrow, newspaper clipping)
+ * - Paper-wipe scene entry transition + word-highlighted captions
  */
 class VoxFramePainter(private val theme: VoxTheme) {
 
@@ -32,9 +38,7 @@ class VoxFramePainter(private val theme: VoxTheme) {
         color = theme.accentHex
         style = Paint.Style.FILL
     }
-    private val dimPaint = Paint().apply {
-        color = Color.BLACK
-    }
+    private val dimPaint = Paint().apply { color = Color.BLACK }
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = theme.inkHex
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
@@ -46,16 +50,27 @@ class VoxFramePainter(private val theme: VoxTheme) {
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(65, 0, 0, 0)
-    }
-    private val cardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(252, 250, 245)
-    }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(65, 0, 0, 0) }
+    private val cardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(252, 250, 245) }
     private val cardStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(24, 24, 24)
         style = Paint.Style.STROKE
         strokeWidth = 4f
+    }
+    private val redPenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(225, 42, 42)
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = theme.accentHex
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val statTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(18, 18, 18)
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
     private val quotePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(22, 22, 22)
@@ -93,10 +108,14 @@ class VoxFramePainter(private val theme: VoxTheme) {
         badgePaint.textSize = 30f * unit
         headlinePaint.textSize = 64f * unit
         quotePaint.textSize = 42f * unit
+        statTextPaint.textSize = 54f * unit
         captionPaint.textSize = 44f * unit
         captionActivePaint.textSize = 44f * unit
+        redPenPaint.strokeWidth = 9f * unit
+        arrowPaint.strokeWidth = 8f * unit
+        arrowPaint.pathEffect = DashPathEffect(floatArrayOf(18f * unit, 12f * unit), 0f)
 
-        // 1. Base editorial paper or imported background photo/video/GIF with subtle parallax
+        // 1. Base editorial paper or imported background photo/video/GIF with parallax
         canvas.drawColor(theme.bgHex)
         val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
         val bgBitmap = bgLayer?.frameAt(elapsed)
@@ -120,17 +139,16 @@ class VoxFramePainter(private val theme: VoxTheme) {
             }
         }
 
-        // Subtle 6 fps stop-motion paper jitter
         val posterStep = floor(timeMs / 166.0).toInt()
         val wiggleDeg = sin(posterStep * 2.1).toFloat() * 1.4f
 
-        // 2. Top accent editorial bar + scene badge
+        // 2. Top editorial bar + scene counter
         val topPad = height * 0.055f
         val marginX = 56f * unit
         canvas.drawRect(RectF(marginX, topPad, width - marginX, topPad + 12f * unit), accentPaint)
         canvas.drawText("SCENE ${sceneIndex + 1} / $totalScenes", marginX, topPad + 52f * unit, badgePaint)
 
-        // 3. Headline with Vox highlighter sweep
+        // 3. Headline with Vox yellow highlighter sweep
         if (scene.style.showHeadline) {
             val headlineY = topPad + 136f * unit
             val headlineText = scene.headline.ifBlank { "SCENE ${sceneIndex + 1}" }
@@ -147,7 +165,7 @@ class VoxFramePainter(private val theme: VoxTheme) {
             canvas.drawText(headlineText, width / 2f, headlineY, headlinePaint)
         }
 
-        // 4. Main Subject layer (image / GIF / video clip) with chosen Vox motion preset
+        // 4. Main Subject layer
         val centerX = width / 2f
         val centerY = height * 0.50f + scene.style.subjectOffsetY * height * 0.25f
         val mainLayer = layers.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
@@ -200,11 +218,11 @@ class VoxFramePainter(private val theme: VoxTheme) {
             canvas.scale(scale, scale)
             canvas.drawBitmap(mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, bitmapPaint)
             canvas.restore()
-        } else if (bgBitmap == null) {
+        } else if (bgBitmap == null && scene.graphicOverlay != VoxGraphicOverlay.NEWSPAPER_QUOTE) {
             drawTypographyCard(canvas, scene.line, centerX, centerY, width, height, wiggleDeg, unit)
         }
 
-        // 5. Supporting Prop / Motion GIF Overlays (corner collage stickers with delayed pop-in)
+        // 5. Supporting Prop / Motion GIF Overlays
         val propLayers = layers.filter { it.role == AssetRole.PROP_OVERLAY }
         propLayers.forEachIndexed { idx, propLayer ->
             val propBmp = propLayer.frameAt(elapsed) ?: return@forEachIndexed
@@ -227,27 +245,127 @@ class VoxFramePainter(private val theme: VoxTheme) {
             canvas.restore()
         }
 
-        // 6. Word-synced Vox captions
+        // 6. Signature Vox Motion Graphics Overlay (Counters, Charts, Red-Pen Circle, Arrows, Newspaper)
+        drawVoxGraphicOverlay(canvas, width, height, elapsed, scene, wiggleDeg, unit)
+
+        // 7. Word-synced captions
         if (scene.style.showCaptions) {
             drawSyncedCaptions(canvas, width, height * 0.87f, timeMs, scene, unit)
         }
+
+        // 8. Paper-wipe transition sweep on scene entry (first 220ms)
+        if (scene.style.paperWipeTransition && sceneIndex > 0 && elapsed < 220L) {
+            val wipeT = easeOutCubic(elapsed / 220f)
+            val edgeX = width * wipeT
+            canvas.drawRect(RectF(edgeX, 0f, width.toFloat(), height.toFloat()), cardFillPaint)
+            canvas.drawRect(RectF(edgeX - 16f * unit, 0f, edgeX, height.toFloat()), accentPaint)
+        }
     }
 
-    private fun drawCoverParallax(
+    private fun drawVoxGraphicOverlay(
         canvas: Canvas,
-        bmp: Bitmap,
         width: Int,
         height: Int,
-        progress: Float
+        elapsedMs: Long,
+        scene: SceneBeat,
+        wiggleDeg: Float,
+        unit: Float
     ) {
+        val t = easeOutCubic(((elapsedMs - 160L).coerceAtLeast(0L) / 650f).coerceIn(0f, 1f))
+        if (t <= 0.01f) return
+        val label = scene.graphicCalloutText.ifBlank { scene.headline }.take(20)
+
+        when (scene.graphicOverlay) {
+            VoxGraphicOverlay.NONE -> Unit
+
+            VoxGraphicOverlay.STAT_COUNTER -> {
+                val badgeW = min(width * 0.62f, 520f * unit)
+                val badgeH = 126f * unit
+                val cx = width * 0.50f
+                val cy = height * 0.72f
+                val displayText = animateNumericLabel(label, t)
+                canvas.save()
+                canvas.translate(cx, cy)
+                canvas.rotate(-2.2f + wiggleDeg * 0.7f)
+                canvas.scale(0.5f + 0.5f * t, 0.5f + 0.5f * t)
+                val rect = RectF(-badgeW / 2f, -badgeH / 2f, badgeW / 2f, badgeH / 2f)
+                canvas.drawRoundRect(RectF(rect.left + 10f * unit, rect.top + 12f * unit, rect.right + 10f * unit, rect.bottom + 12f * unit), 14f * unit, 14f * unit, shadowPaint)
+                canvas.drawRoundRect(rect, 14f * unit, 14f * unit, accentPaint)
+                canvas.drawRoundRect(rect, 14f * unit, 14f * unit, cardStrokePaint)
+                canvas.drawText(displayText, 0f, 18f * unit, statTextPaint)
+                canvas.restore()
+            }
+
+            VoxGraphicOverlay.BAR_CHART -> {
+                val boxW = 340f * unit
+                val boxH = 220f * unit
+                val left = width * 0.08f
+                val top = height * 0.60f
+                val rect = RectF(left, top, left + boxW, top + boxH)
+                canvas.save()
+                canvas.rotate(-2f + wiggleDeg * 0.5f, rect.centerX(), rect.centerY())
+                canvas.drawRoundRect(rect, 14f * unit, 14f * unit, cardFillPaint)
+                canvas.drawRoundRect(rect, 14f * unit, 14f * unit, cardStrokePaint)
+                val heights = listOf(0.35f, 0.62f, 0.92f)
+                val barW = 54f * unit
+                val baseY = rect.bottom - 26f * unit
+                heights.forEachIndexed { idx, hRatio ->
+                    val bx = rect.left + 44f * unit + idx * 92f * unit
+                    val bh = (boxH - 82f * unit) * hRatio * t
+                    val barPaint = if (idx == 2) accentPaint else cardStrokePaint
+                    canvas.drawRect(RectF(bx, baseY - bh, bx + barW, baseY), barPaint)
+                }
+                badgePaint.textSize = 24f * unit
+                canvas.drawText(label, rect.left + 20f * unit, rect.top + 36f * unit, badgePaint)
+                canvas.restore()
+            }
+
+            VoxGraphicOverlay.HIGHLIGHT_CIRCLE -> {
+                val r = min(width, height) * 0.25f
+                val oval = RectF(width / 2f - r, height * 0.50f - r, width / 2f + r, height * 0.50f + r)
+                canvas.drawArc(oval, -90f, 360f * t, false, redPenPaint)
+            }
+
+            VoxGraphicOverlay.CALLOUT_ARROW -> {
+                val startX = width * 0.16f
+                val startY = height * 0.68f
+                val endX = width * 0.44f
+                val endY = height * 0.54f
+                val curX = startX + (endX - startX) * t
+                val curY = startY + (endY - startY) * t
+                val path = Path().apply {
+                    moveTo(startX, startY)
+                    quadTo(startX + 40f * unit, endY - 40f * unit, curX, curY)
+                }
+                canvas.drawPath(path, arrowPaint)
+                val pill = RectF(startX - 24f * unit, startY + 8f * unit, startX + 260f * unit, startY + 72f * unit)
+                canvas.drawRoundRect(pill, 10f * unit, 10f * unit, accentPaint)
+                canvas.drawRoundRect(pill, 10f * unit, 10f * unit, cardStrokePaint)
+                statTextPaint.textSize = 28f * unit
+                canvas.drawText(label, pill.centerX(), pill.centerY() + 10f * unit, statTextPaint)
+            }
+
+            VoxGraphicOverlay.NEWSPAPER_QUOTE -> {
+                drawTypographyCard(canvas, scene.line, width / 2f, height * 0.68f, width, height, wiggleDeg, unit)
+            }
+        }
+    }
+
+    private fun animateNumericLabel(label: String, progress: Float): String {
+        val m = Regex("""(\d+)""").find(label) ?: return label
+        val target = m.groupValues[1].toIntOrNull() ?: return label
+        val current = max(1, (target * progress).toInt())
+        return label.replaceRange(m.range, current.toString())
+    }
+
+    private fun drawCoverParallax(canvas: Canvas, bmp: Bitmap, width: Int, height: Int, progress: Float) {
         val zoom = 1.06f + 0.06f * progress
         val scale = max(width.toFloat() / bmp.width, height.toFloat() / bmp.height) * zoom
         val drawW = bmp.width * scale
         val drawH = bmp.height * scale
         val dx = (width - drawW) / 2f + (progress - 0.5f) * (drawW - width) * 0.35f
         val dy = (height - drawH) / 2f
-        val dst = RectF(dx, dy, dx + drawW, dy + drawH)
-        canvas.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), dst, bitmapPaint)
+        canvas.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), RectF(dx, dy, dx + drawW, dy + drawH), bitmapPaint)
     }
 
     private fun drawTypographyCard(
@@ -261,7 +379,7 @@ class VoxFramePainter(private val theme: VoxTheme) {
         unit: Float
     ) {
         val cardW = width * 0.80f
-        val cardH = height * 0.24f
+        val cardH = height * 0.22f
         val cardRect = RectF(centerX - cardW / 2f, centerY - cardH / 2f, centerX + cardW / 2f, centerY + cardH / 2f)
         canvas.save()
         canvas.rotate(wiggleDeg * 0.6f, centerX, centerY)
@@ -273,7 +391,7 @@ class VoxFramePainter(private val theme: VoxTheme) {
         )
         canvas.drawRoundRect(cardRect, 16f * unit, 16f * unit, cardFillPaint)
         canvas.drawRoundRect(cardRect, 16f * unit, 16f * unit, cardStrokePaint)
-        drawWrappedText(canvas, line, centerX, centerY, cardW - 64f * unit, quotePaint, 52f * unit)
+        drawWrappedText(canvas, line, centerX, centerY, cardW - 64f * unit, quotePaint, 50f * unit)
         canvas.restore()
     }
 

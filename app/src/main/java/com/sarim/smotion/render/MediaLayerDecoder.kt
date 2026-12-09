@@ -19,11 +19,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * Decodes static images, looping animated GIFs, or video clips into RAM-safe
- * frame sequences (tuned for 6 GB RAM phones) and optionally wraps foreground
- * frames in Vox torn-paper sticker borders + masking tape.
- */
 class DecodedMediaLayer(
     val role: AssetRole,
     val frames: List<Bitmap>,
@@ -104,9 +99,7 @@ object MediaLayerDecoder {
         maxFrames: Int
     ): Pair<List<Bitmap>, Long> {
         return try {
-            val movie = context.contentResolver.openInputStream(uri)?.use {
-                Movie.decodeStream(it)
-            }
+            val movie = context.contentResolver.openInputStream(uri)?.use { Movie.decodeStream(it) }
             if (movie == null || movie.width() <= 0 || movie.height() <= 0) {
                 val single = decodeScaledBitmap(context, uri, maxDim)
                 return if (single != null) Pair(listOf(single), 1000L) else Pair(emptyList(), 1000L)
@@ -121,8 +114,7 @@ object MediaLayerDecoder {
 
             val frames = mutableListOf<Bitmap>()
             for (i in 0 until count) {
-                val t = (i * stepMs) % duration
-                movie.setTime(t)
+                movie.setTime((i * stepMs) % duration)
                 val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
                 val c = Canvas(bmp)
                 c.scale(scale, scale)
@@ -153,8 +145,7 @@ object MediaLayerDecoder {
 
             val frames = mutableListOf<Bitmap>()
             for (i in 0 until count) {
-                val timeUs = (i * stepMs) * 1000L
-                val raw = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                val raw = retriever.getFrameAtTime((i * stepMs) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 if (raw != null) {
                     val scale = min(1f, maxDim.toFloat() / max(raw.width, raw.height).toFloat())
                     val scaled = if (scale < 0.99f) {
@@ -174,27 +165,20 @@ object MediaLayerDecoder {
         } catch (_: Throwable) {
             Pair(emptyList(), 120L)
         } finally {
-            try {
-                retriever.release()
-            } catch (_: Throwable) {
-            }
+            try { retriever.release() } catch (_: Throwable) {}
         }
     }
 
     private fun decodeScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, bounds)
-            }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             val srcW = bounds.outWidth
             val srcH = bounds.outHeight
             if (srcW <= 0 || srcH <= 0) return null
 
             var sample = 1
-            while (max(srcW / sample, srcH / sample) > maxDim * 2) {
-                sample *= 2
-            }
+            while (max(srcW / sample, srcH / sample) > maxDim * 2) sample *= 2
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888

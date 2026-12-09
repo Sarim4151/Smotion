@@ -15,7 +15,10 @@ data class LlmScenePayload(
     val line: String = "",
     val headline: String = "",
     val surroundings: String = "",
+    val techniqueNote: String = "",
     val animation: String = "pop_in",
+    val graphicOverlay: String = "none",
+    val graphicCalloutText: String = "",
     val assets: List<LlmAssetPayload> = emptyList()
 )
 
@@ -56,6 +59,23 @@ enum class MediaKind(val label: String) {
     VIDEO_CLIP("Video Clip")
 }
 
+enum class VoxGraphicOverlay(val key: String, val label: String) {
+    NONE("none", "None"),
+    STAT_COUNTER("stat_counter", "Rolling Stat Counter"),
+    BAR_CHART("bar_chart", "Animated Bar Chart"),
+    HIGHLIGHT_CIRCLE("highlight_circle", "Red-Pen Circle"),
+    CALLOUT_ARROW("callout_arrow", "Callout Arrow"),
+    NEWSPAPER_QUOTE("newspaper_quote", "Newspaper Clipping");
+
+    companion object {
+        fun fromKey(raw: String): VoxGraphicOverlay {
+            val n = raw.trim().lowercase()
+            return entries.firstOrNull { it.key == n } ?: NONE
+        }
+    }
+}
+
+@Serializable
 data class CaptionWord(
     val word: String,
     val startMs: Long,
@@ -78,13 +98,15 @@ data class AssetRequirement(
         get() = importedUri != null || skipped
 }
 
+@Serializable
 data class SceneStyleConfig(
     val backgroundDim: Float = 0.25f,
     val subjectScale: Float = 1.0f,
     val subjectOffsetY: Float = 0.0f,
     val propScale: Float = 0.42f,
     val showHeadline: Boolean = true,
-    val showCaptions: Boolean = true
+    val showCaptions: Boolean = true,
+    val paperWipeTransition: Boolean = true
 )
 
 data class SceneBeat(
@@ -92,7 +114,10 @@ data class SceneBeat(
     val line: String,
     val headline: String,
     val surroundings: String,
+    val techniqueNote: String = "",
     val animation: MotionPreset,
+    val graphicOverlay: VoxGraphicOverlay = VoxGraphicOverlay.NONE,
+    val graphicCalloutText: String = "",
     val startMs: Long,
     val endMs: Long,
     val words: List<CaptionWord>,

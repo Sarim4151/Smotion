@@ -4,13 +4,13 @@ import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.sarim.smotion.audio.AudioMixerTranscoder
 import com.sarim.smotion.model.AspectFormat
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.SceneBeat
@@ -23,8 +23,8 @@ import java.nio.ByteBuffer
 import kotlin.math.min
 
 /**
- * Memory-safe hardware MP4 renderer (loads one scene's media layers at a time so
- * 6 GB RAM devices like CMF Phone 1 never hit OOM even with GIFs and video clips).
+ * Hardware-accelerated 30 fps MP4 renderer with exact synthetic PTS +
+ * universal mixed AAC audio (MP3/WAV/M4A voiceover + ducked BGM + auto Vox SFX).
  */
 object VoxVideoRenderer {
 
@@ -45,6 +45,8 @@ object VoxVideoRenderer {
         format: AspectFormat,
         theme: VoxTheme,
         voiceoverUri: Uri?,
+        bgmUri: Uri?,
+        enableAutoSfx: Boolean,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -52,6 +54,16 @@ object VoxVideoRenderer {
         val totalDurationMs = scenes.maxOf { it.endMs }.coerceAtLeast(1000L)
         val totalFrames = ((totalDurationMs * FPS) / 1000L).toInt().coerceAtLeast(FPS)
         val outFile = File(context.cacheDir, "Smotion_${System.currentTimeMillis()}.mp4")
+
+        onProgress(0.05f, "Mixing voiceover, BGM & Vox SFX to AAC...")
+        val masterAudio = AudioMixerTranscoder.buildMasterAacTrack(
+            context = context,
+            totalDurationMs = totalDurationMs,
+            voiceoverUri = voiceoverUri,
+            bgmUri = bgmUri,
+            enableAutoSfx = enableAutoSfx,
+            scenes = scenes
+        )
 
         val videoFormat = MediaFormat.createVideoFormat(
             MediaFormat.MIMETYPE_VIDEO_AVC,
@@ -75,26 +87,6 @@ object VoxVideoRenderer {
         var muxerStarted = false
         var encodedFrameCount = 0L
 
-        val audioExtractor = MediaExtractor()
-        var sourceAudioTrack = -1
-        var audioFormat: MediaFormat? = null
-        if (voiceoverUri != null) {
-            try {
-                audioExtractor.setDataSource(context, voiceoverUri, null)
-                for (i in 0 until audioExtractor.trackCount) {
-                    val tf = audioExtractor.getTrackFormat(i)
-                    if (tf.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC) {
-                        sourceAudioTrack = i
-                        audioFormat = tf
-                        audioExtractor.selectTrack(i)
-                        break
-                    }
-                }
-            } catch (_: Throwable) {
-                sourceAudioTrack = -1
-            }
-        }
-
         val bufferInfo = MediaCodec.BufferInfo()
         val painter = VoxFramePainter(theme)
         var loadedSceneId = -1
@@ -105,7 +97,6 @@ object VoxVideoRenderer {
                 val timeMs = (frameIdx * 1000L) / FPS
                 val activeScene = scenes.firstOrNull { timeMs in it.startMs..it.endMs } ?: scenes.last()
 
-                // Stream scene assets one scene at a time for low RAM usage on 6 GB phones
                 if (activeScene.id != loadedSceneId) {
                     activeLayers.forEach { it.recycle() }
                     activeLayers = activeScene.assets.mapNotNull { req ->
@@ -142,8 +133,8 @@ object VoxVideoRenderer {
                     endOfStream = false,
                     onFormatReady = { outFormat ->
                         videoTrackIndex = muxer.addTrack(outFormat)
-                        if (audioFormat != null && sourceAudioTrack >= 0) {
-                            audioTrackIndex = muxer.addTrack(audioFormat)
+                        if (masterAudio != null) {
+                            audioTrackIndex = muxer.addTrack(masterAudio.format)
                         }
                         muxer.start()
                         muxerStarted = true
@@ -154,7 +145,7 @@ object VoxVideoRenderer {
                 )
 
                 if (frameIdx % 10 == 0 || frameIdx == totalFrames - 1) {
-                    val pct = 0.05f + (frameIdx.toFloat() / totalFrames.toFloat()) * 0.87f
+                    val pct = 0.14f + (frameIdx.toFloat() / totalFrames.toFloat()) * 0.78f
                     onProgress(pct, "Rendering Scene ${activeScene.id}/${scenes.size} (${(pct * 100).toInt()}%)")
                 }
             }
@@ -168,8 +159,8 @@ object VoxVideoRenderer {
                 onFormatReady = { outFormat ->
                     if (!muxerStarted) {
                         videoTrackIndex = muxer.addTrack(outFormat)
-                        if (audioFormat != null && sourceAudioTrack >= 0) {
-                            audioTrackIndex = muxer.addTrack(audioFormat)
+                        if (masterAudio != null) {
+                            audioTrackIndex = muxer.addTrack(masterAudio.format)
                         }
                         muxer.start()
                         muxerStarted = true
@@ -181,21 +172,15 @@ object VoxVideoRenderer {
             )
 
             var audioMuxed = false
-            if (muxerStarted && audioTrackIndex >= 0 && sourceAudioTrack >= 0) {
-                onProgress(0.94f, "Muxing voiceover audio...")
-                val audioBuf = ByteBuffer.allocate(256 * 1024)
-                val audioInfo = MediaCodec.BufferInfo()
-                while (true) {
-                    val sampleSize = audioExtractor.readSampleData(audioBuf, 0)
-                    if (sampleSize < 0) break
-                    val ptsUs = audioExtractor.sampleTime
-                    if (ptsUs > totalDurationMs * 1000L) break
-                    audioInfo.offset = 0
-                    audioInfo.size = sampleSize
-                    audioInfo.presentationTimeUs = ptsUs
-                    audioInfo.flags = audioExtractor.sampleFlags
-                    muxer.writeSampleData(audioTrackIndex, audioBuf, audioInfo)
-                    audioExtractor.advance()
+            if (muxerStarted && audioTrackIndex >= 0 && masterAudio != null) {
+                onProgress(0.95f, "Muxing master AAC audio...")
+                val aInfo = MediaCodec.BufferInfo()
+                for (sample in masterAudio.samples) {
+                    aInfo.offset = 0
+                    aInfo.size = sample.data.size
+                    aInfo.presentationTimeUs = sample.presentationTimeUs
+                    aInfo.flags = sample.flags
+                    muxer.writeSampleData(audioTrackIndex, ByteBuffer.wrap(sample.data), aInfo)
                 }
                 audioMuxed = true
             }
@@ -206,15 +191,15 @@ object VoxVideoRenderer {
             onProgress(1f, "Done!")
 
             val audioNote = when {
-                voiceoverUri == null -> "Rendered silent video (no voiceover imported)."
-                audioMuxed -> "Voiceover audio muxed cleanly into MP4."
-                else -> "Video exported! Tip: import .m4a/.aac voiceover for direct native audio muxing."
+                audioMuxed && bgmUri != null && enableAutoSfx -> "Muxed voiceover + ducked BGM + Vox SFX cleanly!"
+                audioMuxed && enableAutoSfx -> "Muxed voiceover + Vox SFX cleanly into MP4!"
+                audioMuxed -> "Muxed master AAC audio cleanly into MP4!"
+                else -> "Exported silent video."
             }
 
             RenderResult(galleryUri, outFile.absolutePath, audioMuxed, audioNote)
         } finally {
             activeLayers.forEach { it.recycle() }
-            try { audioExtractor.release() } catch (_: Throwable) {}
             try { encoder.stop(); encoder.release() } catch (_: Throwable) {}
             try { inputSurface.release() } catch (_: Throwable) {}
             try { muxer.release() } catch (_: Throwable) {}
