@@ -44,6 +44,7 @@ import com.sarim.smotion.model.CreatorStylePreset
 import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.VaultAsset
 import com.sarim.smotion.storage.AssetVaultStore
+import com.sarim.smotion.storage.EpisodePackImporter
 import com.sarim.smotion.storage.CustomFontManager
 import com.sarim.smotion.storage.ProjectStorage
 import com.sarim.smotion.storage.SavedProjectDto
@@ -106,6 +107,8 @@ data class SmotionUiState(
     val speechEnvelope: List<Float> = emptyList(),
     val envelopeBinMs: Int = 100,
     val isDubbingHindi: Boolean = false,
+    val isImportingPack: Boolean = false,
+    val vaultStorageMb: Float = 0f,
     val selectedLocalVoiceName: String? = null,
     val voiceSpeed: Float = 0.84f,
     val voicePitch: Float = 0.92f,
@@ -144,6 +147,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             lessons = memoryStore.loadLessons(),
             hasSavedProject = storage.hasSavedProject(),
             vaultAssets = AssetVaultStore.loadVault(application),
+            vaultStorageMb = AssetVaultStore.computeVaultStorageMb(application),
             bgmCatalog = AudioPackManager.getCatalog(application),
             pexelsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("pexels_key", "") ?: "",
             customFontName = CustomFontManager.loadSavedFontName(application),
@@ -861,7 +865,92 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun deleteVaultAsset(id: String) {
         val ctx = getApplication<Application>()
         val updated = AssetVaultStore.removeAsset(ctx, id)
-        _ui.update { it.copy(vaultAssets = updated) }
+        _ui.update {
+            it.copy(
+                vaultAssets = updated,
+                vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
+                plannerStatus = "Deleted asset from Vault & freed storage."
+            )
+        }
+    }
+
+    fun clearAllVaultAssets() {
+        val ctx = getApplication<Application>()
+        val updated = AssetVaultStore.clearAllAssets(ctx)
+        _ui.update {
+            it.copy(
+                vaultAssets = updated,
+                vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
+                plannerStatus = "Cleared all stored Vault assets."
+            )
+        }
+    }
+
+    fun deleteSavedProject() {
+        val ctx = getApplication<Application>()
+        runCatching { java.io.File(ctx.filesDir, "smotion_autosave_v4.json").delete() }
+        _ui.update {
+            it.copy(
+                hasSavedProject = false,
+                plannerStatus = "Deleted saved project draft."
+            )
+        }
+    }
+
+    fun importEpisodePackUri(uri: Uri) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(isImportingPack = true, errorMessage = null, plannerStatus = "Importing Gemini Episode Pack & unpacking assets...") }
+            val result = EpisodePackImporter.importFromUri(ctx, uri)
+            applyImportedPack(ctx, result)
+        }
+    }
+
+    fun importEpisodePackJson(rawJson: String) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(isImportingPack = true, errorMessage = null, plannerStatus = "Applying Gemini Episode Pack JSON...") }
+            val result = EpisodePackImporter.importFromRawJson(ctx, rawJson)
+            applyImportedPack(ctx, result)
+        }
+    }
+
+    private fun applyImportedPack(ctx: Application, result: Result<EpisodePackImporter.ImportedEpisodePack>) {
+        val pack = result.getOrNull()
+        if (pack == null) {
+            _ui.update {
+                it.copy(
+                    isImportingPack = false,
+                    errorMessage = result.exceptionOrNull()?.message ?: "Could not import Episode Pack."
+                )
+            }
+            return
+        }
+        val refreshedVault = AssetVaultStore.loadVault(ctx)
+        val storageMb = AssetVaultStore.computeVaultStorageMb(ctx)
+        _ui.update { st ->
+            st.copy(
+                isImportingPack = false,
+                projectTitle = pack.title,
+                scriptText = pack.script.ifBlank { st.scriptText },
+                theme = pack.theme ?: st.theme,
+                aspectFormat = pack.aspectFormat ?: st.aspectFormat,
+                hostPersona = pack.hostPersona ?: st.hostPersona,
+                channelWatermark = pack.channelWatermark ?: st.channelWatermark,
+                scenes = if (pack.scenes.isNotEmpty()) pack.scenes else st.scenes,
+                activeSceneIndex = 0,
+                activeSlotIndex = 0,
+                voiceoverUri = pack.voiceoverUri ?: st.voiceoverUri,
+                bgmUri = pack.bgmUri ?: st.bgmUri,
+                vaultAssets = refreshedVault,
+                vaultStorageMb = storageMb,
+                stage = if (pack.scenes.isNotEmpty()) WorkflowStage.SCENE_DIRECTOR else WorkflowStage.SETUP,
+                plannerStatus = "Episode Pack '${pack.title}' synced! (${pack.scenes.size} scenes, ${pack.bundledAssetsCount} assets saved to Vault)"
+            )
+        }
+        if (pack.voiceoverUri != null) refreshWaveform(pack.voiceoverUri)
+        refreshLivePreview()
+        autoSave()
     }
 
 

@@ -1,22 +1,27 @@
 package com.sarim.smotion.storage
 
 import android.content.Context
+import android.net.Uri
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.VaultAsset
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 
 /**
- * Reusable Smart Asset Vault:
- * Remembers every imported background, subject cutout, prop, GIF, or video clip with its role & tags,
- * so future "What, If and Why?" videos can auto-fill recurring channel assets in one tap.
+ * Reusable Smart Asset Vault (v7.6):
+ * - Permanently copies imported content:// photos/GIFs/clips into private app storage so
+ *   Android URI permissions NEVER expire and assets can be reused across any future episode.
+ * - Supports deleting any individual asset (removing both metadata and the stored file to free space)
+ *   as well as clearing the entire vault cleanly.
  */
 object AssetVaultStore {
 
     private const val FILE_NAME = "asset_vault_v4.json"
-    private const val MAX_ITEMS = 120
+    private const val VAULT_MEDIA_DIR = "vault_media"
+    private const val MAX_ITEMS = 160
 
     private val stopWords = setOf(
         "the", "and", "for", "with", "that", "this", "from", "into", "over", "under",
@@ -62,14 +67,15 @@ object AssetVaultStore {
         mediaKind: MediaKind,
         promptHint: String
     ): List<VaultAsset> {
+        val stableUri = persistLocalCopyIfNeeded(context, uriString, mediaKind)
         val current = loadVault(context).toMutableList()
         val tags = extractTags("$label $promptHint")
-        val existingIdx = current.indexOfFirst { it.uriString == uriString }
+        val existingIdx = current.indexOfFirst { it.uriString == stableUri }
         val item = VaultAsset(
-            id = if (existingIdx >= 0) current[existingIdx].id else "vault_${System.currentTimeMillis()}",
+            id = if (existingIdx >= 0) current[existingIdx].id else "vault_${System.currentTimeMillis()}_${current.size}",
             label = label.ifBlank { "Saved Asset" },
             role = role,
-            uriString = uriString,
+            uriString = stableUri,
             mediaKind = mediaKind,
             tags = if (existingIdx >= 0) (current[existingIdx].tags + tags).distinct().take(16) else tags,
             addedAtMs = System.currentTimeMillis()
@@ -85,9 +91,58 @@ object AssetVaultStore {
     }
 
     fun removeAsset(context: Context, id: String): List<VaultAsset> {
-        val updated = loadVault(context).filterNot { it.id == id }
+        val current = loadVault(context)
+        val victim = current.firstOrNull { it.id == id }
+        if (victim != null) {
+            deleteLocalFileIfOwned(context, victim.uriString)
+        }
+        val updated = current.filterNot { it.id == id }
         persist(context, updated)
         return updated
+    }
+
+    fun clearAllAssets(context: Context): List<VaultAsset> {
+        val current = loadVault(context)
+        current.forEach { deleteLocalFileIfOwned(context, it.uriString) }
+        persist(context, emptyList())
+        return emptyList()
+    }
+
+    fun computeVaultStorageMb(context: Context): Float {
+        val dir = File(context.filesDir, VAULT_MEDIA_DIR)
+        if (!dir.exists()) return 0f
+        val bytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        return bytes / (1024f * 1024f)
+    }
+
+    private fun persistLocalCopyIfNeeded(context: Context, rawUri: String, kind: MediaKind): String {
+        if (!rawUri.startsWith("content://")) return rawUri
+        return runCatching {
+            val uri = Uri.parse(rawUri)
+            val dir = File(context.filesDir, VAULT_MEDIA_DIR).apply { mkdirs() }
+            val ext = when (kind) {
+                MediaKind.GIF -> "gif"
+                MediaKind.VIDEO_CLIP -> "mp4"
+                MediaKind.IMAGE -> "png"
+            }
+            val target = File(dir, "asset_${System.currentTimeMillis()}.$ext")
+            context.contentResolver.openInputStream(uri)?.use { inp ->
+                FileOutputStream(target).use { out -> inp.copyTo(out) }
+            }
+            if (target.exists() && target.length() > 512L) Uri.fromFile(target).toString() else rawUri
+        }.getOrDefault(rawUri)
+    }
+
+    private fun deleteLocalFileIfOwned(context: Context, uriString: String) {
+        if (!uriString.startsWith("file://")) return
+        runCatching {
+            val path = Uri.parse(uriString).path ?: return
+            val f = File(path)
+            val appRoot = context.filesDir.canonicalPath
+            if (f.exists() && f.canonicalPath.startsWith(appRoot)) {
+                f.delete()
+            }
+        }
     }
 
     fun findBestMatch(
@@ -109,7 +164,6 @@ object AssetVaultStore {
                 best = asset
             }
         }
-        // Require at least 2 meaningful keyword hits to avoid wrong auto-matches
         return if (bestScore >= 2) best else null
     }
 

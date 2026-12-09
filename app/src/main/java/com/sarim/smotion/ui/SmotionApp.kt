@@ -1,6 +1,12 @@
 package com.sarim.smotion.ui
 
 import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -109,6 +115,11 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     val ui by viewModel.ui.collectAsState()
     var showMemoryDialog by remember { mutableStateOf(false) }
     var showVaultDialog by remember { mutableStateOf(false) }
+    var showPackSyncDialog by remember { mutableStateOf(false) }
+
+    val episodePackPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importEpisodePackUri(it) } }
 
     val modelPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -135,33 +146,86 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     ) { uri -> uri?.let { viewModel.importCustomFont(it) } }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Smotion v7.5 • What, If & Why", fontWeight = FontWeight.ExtraBold)
-                        Text(
-                            text = when (ui.stage) {
-                                WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"
-                                WorkflowStage.SCENE_DIRECTOR -> "2. Scene-by-Scene Vox Director"
-                                WorkflowStage.FINAL_EXPORT -> "3. Master Audio & MP4 Export"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                },
-                actions = {
-                    if (ui.hasSavedProject && ui.stage == WorkflowStage.SETUP) {
-                        IconButton(onClick = viewModel::resumeSavedProject) {
-                            Icon(Icons.Default.Restore, contentDescription = "Resume Saved Project")
+            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    title = {
+                        Column {
+                            Text("Smotion v7.6", fontWeight = FontWeight.Black)
+                            Text(
+                                text = ui.channelWatermark.ifBlank { "What, If and Why?" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showPackSyncDialog = true }) {
+                            Icon(
+                                Icons.Default.FileDownload,
+                                contentDescription = "Import Gemini Episode Pack",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(onClick = { showVaultDialog = true }) {
+                            Icon(
+                                Icons.Default.FolderOpen,
+                                contentDescription = "Studio Asset Vault (${ui.vaultAssets.size})",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        if (ui.hasSavedProject && ui.stage == WorkflowStage.SETUP) {
+                            IconButton(onClick = viewModel::resumeSavedProject) {
+                                Icon(Icons.Default.Restore, contentDescription = "Resume Saved Project")
+                            }
+                        }
+                        IconButton(onClick = { showMemoryDialog = true }) {
+                            Icon(Icons.Default.Psychology, contentDescription = "AI Learned Memory")
                         }
                     }
-                    IconButton(onClick = { showMemoryDialog = true }) {
-                        Icon(Icons.Default.Psychology, contentDescription = "AI Learned Memory")
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val steps = listOf(
+                        Triple(WorkflowStage.SETUP, "1. Setup", true),
+                        Triple(WorkflowStage.SCENE_DIRECTOR, "2. Direct (${ui.scenes.size})", ui.scenes.isNotEmpty()),
+                        Triple(WorkflowStage.FINAL_EXPORT, "3. Export", ui.scenes.isNotEmpty())
+                    )
+                    steps.forEach { (stStage, label, enabled) ->
+                        val active = ui.stage == stStage
+                        Card(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(enabled = enabled) { viewModel.goToStage(stStage) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        ) {
+                            Text(
+                                text = label,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 7.dp, horizontal = 6.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary
+                                else if (enabled) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            )
+                        }
                     }
                 }
-            )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -175,6 +239,38 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             ui.errorMessage?.let { err ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Text(err, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+            }
+
+            if (ui.stage == WorkflowStage.SETUP) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = { showPackSyncDialog = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.FileDownload, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sync Pack", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = { showVaultDialog = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Vault (${ui.vaultAssets.size})", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
             }
 
@@ -273,15 +369,172 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         )
     }
 
-    if (showVaultDialog) {
-        AssetVaultDialog(
-            vault = ui.vaultAssets,
-            onSelectAsset = { asset ->
-                viewModel.applyVaultAssetToActiveSlot(asset)
-                showVaultDialog = false
+    if (showPackSyncDialog) {
+        var pastedPackJson by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPackSyncDialog = false },
+            title = { Text("Gemini Episode Pack Sync (Optional)", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Import a .zip or .json Episode Pack tailored to your script—or paste the JSON below—to auto-load scenes, theme, host puppet, and bundled assets directly into your Reusable Vault.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            showPackSyncDialog = false
+                            episodePackPicker.launch(arrayOf("application/zip", "application/json", "*/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.FileDownload, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Pick .zip / .json Episode Pack File")
+                    }
+                    OutlinedTextField(
+                        value = pastedPackJson,
+                        onValueChange = { pastedPackJson = it },
+                        label = { Text("Or Paste Gemini Episode Pack JSON") },
+                        minLines = 4,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
-            onDeleteAsset = viewModel::deleteVaultAsset,
-            onDismiss = { showVaultDialog = false }
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (pastedPackJson.isNotBlank()) {
+                            viewModel.importEpisodePackJson(pastedPackJson)
+                            showPackSyncDialog = false
+                        }
+                    },
+                    enabled = pastedPackJson.isNotBlank() && !ui.isImportingPack
+                ) {
+                    Text("Apply JSON Pack")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPackSyncDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showVaultDialog) {
+        var vaultFilterRole by remember { mutableStateOf<AssetRole?>(null) }
+        var vaultSearch by remember { mutableStateOf("") }
+        val filteredVault = ui.vaultAssets.filter { asset ->
+            (vaultFilterRole == null || asset.role == vaultFilterRole) &&
+                (vaultSearch.isBlank() || asset.label.contains(vaultSearch, true) || asset.tags.any { it.contains(vaultSearch, true) })
+        }
+        AlertDialog(
+            onDismissRequest = { showVaultDialog = false },
+            title = {
+                Column {
+                    Text("Studio Asset Vault (${ui.vaultAssets.size})", fontWeight = FontWeight.Bold)
+                    Text(
+                        "Stored on-device: ${"%.1f".format(ui.vaultStorageMb)} MB • Reuse or delete anytime",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = vaultSearch,
+                        onValueChange = { vaultSearch = it },
+                        label = { Text("Search stored assets by name or tag...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = vaultFilterRole == null,
+                            onClick = { vaultFilterRole = null },
+                            label = { Text("All") }
+                        )
+                        AssetRole.entries.forEach { r ->
+                            FilterChip(
+                                selected = vaultFilterRole == r,
+                                onClick = { vaultFilterRole = r },
+                                label = { Text(r.label.substringBefore(" ")) }
+                            )
+                        }
+                    }
+                    if (filteredVault.isEmpty()) {
+                        Text(
+                            "No stored assets yet. Every photo, GIF, clip, or Episode Pack asset you use is saved permanently here for reuse across future videos.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        filteredVault.forEach { asset ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(asset.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            "${asset.role.label} • ${asset.mediaKind.label}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (ui.stage == WorkflowStage.SCENE_DIRECTOR) {
+                                        TextButton(onClick = {
+                                            viewModel.applyVaultAssetToActiveSlot(asset)
+                                            showVaultDialog = false
+                                        }) { Text("Use") }
+                                    }
+                                    IconButton(onClick = { viewModel.deleteVaultAsset(asset.id) }) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Delete Asset",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (ui.vaultAssets.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { viewModel.clearAllVaultAssets() },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Clear All", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        if (ui.hasSavedProject) {
+                            OutlinedButton(
+                                onClick = { viewModel.deleteSavedProject() },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Delete Draft", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showVaultDialog = false }) { Text("Done") }
+            }
         )
     }
 
