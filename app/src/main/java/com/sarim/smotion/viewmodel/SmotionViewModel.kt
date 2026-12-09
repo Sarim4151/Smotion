@@ -18,6 +18,7 @@ import com.sarim.smotion.media.FreeDocumentaryMediaFetcher
 import com.sarim.smotion.model.FreeMediaCandidate
 import com.sarim.smotion.model.StyleBakeOffItem
 import com.sarim.smotion.audio.VoiceoverAligner
+import com.sarim.smotion.audio.VoiceoverWaveformExtractor
 import com.sarim.smotion.model.BgmMoodTrack
 import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.ScienceDiagramType
@@ -39,6 +40,7 @@ import com.sarim.smotion.model.CreatorStylePreset
 import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.VaultAsset
 import com.sarim.smotion.storage.AssetVaultStore
+import com.sarim.smotion.storage.CustomFontManager
 import com.sarim.smotion.storage.ProjectStorage
 import com.sarim.smotion.storage.SavedProjectDto
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +90,8 @@ data class SmotionUiState(
     val talkingHeadName: String? = null,
     val bakeOffItems: List<StyleBakeOffItem> = emptyList(),
     val isBuildingBakeOff: Boolean = false,
+    val waveformBars: List<Float> = emptyList(),
+    val customFontName: String? = null,
     val isPlanning: Boolean = false,
     val isFixingScene: Boolean = false,
     val plannerStatus: String? = null,
@@ -123,7 +127,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             hasSavedProject = storage.hasSavedProject(),
             vaultAssets = AssetVaultStore.loadVault(application),
             bgmCatalog = AudioPackManager.getCatalog(application),
-            pexelsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("pexels_key", "") ?: "" 
+            pexelsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("pexels_key", "") ?: "",
+            customFontName = CustomFontManager.loadSavedFontName(application)
         )
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
@@ -341,6 +346,64 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
 
+
+    fun importCustomFont(uri: Uri) {
+        val ctx = getApplication<Application>()
+        val name = queryDisplayName(uri) ?: "CustomFont.ttf"
+        val imported = CustomFontManager.importFont(ctx, uri, name)
+        if (imported != null) {
+            _ui.update {
+                it.copy(
+                    customFontName = imported.first,
+                    plannerStatus = "Loaded custom channel font: ${imported.first}"
+                )
+            }
+            refreshLivePreview()
+        } else {
+            _ui.update { it.copy(errorMessage = "Could not load font file. Please pick a valid .ttf or .otf file.") }
+        }
+    }
+
+    fun clearCustomFont() {
+        CustomFontManager.clearCustomFont(getApplication())
+        _ui.update {
+            it.copy(
+                customFontName = null,
+                plannerStatus = "Reset to default Vox typography."
+            )
+        }
+        refreshLivePreview()
+    }
+
+    fun scrubTimelineByFraction(fraction: Float) {
+        val st = _ui.value
+        if (st.scenes.isEmpty()) return
+        stopPreviewPlayback()
+        val totalMs = st.scenes.maxOf { it.endMs }.coerceAtLeast(1000L)
+        val targetMs = (fraction.coerceIn(0f, 1f) * totalMs).toLong()
+        val targetIdx = st.scenes.indexOfFirst { targetMs in it.startMs..it.endMs }
+            .let { if (it >= 0) it else st.scenes.lastIndex }
+        val sc = st.scenes[targetIdx]
+        val localProg = ((targetMs - sc.startMs).toFloat() / (sc.endMs - sc.startMs).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+        val nextUnresolved = sc.assets.indexOfFirst { !it.isResolved }.coerceAtLeast(0)
+        _ui.update {
+            it.copy(
+                activeSceneIndex = targetIdx,
+                activeAssetSlotIndex = nextUnresolved,
+                previewProgress = localProg
+            )
+        }
+        refreshLivePreview()
+    }
+
+    private fun refreshWaveform(uri: Uri?) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            val bars = VoiceoverWaveformExtractor.extractBars(ctx, uri, barCount = 96)
+            _ui.update { it.copy(waveformBars = bars) }
+        }
+    }
+
     fun updatePexelsApiKey(key: String) {
         prefs.edit().putString("pexels_key", key.trim()).apply()
         _ui.update { it.copy(pexelsApiKey = key.trim()) }
@@ -367,6 +430,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         plannerStatus = "Generated offline draft voiceover! You can replace it with your real mic recording anytime."
                     )
                 }
+                refreshWaveform(wavUri)
                 autoSave()
             } else {
                 _ui.update {
@@ -482,7 +546,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         posterize12Fps = preset.posterize12Fps,
                         filmGrainVignette = preset.filmGrain,
                         channelWatermark = st.channelWatermark,
-                        showChannelWatermark = st.showChannelWatermark
+                        showChannelWatermark = st.showChannelWatermark,
+                        customTypeface = CustomFontManager.loadSavedTypeface(ctx)
                     )
                     val sampleTime = firstScene.startMs + ((firstScene.endMs - firstScene.startMs) * 0.6f).toLong()
                     painter.drawFrame(canvas, prevW, prevH, sampleTime, firstScene, 0, st.scenes.size, layers)
@@ -585,6 +650,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     errorMessage = null
                 )
             }
+            refreshWaveform(uri)
             autoSave()
         }
     }
@@ -629,6 +695,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 plannerStatus = "Resumed saved project (${restoredScenes.size} scenes)."
             )
         }
+        refreshWaveform(dto.voiceoverUri?.let { Uri.parse(it) })
         refreshLivePreview()
     }
 
@@ -686,6 +753,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         stage = WorkflowStage.SCENE_DIRECTOR
                     )
                 }
+                refreshWaveform(state.voiceoverUri)
                 autoSave()
                 refreshLivePreview()
             } catch (t: Throwable) {
@@ -959,7 +1027,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 posterize12Fps = state.posterize12Fps,
                 filmGrainVignette = state.filmGrainVignette,
                 channelWatermark = state.channelWatermark,
-                showChannelWatermark = state.showChannelWatermark
+                showChannelWatermark = state.showChannelWatermark,
+                customTypeface = CustomFontManager.loadSavedTypeface(ctx)
             )
             val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
             var tMs = 0L
@@ -1053,6 +1122,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     filmGrainVignette = state.filmGrainVignette,
                     channelWatermark = state.channelWatermark,
                     showChannelWatermark = state.showChannelWatermark,
+                    customTypeface = CustomFontManager.loadSavedTypeface(ctx),
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
@@ -1135,7 +1205,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 posterize12Fps = state.posterize12Fps,
                 filmGrainVignette = state.filmGrainVignette,
                 channelWatermark = state.channelWatermark,
-                showChannelWatermark = state.showChannelWatermark
+                showChannelWatermark = state.showChannelWatermark,
+                customTypeface = CustomFontManager.loadSavedTypeface(ctx)
             )
                 val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
                 painter.drawFrame(

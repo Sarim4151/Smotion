@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -86,6 +87,7 @@ import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.CreatorStylePreset
+import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.BgmMoodTrack
 import com.sarim.smotion.model.BoardSurface
@@ -126,12 +128,16 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.attachMediaToActiveSlot(it) } }
 
+    val fontPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importCustomFont(it) } }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Smotion v6 • What, If & Why", fontWeight = FontWeight.ExtraBold)
+                        Text("Smotion v7 • What, If & Why", fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = when (ui.stage) {
                                 WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"
@@ -195,6 +201,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onPickTalkingHead = { talkingHeadPicker.launch(arrayOf("video/*")) },
                     onClearTalkingHead = viewModel::clearTalkingHeadVideo,
                     onPexelsKeyChange = viewModel::updatePexelsApiKey,
+                    onPickCustomFont = { fontPicker.launch(arrayOf("*/*")) },
+                    onClearCustomFont = viewModel::clearCustomFont,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -209,6 +217,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onAddManualProp = viewModel::addManualPropSlot,
                     onRemoveSlot = viewModel::removeAssetSlot,
                     onScrubPreview = viewModel::updatePreviewScrub,
+                    onScrubTimeline = viewModel::scrubTimelineByFraction,
                     onTogglePlayPreview = viewModel::toggleLivePreviewPlayback,
                     onAiFixScene = viewModel::askAiToFixActiveScene,
                     onManualEdit = { h, l, m, g, c, bg, sc, oy, d ->
@@ -307,6 +316,8 @@ private fun SetupStage(
     onPickTalkingHead: () -> Unit,
     onClearTalkingHead: () -> Unit,
     onPexelsKeyChange: (String) -> Unit,
+    onPickCustomFont: () -> Unit,
+    onClearCustomFont: () -> Unit,
     onStart: () -> Unit
 ) {
     if (ui.hasSavedProject) {
@@ -430,6 +441,14 @@ private fun SetupStage(
                 Text("Show Channel Watermark", style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = ui.showChannelWatermark, onCheckedChange = onToggleWatermark)
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onPickCustomFont, modifier = Modifier.weight(1f)) {
+                    Text(ui.customFontName?.let { "Font: ${it.take(20)}" } ?: "Import Custom Channel Font (.ttf / .otf)")
+                }
+                if (ui.customFontName != null) {
+                    TextButton(onClick = onClearCustomFont) { Text("Reset") }
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("12 fps Stop-Motion Collage Feel", style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = ui.posterize12Fps, onCheckedChange = onTogglePosterize12Fps)
@@ -524,6 +543,7 @@ private fun SceneDirectorStage(
     onAddManualProp: () -> Unit,
     onRemoveSlot: (Int) -> Unit,
     onScrubPreview: (Float) -> Unit,
+    onScrubTimeline: (Float) -> Unit,
     onTogglePlayPreview: () -> Unit,
     onAiFixScene: (String, Boolean) -> Unit,
     onManualEdit: (String?, String?, MotionPreset?, VoxGraphicOverlay?, String?, Float?, Float?, Float?, Long?) -> Unit,
@@ -653,6 +673,20 @@ private fun SceneDirectorStage(
                     value = ui.previewProgress,
                     onValueChange = onScrubPreview,
                     modifier = Modifier.weight(1f)
+                )
+            }
+            if (ui.scenes.isNotEmpty()) {
+                Text(
+                    "Visual Waveform Timeline (Tap anywhere to jump scenes • Yellow = Cuts • Cyan = SFX)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                WaveformTimelineBar(
+                    bars = ui.waveformBars,
+                    scenes = ui.scenes,
+                    activeSceneIndex = ui.activeSceneIndex,
+                    activeSceneProgress = ui.previewProgress,
+                    onScrubFraction = onScrubTimeline
                 )
             }
             Text("Surroundings: ${scene.surroundings}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
@@ -1274,4 +1308,101 @@ private fun StyleBakeOffDialog(
             TextButton(onClick = onDismiss) { Text("Close") }
         }
     )
+}
+
+@Composable
+private fun WaveformTimelineBar(
+    bars: List<Float>,
+    scenes: List<SceneBeat>,
+    activeSceneIndex: Int,
+    activeSceneProgress: Float,
+    onScrubFraction: (Float) -> Unit
+) {
+    val totalMs = scenes.maxOfOrNull { it.endMs }?.coerceAtLeast(1000L) ?: 1000L
+    val activeScene = scenes.getOrNull(activeSceneIndex)
+    val playheadMs = if (activeScene != null) {
+        activeScene.startMs + ((activeScene.endMs - activeScene.startMs) * activeSceneProgress).toLong()
+    } else 0L
+    val playheadFrac = (playheadMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+    val displayBars = if (bars.isNotEmpty()) bars else List(96) { i -> 0.28f + 0.45f * ((i * 37) % 11) / 11f }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(66.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0F172A))
+            .pointerInput(scenes.size, totalMs) {
+                detectTapGestures { offset ->
+                    if (size.width > 0) {
+                        onScrubFraction((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                    }
+                }
+            }
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            // Active scene shaded band
+            if (activeScene != null) {
+                val x1 = (activeScene.startMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) * w
+                val x2 = (activeScene.endMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) * w
+                drawRect(
+                    color = Color(0x33FACC15),
+                    topLeft = Offset(x1, 0f),
+                    size = Size((x2 - x1).coerceAtLeast(4f), h)
+                )
+            }
+
+            // 96-bar voiceover RMS waveform
+            val count = displayBars.size.coerceAtLeast(1)
+            val barStep = w / count.toFloat()
+            val barW = (barStep * 0.62f).coerceAtLeast(2f)
+            displayBars.forEachIndexed { idx, amp ->
+                val frac = idx.toFloat() / count.toFloat()
+                val inActive = activeScene != null &&
+                    frac >= activeScene.startMs.toFloat() / totalMs.toFloat() &&
+                    frac <= activeScene.endMs.toFloat() / totalMs.toFloat()
+                val barH = (h * 0.78f * amp.coerceIn(0.1f, 1f)).coerceAtLeast(4f)
+                val bx = idx * barStep
+                val by = (h - barH) / 2f
+                drawRect(
+                    color = if (inActive) Color(0xFFFACC15) else Color(0xFF475569),
+                    topLeft = Offset(bx, by),
+                    size = Size(barW, barH)
+                )
+            }
+
+            // Scene cut pins (yellow) & SFX cue dots (cyan)
+            scenes.forEachIndexed { idx, sc ->
+                val sx = (sc.startMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) * w
+                if (idx > 0) {
+                    drawLine(
+                        color = Color(0xCCFFE135),
+                        start = Offset(sx, 0f),
+                        end = Offset(sx, h),
+                        strokeWidth = 2f
+                    )
+                }
+                if (sc.sfxCue != SceneSfxCue.NONE) {
+                    drawCircle(
+                        color = Color(0xFF38BDF8),
+                        radius = 4.5f,
+                        center = Offset((sx + 8f).coerceAtMost(w - 5f), 7f)
+                    )
+                }
+            }
+
+            // Live playhead needle (white)
+            val px = playheadFrac * w
+            drawLine(
+                color = Color.White,
+                start = Offset(px, 0f),
+                end = Offset(px, h),
+                strokeWidth = 3f
+            )
+        }
+    }
 }

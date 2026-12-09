@@ -2,6 +2,7 @@ package com.sarim.smotion.render
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Typeface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -52,6 +53,7 @@ object VoxVideoRenderer {
         filmGrainVignette: Boolean = true,
         channelWatermark: String = "WHAT, IF AND WHY?",
         showChannelWatermark: Boolean = true,
+        customTypeface: Typeface? = null,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -95,12 +97,13 @@ object VoxVideoRenderer {
 
         val bufferInfo = MediaCodec.BufferInfo()
         val painter = VoxFramePainter(
-                theme = theme,
-                posterize12Fps = posterize12Fps,
-                filmGrainVignette = filmGrainVignette,
-                channelWatermark = channelWatermark,
-                showChannelWatermark = showChannelWatermark
-            )
+            theme = theme,
+            posterize12Fps = posterize12Fps,
+            filmGrainVignette = filmGrainVignette,
+            channelWatermark = channelWatermark,
+            showChannelWatermark = showChannelWatermark,
+            customTypeface = customTypeface
+        )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
 

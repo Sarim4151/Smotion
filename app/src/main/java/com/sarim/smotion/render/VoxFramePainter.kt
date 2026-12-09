@@ -37,7 +37,8 @@ class VoxFramePainter(
     private val posterize12Fps: Boolean = true,
     private val filmGrainVignette: Boolean = true,
     private val channelWatermark: String = "WHAT, IF AND WHY?",
-    private val showChannelWatermark: Boolean = true
+    private val showChannelWatermark: Boolean = true,
+    private val customTypeface: Typeface? = null
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -98,6 +99,18 @@ class VoxFramePainter(
     private val captionActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+
+    init {
+        customTypeface?.let { tf ->
+            val boldTf = Typeface.create(tf, Typeface.BOLD)
+            headlinePaint.typeface = boldTf
+            badgePaint.typeface = boldTf
+            captionPaint.typeface = boldTf
+            captionActivePaint.typeface = boldTf
+            quotePaint.typeface = boldTf
+            statTextPaint.typeface = boldTf
+        }
     }
 
     fun drawFrame(
@@ -472,69 +485,17 @@ class VoxFramePainter(
             }
 
             VoxGraphicOverlay.WORLD_MAP_ROUTE -> {
-                val callout = scene.graphicCalloutText.ifBlank { scene.headline }
-                val boxW = width * 0.78f
-                val boxH = 290f * unit
-                val left = (width - boxW) / 2f
-                val top = height * 0.56f
-                val card = RectF(left, top, left + boxW, top + boxH)
-                val mapBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEE0B1726.toInt() }
-                canvas.drawRoundRect(card, 18f * unit, 18f * unit, mapBg)
-                val mapBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; strokeWidth = 4f * unit; color = theme.accentHex
-                }
-                canvas.drawRoundRect(card, 18f * unit, 18f * unit, mapBorder)
-
-                val mapGrid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3338BDF8; strokeWidth = 1.5f * unit }
-                for (i in 1..5) {
-                    val x = left + boxW * i / 6f
-                    canvas.drawLine(x, top + 14f * unit, x, top + boxH - 14f * unit, mapGrid)
-                }
-                for (j in 1..3) {
-                    val y = top + boxH * j / 4f
-                    canvas.drawLine(left + 14f * unit, y, left + boxW - 14f * unit, y, mapGrid)
-                }
-                val landPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1E3A5F.toInt() }
-                canvas.drawRoundRect(RectF(left + boxW * 0.08f, top + boxH * 0.22f, left + boxW * 0.28f, top + boxH * 0.54f), 20f * unit, 20f * unit, landPaint)
-                canvas.drawRoundRect(RectF(left + boxW * 0.22f, top + boxH * 0.56f, left + boxW * 0.34f, top + boxH * 0.84f), 16f * unit, 16f * unit, landPaint)
-                canvas.drawRoundRect(RectF(left + boxW * 0.44f, top + boxH * 0.18f, left + boxW * 0.86f, top + boxH * 0.56f), 22f * unit, 22f * unit, landPaint)
-                canvas.drawRoundRect(RectF(left + boxW * 0.46f, top + boxH * 0.52f, left + boxW * 0.60f, top + boxH * 0.82f), 18f * unit, 18f * unit, landPaint)
-                canvas.drawRoundRect(RectF(left + boxW * 0.74f, top + boxH * 0.64f, left + boxW * 0.88f, top + boxH * 0.84f), 14f * unit, 14f * unit, landPaint)
-
-                val p1x = left + boxW * 0.24f
-                val p1y = top + boxH * 0.44f
-                val p2x = left + boxW * 0.72f
-                val p2y = top + boxH * 0.38f
-                val curX = p1x + (p2x - p1x) * t
-                val curY = p1y + (p2y - p1y) * t - sin(t * Math.PI).toFloat() * 58f * unit
-                val routePath = Path().apply {
-                    moveTo(p1x, p1y)
-                    quadTo((p1x + curX) / 2f, min(p1y, curY) - 48f * unit * t, curX, curY)
-                }
-                val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 6f * unit
-                    color = theme.accentHex
-                    pathEffect = DashPathEffect(floatArrayOf(16f * unit, 10f * unit), 0f)
-                }
-                canvas.drawPath(routePath, routePaint)
-
-                val pulse = 1f + 0.25f * sin(elapsedMs / 140.0).toFloat()
-                val pinGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FF3B30 }
-                val pinCore = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3B30.toInt() }
-                canvas.drawCircle(p1x, p1y, 18f * unit * pulse, pinGlow)
-                canvas.drawCircle(p1x, p1y, 9f * unit, pinCore)
-                canvas.drawCircle(curX, curY, 18f * unit * pulse, pinGlow)
-                canvas.drawCircle(curX, curY, 9f * unit, pinCore)
-
-                val routeLabel = callout.ifBlank { "GLOBAL ROUTE" }
-                val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE
-                    textSize = 30f * unit
-                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText(routeLabel.uppercase(), width / 2f, top + boxH - 22f * unit, labelPaint)
+                OfflineGeoMapRenderer.drawRealWorldMap(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    calloutText = scene.graphicCalloutText.ifBlank { scene.headline },
+                    elapsedMs = elapsedMs,
+                    progress = t,
+                    unit = unit,
+                    accentHex = theme.accentHex,
+                    customTypeface = customTypeface
+                )
             }
 
             VoxGraphicOverlay.TIMELINE_ERAS -> {
