@@ -39,6 +39,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -115,6 +116,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sarim.smotion.model.AspectFormat
@@ -241,7 +243,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "v10.1",
+                                        text = "v10.2",
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
@@ -582,6 +584,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         var geminiKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.geminiApiKey) }
         var revealKeys by remember { mutableStateOf(false) }
         val mask = if (revealKeys) VisualTransformation.None else PasswordVisualTransformation()
+        val uriHandler = LocalUriHandler.current
 
         AlertDialog(
             onDismissRequest = { showApiVaultDialog = false },
@@ -589,7 +592,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Permanent API Keys Vault", fontWeight = FontWeight.Bold)
                     Text(
-                        "Saved permanently on-device • Auto-loaded every launch",
+                        "All 7 APIs live-connected • Tap 'Get Key ↗' to open signup page",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.tertiary
                     )
@@ -610,21 +613,22 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         Text("Show API Keys", style = MaterialTheme.typography.labelMedium)
                         Switch(checked = revealKeys, onCheckedChange = { revealKeys = it })
                     }
-                    OutlinedTextField(
+
+                    ApiKeyLinkInputField(
+                        title = "Pexels (Free HD Stock Photos)",
                         value = pexelsKey,
                         onValueChange = { pexelsKey = it },
-                        label = { Text("Pexels API Key (Free HD Stock)") },
-                        singleLine = true,
+                        placeholder = "Paste Pexels API Key",
                         visualTransformation = mask,
-                        modifier = Modifier.fillMaxWidth()
+                        onOpenLink = { runCatching { uriHandler.openUri("https://www.pexels.com/api/") } }
                     )
-                    OutlinedTextField(
+                    ApiKeyLinkInputField(
+                        title = "ElevenLabs (Pro Studio Voice)",
                         value = elevenKey,
                         onValueChange = { elevenKey = it },
-                        label = { Text("ElevenLabs API Key (Pro Voice)") },
-                        singleLine = true,
+                        placeholder = "Paste ElevenLabs API Key",
                         visualTransformation = mask,
-                        modifier = Modifier.fillMaxWidth()
+                        onOpenLink = { runCatching { uriHandler.openUri("https://elevenlabs.io/app/settings/api-keys") } }
                     )
                     OutlinedTextField(
                         value = elevenVoice,
@@ -633,45 +637,45 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    ApiKeyLinkInputField(
+                        title = "NASA (Space & APOD HD)",
                         value = nasaKey,
                         onValueChange = { nasaKey = it },
-                        label = { Text("NASA API Key (Default: DEMO_KEY)") },
-                        singleLine = true,
+                        placeholder = "DEMO_KEY or personal NASA key",
                         visualTransformation = mask,
-                        modifier = Modifier.fillMaxWidth()
+                        onOpenLink = { runCatching { uriHandler.openUri("https://api.nasa.gov/") } }
                     )
-                    OutlinedTextField(
+                    ApiKeyLinkInputField(
+                        title = "Pixabay (Free Stock Photos)",
                         value = pixabayKey,
                         onValueChange = { pixabayKey = it },
-                        label = { Text("Pixabay API Key (Optional)") },
-                        singleLine = true,
+                        placeholder = "Paste Pixabay API Key",
                         visualTransformation = mask,
-                        modifier = Modifier.fillMaxWidth()
+                        onOpenLink = { runCatching { uriHandler.openUri("https://pixabay.com/api/docs/") } }
                     )
-                    OutlinedTextField(
+                    ApiKeyLinkInputField(
+                        title = "Unsplash (Editorial Photography)",
                         value = unsplashKey,
                         onValueChange = { unsplashKey = it },
-                        label = { Text("Unsplash Access Key (Optional)") },
-                        singleLine = true,
+                        placeholder = "Paste Unsplash Access Key",
                         visualTransformation = mask,
-                        modifier = Modifier.fillMaxWidth()
+                        onOpenLink = { runCatching { uriHandler.openUri("https://unsplash.com/developers") } }
                     )
-                    OutlinedTextField(
+                    ApiKeyLinkInputField(
+                        title = "Freesound (HQ Sound Effects)",
                         value = freesoundKey,
                         onValueChange = { freesoundKey = it },
-                        label = { Text("Freesound API Key (Optional SFX)") },
-                        singleLine = true,
+                        placeholder = "Paste Freesound API Key",
                         visualTransformation = mask,
-                        modifier = Modifier.fillMaxWidth()
+                        onOpenLink = { runCatching { uriHandler.openUri("https://freesound.org/apiv2/apply/") } }
                     )
-                    OutlinedTextField(
+                    ApiKeyLinkInputField(
+                        title = "Gemini (Optional Cloud AI Director)",
                         value = geminiKey,
                         onValueChange = { geminiKey = it },
-                        label = { Text("Gemini API Key (Optional Cloud)") },
-                        singleLine = true,
+                        placeholder = "Paste Google AI Studio Key",
                         visualTransformation = mask,
-                        modifier = Modifier.fillMaxWidth()
+                        onOpenLink = { runCatching { uriHandler.openUri("https://aistudio.google.com/apikey") } }
                     )
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -3430,5 +3434,53 @@ private fun WaveformTimelineBar(
                 strokeWidth = 3f
             )
         }
+    }
+}
+
+
+@Composable
+private fun ApiKeyLinkInputField(
+    title: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    visualTransformation: VisualTransformation,
+    onOpenLink: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            TextButton(
+                onClick = onOpenLink,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.height(28.dp)
+            ) {
+                Text(
+                    text = "Get Key ↗",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = { Text(placeholder, style = MaterialTheme.typography.bodySmall) },
+            singleLine = true,
+            visualTransformation = visualTransformation,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

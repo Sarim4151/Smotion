@@ -1,4 +1,4 @@
-# Smotion v10.1 — Complete Studio Guide & AI Agent Specification (v9.9.0)
+# Smotion v10.2 — Complete Studio Guide & AI Agent Specification (v9.9.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
 > **Current Version:** `9.5.0` (`versionCode = 25`)  
@@ -8,6 +8,9 @@
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.2 (Direct 1-Tap API Key Links Inside Vault)
+- **Direct "Get Key ↗" Links in Permanent API Keys Vault**: Every API key field (`Pexels`, `ElevenLabs`, `NASA`, `Pixabay`, `Unsplash`, `Freesound`, and `Gemini`) now has a direct clickable **Get Key ↗** button that opens the official developer portal right from inside Smotion so you can grab and paste your free key in seconds.
 
 ## What's New in v10.1 (Built-In 100% Offline Human AI Voice Generator)
 - **Built-In Sherpa-ONNX Neural TTS (`audio/LocalNeuralVoiceEngine.kt`)**: Runs studio-quality human neural voices natively inside Smotion on your phone (arm64-v8a) with **zero external apps, zero PC dependency, and zero API keys**.
