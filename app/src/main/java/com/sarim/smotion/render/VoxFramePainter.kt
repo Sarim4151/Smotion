@@ -349,6 +349,18 @@ class VoxFramePainter(
             }
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), vigPaint)
 
+            // Subtle Vox editorial halftone dot accent in upper-right corner
+            val htPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x18FFFFFF }
+            for (hr in 0 until 5) {
+                for (hc in 0 until 7) {
+                    canvas.drawCircle(
+                        width - (70f + hc * 22f) * unit,
+                        (120f + hr * 22f) * unit,
+                        (3.2f - hr * 0.4f).coerceAtLeast(1.2f) * unit,
+                        htPaint
+                    )
+                }
+            }
             val grainPaint = Paint().apply { color = 0x1AFFFFFF }
             var gSeed = posterStep * 7919 + 13
             for (g in 0 until 28) {

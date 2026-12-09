@@ -91,6 +91,8 @@ import com.sarim.smotion.model.BgmMoodTrack
 import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.ScienceDiagramType
 import com.sarim.smotion.model.StoryAct
+import com.sarim.smotion.model.FreeMediaCandidate
+import com.sarim.smotion.model.StyleBakeOffItem
 import com.sarim.smotion.model.VaultAsset
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
@@ -116,6 +118,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importBgm(it) } }
 
+    val talkingHeadPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importTalkingHeadVideo(it) } }
+
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.attachMediaToActiveSlot(it) } }
@@ -125,7 +131,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Smotion v5 • What, If & Why", fontWeight = FontWeight.ExtraBold)
+                        Text("Smotion v6 • What, If & Why", fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = when (ui.stage) {
                                 WorkflowStage.SETUP -> "1. Script, Audio Mix & Local AI"
@@ -185,6 +191,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleVoiceEnhancer = viewModel::toggleVoiceEnhancer,
                     onAutoDownloadAudio = viewModel::autoDownloadBgmAndSfxPacks,
                     onSelectBgmMood = viewModel::selectBgmMoodTrack,
+                    onGenerateDraftVoice = viewModel::generateOfflineDraftVoiceover,
+                    onPickTalkingHead = { talkingHeadPicker.launch(arrayOf("video/*")) },
+                    onClearTalkingHead = viewModel::clearTalkingHeadVideo,
+                    onPexelsKeyChange = viewModel::updatePexelsApiKey,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -212,6 +222,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSmartReframe = viewModel::smartReframeAspect,
                     onToggleSafeZones = viewModel::toggleSafeZones,
                     onOpenVault = { showVaultDialog = true },
+                    onSearchFreeMedia = viewModel::searchFreeMediaForActiveSlot,
+                    onOpenBakeOff = viewModel::generateStyleBakeOff,
                     onApproveNext = viewModel::approveActiveSceneAndNext,
                     onGoExport = { viewModel.goToStage(WorkflowStage.FINAL_EXPORT) },
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
@@ -251,6 +263,22 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             onDismiss = { showVaultDialog = false }
         )
     }
+
+    if (ui.freeMediaResults.isNotEmpty()) {
+        FreeMediaPickerDialog(
+            results = ui.freeMediaResults,
+            onSelect = viewModel::selectFreeMediaCandidate,
+            onDismiss = viewModel::clearFreeMediaResults
+        )
+    }
+
+    if (ui.bakeOffItems.isNotEmpty()) {
+        StyleBakeOffDialog(
+            items = ui.bakeOffItems,
+            onPickPreset = viewModel::applyBakeOffPreset,
+            onDismiss = viewModel::dismissStyleBakeOff
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -275,6 +303,10 @@ private fun SetupStage(
     onToggleVoiceEnhancer: (Boolean) -> Unit,
     onAutoDownloadAudio: () -> Unit,
     onSelectBgmMood: (BgmMoodTrack) -> Unit,
+    onGenerateDraftVoice: () -> Unit,
+    onPickTalkingHead: () -> Unit,
+    onClearTalkingHead: () -> Unit,
+    onPexelsKeyChange: (String) -> Unit,
     onStart: () -> Unit
 ) {
     if (ui.hasSavedProject) {
@@ -427,6 +459,28 @@ private fun SetupStage(
                     )
                 }
             }
+            OutlinedButton(
+                onClick = onGenerateDraftVoice,
+                enabled = !ui.isGeneratingDraftVoice,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (ui.isGeneratingDraftVoice) "Synthesizing Offline Draft Voiceover..." else "Generate 100% Offline Draft Voiceover (TTS)")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onPickTalkingHead, modifier = Modifier.weight(1f)) {
+                    Text(ui.talkingHeadName?.let { "A-Roll: ${it.take(18)}" } ?: "A-Roll Talking-Head Clip (Optional)")
+                }
+                if (ui.talkingHeadUri != null) {
+                    TextButton(onClick = onClearTalkingHead) { Text("Clear") }
+                }
+            }
+            OutlinedTextField(
+                value = ui.pexelsApiKey,
+                onValueChange = onPexelsKeyChange,
+                label = { Text("Optional Free Pexels API Key (Wikimedia & Archive work with zero key)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AspectFormat.entries.forEach { fmt ->
                     FilterChip(selected = ui.aspectFormat == fmt, onClick = { onSelectFormat(fmt) }, label = { Text(fmt.label) })
@@ -481,6 +535,8 @@ private fun SceneDirectorStage(
     onSmartReframe: () -> Unit,
     onToggleSafeZones: (Boolean) -> Unit,
     onOpenVault: () -> Unit,
+    onSearchFreeMedia: () -> Unit,
+    onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
     onGoExport: () -> Unit,
     onBackSetup: () -> Unit
@@ -579,6 +635,13 @@ private fun SceneDirectorStage(
                     label = { Text("Safe Zones") }
                 )
             }
+            OutlinedButton(
+                onClick = onOpenBakeOff,
+                enabled = !ui.isBuildingBakeOff,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (ui.isBuildingBakeOff) "Rendering 4 Styles Side-by-Side..." else "Style Bake-Off: Compare 4 Looks Side-by-Side")
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onTogglePlayPreview) {
                     Icon(
@@ -664,6 +727,18 @@ private fun SceneDirectorStage(
                         Icon(Icons.Default.SkipNext, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("Skip")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onSearchFreeMedia,
+                        enabled = !ui.isSearchingFreeMedia,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (ui.isSearchingFreeMedia) "Searching Free Media..." else "Auto-Find Free Media")
+                    }
+                    OutlinedButton(onClick = onOpenVault) {
+                        Text("Vault (${ui.vaultAssets.size})")
                     }
                 }
                 if (scene.assets.size > 1) {
@@ -1094,6 +1169,101 @@ private fun AssetVaultDialog(
                                         Icon(Icons.Default.Delete, contentDescription = "Delete from Vault")
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+
+@Composable
+private fun FreeMediaPickerDialog(
+    results: List<FreeMediaCandidate>,
+    onSelect: (FreeMediaCandidate) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Free Documentary Media (${results.size})") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Copyright-free matches from Wikimedia Commons, Internet Archive & Pexels. Tap any match to download & attach:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                results.forEach { item ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "${item.sourceName} • ${item.licenseLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            TextButton(onClick = { onSelect(item) }) { Text("Use") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+@Composable
+private fun StyleBakeOffDialog(
+    items: List<StyleBakeOffItem>,
+    onPickPreset: (CreatorStylePreset) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Style Bake-Off: Pick Your Look") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items.forEach { item ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Image(
+                                bitmap = item.previewBitmap.asImageBitmap(),
+                                contentDescription = item.preset.label,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                                contentScale = ContentScale.Fit
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.preset.label, fontWeight = FontWeight.Bold)
+                                    Text(item.preset.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                }
+                                Button(onClick = { onPickPreset(item.preset) }) { Text("Pick") }
                             }
                         }
                     }

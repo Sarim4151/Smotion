@@ -276,6 +276,12 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 ScienceDiagramType.DNA_HELIX.key
             l.contains("wave") || l.contains("frequency") || l.contains("light") || l.contains("sound") || l.contains("signal") ->
                 ScienceDiagramType.WAVE_FREQUENCY.key
+            l.contains("graph") || l.contains("exponential") || l.contains("curve") || l.contains("growth") || l.contains("rate") ->
+                ScienceDiagramType.FUNCTION_GRAPH_2D.key
+            l.contains("equation") || l.contains("formula") || l.contains("derive") || l.contains("proof") || l.contains("inertia") ->
+                ScienceDiagramType.EQUATION_MORPH.key
+            l.contains("force") || l.contains("magnetic") || l.contains("wind") || l.contains("field") || l.contains("current") ->
+                ScienceDiagramType.VECTOR_FIELD.key
             l.contains("because") || l.contains("causes") || l.contains("triggers") || l.contains("leads to") ->
                 ScienceDiagramType.CAUSE_FLOWCHART.key
             else -> ScienceDiagramType.NONE.key

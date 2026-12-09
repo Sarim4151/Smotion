@@ -1,10 +1,12 @@
-# Smotion v5.0 — "What, If and Why?" Ultimate Documentary & Science Studio
+# Smotion v6.0 — "What, If and Why?" Ultimate Studio Pro
 
 100% free, offline-first Android Vox-style documentary & science motion-graphics studio optimized for **CMF Phone 1 (6 GB RAM)**.
 
-## What's New in v5.0
-- **Live Script-Driven Blackboard / Whiteboard Writer**: Automatically writes formulas, derivations, and cause-and-effect chains character-by-character synced to your voiceover on 4 surfaces (*Green Blackboard*, *Lab Whiteboard*, *Blueprint Grid*, *Archival Notebook*) with moving chalk/marker cursor & dust puffs.
-- **5 Built-In Animated Science Diagrams**: Procedural vector animations for *Planetary Orbit / Gravity*, *Atom & Particles*, *DNA Double Helix*, *Wave Frequency Oscilloscope*, and *Cause-Effect Flowchart* — zero external images needed.
-- **14 Documentary SFX Cues + One-Tap Audio Pack Hub**: Instant procedural SFX (*Chalk Writing Loop*, *Marker Squeak*, *Fast Whoosh*, *Clock Tick*, *Tense Heartbeat*, *Page Flip*, *Glitch Static*, *Reveal Chord*, plus all v4 cues) + One-Tap Auto-Download / Cached Royalty-Free BGM Moods (*Cosmic Space Drone*, *Curious Science Pluck*, *Investigative Mystery Pulse*, *Historical Strings*).
-- **Auto "WHAT / IF / WHY" 3-Act Chapter Bumpers + YouTube Packaging**: Automatic full-screen Act I/II/III bumpers, copy-paste YouTube chapter timestamps, 3 curiosity-gap title ideas, and a thumbnail concept.
-- **Documentary Voice Enhancer (-14 LUFS)**: One-tap fan/AC rumble cut, soft vocal compressor, and YouTube broadcast loudness normalization.
+## What's New in v6.0
+- **Zero-API-Key Free Documentary Media Auto-Fetcher (`FreeDocumentaryMediaFetcher.kt`)**: Searches Wikimedia Commons (90M+ public-domain/CC photos, NASA imagery, historical archives) and Internet Archive directly inside each scene slot with zero API keys—plus optional free Pexels API support.
+- **Style Bake-Off Gate**: Renders Scene 1 in 4 visual styles side-by-side so you pick the exact documentary look by eye in one tap.
+- **3Blue1Brown / Manim-Inspired Science Primitives (`ManimScienceRenderer.kt`)**: Animated 2D Function Graph Plotter ($y = f(x)$), Step-by-Step Equation Morphing, and Physics Vector/Force Field animations.
+- **Live Audio-Synced Scene Preview (`SceneAudioPreviewPlayer.kt`)**: Hear your actual voiceover synced to the animated preview inside the Scene Director.
+- **One-Tap Offline Draft Voiceover (`OfflineNarratorDraft.kt`)**: Uses Android's built-in offline Text-to-Speech engine to synthesize a temporary narrator WAV from your script so you can preview & pace the entire documentary before recording your real voice.
+- **A-Roll (Talking-Head → Collage) Mode**: Overlay Vox diagrams, blackboards, and citations around your talking-head clip.
+- **Halftone Dot Matrix & Multi-Pass Edge-Aware Sticker Cutouts**: Broadcast editorial texture + smarter gradient-aware foreground cutout.

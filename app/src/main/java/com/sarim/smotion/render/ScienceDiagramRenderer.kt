@@ -32,6 +32,23 @@ object ScienceDiagramRenderer {
         accentHex: Int
     ) {
         if (type == ScienceDiagramType.NONE) return
+        if (type == ScienceDiagramType.FUNCTION_GRAPH_2D ||
+            type == ScienceDiagramType.EQUATION_MORPH ||
+            type == ScienceDiagramType.VECTOR_FIELD
+        ) {
+            ManimScienceRenderer.drawManimPrimitive(
+                canvas = canvas,
+                width = width,
+                height = height,
+                type = type,
+                calloutText = calloutText,
+                elapsedMs = elapsedMs,
+                progress = progress,
+                unit = unit,
+                accentHex = accentHex
+            )
+            return
+        }
         val boxW = width * 0.78f
         val boxH = 260f * unit
         val left = (width - boxW) / 2f
@@ -166,7 +183,10 @@ object ScienceDiagramRenderer {
                 }
             }
 
-            ScienceDiagramType.NONE -> Unit
+            ScienceDiagramType.NONE,
+            ScienceDiagramType.FUNCTION_GRAPH_2D,
+            ScienceDiagramType.EQUATION_MORPH,
+            ScienceDiagramType.VECTOR_FIELD -> Unit
         }
 
         // Caption tag at bottom of diagram card

@@ -10,7 +10,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sarim.smotion.ai.DirectorMemoryStore
 import com.sarim.smotion.ai.LocalScriptBrain
+import android.content.Context
 import com.sarim.smotion.audio.AudioPackManager
+import com.sarim.smotion.audio.OfflineNarratorDraft
+import com.sarim.smotion.audio.SceneAudioPreviewPlayer
+import com.sarim.smotion.media.FreeDocumentaryMediaFetcher
+import com.sarim.smotion.model.FreeMediaCandidate
+import com.sarim.smotion.model.StyleBakeOffItem
 import com.sarim.smotion.audio.VoiceoverAligner
 import com.sarim.smotion.model.BgmMoodTrack
 import com.sarim.smotion.model.BoardSurface
@@ -74,6 +80,14 @@ data class SmotionUiState(
     val bgmCatalog: List<BgmMoodTrack> = emptyList(),
     val isDownloadingAudioPack: Boolean = false,
     val packaging: YouTubePackaging? = null,
+    val pexelsApiKey: String = "",
+    val freeMediaResults: List<FreeMediaCandidate> = emptyList(),
+    val isSearchingFreeMedia: Boolean = false,
+    val isGeneratingDraftVoice: Boolean = false,
+    val talkingHeadUri: Uri? = null,
+    val talkingHeadName: String? = null,
+    val bakeOffItems: List<StyleBakeOffItem> = emptyList(),
+    val isBuildingBakeOff: Boolean = false,
     val isPlanning: Boolean = false,
     val isFixingScene: Boolean = false,
     val plannerStatus: String? = null,
@@ -100,13 +114,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private val storage = ProjectStorage(application.applicationContext)
 
     private var previewPlayJob: Job? = null
+    private val previewAudioPlayer = SceneAudioPreviewPlayer()
+    private val prefs = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE)
 
     private val _ui = MutableStateFlow(
         SmotionUiState(
             lessons = memoryStore.loadLessons(),
             hasSavedProject = storage.hasSavedProject(),
             vaultAssets = AssetVaultStore.loadVault(application),
-            bgmCatalog = AudioPackManager.getCatalog(application)
+            bgmCatalog = AudioPackManager.getCatalog(application),
+            pexelsApiKey = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE).getString("pexels_key", "") ?: "" 
         )
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
@@ -323,6 +340,170 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+
+    fun updatePexelsApiKey(key: String) {
+        prefs.edit().putString("pexels_key", key.trim()).apply()
+        _ui.update { it.copy(pexelsApiKey = key.trim()) }
+    }
+
+    fun generateOfflineDraftVoiceover() {
+        val st = _ui.value
+        if (st.scriptText.isBlank()) {
+            _ui.update { it.copy(errorMessage = "Enter a script first to generate a draft voiceover.") }
+            return
+        }
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(isGeneratingDraftVoice = true, errorMessage = null, plannerStatus = "Synthesizing 100% offline draft voiceover...") }
+            val wavUri = OfflineNarratorDraft.synthesizeDraftWav(ctx, st.scriptText)
+            if (wavUri != null) {
+                val dur = VoiceoverAligner.readAudioDurationMs(ctx, wavUri)
+                _ui.update {
+                    it.copy(
+                        isGeneratingDraftVoice = false,
+                        voiceoverUri = wavUri,
+                        voiceoverName = "Offline Draft Narrator (WAV)",
+                        voiceoverDurationMs = dur,
+                        plannerStatus = "Generated offline draft voiceover! You can replace it with your real mic recording anytime."
+                    )
+                }
+                autoSave()
+            } else {
+                _ui.update {
+                    it.copy(
+                        isGeneratingDraftVoice = false,
+                        errorMessage = "Offline TTS unavailable on this device—import your voiceover file instead."
+                    )
+                }
+            }
+        }
+    }
+
+    fun importTalkingHeadVideo(uri: Uri) {
+        val ctx = getApplication<Application>()
+        try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
+        val name = queryDisplayName(uri) ?: "Talking-Head A-Roll Clip"
+        _ui.update {
+            it.copy(
+                talkingHeadUri = uri,
+                talkingHeadName = name,
+                plannerStatus = "A-Roll Talking-Head Mode active: Vox overlays will animate around $name."
+            )
+        }
+        // If scenes are already planned, apply talking-head clip to BACKGROUND slots that aren't filled yet
+        val st = _ui.value
+        if (st.scenes.isNotEmpty()) {
+            val updated = st.scenes.map { sc ->
+                sc.copy(
+                    assets = sc.assets.map { req ->
+                        if (req.role == AssetRole.BACKGROUND && req.importedUri == null) {
+                            req.copy(importedUri = uri, mediaKind = com.sarim.smotion.model.MediaKind.VIDEO_CLIP, skipped = false)
+                        } else req
+                    }
+                )
+            }
+            _ui.update { it.copy(scenes = updated) }
+            refreshLivePreview()
+            autoSave()
+        }
+    }
+
+    fun clearTalkingHeadVideo() {
+        _ui.update { it.copy(talkingHeadUri = null, talkingHeadName = null) }
+    }
+
+    fun searchFreeMediaForActiveSlot() {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val slot = scene.assets.getOrNull(st.activeAssetSlotIndex) ?: return
+        val query = "${scene.headline} ${slot.promptToUser}"
+        viewModelScope.launch {
+            _ui.update { it.copy(isSearchingFreeMedia = true, freeMediaResults = emptyList(), errorMessage = null) }
+            val results = FreeDocumentaryMediaFetcher.searchFreeMedia(query, st.pexelsApiKey)
+            _ui.update {
+                it.copy(
+                    isSearchingFreeMedia = false,
+                    freeMediaResults = results,
+                    plannerStatus = if (results.isEmpty()) "No free media hits—try importing from gallery or check internet." else "Found ${results.size} copyright-free documentary images!"
+                )
+            }
+        }
+    }
+
+    fun clearFreeMediaResults() {
+        _ui.update { it.copy(freeMediaResults = emptyList()) }
+    }
+
+    fun selectFreeMediaCandidate(candidate: FreeMediaCandidate) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(isSearchingFreeMedia = true, plannerStatus = "Downloading ${candidate.sourceName} asset...") }
+            val localUri = FreeDocumentaryMediaFetcher.downloadToLocalCache(ctx, candidate)
+            if (localUri != null) {
+                attachMediaToActiveSlot(localUri)
+                // Auto-populate editorial citation if scene citation is currently blank
+                val st = _ui.value
+                val sc = st.scenes.getOrNull(st.activeSceneIndex)
+                if (sc != null && sc.sourceCitation.isBlank()) {
+                    editActiveScene(sourceCitation = "Image: ${candidate.sourceName} (${candidate.licenseLabel})")
+                }
+                _ui.update { it.copy(isSearchingFreeMedia = false, freeMediaResults = emptyList()) }
+            } else {
+                _ui.update {
+                    it.copy(isSearchingFreeMedia = false, errorMessage = "Could not download ${candidate.title}. Try another match.")
+                }
+            }
+        }
+    }
+
+    fun generateStyleBakeOff() {
+        val st = _ui.value
+        val firstScene = st.scenes.firstOrNull() ?: return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.Default) {
+            _ui.update { it.copy(isBuildingBakeOff = true, bakeOffItems = emptyList()) }
+            val presets = listOf(
+                CreatorStylePreset.WHAT_IF_AND_WHY,
+                CreatorStylePreset.VOX_CLASSIC,
+                CreatorStylePreset.SCIENCE_BLUEPRINT,
+                CreatorStylePreset.DOCUMENTARY_NOIR
+            )
+            val prevW = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 270 else 400
+            val prevH = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 480 else 225
+            val layers = firstScene.assets.mapNotNull { req ->
+                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 320, maxFrames = 1)
+            }
+            val items = try {
+                presets.map { preset ->
+                    val bmp = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bmp)
+                    val painter = VoxFramePainter(
+                        theme = preset.theme,
+                        posterize12Fps = preset.posterize12Fps,
+                        filmGrainVignette = preset.filmGrain,
+                        channelWatermark = st.channelWatermark,
+                        showChannelWatermark = st.showChannelWatermark
+                    )
+                    val sampleTime = firstScene.startMs + ((firstScene.endMs - firstScene.startMs) * 0.6f).toLong()
+                    painter.drawFrame(canvas, prevW, prevH, sampleTime, firstScene, 0, st.scenes.size, layers)
+                    StyleBakeOffItem(preset = preset, previewBitmap = bmp)
+                }
+            } finally {
+                layers.forEach { it.recycle() }
+            }
+            _ui.update { it.copy(isBuildingBakeOff = false, bakeOffItems = items) }
+        }
+    }
+
+    fun applyBakeOffPreset(preset: CreatorStylePreset) {
+        selectStylePreset(preset)
+        _ui.update { it.copy(bakeOffItems = emptyList(), plannerStatus = "Applied '${preset.label}' style from Bake-Off!") }
+    }
+
+    fun dismissStyleBakeOff() {
+        _ui.update { it.copy(bakeOffItems = emptyList()) }
+    }
+
     fun generateYouTubePackaging() {
         val st = _ui.value
         val titleBase = st.projectTitle.ifBlank { "What If Everything Changed?" }
@@ -475,7 +656,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val aligned = rawAligned.map { sc ->
                     sc.copy(
                         assets = sc.assets.map { req ->
-                            val match = AssetVaultStore.findBestMatch(vault, req.role, req.promptToUser)
+                            val match = if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
+                                null
+                            } else AssetVaultStore.findBestMatch(vault, req.role, req.promptToUser)
+                            if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
+                                req.copy(importedUri = state.talkingHeadUri, mediaKind = com.sarim.smotion.model.MediaKind.VIDEO_CLIP)
+                            } else
                             if (match != null) {
                                 autoMatched++
                                 req.copy(
@@ -761,6 +947,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         _ui.update { it.copy(isPlayingPreview = true) }
 
+        previewAudioPlayer.startSlice(ctx, state.voiceoverUri, scene.startMs)
         previewPlayJob = viewModelScope.launch(Dispatchers.Default) {
             val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 432 else 640
             val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 768 else 360
@@ -793,7 +980,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     val pct = (tMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
                     _ui.update { it.copy(previewBitmap = bmp, previewProgress = pct) }
                     delay(66L) // ~15 fps live preview
-                    tMs = (tMs + 66L) % durMs
+                    val nextT = tMs + 66L
+                    if (nextT >= durMs) {
+                        tMs = 0L
+                        previewAudioPlayer.seekTo(scene.startMs)
+                    } else {
+                        tMs = nextT
+                    }
                 }
             } finally {
                 layers.forEach { it.recycle() }
@@ -805,6 +998,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private fun stopPreviewPlayback() {
         previewPlayJob?.cancel()
         previewPlayJob = null
+        previewAudioPlayer.stop()
         _ui.update { it.copy(isPlayingPreview = false) }
     }
 
@@ -974,6 +1168,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
+        previewAudioPlayer.stop()
         super.onCleared()
         stopPreviewPlayback()
         brain.release()

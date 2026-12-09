@@ -144,7 +144,10 @@ enum class ScienceDiagramType(val key: String, val label: String) {
     ATOM_PARTICLES("atom_particles", "Atom & Particles"),
     DNA_HELIX("dna_helix", "DNA Double Helix"),
     WAVE_FREQUENCY("wave_frequency", "Wave Oscilloscope"),
-    CAUSE_FLOWCHART("cause_flowchart", "Cause → Effect Flow");
+    CAUSE_FLOWCHART("cause_flowchart", "Cause → Effect Flow"),
+    FUNCTION_GRAPH_2D("function_graph_2d", "2D Function Graph"),
+    EQUATION_MORPH("equation_morph", "Equation Morph (3b1b)"),
+    VECTOR_FIELD("vector_field", "Physics Vector Field");
 
     companion object {
         fun fromKey(raw: String): ScienceDiagramType {
@@ -356,3 +359,17 @@ enum class WorkflowStage {
     SCENE_DIRECTOR,
     FINAL_EXPORT
 }
+
+
+data class FreeMediaCandidate(
+    val id: String,
+    val title: String,
+    val sourceName: String,
+    val licenseLabel: String,
+    val downloadUrl: String
+)
+
+data class StyleBakeOffItem(
+    val preset: CreatorStylePreset,
+    val previewBitmap: android.graphics.Bitmap
+)
