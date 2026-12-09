@@ -497,8 +497,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             val sourceScript = if (st.scenes.isNotEmpty()) {
-                st.scenes.joinToString("
-") { it.line }
+                st.scenes.joinToString("\n") { it.line }
             } else {
                 st.scriptText
             }
@@ -515,23 +514,26 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             )
             if (uri != null) {
                 val dur = VoiceoverAligner.readAudioDurationMs(ctx, uri)
-                val hindiLines = hindiScript.split("
-").map { it.trim() }.filter { it.isNotEmpty() }
+                val safeDur = (dur ?: 12_000L).coerceAtLeast(1500L)
+                val hindiLines = hindiScript.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
                 val updatedScenes = if (st.scenes.isNotEmpty()) {
                     val rawUpdated = st.scenes.mapIndexed { idx, sc ->
                         val hLine = hindiLines.getOrNull(idx) ?: sc.line
                         sc.copy(line = hLine)
                     }
-                    // Re-distribute scene durations proportionally to the new Hindi audio
                     val totalChars = rawUpdated.sumOf { it.line.length.coerceAtLeast(8) }.toFloat()
                     var cursor = 0L
                     rawUpdated.mapIndexed { idx, sc ->
                         val share = (sc.line.length.coerceAtLeast(8) / totalChars)
-                        val scDur = if (idx == rawUpdated.lastIndex) (dur - cursor).coerceAtLeast(800L) else (dur * share).toLong().coerceAtLeast(900L)
+                        val scDur = if (idx == rawUpdated.lastIndex) {
+                            (safeDur - cursor).coerceAtLeast(800L)
+                        } else {
+                            (safeDur * share).toLong().coerceAtLeast(900L)
+                        }
                         val start = cursor
-                        val end = (start + scDur).coerceAtMost(dur)
+                        val end = (start + scDur).coerceAtMost(safeDur)
                         cursor = end
-                        val words = sc.line.split(Regex("\s+")).filter { it.isNotBlank() }
+                        val words = sc.line.split(Regex("\\s+")).filter { it.isNotBlank() }
                         val wDur = if (words.isNotEmpty()) (end - start) / words.size else (end - start)
                         val capWords = words.mapIndexed { wi, w ->
                             com.sarim.smotion.model.CaptionWord(
@@ -551,7 +553,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         scenes = updatedScenes,
                         voiceoverUri = uri,
                         voiceoverName = "Offline Hindi Dub (${st.voiceSpeed}x)",
-                        voiceoverDurationMs = dur,
+                        voiceoverDurationMs = safeDur,
                         plannerStatus = "Hindi Auto-Dub ready! Audio & captions synced on-device."
                     )
                 }
@@ -939,7 +941,6 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 channelWatermark = pack.channelWatermark ?: st.channelWatermark,
                 scenes = if (pack.scenes.isNotEmpty()) pack.scenes else st.scenes,
                 activeSceneIndex = 0,
-                activeSlotIndex = 0,
                 voiceoverUri = pack.voiceoverUri ?: st.voiceoverUri,
                 bgmUri = pack.bgmUri ?: st.bgmUri,
                 vaultAssets = refreshedVault,

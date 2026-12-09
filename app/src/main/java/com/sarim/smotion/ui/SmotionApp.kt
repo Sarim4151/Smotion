@@ -109,7 +109,7 @@ import com.sarim.smotion.viewmodel.SmotionUiState
 import com.sarim.smotion.audio.ElevenLabsVoiceClient
 import com.sarim.smotion.viewmodel.SmotionViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SmotionApp(viewModel: SmotionViewModel) {
     val ui by viewModel.ui.collectAsState()
