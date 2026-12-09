@@ -9,8 +9,11 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.LogSeverity
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.sarim.smotion.model.DirectorLesson
+import com.sarim.smotion.model.LlmAssetPayload
 import com.sarim.smotion.model.LlmPlanPayload
 import com.sarim.smotion.model.LlmScenePayload
+import com.sarim.smotion.model.SceneBeat
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -18,10 +21,10 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * Runs an on-device .litertlm model (CPU backend) to convert a raw script into
- * Vox-style scenes and exact image requests ("Image of a coffee cup", etc.).
- * Automatically falls back to a deterministic offline NLP planner if no model
- * file is selected or if the model outputs malformed JSON.
+ * Surroundings-aware on-device LiteRT-LM director.
+ * - Understands the setting, mood, background, main subject, and extra props/GIFs for each scene.
+ * - Supports fixing ONE specific scene using user feedback without resetting the rest of the project.
+ * - Injects learned DirectorMemory rules so it avoids repeating past mistakes.
  */
 class LocalScriptBrain(private val context: Context) {
 
@@ -41,84 +44,195 @@ class LocalScriptBrain(private val context: Context) {
         val note: String
     )
 
-    suspend fun planScript(scriptText: String, modelFilePath: String?): PlanResult =
-        withContext(aiDispatcher) {
-            val cleaned = scriptText.trim()
-            if (cleaned.isEmpty()) {
-                return@withContext PlanResult(
-                    plan = LlmPlanPayload(),
-                    usedLocalLlm = false,
-                    note = "Script was empty."
-                )
-            }
+    data class SceneFixResult(
+        val updatedScene: LlmScenePayload,
+        val usedLocalLlm: Boolean,
+        val learnedRule: String,
+        val note: String
+    )
 
-            if (!modelFilePath.isNullOrBlank() && File(modelFilePath).exists()) {
-                try {
-                    val llmPlan = runLiteRtLm(cleaned, modelFilePath)
-                    if (llmPlan != null && llmPlan.scenes.isNotEmpty()) {
-                        return@withContext PlanResult(
-                            plan = llmPlan,
-                            usedLocalLlm = true,
-                            note = "Planned ${llmPlan.scenes.size} scenes with local LiteRT-LM model."
-                        )
-                    }
-                } catch (t: Throwable) {
-                    Log.w(TAG, "LiteRT-LM planning failed; falling back to offline heuristic", t)
-                }
-            }
-
-            val fallback = buildHeuristicPlan(cleaned)
-            PlanResult(
-                plan = fallback,
-                usedLocalLlm = false,
-                note = "Planned ${fallback.scenes.size} scenes using built-in offline script analyzer."
-            )
+    suspend fun planScript(
+        scriptText: String,
+        modelFilePath: String?,
+        lessons: List<DirectorLesson>
+    ): PlanResult = withContext(aiDispatcher) {
+        val cleaned = scriptText.trim()
+        if (cleaned.isEmpty()) {
+            return@withContext PlanResult(LlmPlanPayload(), false, "Script was empty.")
         }
 
-    private suspend fun runLiteRtLm(script: String, modelPath: String): LlmPlanPayload? {
+        if (!modelFilePath.isNullOrBlank() && File(modelFilePath).exists()) {
+            try {
+                val llmPlan = runLiteRtPlan(cleaned, modelFilePath, lessons)
+                if (llmPlan != null && llmPlan.scenes.isNotEmpty()) {
+                    return@withContext PlanResult(
+                        plan = llmPlan,
+                        usedLocalLlm = true,
+                        note = "Planned ${llmPlan.scenes.size} multi-layer scenes with local LiteRT-LM."
+                    )
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "LiteRT-LM planning failed; using surroundings-aware offline fallback", t)
+            }
+        }
+
+        val fallback = buildSurroundingsFallbackPlan(cleaned)
+        PlanResult(
+            plan = fallback,
+            usedLocalLlm = false,
+            note = "Planned ${fallback.scenes.size} multi-layer scenes with built-in offline director."
+        )
+    }
+
+    /**
+     * Fixes ONLY the target scene based on the user's feedback, without touching other scenes.
+     */
+    suspend fun fixSingleScene(
+        scene: SceneBeat,
+        userFeedback: String,
+        modelFilePath: String?,
+        lessons: List<DirectorLesson>
+    ): SceneFixResult = withContext(aiDispatcher) {
+        val feedback = userFeedback.trim()
+        val learnedRule = feedback.take(140)
+
+        if (!modelFilePath.isNullOrBlank() && File(modelFilePath).exists()) {
+            try {
+                val fixed = runLiteRtSceneFix(scene, feedback, modelFilePath, lessons)
+                if (fixed != null) {
+                    return@withContext SceneFixResult(
+                        updatedScene = fixed.copy(id = scene.id),
+                        usedLocalLlm = true,
+                        learnedRule = learnedRule,
+                        note = "Updated Scene ${scene.id} with local AI & saved lesson."
+                    )
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "LiteRT-LM single-scene fix failed; applying smart local patch", t)
+            }
+        }
+
+        val patched = applyHeuristicSceneFix(scene, feedback)
+        SceneFixResult(
+            updatedScene = patched,
+            usedLocalLlm = false,
+            learnedRule = learnedRule,
+            note = "Updated Scene ${scene.id} with offline director & saved lesson."
+        )
+    }
+
+    private suspend fun runLiteRtPlan(
+        script: String,
+        modelPath: String,
+        lessons: List<DirectorLesson>
+    ): LlmPlanPayload? {
         val activeEngine = ensureEngine(modelPath) ?: return null
+        val lessonsBlock = formatLessonsBlock(lessons)
         val systemPrompt = """
-            You are a Vox-style motion graphics director.
-            Split the user's script into sequential scenes (one sentence or beat per scene).
-            For each scene, return ONLY valid JSON matching this schema:
-            {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken line","headline":"2-4 WORD BOLD HEADLINE","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle","assetPrompt":"Specific concrete image to import, e.g. Image of a steaming coffee cup"}]}
-            Never add markdown or commentary outside the JSON object.
+            You are a Vox paper-collage motion graphics director.
+            Understand the full situation, surroundings, environment, and mood of every sentence — NOT just literal nouns in the script.
+            For EVERY scene, list 2 to 3 concrete visual layers to ask the user to import:
+            1) "background": the environment/surroundings photo, video clip, or texture (e.g. "Warm sunlit kitchen counter background photo or video clip")
+            2) "main_subject": the primary foreground object/person cutout (e.g. "Steaming coffee cup cutout image")
+            3) "prop_overlay": an extra contextual prop, sticker, or motion GIF that brings the situation to life (e.g. "Animated steam GIF or morning clock sticker")
+            $lessonsBlock
+            Return ONLY valid JSON:
+            {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken line","headline":"2-4 WORD HEADLINE","surroundings":"brief environment description","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"sticker or motion GIF"}]}]}
         """.trimIndent()
 
-        val userPrompt = "Script:
+        val raw = runPrompt(activeEngine, systemPrompt, "Script:
 $script
 
-Return ONLY the JSON object:"
+Return ONLY JSON:")
+        val jsonText = extractJsonObject(raw) ?: return null
+        val parsed = json.decodeFromString<LlmPlanPayload>(jsonText)
+        val normalized = parsed.scenes.mapIndexed { idx, s ->
+            normalizeScene(idx + 1, s)
+        }
+        return parsed.copy(scenes = normalized)
+    }
 
-        val rawOutput = StringBuilder()
+    private suspend fun runLiteRtSceneFix(
+        scene: SceneBeat,
+        feedback: String,
+        modelPath: String,
+        lessons: List<DirectorLesson>
+    ): LlmScenePayload? {
+        val activeEngine = ensureEngine(modelPath) ?: return null
+        val lessonsBlock = formatLessonsBlock(lessons)
+        val currentAssetsDesc = scene.assets.joinToString("; ") {
+            "${it.role.key}: ${it.promptToUser}"
+        }
+        val systemPrompt = """
+            You are revising ONLY ONE scene of a Vox paper-collage explainer based on user feedback.
+            Apply the user's requested changes to surroundings, headline, animation, and requested assets (background, main_subject, prop_overlay).
+            $lessonsBlock
+            Return ONLY a single valid JSON object:
+            {"id":${scene.id},"line":"spoken line","headline":"2-4 WORD HEADLINE","surroundings":"updated environment","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"sticker or GIF"}]}
+        """.trimIndent()
+
+        val userPrompt = """
+            Current Scene ${scene.id}:
+            Line: "${scene.line}"
+            Headline: "${scene.headline}"
+            Surroundings: "${scene.surroundings}"
+            Animation: "${scene.animation.key}"
+            Current Assets: $currentAssetsDesc
+
+            User Fix Request: "$feedback"
+
+            Return ONLY the updated JSON object for Scene ${scene.id}:
+        """.trimIndent()
+
+        val raw = runPrompt(activeEngine, systemPrompt, userPrompt)
+        val jsonText = extractJsonObject(raw) ?: return null
+        val parsed = json.decodeFromString<LlmScenePayload>(jsonText)
+        return normalizeScene(scene.id, parsed)
+    }
+
+    private suspend fun runPrompt(activeEngine: Engine, systemPrompt: String, userPrompt: String): String {
+        val out = StringBuilder()
         activeEngine.createConversation(
             ConversationConfig(
                 systemInstruction = Contents.of(systemPrompt),
                 samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.25)
             )
-        ).use { conversation ->
-            conversation.sendMessageAsync(userPrompt).collect { chunk ->
-                rawOutput.append(chunk.toString())
+        ).use { conv ->
+            conv.sendMessageAsync(userPrompt).collect { chunk ->
+                out.append(chunk.toString())
             }
         }
+        return out.toString()
+    }
 
-        val jsonText = extractJsonObject(rawOutput.toString()) ?: return null
-        val parsed = json.decodeFromString<LlmPlanPayload>(jsonText)
-        val normalizedScenes = parsed.scenes.mapIndexed { idx, s ->
-            s.copy(
-                id = idx + 1,
-                line = s.line.trim().ifEmpty { "Scene ${idx + 1}" },
-                headline = s.headline.trim().ifEmpty { extractHeadline(s.line) },
-                assetPrompt = s.assetPrompt.trim().ifEmpty { inferAssetPrompt(s.line) }
-            )
+    private fun formatLessonsBlock(lessons: List<DirectorLesson>): String {
+        if (lessons.isEmpty()) return ""
+        val bullets = lessons.take(8).joinToString("
+") { "- ${it.ruleText}" }
+        return "
+LEARNED USER RULES (strictly follow these and do not repeat past mistakes):
+$bullets
+"
+    }
+
+    private fun normalizeScene(id: Int, s: LlmScenePayload): LlmScenePayload {
+        val line = s.line.trim().ifEmpty { "Scene $id" }
+        val assets = if (s.assets.isNotEmpty()) {
+            s.assets.filter { it.promptToUser.isNotBlank() }
+        } else {
+            inferMultiLayerAssets(line)
         }
-        return parsed.copy(scenes = normalizedScenes)
+        return s.copy(
+            id = id,
+            line = line,
+            headline = s.headline.trim().ifEmpty { extractHeadline(line) },
+            surroundings = s.surroundings.trim().ifEmpty { inferSurroundings(line) },
+            assets = assets
+        )
     }
 
     private fun ensureEngine(modelPath: String): Engine? {
-        if (engine != null && loadedModelPath == modelPath) {
-            return engine
-        }
+        if (engine != null && loadedModelPath == modelPath) return engine
         closeEngineInternal()
         Engine.setNativeMinLogSeverity(LogSeverity.ERROR)
         val config = EngineConfig(
@@ -141,10 +255,7 @@ Return ONLY the JSON object:"
         return withoutThink.substring(start, end + 1)
     }
 
-    /**
-     * Works 100% offline even before a .litertlm model is imported.
-     */
-    private fun buildHeuristicPlan(script: String): LlmPlanPayload {
+    private fun buildSurroundingsFallbackPlan(script: String): LlmPlanPayload {
         val rawLines = script
             .replace("
 ", "
@@ -153,18 +264,106 @@ Return ONLY the JSON object:"
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 
-        val presets = listOf("pop_in", "slide_tape", "ken_burns", "tilt_wiggle")
+        val presets = listOf("pop_in", "slide_tape", "ken_burns", "collage_burst", "paper_wipe", "tilt_wiggle")
         val scenes = rawLines.mapIndexed { idx, sentence ->
             LlmScenePayload(
                 id = idx + 1,
                 line = sentence,
                 headline = extractHeadline(sentence),
+                surroundings = inferSurroundings(sentence),
                 animation = presets[idx % presets.size],
-                assetPrompt = inferAssetPrompt(sentence)
+                assets = inferMultiLayerAssets(sentence)
             )
         }
-        val title = scenes.firstOrNull()?.headline ?: "Smotion Video"
-        return LlmPlanPayload(title = title, scenes = scenes)
+        return LlmPlanPayload(
+            title = scenes.firstOrNull()?.headline ?: "Smotion Video",
+            scenes = scenes
+        )
+    }
+
+    private fun applyHeuristicSceneFix(scene: SceneBeat, feedback: String): LlmScenePayload {
+        val lower = feedback.lowercase()
+        val newAnim = when {
+            lower.contains("slow") || lower.contains("zoom") || lower.contains("ken") -> "ken_burns"
+            lower.contains("wipe") || lower.contains("cut") -> "paper_wipe"
+            lower.contains("burst") || lower.contains("fast") || lower.contains("energetic") -> "collage_burst"
+            lower.contains("slide") || lower.contains("tape") -> "slide_tape"
+            lower.contains("wiggle") -> "tilt_wiggle"
+            else -> scene.animation.key
+        }
+        val updatedAssets = scene.assets.map { req ->
+            when {
+                req.role.key == "background" && (lower.contains("background") || lower.contains("bg") || lower.contains("night") || lower.contains("dark") || lower.contains("desk") || lower.contains("room")) ->
+                    LlmAssetPayload("background", "Updated background: $feedback", "photo or video clip")
+                req.role.key == "prop_overlay" && (lower.contains("prop") || lower.contains("gif") || lower.contains("instead") || lower.contains("replace")) ->
+                    LlmAssetPayload("prop_overlay", "Updated prop/overlay: $feedback", "sticker or motion GIF")
+                req.role.key == "main_subject" && (lower.contains("subject") || lower.contains("object") || lower.contains("show")) ->
+                    LlmAssetPayload("main_subject", "Updated main subject: $feedback", "photo or PNG cutout")
+                else -> LlmAssetPayload(req.role.key, req.promptToUser, req.mediaHint)
+            }
+        }
+        return LlmScenePayload(
+            id = scene.id,
+            line = scene.line,
+            headline = scene.headline,
+            surroundings = "${scene.surroundings} (Revised: $feedback)",
+            animation = newAnim,
+            assets = updatedAssets
+        )
+    }
+
+    private fun inferSurroundings(sentence: String): String {
+        val l = sentence.lowercase()
+        return when {
+            l.contains("coffee") || l.contains("cup") || l.contains("morning") ->
+                "Warm sunlit kitchen counter or cozy morning café atmosphere"
+            l.contains("brain") || l.contains("sleep") || l.contains("tired") || l.contains("signal") ->
+                "Scientific blueprint backdrop with neural grid and editorial contrast"
+            l.contains("world") || l.contains("earth") || l.contains("billion") || l.contains("global") ->
+                "Vintage newspaper world map collage with bold data callouts"
+            l.contains("phone") || l.contains("app") || l.contains("internet") ->
+                "Modern dark desk workspace with glowing tech paper textures"
+            l.contains("city") || l.contains("street") || l.contains("traffic") ->
+                "Bustling urban skyline with halftone newsprint grain"
+            l.contains("money") || l.contains("economy") || l.contains("market") ->
+                "Financial newspaper clippings and graph-paper ledger backdrop"
+            else ->
+                "Editorial Vox paper-collage backdrop matching the mood of the line"
+        }
+    }
+
+    private fun inferMultiLayerAssets(sentence: String): List<LlmAssetPayload> {
+        val l = sentence.lowercase()
+        return when {
+            l.contains("coffee") || l.contains("cup") -> listOf(
+                LlmAssetPayload("background", "Warm sunlit kitchen counter or café table background", "photo or video clip"),
+                LlmAssetPayload("main_subject", "Hot steaming coffee cup", "photo or PNG cutout"),
+                LlmAssetPayload("prop_overlay", "Rising steam motion GIF or roasted coffee beans sticker", "motion GIF or sticker")
+            )
+            l.contains("brain") || l.contains("caffeine") -> listOf(
+                LlmAssetPayload("background", "Dark blueprint or glowing neuron network background", "photo or video clip"),
+                LlmAssetPayload("main_subject", "Human brain diagram or cutout", "photo or PNG cutout"),
+                LlmAssetPayload("prop_overlay", "Lightning bolt or molecule icon / pulsing GIF", "motion GIF or sticker")
+            )
+            l.contains("clock") || l.contains("time") || l.contains("awake") -> listOf(
+                LlmAssetPayload("background", "Sunrise window or bedroom morning background", "photo or video clip"),
+                LlmAssetPayload("main_subject", "Alarm clock or pocket watch", "photo or PNG cutout"),
+                LlmAssetPayload("prop_overlay", "Ticking clock hand GIF or sleepy/awake eye sticker", "motion GIF or sticker")
+            )
+            l.contains("world") || l.contains("earth") || l.contains("billion") -> listOf(
+                LlmAssetPayload("background", "Vintage paper world map or city crowd timelapse clip", "photo or video clip"),
+                LlmAssetPayload("main_subject", "Globe / planet Earth cutout", "photo or PNG cutout"),
+                LlmAssetPayload("prop_overlay", "Upward arrow or spinning counter GIF", "motion GIF or sticker")
+            )
+            else -> {
+                val kw = extractHeadline(sentence).lowercase().ifBlank { "this topic" }
+                listOf(
+                    LlmAssetPayload("background", "Environment / surroundings backdrop for "$kw"", "photo or video clip"),
+                    LlmAssetPayload("main_subject", "Main object or person cutout for "$kw"", "photo or PNG cutout"),
+                    LlmAssetPayload("prop_overlay", "Supporting prop, icon, or motion GIF for "$kw"", "motion GIF or sticker")
+                )
+            }
+        }
     }
 
     private fun extractHeadline(sentence: String): String {
@@ -179,41 +378,6 @@ Return ONLY the JSON object:"
             .filter { it.length > 2 && it.lowercase() !in stopWords }
         val picked = if (words.size >= 2) words.take(3) else sentence.split(Regex("\s+")).take(3)
         return picked.joinToString(" ").uppercase().take(28)
-    }
-
-    private fun inferAssetPrompt(sentence: String): String {
-        val lower = sentence.lowercase()
-        val concreteKeywords = listOf(
-            "cup" to "Photo or cutout of a coffee cup",
-            "coffee" to "Photo or cutout of a coffee cup",
-            "phone" to "Photo of a smartphone",
-            "brain" to "Illustration or photo of a human brain",
-            "earth" to "Photo of planet Earth / globe",
-            "world" to "World map or globe image",
-            "money" to "Photo of cash or coins",
-            "clock" to "Photo of a clock or timer",
-            "time" to "Photo of a clock or hourglass",
-            "city" to "Photo of a city skyline",
-            "car" to "Photo of a car",
-            "rocket" to "Photo of a rocket launch",
-            "book" to "Photo of a book or notebook",
-            "chart" to "Chart or graph image",
-            "graph" to "Chart or graph image",
-            "sun" to "Photo of the sun",
-            "water" to "Photo of water or a glass of water",
-            "food" to "Photo of food or a plate",
-            "music" to "Photo of headphones or vinyl record",
-            "camera" to "Photo of a camera"
-        )
-        for ((keyword, prompt) in concreteKeywords) {
-            if (lower.contains(keyword)) return prompt
-        }
-        val keyNoun = extractHeadline(sentence).lowercase()
-        return if (keyNoun.isNotBlank()) {
-            "Image representing "$keyNoun""
-        } else {
-            "Visual image or cutout for this scene"
-        }
     }
 
     private fun closeEngineInternal() {

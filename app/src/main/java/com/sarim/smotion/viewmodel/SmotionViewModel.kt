@@ -1,16 +1,25 @@
 package com.sarim.smotion.viewmodel
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sarim.smotion.ai.DirectorMemoryStore
 import com.sarim.smotion.ai.LocalScriptBrain
 import com.sarim.smotion.audio.VoiceoverAligner
 import com.sarim.smotion.model.AspectFormat
+import com.sarim.smotion.model.AssetRequirement
+import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.DirectorLesson
+import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
+import com.sarim.smotion.render.MediaLayerDecoder
+import com.sarim.smotion.render.VoxFramePainter
 import com.sarim.smotion.render.VoxVideoRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,9 +43,14 @@ data class SmotionUiState(
     val aspectFormat: AspectFormat = AspectFormat.VERTICAL_9_16,
     val theme: VoxTheme = VoxTheme.VOX_YELLOW,
     val isPlanning: Boolean = false,
+    val isFixingScene: Boolean = false,
     val plannerStatus: String? = null,
     val scenes: List<SceneBeat> = emptyList(),
-    val currentAssetIndex: Int = 0,
+    val activeSceneIndex: Int = 0,
+    val activeAssetSlotIndex: Int = 0,
+    val previewProgress: Float = 0.55f,
+    val previewBitmap: Bitmap? = null,
+    val lessons: List<DirectorLesson> = emptyList(),
     val isRendering: Boolean = false,
     val renderProgress: Float = 0f,
     val renderStatus: String? = null,
@@ -48,8 +62,11 @@ data class SmotionUiState(
 class SmotionViewModel(application: Application) : AndroidViewModel(application) {
 
     private val brain = LocalScriptBrain(application.applicationContext)
+    private val memoryStore = DirectorMemoryStore(application.applicationContext)
 
-    private val _ui = MutableStateFlow(SmotionUiState())
+    private val _ui = MutableStateFlow(
+        SmotionUiState(lessons = memoryStore.loadLessons())
+    )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
 
     fun updateScript(text: String) {
@@ -68,10 +85,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectFormat(format: AspectFormat) {
         _ui.update { it.copy(aspectFormat = format) }
+        refreshLivePreview()
     }
 
     fun selectTheme(theme: VoxTheme) {
         _ui.update { it.copy(theme = theme) }
+        refreshLivePreview()
     }
 
     fun importLocalModel(uri: Uri) {
@@ -96,10 +115,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (t: Throwable) {
                 _ui.update {
-                    it.copy(
-                        isCopyingModel = false,
-                        errorMessage = "Could not import model: ${t.message}"
-                    )
+                    it.copy(isCopyingModel = false, errorMessage = "Could not import model: ${t.message}")
                 }
             }
         }
@@ -123,7 +139,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun analyzeScriptAndStartQueue() {
+    fun analyzeScriptAndBeginSceneByScene() {
         val state = _ui.value
         if (state.scriptText.isBlank()) {
             _ui.update { it.copy(errorMessage = "Please enter or paste your script first.") }
@@ -135,129 +151,273 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     isPlanning = true,
                     errorMessage = null,
-                    plannerStatus = "Understanding script & aligning voiceover..."
+                    plannerStatus = "Understanding surroundings, scenes & syncing voiceover..."
                 )
             }
             try {
-                val result = brain.planScript(state.scriptText, state.localModelPath)
-                val alignedScenes = VoiceoverAligner.alignScenesToVoiceover(
-                    context = ctx,
-                    plan = result.plan,
-                    audioUri = state.voiceoverUri
-                )
-                val firstPending = alignedScenes.indexOfFirst { it.assetRequirement != null }
-                val nextStage = if (firstPending >= 0) {
-                    WorkflowStage.ASSET_QUEUE
-                } else {
-                    WorkflowStage.REVIEW_AND_RENDER
-                }
+                val result = brain.planScript(state.scriptText, state.localModelPath, state.lessons)
+                val aligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, state.voiceoverUri)
                 _ui.update {
                     it.copy(
                         isPlanning = false,
                         projectTitle = result.plan.title,
                         plannerStatus = result.note,
-                        scenes = alignedScenes,
-                        currentAssetIndex = firstPending.coerceAtLeast(0),
-                        stage = nextStage
+                        scenes = aligned,
+                        activeSceneIndex = 0,
+                        activeAssetSlotIndex = 0,
+                        stage = WorkflowStage.SCENE_DIRECTOR
                     )
                 }
+                refreshLivePreview()
             } catch (t: Throwable) {
                 _ui.update {
-                    it.copy(
-                        isPlanning = false,
-                        errorMessage = "Script analysis failed: ${t.message}"
-                    )
+                    it.copy(isPlanning = false, errorMessage = "Script analysis failed: ${t.message}")
                 }
             }
         }
     }
 
-    fun attachImageToCurrentScene(uri: Uri) {
-        val state = _ui.value
-        val idx = state.currentAssetIndex
-        if (idx !in state.scenes.indices) return
-
-        val updated = state.scenes.toMutableList()
-        val target = updated[idx]
-        val req = target.assetRequirement ?: return
-        updated[idx] = target.copy(
-            assetRequirement = req.copy(importedUri = uri, skipped = false)
-        )
-        advanceQueue(updated, idx)
+    fun selectScene(index: Int) {
+        if (index !in _ui.value.scenes.indices) return
+        val nextUnresolved = _ui.value.scenes[index].assets.indexOfFirst { !it.isResolved }.coerceAtLeast(0)
+        _ui.update {
+            it.copy(
+                activeSceneIndex = index,
+                activeAssetSlotIndex = nextUnresolved,
+                errorMessage = null
+            )
+        }
+        refreshLivePreview()
     }
 
-    fun toggleCurrentCutout(enabled: Boolean) {
-        val state = _ui.value
-        val idx = state.currentAssetIndex
-        if (idx !in state.scenes.indices) return
-        val updated = state.scenes.toMutableList()
-        val target = updated[idx]
-        val req = target.assetRequirement ?: return
-        updated[idx] = target.copy(
-            assetRequirement = req.copy(useStickerCutout = enabled)
-        )
-        _ui.update { it.copy(scenes = updated) }
+    fun selectAssetSlot(slotIndex: Int) {
+        val scene = _ui.value.scenes.getOrNull(_ui.value.activeSceneIndex) ?: return
+        if (slotIndex in scene.assets.indices) {
+            _ui.update { it.copy(activeAssetSlotIndex = slotIndex) }
+        }
     }
 
-    fun toggleCurrentBgRemoval(enabled: Boolean) {
+    fun attachMediaToActiveSlot(uri: Uri) {
+        val ctx = getApplication<Application>()
         val state = _ui.value
-        val idx = state.currentAssetIndex
-        if (idx !in state.scenes.indices) return
-        val updated = state.scenes.toMutableList()
-        val target = updated[idx]
-        val req = target.assetRequirement ?: return
-        updated[idx] = target.copy(
-            assetRequirement = req.copy(removeLightBackground = enabled)
+        val sIdx = state.activeSceneIndex
+        val scene = state.scenes.getOrNull(sIdx) ?: return
+        val aIdx = state.activeAssetSlotIndex
+        if (aIdx !in scene.assets.indices) return
+
+        val kind = MediaLayerDecoder.detectMediaKind(ctx, uri)
+        val updatedAssets = scene.assets.toMutableList()
+        updatedAssets[aIdx] = updatedAssets[aIdx].copy(
+            importedUri = uri,
+            mediaKind = kind,
+            skipped = false
         )
-        _ui.update { it.copy(scenes = updated) }
+        val nextSlot = updatedAssets.indexOfFirst { !it.isResolved }.let { if (it >= 0) it else aIdx }
+        updateSceneAt(sIdx, scene.copy(assets = updatedAssets), nextSlot)
     }
 
-    fun skipCurrentAsset() {
+    fun skipActiveSlot() {
         val state = _ui.value
-        val idx = state.currentAssetIndex
-        if (idx !in state.scenes.indices) return
-        val updated = state.scenes.toMutableList()
-        val target = updated[idx]
-        val req = target.assetRequirement ?: return
-        updated[idx] = target.copy(
-            assetRequirement = req.copy(importedUri = null, skipped = true)
-        )
-        advanceQueue(updated, idx)
+        val sIdx = state.activeSceneIndex
+        val scene = state.scenes.getOrNull(sIdx) ?: return
+        val aIdx = state.activeAssetSlotIndex
+        if (aIdx !in scene.assets.indices) return
+
+        val updatedAssets = scene.assets.toMutableList()
+        updatedAssets[aIdx] = updatedAssets[aIdx].copy(importedUri = null, skipped = true)
+        val nextSlot = updatedAssets.indexOfFirst { !it.isResolved }.let { if (it >= 0) it else aIdx }
+        updateSceneAt(sIdx, scene.copy(assets = updatedAssets), nextSlot)
     }
 
-    private fun advanceQueue(updatedScenes: List<SceneBeat>, currentIdx: Int) {
-        val nextIdx = (currentIdx + 1 until updatedScenes.size)
-            .firstOrNull { updatedScenes[it].assetRequirement != null }
-        if (nextIdx != null) {
+    fun toggleSlotCutout(slotIndex: Int, enabled: Boolean) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        if (slotIndex !in scene.assets.indices) return
+        val list = scene.assets.toMutableList()
+        list[slotIndex] = list[slotIndex].copy(useStickerCutout = enabled)
+        updateSceneAt(sIdx, scene.copy(assets = list))
+    }
+
+    fun toggleSlotBgRemoval(slotIndex: Int, enabled: Boolean) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        if (slotIndex !in scene.assets.indices) return
+        val list = scene.assets.toMutableList()
+        list[slotIndex] = list[slotIndex].copy(removeLightBackground = enabled)
+        updateSceneAt(sIdx, scene.copy(assets = list))
+    }
+
+    fun addManualPropSlot() {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        val newReq = AssetRequirement(
+            assetId = "scene_${scene.id}_extra_${System.currentTimeMillis()}",
+            sceneId = scene.id,
+            role = AssetRole.PROP_OVERLAY,
+            promptToUser = "Extra prop, sticker, or motion GIF for Scene ${scene.id}",
+            mediaHint = "image / GIF / clip"
+        )
+        val updated = scene.assets + newReq
+        updateSceneAt(sIdx, scene.copy(assets = updated), updated.lastIndex)
+    }
+
+    fun removeAssetSlot(slotIndex: Int) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        if (slotIndex !in scene.assets.indices || scene.assets.size <= 1) return
+        val updated = scene.assets.filterIndexed { i, _ -> i != slotIndex }
+        val nextSlot = _ui.value.activeAssetSlotIndex.coerceAtMost(updated.lastIndex)
+        updateSceneAt(sIdx, scene.copy(assets = updated), nextSlot)
+    }
+
+    /**
+     * Manual Scene Editor mutations — fix any detail directly without touching other scenes.
+     */
+    fun editActiveScene(
+        headline: String? = null,
+        line: String? = null,
+        animation: MotionPreset? = null,
+        bgDim: Float? = null,
+        subjectScale: Float? = null,
+        subjectOffsetY: Float? = null,
+        propScale: Float? = null,
+        durationDeltaMs: Long? = null
+    ) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        val newLine = line ?: scene.line
+        val newEndMs = if (durationDeltaMs != null) {
+            (scene.endMs + durationDeltaMs).coerceAtLeast(scene.startMs + 800L)
+        } else {
+            scene.endMs
+        }
+        val newWords = if (line != null || durationDeltaMs != null) {
+            VoiceoverAligner.buildWordTimings(newLine, scene.startMs, newEndMs)
+        } else {
+            scene.words
+        }
+        val updated = scene.copy(
+            headline = headline ?: scene.headline,
+            line = newLine,
+            animation = animation ?: scene.animation,
+            endMs = newEndMs,
+            words = newWords,
+            style = scene.style.copy(
+                backgroundDim = bgDim ?: scene.style.backgroundDim,
+                subjectScale = subjectScale ?: scene.style.subjectScale,
+                subjectOffsetY = subjectOffsetY ?: scene.style.subjectOffsetY,
+                propScale = propScale ?: scene.style.propScale
+            )
+        )
+        updateSceneAt(sIdx, updated)
+    }
+
+    /**
+     * Ask the local AI to fix ONLY the currently active scene and learn from the mistake.
+     */
+    fun askAiToFixActiveScene(feedback: String, saveAsLesson: Boolean) {
+        val state = _ui.value
+        val sIdx = state.activeSceneIndex
+        val scene = state.scenes.getOrNull(sIdx) ?: return
+        if (feedback.isBlank()) return
+
+        viewModelScope.launch {
+            _ui.update { it.copy(isFixingScene = true, errorMessage = null) }
+            try {
+                val fix = brain.fixSingleScene(
+                    scene = scene,
+                    userFeedback = feedback,
+                    modelFilePath = state.localModelPath,
+                    lessons = state.lessons
+                )
+                val updatedLessons = if (saveAsLesson) {
+                    memoryStore.addLesson(fix.learnedRule)
+                } else {
+                    state.lessons
+                }
+                // Preserve already-imported URIs for matching roles where prompt didn't change
+                val mergedAssets = fix.updatedScene.assets.mapIndexed { idx, a ->
+                    val role = AssetRole.fromKey(a.role)
+                    val existing = scene.assets.firstOrNull {
+                        it.role == role && it.promptToUser.equals(a.promptToUser, ignoreCase = true)
+                    }
+                    existing ?: AssetRequirement(
+                        assetId = "scene_${scene.id}_rev_${System.currentTimeMillis()}_$idx",
+                        sceneId = scene.id,
+                        role = role,
+                        promptToUser = a.promptToUser,
+                        mediaHint = a.mediaHint
+                    )
+                }
+                val revised = scene.copy(
+                    headline = fix.updatedScene.headline,
+                    surroundings = fix.updatedScene.surroundings,
+                    animation = MotionPreset.fromKey(fix.updatedScene.animation),
+                    assets = mergedAssets,
+                    approved = false
+                )
+                val list = _ui.value.scenes.toMutableList()
+                list[sIdx] = revised
+                _ui.update {
+                    it.copy(
+                        isFixingScene = false,
+                        scenes = list,
+                        activeAssetSlotIndex = 0,
+                        lessons = updatedLessons,
+                        plannerStatus = fix.note
+                    )
+                }
+                refreshLivePreview()
+            } catch (t: Throwable) {
+                _ui.update {
+                    it.copy(isFixingScene = false, errorMessage = "AI fix failed: ${t.message}")
+                }
+            }
+        }
+    }
+
+    fun approveActiveSceneAndNext() {
+        val state = _ui.value
+        val sIdx = state.activeSceneIndex
+        val scene = state.scenes.getOrNull(sIdx) ?: return
+        val list = state.scenes.toMutableList()
+        list[sIdx] = scene.copy(approved = true)
+
+        if (sIdx + 1 < list.size) {
             _ui.update {
                 it.copy(
-                    scenes = updatedScenes,
-                    currentAssetIndex = nextIdx
+                    scenes = list,
+                    activeSceneIndex = sIdx + 1,
+                    activeAssetSlotIndex = 0
                 )
             }
+            refreshLivePreview()
         } else {
             _ui.update {
                 it.copy(
-                    scenes = updatedScenes,
-                    stage = WorkflowStage.REVIEW_AND_RENDER
+                    scenes = list,
+                    stage = WorkflowStage.FINAL_EXPORT
                 )
             }
         }
+    }
+
+    fun updatePreviewScrub(progress: Float) {
+        _ui.update { it.copy(previewProgress = progress.coerceIn(0f, 1f)) }
+        refreshLivePreview()
+    }
+
+    fun addManualLesson(rule: String) {
+        _ui.update { it.copy(lessons = memoryStore.addLesson(rule)) }
+    }
+
+    fun deleteLesson(id: Long) {
+        _ui.update { it.copy(lessons = memoryStore.removeLesson(id)) }
     }
 
     fun goToStage(stage: WorkflowStage) {
         _ui.update { it.copy(stage = stage, errorMessage = null) }
-    }
-
-    fun jumpToAssetScene(index: Int) {
-        if (index in _ui.value.scenes.indices) {
-            _ui.update {
-                it.copy(
-                    currentAssetIndex = index,
-                    stage = WorkflowStage.ASSET_QUEUE
-                )
-            }
-        }
+        if (stage == WorkflowStage.SCENE_DIRECTOR) refreshLivePreview()
     }
 
     fun renderFinalVideo() {
@@ -284,9 +444,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     theme = state.theme,
                     voiceoverUri = state.voiceoverUri,
                     onProgress = { pct, msg ->
-                        _ui.update {
-                            it.copy(renderProgress = pct, renderStatus = msg)
-                        }
+                        _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
                 )
                 _ui.update {
@@ -300,11 +458,53 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (t: Throwable) {
                 _ui.update {
-                    it.copy(
-                        isRendering = false,
-                        errorMessage = "Video render failed: ${t.message}"
-                    )
+                    it.copy(isRendering = false, errorMessage = "Video render failed: ${t.message}")
                 }
+            }
+        }
+    }
+
+    private fun updateSceneAt(index: Int, scene: SceneBeat, newSlotIndex: Int? = null) {
+        val list = _ui.value.scenes.toMutableList()
+        if (index !in list.indices) return
+        list[index] = scene
+        _ui.update {
+            it.copy(
+                scenes = list,
+                activeAssetSlotIndex = newSlotIndex ?: it.activeAssetSlotIndex
+            )
+        }
+        refreshLivePreview()
+    }
+
+    private fun refreshLivePreview() {
+        val state = _ui.value
+        val scene = state.scenes.getOrNull(state.activeSceneIndex) ?: return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.Default) {
+            val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 432 else 640
+            val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 768 else 360
+            val layers = scene.assets.mapNotNull { req ->
+                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 8)
+            }
+            try {
+                val bmp = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                val painter = VoxFramePainter(state.theme)
+                val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
+                painter.drawFrame(
+                    canvas = canvas,
+                    width = prevW,
+                    height = prevH,
+                    timeMs = sampleTime,
+                    scene = scene,
+                    sceneIndex = state.activeSceneIndex,
+                    totalScenes = state.scenes.size,
+                    layers = layers
+                )
+                _ui.update { it.copy(previewBitmap = bmp) }
+            } finally {
+                layers.forEach { it.recycle() }
             }
         }
     }

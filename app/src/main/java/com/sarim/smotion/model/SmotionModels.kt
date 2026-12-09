@@ -14,9 +14,47 @@ data class LlmScenePayload(
     val id: Int = 1,
     val line: String = "",
     val headline: String = "",
+    val surroundings: String = "",
     val animation: String = "pop_in",
-    val assetPrompt: String = ""
+    val assets: List<LlmAssetPayload> = emptyList()
 )
+
+@Serializable
+data class LlmAssetPayload(
+    val role: String = "main_subject",
+    val promptToUser: String = "",
+    val mediaHint: String = "image"
+)
+
+@Serializable
+data class DirectorLesson(
+    val id: Long = System.currentTimeMillis(),
+    val ruleText: String,
+    val createdAtMs: Long = System.currentTimeMillis()
+)
+
+enum class AssetRole(val key: String, val label: String) {
+    BACKGROUND("background", "Background / Surroundings"),
+    MAIN_SUBJECT("main_subject", "Main Subject Cutout"),
+    PROP_OVERLAY("prop_overlay", "Prop / Motion Overlay");
+
+    companion object {
+        fun fromKey(raw: String): AssetRole {
+            val n = raw.trim().lowercase()
+            return when {
+                n.contains("back") || n.contains("env") || n.contains("bg") -> BACKGROUND
+                n.contains("prop") || n.contains("overlay") || n.contains("gif") || n.contains("extra") -> PROP_OVERLAY
+                else -> MAIN_SUBJECT
+            }
+        }
+    }
+}
+
+enum class MediaKind(val label: String) {
+    IMAGE("Image"),
+    GIF("Animated GIF"),
+    VIDEO_CLIP("Video Clip")
+}
 
 data class CaptionWord(
     val word: String,
@@ -27,33 +65,49 @@ data class CaptionWord(
 data class AssetRequirement(
     val assetId: String,
     val sceneId: Int,
-    val sceneLine: String,
+    val role: AssetRole,
     val promptToUser: String,
+    val mediaHint: String = "image / gif / clip",
     val importedUri: Uri? = null,
-    val useStickerCutout: Boolean = true,
-    val removeLightBackground: Boolean = true,
+    val mediaKind: MediaKind = MediaKind.IMAGE,
+    val useStickerCutout: Boolean = role != AssetRole.BACKGROUND,
+    val removeLightBackground: Boolean = role != AssetRole.BACKGROUND,
     val skipped: Boolean = false
 ) {
     val isResolved: Boolean
         get() = importedUri != null || skipped
 }
 
+data class SceneStyleConfig(
+    val backgroundDim: Float = 0.25f,
+    val subjectScale: Float = 1.0f,
+    val subjectOffsetY: Float = 0.0f,
+    val propScale: Float = 0.42f,
+    val showHeadline: Boolean = true,
+    val showCaptions: Boolean = true
+)
+
 data class SceneBeat(
     val id: Int,
     val line: String,
     val headline: String,
+    val surroundings: String,
     val animation: MotionPreset,
     val startMs: Long,
     val endMs: Long,
     val words: List<CaptionWord>,
-    val assetRequirement: AssetRequirement?
+    val assets: List<AssetRequirement>,
+    val style: SceneStyleConfig = SceneStyleConfig(),
+    val approved: Boolean = false
 )
 
 enum class MotionPreset(val key: String, val label: String) {
     POP_IN("pop_in", "Sticker Pop-In"),
     KEN_BURNS("ken_burns", "Ken Burns Zoom"),
     SLIDE_TAPE("slide_tape", "Tape Slide-In"),
-    TILT_WIGGLE("tilt_wiggle", "Collage Wiggle");
+    TILT_WIGGLE("tilt_wiggle", "Collage Wiggle"),
+    PAPER_WIPE("paper_wipe", "Paper Wipe Cut"),
+    COLLAGE_BURST("collage_burst", "Collage Burst");
 
     companion object {
         fun fromKey(raw: String): MotionPreset {
@@ -112,6 +166,6 @@ enum class VoxTheme(
 
 enum class WorkflowStage {
     SETUP,
-    ASSET_QUEUE,
-    REVIEW_AND_RENDER
+    SCENE_DIRECTOR,
+    FINAL_EXPORT
 }

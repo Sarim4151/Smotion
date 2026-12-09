@@ -13,17 +13,30 @@ android {
         applicationId = "com.sarim.smotion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
     }
 
+    signingConfigs {
+        create("smotionPersistent") {
+            storeFile = file("signing/smotion-update.keystore")
+            storePassword = System.getenv("SMOTION_STORE_PASSWORD") ?: "smotion-update-key-2026"
+            keyAlias = System.getenv("SMOTION_KEY_ALIAS") ?: "smotion"
+            keyPassword = System.getenv("SMOTION_KEY_PASSWORD") ?: "smotion-update-key-2026"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("smotionPersistent")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("smotionPersistent")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

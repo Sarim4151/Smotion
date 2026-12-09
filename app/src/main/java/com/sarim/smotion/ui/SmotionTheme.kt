@@ -18,8 +18,5 @@ private val SmotionColorScheme = darkColorScheme(
 
 @Composable
 fun SmotionTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = SmotionColorScheme,
-        content = content
-    )
+    MaterialTheme(colorScheme = SmotionColorScheme, content = content)
 }

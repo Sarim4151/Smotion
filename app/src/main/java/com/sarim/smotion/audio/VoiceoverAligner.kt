@@ -7,6 +7,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.sarim.smotion.model.AssetRequirement
+import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.LlmPlanPayload
 import com.sarim.smotion.model.MotionPreset
@@ -16,18 +17,8 @@ import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sqrt
 
-/**
- * Aligns every script scene line to the imported voiceover automatically:
- * 1. Measures exact audio duration via MediaMetadataRetriever.
- * 2. Decodes PCM energy envelope via MediaExtractor + MediaCodec to locate natural
- *    speech pauses/silences.
- * 3. Distributes scene boundaries proportionally by spoken syllable/character weight
- *    and snaps each cut to the nearest speech pause, then computes word-level caption
- *    timestamps for Vox-style highlighted subtitles.
- */
 object VoiceoverAligner {
 
     suspend fun alignScenesToVoiceover(
@@ -72,26 +63,48 @@ object VoiceoverAligner {
             val startMs = boundaries[idx]
             val endMs = boundaries[idx + 1]
             val words = buildWordTimings(scene.line, startMs, endMs)
-            val req = if (scene.assetPrompt.isNotBlank()) {
+            val assetReqs = scene.assets.mapIndexed { aIdx, a ->
+                val role = AssetRole.fromKey(a.role)
                 AssetRequirement(
-                    assetId = "scene_${scene.id}_asset",
+                    assetId = "scene_${scene.id}_layer_$aIdx",
                     sceneId = scene.id,
-                    sceneLine = scene.line,
-                    promptToUser = scene.assetPrompt
+                    role = role,
+                    promptToUser = a.promptToUser,
+                    mediaHint = a.mediaHint.ifBlank {
+                        if (role == AssetRole.BACKGROUND) "photo or video clip" else "image / GIF / clip"
+                    }
                 )
-            } else {
-                null
             }
             SceneBeat(
                 id = scene.id,
                 line = scene.line,
                 headline = scene.headline,
+                surroundings = scene.surroundings,
                 animation = MotionPreset.fromKey(scene.animation),
                 startMs = startMs,
                 endMs = endMs,
                 words = words,
-                assetRequirement = req
+                assets = assetReqs
             )
+        }
+    }
+
+    fun buildWordTimings(line: String, startMs: Long, endMs: Long): List<CaptionWord> {
+        val tokens = line.split(Regex("\s+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return emptyList()
+        val span = (endMs - startMs).coerceAtLeast(300L)
+        val totalChars = tokens.sumOf { max(2, it.length) }.toDouble()
+        var cursor = startMs
+        return tokens.mapIndexed { index, word ->
+            val weight = max(2, word.length) / totalChars
+            val wordEnd = if (index == tokens.lastIndex) {
+                endMs
+            } else {
+                (cursor + (span * weight).toLong()).coerceAtMost(endMs)
+            }
+            val item = CaptionWord(word = word, startMs = cursor, endMs = max(cursor + 60L, wordEnd))
+            cursor = wordEnd
+            item
         }
     }
 
@@ -113,7 +126,7 @@ object VoiceoverAligner {
 
     private fun estimateDurationMs(plan: LlmPlanPayload): Long {
         val totalWords = plan.scenes.sumOf { it.line.split(Regex("\s+")).count { w -> w.isNotBlank() } }
-        return max(3000L, (totalWords * 400L))
+        return max(3000L, totalWords * 400L)
     }
 
     private fun snapToNearestPause(targetMs: Long, pauses: List<Long>, windowMs: Long): Long {
@@ -130,29 +143,6 @@ object VoiceoverAligner {
         return best
     }
 
-    private fun buildWordTimings(line: String, startMs: Long, endMs: Long): List<CaptionWord> {
-        val tokens = line.split(Regex("\s+")).filter { it.isNotBlank() }
-        if (tokens.isEmpty()) return emptyList()
-        val span = (endMs - startMs).coerceAtLeast(300L)
-        val totalChars = tokens.sumOf { max(2, it.length) }.toDouble()
-        var cursor = startMs
-        return tokens.mapIndexed { index, word ->
-            val weight = max(2, word.length) / totalChars
-            val wordEnd = if (index == tokens.lastIndex) {
-                endMs
-            } else {
-                (cursor + (span * weight).toLong()).coerceAtMost(endMs)
-            }
-            val item = CaptionWord(word = word, startMs = cursor, endMs = max(cursor + 60L, wordEnd))
-            cursor = wordEnd
-            item
-        }
-    }
-
-    /**
-     * Decodes audio PCM in 100ms buckets and returns timestamps where RMS energy dips
-     * below a quiet speech threshold (natural pause centers).
-     */
     private fun detectSpeechPausesMs(
         context: Context,
         uri: Uri,
@@ -205,9 +195,7 @@ object VoiceoverAligner {
                         if (buf != null) {
                             val size = extractor.readSampleData(buf, 0)
                             if (size < 0) {
-                                codec.queueInputBuffer(
-                                    inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM
-                                )
+                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 inputDone = true
                             } else {
                                 codec.queueInputBuffer(inIdx, 0, size, extractor.sampleTime, 0)
@@ -260,8 +248,7 @@ object VoiceoverAligner {
                 } else if (runStart != -1) {
                     val runLen = i - runStart
                     if (runLen >= 2) {
-                        val centerBucket = runStart + runLen / 2
-                        pauses.add(centerBucket * 100L)
+                        pauses.add((runStart + runLen / 2) * 100L)
                     }
                     runStart = -1
                 }
