@@ -2888,11 +2888,33 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
 
+                // Layer stack automation: every extra Starter Pack subject the line names becomes its own layer.
+                val layered = vaultMatched.map { sc ->
+                    val usedUris = sc.assets.mapNotNull { it.importedUri?.toString() }.toSet()
+                    val extras = StarterPaperPack.itemsForScript(sc.line)
+                        .mapNotNull { item -> vault.firstOrNull { it.label == StarterPaperPack.LABEL_PREFIX + item.name } }
+                        .filter { it.uriString !in usedUris }
+                        .take(2)
+                        .mapIndexed { i, va ->
+                            AssetRequirement(
+                                assetId = "scene_${sc.id}_layer_${i + 2}",
+                                sceneId = sc.id,
+                                role = AssetRole.MAIN_SUBJECT,
+                                promptToUser = va.label.removePrefix(StarterPaperPack.LABEL_PREFIX),
+                                mediaHint = "photo or PNG cutout",
+                                importedUri = Uri.parse(va.uriString),
+                                mediaKind = va.mediaKind,
+                                fromVault = true
+                            )
+                        }
+                    if (extras.isEmpty()) sc else sc.copy(assets = sc.assets + extras)
+                }
+
                 var autoApiFilled = 0
                 val finalScenes = if (state.fullAutoPilotEnabled) {
                     val (filled, count) = autoFillScenesWithAllApis(
                         ctx = ctx,
-                        scenes = vaultMatched,
+                        scenes = layered,
                         keys = keys,
                         autoCutoutForeground = state.autoConvertImportsToTornPng,
                         useAiCutout = state.autoPngUseAiCutout,
@@ -2902,7 +2924,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     autoApiFilled = count
                     filled
                 } else {
-                    vaultMatched
+                    layered
                 }
 
                 val statusSummary = buildString {
@@ -3122,6 +3144,35 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             role = AssetRole.PROP_OVERLAY,
             promptToUser = "Extra prop, sticker, or motion GIF for Scene ${scene.id}",
             mediaHint = "image / GIF / clip"
+        )
+        val updated = scene.assets + newReq
+        updateSceneAt(sIdx, scene.copy(assets = updated), updated.lastIndex)
+    }
+
+    /** Layer stack z-order: moves the active slot one step back (-1) or forward (+1). First main subject = hero. */
+    fun moveActiveSlot(delta: Int) {
+        val st = _ui.value
+        val sIdx = st.activeSceneIndex
+        val scene = st.scenes.getOrNull(sIdx) ?: return
+        val from = st.activeAssetSlotIndex
+        val to = from + delta
+        if (from !in scene.assets.indices || to !in scene.assets.indices) return
+        pushUndoSnapshot(st.scenes)
+        val list = scene.assets.toMutableList()
+        list.add(to, list.removeAt(from))
+        updateSceneAt(sIdx, scene.copy(assets = list), to)
+    }
+
+    /** Adds another main-subject layer to stack on top of the hero (e.g. a second character). */
+    fun addSubjectLayerSlot() {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        val newReq = AssetRequirement(
+            assetId = "scene_${scene.id}_layer_${System.currentTimeMillis()}",
+            sceneId = scene.id,
+            role = AssetRole.MAIN_SUBJECT,
+            promptToUser = "Extra subject layer for Scene ${scene.id}",
+            mediaHint = "photo or PNG cutout"
         )
         val updated = scene.assets + newReq
         updateSceneAt(sIdx, scene.copy(assets = updated), updated.lastIndex)

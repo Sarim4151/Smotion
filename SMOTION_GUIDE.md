@@ -24,6 +24,8 @@
   - **One tap** in Stage 1: **Download Starter Paper Pack** installs every item for offline use.
   - Asset priority per scene: your Vault match → Starter Pack cutout → online auto-fill (Museums/NASA/Pexels/Pixabay/Unsplash/Wikimedia/Openverse) → Missing-Asset card in Stage 2.
 - **Motion-design principles built in** (stagger, overshoot, squash & stretch, 12 fps stop-motion): headlines on the torn masthead, ribbon banner and title card now type in **word-by-word** (each word pops in 70–90 ms after the previous one with overshoot), and **Sticker Pop-In** / **Collage Burst** subjects squash & stretch as they land.
+- **Layer Stack (Stage 2 → Scene Layers)**: stack several pictures in one scene. Slot order = stack order (chips are numbered); the first Main Subject is the hero, every extra **Subject Layer** lands in front of it one by one (260 ms stagger, overshoot + squash) with its own depth parallax and gentle bob. Use **+ Subject Layer**, **◀ Back** / **Front ▶** to build and reorder the stack (undo works).
+  - **Automatic**: when a line names more than one Starter Pack subject (e.g. "Zeus fought Poseidon", "a farmer found coffee"), Auto-Pilot adds up to 2 extra subject layers for that scene by itself.
 - **Honest limit**: the reference clips' talking mouths / moving hands are generative AI video. Smotion animates paper layers, props, text and camera offline; it does not generate new character motion.
 
 ### Smart Auto-Fill + Ask Only When Missing

@@ -537,6 +537,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleCutout = viewModel::toggleSlotCutout,
                     onToggleBgRemoval = viewModel::toggleSlotBgRemoval,
                     onAddManualProp = viewModel::addManualPropSlot,
+                    onAddSubjectLayer = viewModel::addSubjectLayerSlot,
+                    onMoveLayer = viewModel::moveActiveSlot,
                     onRemoveSlot = viewModel::removeAssetSlot,
                     onScrubPreview = viewModel::updatePreviewScrub,
                     onScrubTimeline = viewModel::scrubTimelineByFraction,
@@ -1909,6 +1911,8 @@ private fun SceneDirectorStage(
     onToggleCutout: (Int, Boolean) -> Unit,
     onToggleBgRemoval: (Int, Boolean) -> Unit,
     onAddManualProp: () -> Unit,
+    onAddSubjectLayer: () -> Unit,
+    onMoveLayer: (Int) -> Unit,
     onRemoveSlot: (Int) -> Unit,
     onScrubPreview: (Float) -> Unit,
     onScrubTimeline: (Float) -> Unit,
@@ -2143,10 +2147,20 @@ private fun SceneDirectorStage(
                     FilterChip(
                         selected = idx == ui.activeAssetSlotIndex,
                         onClick = { onSelectAssetSlot(idx) },
-                        label = { Text("${req.role.label.substringBefore(" ")} ($status)") }
+                        label = { Text("${idx + 1}. ${req.role.label.substringBefore(" ")} ($status)") }
                     )
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onAddSubjectLayer) { Text("+ Subject Layer") }
+                OutlinedButton(onClick = { onMoveLayer(-1) }, enabled = ui.activeAssetSlotIndex > 0) { Text("◀ Back") }
+                OutlinedButton(onClick = { onMoveLayer(1) }, enabled = ui.activeAssetSlotIndex < scene.assets.lastIndex) { Text("Front ▶") }
+            }
+            Text(
+                "Layer order = stack order. First Main Subject is the hero; later subject layers land in front, one by one, with depth parallax.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             activeSlot?.let { slot ->
                 Text(slot.role.label.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

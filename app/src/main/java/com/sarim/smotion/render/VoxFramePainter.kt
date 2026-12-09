@@ -406,6 +406,33 @@ class VoxFramePainter(
             }
         }
 
+        // 4B. Layer stack: every extra MAIN_SUBJECT layer (slot order = z-order) lands in front of the hero,
+        // staggered, with its own depth parallax and bob — e.g. "Zeus vs Poseidon" or person + object.
+        if (heroRect != null && mainBmp != null) {
+            val extras = layers.filter { it.role == AssetRole.MAIN_SUBJECT }.drop(1).take(3)
+            val spots = listOf(0.20f to 0.66f, 0.80f to 0.66f, 0.50f to 0.30f)
+            extras.forEachIndexed { i, layer ->
+                val raw = layer.frameAt(elapsed) ?: return@forEachIndexed
+                val bmp = if (useCutout) StickerCutoutProcessor.makeVoxSticker(raw, seed = scene.id * 31 + i) else raw
+                val t = ((elapsed - 260L * (i + 1)) / 420f).coerceIn(0f, 1f)
+                if (t <= 0f) return@forEachIndexed
+                val spring = springOvershoot(t)
+                val squash = sin(t * PI).toFloat() * 0.10f
+                val target = min(heroRect.width(), heroRect.height()) * 0.52f
+                val sc = min(target / bmp.width, target / bmp.height) * spring
+                val (fx, fy) = spots[i]
+                val depth = (progress - 0.5f) * (26f + 18f * i) * unit
+                val bob = sin(posterStep * 0.5 + i).toFloat() * 3f * unit
+                canvas.save()
+                canvas.clipRect(layout.stageRect)
+                canvas.translate(heroRect.left + heroRect.width() * fx + depth, heroRect.top + heroRect.height() * fy + bob)
+                canvas.rotate((if (i % 2 == 0) -5f else 5f) + wiggleDeg)
+                canvas.scale(sc * (1f + squash), sc * (1f - squash))
+                canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, bitmapPaint)
+                canvas.restore()
+            }
+        }
+
         if (collageLook == CollageMotionKit.Look.NEWSPRINT_POSTER && heroRect != null && !titleSheetHero) {
             CollageMotionKit.drawPropScatter(canvas, heroRect, scene, theme, elapsed, posterStep, unit)
         }
