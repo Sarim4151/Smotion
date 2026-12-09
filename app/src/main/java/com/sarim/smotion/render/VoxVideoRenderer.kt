@@ -14,6 +14,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.sarim.smotion.audio.AudioMixerTranscoder
 import com.sarim.smotion.model.AspectFormat
+import com.sarim.smotion.model.CaptionStylePreset
+import com.sarim.smotion.model.CinemaColorGrade
+import com.sarim.smotion.model.ExportQualityProfile
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.HostPuppetPersona
 import com.sarim.smotion.model.SceneBeat
@@ -67,12 +70,25 @@ object VoxVideoRenderer {
         grainIntensity: Float = 0.55f,
         autoVfxDirectorEnabled: Boolean = true,
         enableEndScreenOutro: Boolean = false,
+        colorGrade: CinemaColorGrade = CinemaColorGrade.ORIGINAL,
+        captionStyle: CaptionStylePreset = CaptionStylePreset.VOX_CLASSIC_BAR,
+        captionVerticalPos: Float = 0.0f,
+        letterbox235: Boolean = false,
+        exportProfile: ExportQualityProfile = ExportQualityProfile.YOUTUBE_STANDARD_1080P,
+        voiceGain: Float = 1.0f,
+        bgmGain: Float = 1.0f,
+        sfxGain: Float = 1.0f,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
 
+        val renderFps = exportProfile.fps
+        val renderBitrate = exportProfile.bitrate
+        val renderW = if (exportProfile.is720p) (format.width * 2 / 3) else format.width
+        val renderH = if (exportProfile.is720p) (format.height * 2 / 3) else format.height
+
         val totalDurationMs = scenes.maxOf { it.endMs }.coerceAtLeast(1000L)
-        val totalFrames = ((totalDurationMs * FPS) / 1000L).toInt().coerceAtLeast(FPS)
+        val totalFrames = ((totalDurationMs * renderFps) / 1000L).toInt().coerceAtLeast(renderFps)
         val outFile = File(context.cacheDir, "Smotion_${System.currentTimeMillis()}.mp4")
 
         onProgress(0.05f, "Mixing voiceover, BGM & Vox SFX to AAC...")
@@ -83,17 +99,20 @@ object VoxVideoRenderer {
             bgmUri = bgmUri,
             enableAutoSfx = enableAutoSfx,
             scenes = scenes,
-            voiceEnhancerEnabled = voiceEnhancerEnabled
+            voiceEnhancerEnabled = voiceEnhancerEnabled,
+            voiceGain = voiceGain,
+            bgmGainMultiplier = bgmGain,
+            sfxGainMultiplier = sfxGain
         )
 
         val videoFormat = MediaFormat.createVideoFormat(
             MediaFormat.MIMETYPE_VIDEO_AVC,
-            format.width,
-            format.height
+            renderW,
+            renderH
         ).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, BITRATE)
-            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
+            setInteger(MediaFormat.KEY_BIT_RATE, renderBitrate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, renderFps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
 
@@ -125,14 +144,18 @@ object VoxVideoRenderer {
             showSubscribeStamp = showSubscribeStamp,
             totalVideoDurationMs = totalDurationMs,
             autoVfxDirectorEnabled = autoVfxDirectorEnabled,
-            enableEndScreenOutro = enableEndScreenOutro
+            enableEndScreenOutro = enableEndScreenOutro,
+            colorGrade = colorGrade,
+            captionStyle = captionStyle,
+            captionVerticalPos = captionVerticalPos,
+            letterbox235 = letterbox235
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
 
         try {
             for (frameIdx in 0 until totalFrames) {
-                val timeMs = (frameIdx * 1000L) / FPS
+                val timeMs = (frameIdx * 1000L) / renderFps
                 val activeScene = scenes.firstOrNull { timeMs in it.startMs..it.endMs } ?: scenes.last()
 
                 if (activeScene.id != loadedSceneId) {
@@ -152,8 +175,8 @@ object VoxVideoRenderer {
                 try {
                     painter.drawFrame(
                         canvas = canvas,
-                        width = format.width,
-                        height = format.height,
+                        width = renderW,
+                        height = renderH,
                         timeMs = timeMs,
                         scene = activeScene,
                         sceneIndex = scenes.indexOf(activeScene),
@@ -179,7 +202,7 @@ object VoxVideoRenderer {
                     },
                     isMuxerStarted = { muxerStarted },
                     videoTrackIndex = { videoTrackIndex },
-                    nextPtsUs = { (encodedFrameCount++ * 1_000_000L) / FPS }
+                    nextPtsUs = { (encodedFrameCount++ * 1_000_000L) / renderFps }
                 )
 
                 if (frameIdx % 10 == 0 || frameIdx == totalFrames - 1) {
@@ -206,7 +229,7 @@ object VoxVideoRenderer {
                 },
                 isMuxerStarted = { muxerStarted },
                 videoTrackIndex = { videoTrackIndex },
-                nextPtsUs = { (encodedFrameCount++ * 1_000_000L) / FPS }
+                nextPtsUs = { (encodedFrameCount++ * 1_000_000L) / renderFps }
             )
 
             var audioMuxed = false

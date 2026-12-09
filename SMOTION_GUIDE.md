@@ -1,7 +1,7 @@
-# Smotion — Complete Studio Guide & AI Agent Specification (v9.5.0)
+# Smotion — Complete Studio Guide & AI Agent Specification (v9.6.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `9.5.0` (`versionCode = 21`)  
+> **Current Version:** `9.5.0` (`versionCode = 22`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -215,10 +215,27 @@ git add -A && git commit -m "Update Smotion" && git push
 
 ---
 
-## What's New in v9.5.0 (`versionCode = 21`) — Comic Book, Superhero & Manga Studio + Comic Page Generator
+## What's New in v9.6.0 (`versionCode = 22`) — Comic Book, Superhero & Manga Studio + Comic Page Generator
 1. **On-Device Full 4-Panel Comic Book Page Generator (`ComicPageGenerator.kt`)**: 1-tap generates a crisp HD `1080×1520` vintage 4-panel comic book page PNG directly on your phone (with masthead banner, `#Issue` corner box, halftone margins, imported panel art or procedural Kirby Krackle action art, yellow narrator caption boxes, hand-inked speech bubbles, and climax `KRAKOOM!` starburst), saves to `Downloads/Smotion/`, attaches it to the active scene, and turns on Guided-View Camera Pan automatically.
 2. **Guided-View 4-Panel Camera Pan**: ComiXology-style motion-comic camera that smoothly pans and zooms **Panel 1 → Panel 2 → Panel 3 → Panel 4** on any imported or generated comic/manga page.
 3. **10 Comic & Manga Visualizers (`ComicAndMangaOverlaysRenderer.kt`)**: Comic Speech & Narrator Box, Comic Action Onomatopoeia (`BAM!`, `KRAKOOM!`, `ZAP!`, `THWIP!`, `SNIKT!`), Superhero 6-Axis Power-Scaling Radar Grid, Vintage Comic Issue Cover Frame, Multiverse What-If Branching Timeline, Comic Canon vs. Movie Split Board, Hero/Villain Alignment & Weakness Trading Card, Comic Reading-Order Arc Flowchart, 4-Panel Motion-Comic Grid, and Guided-View Panel Indicator.
 4. **3 New Comic/Manga Particles & VFX (Auto-Triggered by `AutoVfxDirector`)**: Kirby Krackle Cosmic Energy particles, Diagonal Comic Ink Slash Wipe, and High-Contrast Manga Screentone Twist Freeze-Frame.
 5. **4 Offline Synthesized Comic & Superhero SFX (`AudioMixerTranscoder.kt`)**: Comic Punch Impact, Laser/Repulsor Blast, Energy Power-Up Charge, and Comic Page-Flip Snap.
 6. **4 Offline Comic & "What If?" 3-Act Script Templates**: *What If a Hero Turned Villain?*, *Power-Scale VS Breakdown*, *Comic Canon vs. Movie*, and *Multiverse Timeline Crisis*.
+
+---
+
+## What's New in Smotion v9.6.0 (`versionCode = 22`) — General Creator, Cinema Polish & Reliability Upgrade
+
+1. **Clean Genre Studio Tabs in Stage 2 (`Core` | `Science & Docs` | `Mythology` | `Comics`)**: Keeps your phone screen uncluttered while putting every documentary, mythology, and comic book tool 1 tap away.
+2. **20-Step Undo / Redo History (`↶` / `↷`)**: Instantly undo or redo scene edits, transitions, camera motion, pacing changes, and batch auto-fills from the TopAppBar in Stage 2.
+3. **Global Cinema Color Grading (6 1-Tap LUTs)**: `Original`, `Teal & Orange Cinema`, `Noir High-Contrast`, `1970s Archival Warm`, `Cold Nordic Mystery`, and `Vibrant Comic Pop`.
+4. **4 Viral Caption Styles + Vertical Position Slider**: Switch between `Vox Classic Bar`, `Hormozi Bold Pop`, `Minimal Documentary`, and `Comic Ink Box`, and slide captions anywhere vertically so they never block YouTube Shorts UI.
+5. **6 Per-Scene Cut Transitions & 2.35:1 Anamorphic Letterbox Bars**: Choose `Paper Wipe`, `Crossfade`, `Dip to Black`, `Flash White`, `Whip-Pan Slide`, or `Hard Cut` per scene, plus optional cinema letterbox bars.
+6. **Per-Scene Camera Motion Presets**: Choose `Zoom In (Dramatic)`, `Zoom Out (Reveal)`, `Pan Left → Right`, `Pan Right → Left`, or `Static Lock` per scene.
+7. **Global Pacing / Speed Multiplier**: Re-time your entire timeline in 1 tap (`0.85× Shorts`, `1.0× Std`, `1.15× Doc`).
+8. **1-Tap Batch Auto-Fill Empty Scenes**: Automatically fetches copyright-safe visuals from open archives for every empty scene in one batch.
+9. **Export Quality Profiles**: Pick `Fast Draft (720p • 24fps • 4Mbps)` for instant previews, `YouTube HD (1080p • 30fps • 8Mbps)` for standard uploads, or `Master High (1080p • 30fps • 14Mbps)`.
+10. **Independent Audio Mix Sliders**: Fine-tune Voiceover, BGM, and SFX volume independently (`0%–200%`) right in Stage 3.
+11. **Saved Brand Kit Defaults & Shareable `.smotion.json` Backup**: Save your channel watermark, theme, color grade, caption style, audio gains, export profile, and letterbox so they auto-load on launch, plus export a portable `.smotion.json` backup to `Downloads/Smotion/`.
+12. **Render File-Size / Duration Estimator + Keep-Screen-On Protection**: Displays estimated MP4 size and runtime before rendering, and locks `FLAG_KEEP_SCREEN_ON` automatically while rendering so Android never kills your export.

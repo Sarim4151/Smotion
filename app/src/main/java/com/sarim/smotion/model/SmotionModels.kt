@@ -249,6 +249,52 @@ enum class SceneVfxPreset(val key: String, val label: String) {
     }
 }
 
+enum class CinemaColorGrade(val key: String, val label: String) {
+    ORIGINAL("original", "Original"),
+    TEAL_ORANGE_CINEMA("teal_orange", "Teal & Orange Cinema"),
+    NOIR_BW("noir_bw", "Noir High-Contrast"),
+    WARM_1970S_ARCHIVAL("warm_1970s", "1970s Archival Warm"),
+    COLD_NORDIC_MYSTERY("cold_nordic", "Cold Nordic Mystery"),
+    VIBRANT_COMIC_POP("comic_pop", "Vibrant Comic Pop");
+}
+
+enum class CaptionStylePreset(val key: String, val label: String) {
+    VOX_CLASSIC_BAR("vox_classic", "Vox Classic Bar"),
+    HORMOZI_BOLD_POP("hormozi_pop", "Hormozi Bold Pop"),
+    DOCUMENTARY_MINIMAL("doc_minimal", "Minimal Documentary"),
+    COMIC_INK("comic_ink", "Comic Ink Box");
+}
+
+enum class SceneTransitionType(val key: String, val label: String) {
+    PAPER_WIPE("paper_wipe", "Paper Wipe"),
+    CROSSFADE("crossfade", "Crossfade"),
+    DIP_TO_BLACK("dip_to_black", "Dip to Black"),
+    FLASH_WHITE("flash_white", "Flash White"),
+    WHIP_PAN_SLIDE("whip_pan", "Whip-Pan Slide"),
+    HARD_CUT("hard_cut", "Hard Cut");
+}
+
+enum class CameraMotionPreset(val key: String, val label: String) {
+    ZOOM_IN("zoom_in", "Zoom In (Dramatic)"),
+    ZOOM_OUT("zoom_out", "Zoom Out (Reveal)"),
+    PAN_LEFT_RIGHT("pan_lr", "Pan Left → Right"),
+    PAN_RIGHT_LEFT("pan_rl", "Pan Right → Left"),
+    STATIC_LOCK("static_lock", "Static Lock");
+}
+
+enum class ExportQualityProfile(val label: String, val is720p: Boolean, val fps: Int, val bitrate: Int) {
+    FAST_DRAFT_720P("Fast Draft (720p • 24fps)", true, 24, 4_000_000),
+    YOUTUBE_STANDARD_1080P("YouTube HD (1080p • 30fps)", false, 30, 8_000_000),
+    MASTER_HIGH_1080P("Master High (1080p • 14Mbps)", false, 30, 14_000_000);
+}
+
+enum class DirectorStudioTab(val label: String) {
+    CORE("Core"),
+    SCIENCE_DOCS("Science & Docs"),
+    MYTHOLOGY("Mythology"),
+    COMICS("Comics");
+}
+
 enum class StoryAct(val key: String, val label: String, val roman: String) {
     NONE("none", "No Act", ""),
     ACT_WHAT("act_what", "WHAT", "ACT I"),
@@ -369,7 +415,9 @@ data class SceneBeat(
     val enableImpactShake: Boolean = false,
     val chartDataSpec: String = "",
     val chapterTitle: String = "",
-    val guidedComicPanelPan: Boolean = false
+    val guidedComicPanelPan: Boolean = false,
+    val transitionType: SceneTransitionType = SceneTransitionType.PAPER_WIPE,
+    val cameraMotion: CameraMotionPreset = CameraMotionPreset.ZOOM_IN
 )
 
 enum class MotionPreset(val key: String, val label: String) {

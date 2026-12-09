@@ -63,6 +63,13 @@ import com.sarim.smotion.storage.MultiProjectStore
 import com.sarim.smotion.render.StickerCutoutProcessor
 import com.sarim.smotion.storage.CustomFontManager
 import com.sarim.smotion.storage.ProjectStorage
+import com.sarim.smotion.storage.BrandKitAndBackupStore
+import com.sarim.smotion.model.CameraMotionPreset
+import com.sarim.smotion.model.CaptionStylePreset
+import com.sarim.smotion.model.CinemaColorGrade
+import com.sarim.smotion.model.DirectorStudioTab
+import com.sarim.smotion.model.ExportQualityProfile
+import com.sarim.smotion.model.SceneTransitionType
 import com.sarim.smotion.storage.SavedProjectDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -156,6 +163,20 @@ data class SmotionUiState(
     val mythToolStatus: String? = null,
     val isGeneratingComicPage: Boolean = false,
     val comicToolStatus: String? = null,
+    val directorTab: DirectorStudioTab = DirectorStudioTab.CORE,
+    val colorGrade: CinemaColorGrade = CinemaColorGrade.ORIGINAL,
+    val captionStyle: CaptionStylePreset = CaptionStylePreset.VOX_CLASSIC_BAR,
+    val captionVerticalPos: Float = 0.0f,
+    val letterbox235: Boolean = false,
+    val exportProfile: ExportQualityProfile = ExportQualityProfile.YOUTUBE_STANDARD_1080P,
+    val voiceGain: Float = 1.0f,
+    val bgmGain: Float = 1.0f,
+    val sfxGain: Float = 1.0f,
+    val pacingMultiplier: Float = 1.0f,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val isBatchAutoFilling: Boolean = false,
+    val generalToolStatus: String? = null,
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
     val lastChaptersText: String? = null,
@@ -194,6 +215,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private val previewAudioPlayer = SceneAudioPreviewPlayer()
     private val prefs = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE)
 
+    private val undoStack = ArrayDeque<List<SceneBeat>>()
+    private val redoStack = ArrayDeque<List<SceneBeat>>()
+
     private val _ui = MutableStateFlow(
         SmotionUiState(
             lessons = memoryStore.loadLessons(),
@@ -212,6 +236,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
 
     init {
+        BrandKitAndBackupStore.loadBrandKit(application)?.let { kit ->
+            val savedTheme = VoxTheme.entries.firstOrNull { it.name == kit.themeName } ?: VoxTheme.EDITORIAL_DARK
+            val savedGrade = CinemaColorGrade.entries.firstOrNull { it.name == kit.colorGradeName } ?: CinemaColorGrade.ORIGINAL
+            val savedCap = CaptionStylePreset.entries.firstOrNull { it.name == kit.captionStyleName } ?: CaptionStylePreset.VOX_CLASSIC_BAR
+            val savedProfile = ExportQualityProfile.entries.firstOrNull { it.name == kit.exportProfileName } ?: ExportQualityProfile.YOUTUBE_STANDARD_1080P
+            _ui.update {
+                it.copy(
+                    channelWatermark = kit.channelWatermark,
+                    theme = savedTheme,
+                    colorGrade = savedGrade,
+                    captionStyle = savedCap,
+                    voiceGain = kit.voiceGain.coerceIn(0f, 2f),
+                    bgmGain = kit.bgmGain.coerceIn(0f, 2f),
+                    sfxGain = kit.sfxGain.coerceIn(0f, 2f),
+                    exportProfile = savedProfile,
+                    letterbox235 = kit.letterbox235
+                )
+            }
+        }
         viewModelScope.launch {
             val engines = OfflineNarratorDraft.listInstalledTtsEngines(application)
             val sherpaPkg = engines.firstOrNull { it.isSherpaOrNeural }?.packageName
@@ -1481,6 +1524,220 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         refreshLivePreview()
     }
 
+    // =========================================================================
+    // v9.6 GENERAL CREATOR, EDITING, CINEMA POLISH & RELIABILITY STUDIO
+    // =========================================================================
+
+    fun setDirectorTab(tab: DirectorStudioTab) {
+        _ui.update { it.copy(directorTab = tab) }
+    }
+
+    fun undoScenes() {
+        val prev = undoStack.removeLastOrNull() ?: return
+        val current = _ui.value.scenes
+        if (current.isNotEmpty()) {
+            if (redoStack.size >= 20) redoStack.removeFirst()
+            redoStack.addLast(current)
+        }
+        val safeIdx = _ui.value.activeSceneIndex.coerceIn(0, (prev.lastIndex).coerceAtLeast(0))
+        _ui.update {
+            it.copy(
+                scenes = prev,
+                activeSceneIndex = safeIdx,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                generalToolStatus = "Undid last edit (${undoStack.size} left)."
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    fun redoScenes() {
+        val next = redoStack.removeLastOrNull() ?: return
+        val current = _ui.value.scenes
+        if (current.isNotEmpty()) {
+            if (undoStack.size >= 20) undoStack.removeFirst()
+            undoStack.addLast(current)
+        }
+        val safeIdx = _ui.value.activeSceneIndex.coerceIn(0, (next.lastIndex).coerceAtLeast(0))
+        _ui.update {
+            it.copy(
+                scenes = next,
+                activeSceneIndex = safeIdx,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                generalToolStatus = "Redid edit (${redoStack.size} redo left)."
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    fun setColorGrade(grade: CinemaColorGrade) {
+        _ui.update { it.copy(colorGrade = grade, generalToolStatus = "Color Grade: ${grade.label}") }
+        refreshLivePreview()
+    }
+
+    fun setCaptionStyle(style: CaptionStylePreset) {
+        _ui.update { it.copy(captionStyle = style, generalToolStatus = "Caption Style: ${style.label}") }
+        refreshLivePreview()
+    }
+
+    fun setCaptionVerticalPos(pos: Float) {
+        _ui.update { it.copy(captionVerticalPos = pos.coerceIn(0f, 1f)) }
+        refreshLivePreview()
+    }
+
+    fun toggleLetterbox235(enabled: Boolean) {
+        _ui.update { it.copy(letterbox235 = enabled, generalToolStatus = if (enabled) "2.35:1 Anamorphic Letterbox ON" else "2.35:1 Letterbox OFF") }
+        refreshLivePreview()
+    }
+
+    fun setActiveSceneTransition(transition: SceneTransitionType) {
+        val idx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(idx) ?: return
+        updateSceneAt(idx, scene.copy(transitionType = transition))
+        _ui.update { it.copy(generalToolStatus = "Scene ${scene.id} Transition: ${transition.label}") }
+    }
+
+    fun setActiveSceneCameraMotion(motion: CameraMotionPreset) {
+        val idx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(idx) ?: return
+        updateSceneAt(idx, scene.copy(cameraMotion = motion))
+        _ui.update { it.copy(generalToolStatus = "Scene ${scene.id} Camera: ${motion.label}") }
+    }
+
+    fun applyGlobalPacingMultiplier(multiplier: Float) {
+        val m = multiplier.coerceIn(0.65f, 1.45f)
+        val current = _ui.value.scenes
+        if (current.isEmpty()) return
+        pushUndoSnapshot(current)
+        val prevMult = _ui.value.pacingMultiplier.coerceAtLeast(0.5f)
+        val ratio = m / prevMult
+        var cursorMs = 0L
+        val rescaled = current.map { sc ->
+            val oldDur = (sc.endMs - sc.startMs).coerceAtLeast(900L)
+            val newDur = (oldDur * ratio).toLong().coerceAtLeast(900L)
+            val newStart = cursorMs
+            val newEnd = cursorMs + newDur
+            val scaledWords = sc.words.map { w ->
+                val relStart = (w.startMs - sc.startMs).coerceAtLeast(0L)
+                val relEnd = (w.endMs - sc.startMs).coerceAtLeast(relStart + 60L)
+                w.copy(
+                    startMs = newStart + (relStart * ratio).toLong(),
+                    endMs = (newStart + (relEnd * ratio).toLong()).coerceAtMost(newEnd)
+                )
+            }
+            cursorMs = newEnd
+            sc.copy(startMs = newStart, endMs = newEnd, words = scaledWords)
+        }
+        _ui.update {
+            it.copy(
+                scenes = rescaled,
+                pacingMultiplier = m,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                generalToolStatus = "Global pacing set to ${String.format("%.2fx", m)} (${cursorMs / 1000}s total)."
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    fun batchAutoFillEmptyScenes() {
+        val st = _ui.value
+        if (st.isBatchAutoFilling || st.scenes.isEmpty()) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(isBatchAutoFilling = true, generalToolStatus = "Auto-filling empty scenes from CC0/open archives...") }
+            pushUndoSnapshot(st.scenes)
+            val updated = st.scenes.toMutableList()
+            var filledCount = 0
+            for (i in updated.indices) {
+                val sc = updated[i]
+                val emptySlotIdx = sc.assets.indexOfFirst { !it.isResolved }
+                if (emptySlotIdx < 0) continue
+                val slot = sc.assets[emptySlotIdx]
+                val query = "${sc.headline} ${slot.promptToUser}".take(70)
+                _ui.update { it.copy(generalToolStatus = "Auto-filling Scene ${sc.id}/${updated.size}...") }
+                val candidates = FreeDocumentaryMediaFetcher.searchFreeMedia(query, st.pexelsApiKey)
+                val best = candidates.firstOrNull() ?: continue
+                val localUri = FreeDocumentaryMediaFetcher.downloadToLocalCache(ctx, best) ?: continue
+                val newAssets = sc.assets.toMutableList()
+                newAssets[emptySlotIdx] = slot.copy(
+                    importedUri = localUri,
+                    mediaKind = MediaKind.IMAGE,
+                    skipped = false
+                )
+                updated[i] = sc.copy(assets = newAssets)
+                filledCount++
+            }
+            _ui.update {
+                it.copy(
+                    scenes = updated,
+                    isBatchAutoFilling = false,
+                    canUndo = undoStack.isNotEmpty(),
+                    canRedo = redoStack.isNotEmpty(),
+                    generalToolStatus = if (filledCount > 0) "Auto-filled $filledCount empty scenes!" else "All scenes already have visuals (or no archive hits)."
+                )
+            }
+            autoSave()
+            refreshLivePreview()
+        }
+    }
+
+    fun setExportProfile(profile: ExportQualityProfile) {
+        _ui.update { it.copy(exportProfile = profile, generalToolStatus = "Export Profile: ${profile.label}") }
+    }
+
+    fun setAudioMixGains(voice: Float, bgm: Float, sfx: Float) {
+        _ui.update {
+            it.copy(
+                voiceGain = voice.coerceIn(0f, 2f),
+                bgmGain = bgm.coerceIn(0f, 2f),
+                sfxGain = sfx.coerceIn(0f, 2f)
+            )
+        }
+    }
+
+    fun saveBrandKitDefaults() {
+        val st = _ui.value
+        val ctx = getApplication<Application>()
+        BrandKitAndBackupStore.saveBrandKit(
+            ctx,
+            BrandKitAndBackupStore.SavedBrandKit(
+                channelWatermark = st.channelWatermark,
+                themeName = st.theme.name,
+                colorGradeName = st.colorGrade.name,
+                captionStyleName = st.captionStyle.name,
+                voiceGain = st.voiceGain,
+                bgmGain = st.bgmGain,
+                sfxGain = st.sfxGain,
+                exportProfileName = st.exportProfile.name,
+                letterbox235 = st.letterbox235
+            )
+        )
+        _ui.update { it.copy(generalToolStatus = "Saved Brand Kit defaults! Auto-loads on next launch.") }
+    }
+
+    fun exportProjectBackupJson() {
+        val st = _ui.value
+        if (st.scenes.isEmpty()) {
+            _ui.update { it.copy(generalToolStatus = "Build scenes first before exporting a .smotion.json backup.") }
+            return
+        }
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedPath = BrandKitAndBackupStore.exportProjectJsonBackup(ctx, st.projectTitle, st.scenes)
+            _ui.update {
+                it.copy(
+                    generalToolStatus = if (savedPath != null) "Saved project backup: $savedPath" else "Failed to write .smotion.json backup."
+                )
+            }
+        }
+    }
+
     fun loadComicScriptTemplate(template: ComicAndMangaOverlaysRenderer.ComicScriptTemplate) {
         _ui.update {
             it.copy(
@@ -2388,7 +2645,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 showSubscribeStamp = state.showSubscribeStamp,
                 totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L,
                 autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
-                enableEndScreenOutro = state.enableEndScreenOutro
+                enableEndScreenOutro = state.enableEndScreenOutro,
+                colorGrade = state.colorGrade,
+                captionStyle = state.captionStyle,
+                captionVerticalPos = state.captionVerticalPos,
+                letterbox235 = state.letterbox235
             )
             val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
             var tMs = 0L
@@ -2494,6 +2755,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     grainIntensity = state.mediaGrainIntensity,
                     autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
                     enableEndScreenOutro = state.enableEndScreenOutro,
+                    colorGrade = state.colorGrade,
+                    captionStyle = state.captionStyle,
+                    captionVerticalPos = state.captionVerticalPos,
+                    letterbox235 = state.letterbox235,
+                    exportProfile = state.exportProfile,
+                    voiceGain = state.voiceGain,
+                    bgmGain = state.bgmGain,
+                    sfxGain = state.sfxGain,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
@@ -2515,15 +2784,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun pushUndoSnapshot(current: List<SceneBeat>) {
+        if (current.isEmpty()) return
+        if (undoStack.size >= 20) undoStack.removeFirst()
+        undoStack.addLast(current)
+        redoStack.clear()
+    }
+
     private fun updateSceneAt(index: Int, scene: SceneBeat, newSlotIndex: Int? = null) {
         stopPreviewPlayback()
+        pushUndoSnapshot(_ui.value.scenes)
         val list = _ui.value.scenes.toMutableList()
         if (index !in list.indices) return
         list[index] = scene
         _ui.update {
             it.copy(
                 scenes = list,
-                activeAssetSlotIndex = newSlotIndex ?: it.activeAssetSlotIndex
+                activeAssetSlotIndex = newSlotIndex ?: it.activeAssetSlotIndex,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty()
             )
         }
         autoSave()
@@ -2587,7 +2866,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 showSubscribeStamp = state.showSubscribeStamp,
                 totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L,
                 autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
-                enableEndScreenOutro = state.enableEndScreenOutro
+                enableEndScreenOutro = state.enableEndScreenOutro,
+                colorGrade = state.colorGrade,
+                captionStyle = state.captionStyle,
+                captionVerticalPos = state.captionVerticalPos,
+                letterbox235 = state.letterbox235
             )
                 val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
                 painter.drawFrame(

@@ -1,0 +1,126 @@
+package com.sarim.smotion.storage
+
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.sarim.smotion.model.ExportQualityProfile
+import com.sarim.smotion.model.SceneBeat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * v9.6 Saved Brand Kit Defaults, Full-Project .smotion.json Backup Exporter,
+ * and Render File-Size / Duration Estimator.
+ */
+object BrandKitAndBackupStore {
+
+    private const val PREFS = "smotion_brand_kit_v96"
+
+    data class SavedBrandKit(
+        val channelWatermark: String,
+        val themeName: String,
+        val colorGradeName: String,
+        val captionStyleName: String,
+        val voiceGain: Float,
+        val bgmGain: Float,
+        val sfxGain: Float,
+        val exportProfileName: String,
+        val letterbox235: Boolean
+    )
+
+    fun saveBrandKit(context: Context, kit: SavedBrandKit) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("channelWatermark", kit.channelWatermark)
+            .putString("themeName", kit.themeName)
+            .putString("colorGradeName", kit.colorGradeName)
+            .putString("captionStyleName", kit.captionStyleName)
+            .putFloat("voiceGain", kit.voiceGain)
+            .putFloat("bgmGain", kit.bgmGain)
+            .putFloat("sfxGain", kit.sfxGain)
+            .putString("exportProfileName", kit.exportProfileName)
+            .putBoolean("letterbox235", kit.letterbox235)
+            .apply()
+    }
+
+    fun loadBrandKit(context: Context): SavedBrandKit? {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!sp.contains("channelWatermark")) return null
+        return SavedBrandKit(
+            channelWatermark = sp.getString("channelWatermark", "WHAT, IF AND WHY?") ?: "WHAT, IF AND WHY?",
+            themeName = sp.getString("themeName", "EDITORIAL_DARK") ?: "EDITORIAL_DARK",
+            colorGradeName = sp.getString("colorGradeName", "ORIGINAL") ?: "ORIGINAL",
+            captionStyleName = sp.getString("captionStyleName", "VOX_CLASSIC_BAR") ?: "VOX_CLASSIC_BAR",
+            voiceGain = sp.getFloat("voiceGain", 1.0f),
+            bgmGain = sp.getFloat("bgmGain", 1.0f),
+            sfxGain = sp.getFloat("sfxGain", 1.0f),
+            exportProfileName = sp.getString("exportProfileName", "YOUTUBE_STANDARD_1080P") ?: "YOUTUBE_STANDARD_1080P",
+            letterbox235 = sp.getBoolean("letterbox235", false)
+        )
+    }
+
+    fun estimateExportStats(scenes: List<SceneBeat>, profile: ExportQualityProfile): String {
+        val totalSec = ((scenes.maxOfOrNull { it.endMs } ?: 0L) / 1000.0).coerceAtLeast(1.0)
+        val totalFrames = (totalSec * profile.fps).toInt()
+        val estMb = ((profile.bitrate + 128_000) * totalSec) / (8.0 * 1024.0 * 1024.0)
+        return "Est. ${String.format("%.1f", totalSec)}s • $totalFrames frames (${profile.fps} fps) • ~${String.format("%.1f", estMb)} MB MP4"
+    }
+
+    fun exportProjectJsonBackup(context: Context, projectTitle: String, scenes: List<SceneBeat>): String? {
+        val rootObj = JSONObject().apply {
+            put("app", "Smotion")
+            put("version", "9.6.0")
+            put("title", projectTitle)
+            put("exportedAtMs", System.currentTimeMillis())
+            val arr = JSONArray()
+            scenes.forEach { s ->
+                arr.put(JSONObject().apply {
+                    put("id", s.id)
+                    put("headline", s.headline)
+                    put("line", s.line)
+                    put("surroundings", s.surroundings)
+                    put("startMs", s.startMs)
+                    put("endMs", s.endMs)
+                    put("graphicOverlay", s.graphicOverlay.key)
+                    put("graphicCalloutText", s.graphicCalloutText)
+                    put("sourceCitation", s.sourceCitation)
+                    put("sfxCue", s.sfxCue.key)
+                    put("particlePreset", s.particlePreset.key)
+                    put("vfxPreset", s.vfxPreset.key)
+                    put("transitionType", s.transitionType.key)
+                    put("cameraMotion", s.cameraMotion.key)
+                    put("chapterTitle", s.chapterTitle)
+                    put("chartDataSpec", s.chartDataSpec)
+                })
+            }
+            put("scenes", arr)
+        }
+        val jsonText = rootObj.toString(2)
+        val safeTitle = projectTitle.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(32).ifBlank { "Smotion_Project" }
+        val fileName = "${safeTitle}.smotion.json"
+
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/json")
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Smotion")
+                }
+                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return@runCatching null
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(jsonText.toByteArray(Charsets.UTF_8))
+                }
+                "Downloads/Smotion/$fileName"
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Smotion").apply { mkdirs() }
+                val outFile = File(dir, fileName)
+                outFile.writeText(jsonText, Charsets.UTF_8)
+                outFile.absolutePath
+            }
+        }.getOrNull()
+    }
+}

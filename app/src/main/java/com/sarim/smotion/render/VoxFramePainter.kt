@@ -14,6 +14,8 @@ import android.graphics.Typeface
 import com.sarim.smotion.ai.AutoVfxDirector
 import com.sarim.smotion.audio.VoiceoverWaveformExtractor
 import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.CaptionStylePreset
+import com.sarim.smotion.model.CinemaColorGrade
 import com.sarim.smotion.model.HostPuppetPersona
 import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.MotionPreset
@@ -51,7 +53,11 @@ class VoxFramePainter(
     private val showSubscribeStamp: Boolean = true,
     private val totalVideoDurationMs: Long = 0L,
     private val autoVfxDirectorEnabled: Boolean = true,
-    private val enableEndScreenOutro: Boolean = false
+    private val enableEndScreenOutro: Boolean = false,
+    private val colorGrade: CinemaColorGrade = CinemaColorGrade.ORIGINAL,
+    private val captionStyle: CaptionStylePreset = CaptionStylePreset.VOX_CLASSIC_BAR,
+    private val captionVerticalPos: Float = 0.0f,
+    private val letterbox235: Boolean = false
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -207,8 +213,11 @@ class VoxFramePainter(
         val cameraSaved = canvas.save()
         if (scene.guidedComicPanelPan) {
             ComicAndMangaOverlaysRenderer.applyGuidedPanelCamera(canvas, width, height, progress)
-        } else if (shakeDx != 0f || shakeDy != 0f || parallaxDx != 0f || parallaxDy != 0f) {
-            canvas.translate(shakeDx + parallaxDx * 0.35f, shakeDy + parallaxDy * 0.35f)
+        } else {
+            CinemaPolishAndTransitionsRenderer.applyCameraMotionPreset(canvas, width, height, scene.cameraMotion, progress)
+            if (shakeDx != 0f || shakeDy != 0f || parallaxDx != 0f || parallaxDy != 0f) {
+                canvas.translate(shakeDx + parallaxDx * 0.35f, shakeDy + parallaxDy * 0.35f)
+            }
         }
 
         // 1. Tactile Paper-Cutout Collage World OR imported background photo/video/GIF
@@ -461,9 +470,25 @@ class VoxFramePainter(
             canvas.drawText(safeCite, marginX, cy, citePaint)
         }
 
-        // 8. Word-synced captions (auto-fit inside screen margins, safe for Shorts & 16:9)
+        // 8. Word-synced captions (4 viral styles + custom vertical position)
         if (scene.style.showCaptions) {
-            drawSyncedCaptions(canvas, width, marginX, layout.captionBaselineY, timeMs, scene, unit)
+            val handledCustom = CinemaPolishAndTransitionsRenderer.drawCustomStyleCaptionsIfSelected(
+                canvas = canvas,
+                width = width,
+                height = height,
+                marginX = marginX,
+                defaultBaselineY = layout.captionBaselineY,
+                timeMs = timeMs,
+                scene = scene,
+                style = captionStyle,
+                verticalPos = captionVerticalPos,
+                accentHex = theme.accentHex,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+            if (!handledCustom) {
+                drawSyncedCaptions(canvas, width, marginX, layout.captionBaselineY, timeMs, scene, unit)
+            }
         }
 
         // 9. Documentary Film Grain, Halftone Accent & Vignette finish
@@ -515,6 +540,19 @@ class VoxFramePainter(
         )
 
         canvas.restoreToCount(cameraSaved)
+
+        // v9.6 Scene Cut Transitions, Global Cinema Color Grade & 2.35:1 Anamorphic Letterbox Bars
+        CinemaPolishAndTransitionsRenderer.drawSceneTransition(
+            canvas = canvas,
+            width = width,
+            height = height,
+            transition = scene.transitionType,
+            elapsedMs = elapsed,
+            accentHex = theme.accentHex,
+            unit = unit
+        )
+        CinemaPolishAndTransitionsRenderer.applyGlobalColorGrade(canvas, width, height, colorGrade)
+        CinemaPolishAndTransitionsRenderer.drawAnamorphicLetterbox(canvas, width, height, letterbox235)
 
         // v9.2 YouTube End-Screen Outro Card (Last 8s of full video)
         if (enableEndScreenOutro && totalVideoDurationMs > 10_000L) {

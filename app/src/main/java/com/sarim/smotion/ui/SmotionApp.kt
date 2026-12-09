@@ -5,7 +5,17 @@ import com.sarim.smotion.media.MythologyArchiveAndLoreLibrary
 import com.sarim.smotion.render.ComicAndMangaOverlaysRenderer
 import com.sarim.smotion.media.ResearchPaperAndScienceClient
 
+import android.app.Activity
 import android.content.Intent
+import android.view.WindowManager
+import androidx.compose.runtime.DisposableEffect
+import com.sarim.smotion.model.CameraMotionPreset
+import com.sarim.smotion.model.CaptionStylePreset
+import com.sarim.smotion.model.CinemaColorGrade
+import com.sarim.smotion.model.DirectorStudioTab
+import com.sarim.smotion.model.ExportQualityProfile
+import com.sarim.smotion.model.SceneTransitionType
+import com.sarim.smotion.storage.BrandKitAndBackupStore
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -126,6 +136,18 @@ import com.sarim.smotion.viewmodel.SmotionViewModel
 @Composable
 fun SmotionApp(viewModel: SmotionViewModel) {
     val ui by viewModel.ui.collectAsState()
+    val hostContext = LocalContext.current
+    DisposableEffect(ui.isRendering) {
+        val window = (hostContext as? Activity)?.window
+        if (ui.isRendering) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
     var showMemoryDialog by remember { mutableStateOf(false) }
     var showVaultDialog by remember { mutableStateOf(false) }
     var showPackSyncDialog by remember { mutableStateOf(false) }
@@ -183,7 +205,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     ),
                     title = {
                         Column {
-                            Text("Smotion v9.5", fontWeight = FontWeight.Black)
+                            Text("Smotion v9.6", fontWeight = FontWeight.Black)
                             Text(
                                 text = ui.channelWatermark.ifBlank { "What, If and Why?" },
                                 style = MaterialTheme.typography.labelSmall,
@@ -192,6 +214,20 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         }
                     },
                     actions = {
+                        if (ui.stage == WorkflowStage.SCENE_DIRECTOR) {
+                            TextButton(
+                                onClick = viewModel::undoScenes,
+                                enabled = ui.canUndo
+                            ) {
+                                Text("↶", fontWeight = FontWeight.Black)
+                            }
+                            TextButton(
+                                onClick = viewModel::redoScenes,
+                                enabled = ui.canRedo
+                            ) {
+                                Text("↷", fontWeight = FontWeight.Black)
+                            }
+                        }
                         IconButton(onClick = { showPackSyncDialog = true }) {
                             Icon(
                                 Icons.Default.FileDownload,
@@ -449,6 +485,15 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleGuidedComicPan = viewModel::toggleGuidedComicPanelPan,
                     onApplyComicOverlay = viewModel::applyComicOverlayToActiveScene,
                     onLoadComicTemplate = viewModel::loadComicScriptTemplate,
+                    onSelectDirectorTab = viewModel::setDirectorTab,
+                    onSelectColorGrade = viewModel::setColorGrade,
+                    onSelectCaptionStyle = viewModel::setCaptionStyle,
+                    onCaptionVerticalPosChange = viewModel::setCaptionVerticalPos,
+                    onToggleLetterbox235 = viewModel::toggleLetterbox235,
+                    onSelectSceneTransition = viewModel::setActiveSceneTransition,
+                    onSelectCameraMotion = viewModel::setActiveSceneCameraMotion,
+                    onApplyPacingMultiplier = viewModel::applyGlobalPacingMultiplier,
+                    onBatchAutoFillEmptyScenes = viewModel::batchAutoFillEmptyScenes,
                     onOpenSlotInAutoPng = {
                         viewModel.openActiveSlotInAutoPngStudio()
                         showAutoPngDialog = true
@@ -475,7 +520,11 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onDownloadFreeSfx = viewModel::downloadFreeSfxCandidate,
                     onRunRetentionAudit = viewModel::runRetentionPacingAudit,
                     onToggleEndScreenOutro = viewModel::toggleEndScreenOutro,
-                    onGenerateBibliography = viewModel::generateResearchBibliography
+                    onGenerateBibliography = viewModel::generateResearchBibliography,
+                    onSelectExportProfile = viewModel::setExportProfile,
+                    onAudioMixChange = viewModel::setAudioMixGains,
+                    onSaveBrandKit = viewModel::saveBrandKitDefaults,
+                    onExportProjectBackup = viewModel::exportProjectBackupJson
                 )
             }
         }
@@ -1307,6 +1356,15 @@ private fun SceneDirectorStage(
     onToggleGuidedComicPan: (Boolean) -> Unit,
     onApplyComicOverlay: (VoxGraphicOverlay) -> Unit,
     onLoadComicTemplate: (ComicAndMangaOverlaysRenderer.ComicScriptTemplate) -> Unit,
+    onSelectDirectorTab: (DirectorStudioTab) -> Unit,
+    onSelectColorGrade: (CinemaColorGrade) -> Unit,
+    onSelectCaptionStyle: (CaptionStylePreset) -> Unit,
+    onCaptionVerticalPosChange: (Float) -> Unit,
+    onToggleLetterbox235: (Boolean) -> Unit,
+    onSelectSceneTransition: (SceneTransitionType) -> Unit,
+    onSelectCameraMotion: (CameraMotionPreset) -> Unit,
+    onApplyPacingMultiplier: (Float) -> Unit,
+    onBatchAutoFillEmptyScenes: () -> Unit,
     onOpenSlotInAutoPng: () -> Unit,
     onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
@@ -1816,6 +1874,26 @@ private fun SceneDirectorStage(
         }
     }
 
+    // v9.6 Clean Genre Studio Tabs (Declutters Stage 2 on phone screens)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Studio Workspace Tabs", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(DirectorStudioTab.entries) { tab ->
+                    FilterChip(
+                        selected = ui.directorTab == tab,
+                        onClick = { onSelectDirectorTab(tab) },
+                        label = { Text(tab.label, fontWeight = if (ui.directorTab == tab) FontWeight.Bold else FontWeight.Normal) }
+                    )
+                }
+            }
+        }
+    }
+
+    if (ui.directorTab == DirectorStudioTab.CORE) {
     // v9.2 Timeline Tools: Move Up / Move Down / Split / Duplicate
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -1912,6 +1990,93 @@ private fun SceneDirectorStage(
         }
     }
 
+    // v9.6 Cinema Polish, Captions, Transitions, Camera Motion, Pacing & Batch Auto-Fill
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Cinema Polish, Captions & Transitions (v9.6)", fontWeight = FontWeight.Bold)
+            Text("Global Color Grade (6 Cinema LUTs)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(CinemaColorGrade.entries) { grade ->
+                    FilterChip(
+                        selected = ui.colorGrade == grade,
+                        onClick = { onSelectColorGrade(grade) },
+                        label = { Text(grade.label) }
+                    )
+                }
+            }
+            Text("Viral Caption Style & Vertical Position", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(CaptionStylePreset.entries) { cap ->
+                    FilterChip(
+                        selected = ui.captionStyle == cap,
+                        onClick = { onSelectCaptionStyle(cap) },
+                        label = { Text(cap.label) }
+                    )
+                }
+            }
+            Slider(
+                value = ui.captionVerticalPos,
+                onValueChange = onCaptionVerticalPosChange,
+                valueRange = 0f..1f
+            )
+            Text("Scene ${scene.id} Cut Transition", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(SceneTransitionType.entries) { tr ->
+                    FilterChip(
+                        selected = scene.transitionType == tr,
+                        onClick = { onSelectSceneTransition(tr) },
+                        label = { Text(tr.label) }
+                    )
+                }
+            }
+            Text("Scene ${scene.id} Camera Motion", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(CameraMotionPreset.entries) { cam ->
+                    FilterChip(
+                        selected = scene.cameraMotion == cam,
+                        onClick = { onSelectCameraMotion(cam) },
+                        label = { Text(cam.label) }
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("2.35:1 Anamorphic Cinema Letterbox Bars", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                Switch(checked = ui.letterbox235, onCheckedChange = onToggleLetterbox235)
+            }
+            Text("Global Pacing Speed (${String.format("%.2fx", ui.pacingMultiplier)})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { onApplyPacingMultiplier(0.85f) }, modifier = Modifier.weight(1f)) {
+                    Text("0.85× Shorts", maxLines = 1)
+                }
+                OutlinedButton(onClick = { onApplyPacingMultiplier(1.0f) }, modifier = Modifier.weight(1f)) {
+                    Text("1.0× Std", maxLines = 1)
+                }
+                OutlinedButton(onClick = { onApplyPacingMultiplier(1.15f) }, modifier = Modifier.weight(1f)) {
+                    Text("1.15× Doc", maxLines = 1)
+                }
+            }
+            Button(
+                onClick = onBatchAutoFillEmptyScenes,
+                enabled = !ui.isBatchAutoFilling,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (ui.isBatchAutoFilling) "Auto-Filling Empty Scenes..." else "1-Tap Batch Auto-Fill All Empty Scenes")
+            }
+            ui.generalToolStatus?.let { status ->
+                Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+    } // end CORE tab
+
+    if (ui.directorTab == DirectorStudioTab.SCIENCE_DOCS) {
     // v9.3 Research Paper, Science Data, PDF Paper Importer, Scientist Dossier & Chapter Studio
     var paperQuery by remember { mutableStateOf("") }
     var wbCountry by remember { mutableStateOf("IND") }
@@ -2063,6 +2228,9 @@ private fun SceneDirectorStage(
         }
     }
 
+    } // end SCIENCE_DOCS tab
+
+    if (ui.directorTab == DirectorStudioTab.MYTHOLOGY) {
     // v9.4 Mythology, Ancient Lore & CC0 Museum Art Studio
     var mythArtQuery by remember { mutableStateOf("") }
     Card(
@@ -2128,6 +2296,9 @@ private fun SceneDirectorStage(
         }
     }
 
+    } // end MYTHOLOGY tab
+
+    if (ui.directorTab == DirectorStudioTab.COMICS) {
     // v9.5 Comic Book Page Generator, Superhero & Manga Studio
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -2198,6 +2369,8 @@ private fun SceneDirectorStage(
         }
     }
 
+    } // end COMICS tab
+
     Button(onClick = onApproveNext, modifier = Modifier.fillMaxWidth().height(54.dp)) {
         Icon(Icons.Default.CheckCircle, contentDescription = null)
         Spacer(Modifier.width(8.dp))
@@ -2228,10 +2401,73 @@ private fun FinalExportStage(
     onDownloadFreeSfx: (FreeSfxArchiveFetcher.SfxCandidate) -> Unit,
     onRunRetentionAudit: () -> Unit,
     onToggleEndScreenOutro: (Boolean) -> Unit,
-    onGenerateBibliography: () -> Unit
+    onGenerateBibliography: () -> Unit,
+    onSelectExportProfile: (ExportQualityProfile) -> Unit,
+    onAudioMixChange: (Float, Float, Float) -> Unit,
+    onSaveBrandKit: () -> Unit,
+    onExportProjectBackup: () -> Unit
 ) {
     val context = LocalContext.current
     var sfxQuery by remember { mutableStateOf("thunder") }
+
+    // v9.6 Export Quality Profiles, Audio Mix Sliders, Brand Kit & Project Backup
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Export Quality, Audio Mix & Brand Kit (v9.6)", fontWeight = FontWeight.Bold)
+            Text("Export Quality Profile", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(ExportQualityProfile.entries) { prof ->
+                    FilterChip(
+                        selected = ui.exportProfile == prof,
+                        onClick = { onSelectExportProfile(prof) },
+                        label = { Text(prof.label) }
+                    )
+                }
+            }
+            Text(
+                text = BrandKitAndBackupStore.estimateExportStats(ui.scenes, ui.exportProfile),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text("Independent Audio Mix Sliders", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text("Voiceover Volume: ${(ui.voiceGain * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = ui.voiceGain,
+                onValueChange = { onAudioMixChange(it, ui.bgmGain, ui.sfxGain) },
+                valueRange = 0f..2f
+            )
+            Text("BGM Volume: ${(ui.bgmGain * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = ui.bgmGain,
+                onValueChange = { onAudioMixChange(ui.voiceGain, it, ui.sfxGain) },
+                valueRange = 0f..2f
+            )
+            Text("SFX Volume: ${(ui.sfxGain * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = ui.sfxGain,
+                onValueChange = { onAudioMixChange(ui.voiceGain, ui.bgmGain, it) },
+                valueRange = 0f..2f
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onSaveBrandKit, modifier = Modifier.weight(1f)) {
+                    Text("Save Brand Kit", maxLines = 1)
+                }
+                OutlinedButton(onClick = onExportProjectBackup, modifier = Modifier.weight(1f)) {
+                    Text("Backup .smotion.json", maxLines = 1)
+                }
+            }
+            Text(
+                "Screen stays awake automatically during MP4 export so Android won't kill your render.",
+                style = MaterialTheme.typography.labelSmall
+            )
+            ui.generalToolStatus?.let { status ->
+                Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
 
     // v9.2 Retention Pacing Audit ("What, If and Why?" Check) & End-Screen Outro
     Card(

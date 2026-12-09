@@ -49,7 +49,10 @@ object AudioMixerTranscoder {
         bgmUri: Uri?,
         enableAutoSfx: Boolean,
         scenes: List<SceneBeat>,
-        voiceEnhancerEnabled: Boolean = true
+        voiceEnhancerEnabled: Boolean = true,
+        voiceGain: Float = 1.0f,
+        bgmGainMultiplier: Float = 1.0f,
+        sfxGainMultiplier: Float = 1.0f
     ): EncodedAacTrack? {
         if (voiceoverUri == null && bgmUri == null && !enableAutoSfx) return null
 
@@ -62,8 +65,9 @@ object AudioMixerTranscoder {
         if (voicePcm != null) {
             val processedVoice = if (voiceEnhancerEnabled) enhanceDocumentaryVoice(voicePcm) else voicePcm
             val n = min(totalSamples, processedVoice.size)
+            val vGain = voiceGain.coerceIn(0f, 1.8f)
             for (i in 0 until n) {
-                mix[i] += processedVoice[i]
+                mix[i] += processedVoice[i] * vGain
             }
         }
 
@@ -74,12 +78,12 @@ object AudioMixerTranscoder {
             for (i in 0 until totalSamples) {
                 val vAbs = if (voicePcm != null && i < voicePcm.size) abs(voicePcm[i]) else 0f
                 env = env * 0.995f + vAbs * 0.005f
-                val bgmGain = if (env > 0.025f) 0.15f else 0.36f
+                val bgmGain = (if (env > 0.025f) 0.15f else 0.36f) * bgmGainMultiplier.coerceIn(0f, 1.8f)
                 mix[i] += bgmPcm[i % bgmPcm.size] * bgmGain
             }
         }
 
-        if (enableAutoSfx) {
+        if (enableAutoSfx && sfxGainMultiplier > 0.02f) {
             scenes.forEachIndexed { idx, scene ->
                 val startSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
                 val cue = if (scene.sfxCue == SceneSfxCue.AUTO) {
