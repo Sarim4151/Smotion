@@ -195,7 +195,7 @@ Return ONLY JSON:")
         activeEngine.createConversation(
             ConversationConfig(
                 systemInstruction = Contents.of(systemPrompt),
-                samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.25)
+                samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.25, seed = 42)
             )
         ).use { conv ->
             conv.sendMessageAsync(userPrompt).collect { chunk ->

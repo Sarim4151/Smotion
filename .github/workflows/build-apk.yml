@@ -20,16 +20,17 @@ jobs:
           distribution: 'temurin'
 
       - name: Optional Private Keystore Override
-        if: ${{ secrets.SMOTION_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.SMOTION_KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > app/signing/smotion-update.keystore
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > app/signing/smotion-update.keystore
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '8.14.0'
 
       - name: Build Signed Updateable APK
         env:
