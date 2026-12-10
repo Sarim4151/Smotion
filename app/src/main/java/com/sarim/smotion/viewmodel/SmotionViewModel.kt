@@ -22,6 +22,7 @@ import com.sarim.smotion.audio.LocalVoiceOption
 import com.sarim.smotion.audio.LocalNeuralVoiceEngine
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.SceneAudioPreviewPlayer
+import com.sarim.smotion.media.AiImageGenerator
 import com.sarim.smotion.media.FreeDocumentaryMediaFetcher
 import com.sarim.smotion.media.MythologyArchiveAndLoreLibrary
 import com.sarim.smotion.media.PdfPaperImporter
@@ -229,6 +230,7 @@ data class SmotionUiState(
     val activeAutoTemplateName: String? = null,
     val isPlanning: Boolean = false,
     val isFixingScene: Boolean = false,
+    val isGeneratingAiImage: Boolean = false,
     val plannerStatus: String? = null,
     val scenes: List<SceneBeat> = emptyList(),
     val activeSceneIndex: Int = 0,
@@ -3532,6 +3534,232 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 kfEndRot = st.subjectRotationDeg
             )
         }
+    }
+
+    fun generateAiImageForActiveSlot() {
+        val state = _ui.value
+        val scene = state.scenes.getOrNull(state.activeSceneIndex) ?: return
+        val slot = scene.assets.getOrNull(state.activeAssetSlotIndex) ?: return
+        val prompt = slot.promptToUser.ifBlank { "${scene.headline} ${scene.surroundings}".trim() }
+        if (state.isGeneratingAiImage) return
+
+        viewModelScope.launch {
+            _ui.update { it.copy(isGeneratingAiImage = true, errorMessage = null, statusBanner = "Generating AI illustration...") }
+            try {
+                val keys = ApiKeysStore.load(getApplication())
+                val res = AiImageGenerator.generateDocumentaryArt(
+                    context = getApplication(),
+                    prompt = prompt,
+                    openRouterApiKey = keys.openRouterApiKey
+                )
+                if (res != null) {
+                    attachMediaToActiveSlot(res.uri, skipAutoConvert = true)
+                    _ui.update { it.copy(isGeneratingAiImage = false, statusBanner = "Generated via ${res.sourceLabel}!") }
+                } else {
+                    _ui.update { it.copy(isGeneratingAiImage = false, errorMessage = "AI image generation failed. Check internet connection or OpenRouter key.") }
+                }
+            } catch (t: Throwable) {
+                _ui.update { it.copy(isGeneratingAiImage = false, errorMessage = "AI art error: ${t.message}") }
+            }
+        }
+    }
+
+    fun applyActiveSceneStyleToAll() {
+        val state = _ui.value
+        val src = state.scenes.getOrNull(state.activeSceneIndex) ?: return
+        if (state.scenes.size <= 1) return
+        pushUndoSnapshot(state.scenes)
+        val updated = state.scenes.map { sc ->
+            sc.copy(
+                transitionType = src.transitionType,
+                cameraMotion = src.cameraMotion,
+                style = sc.style.copy(
+                    backgroundDim = src.style.backgroundDim,
+                    showHeadline = src.style.showHeadline,
+                    headlineScale = src.style.headlineScale,
+                    headlineOffsetY = src.style.headlineOffsetY,
+                    showCaptions = src.style.showCaptions,
+                    captionScale = src.style.captionScale,
+                    captionOffsetY = src.style.captionOffsetY,
+                    showAtmosphere = src.style.showAtmosphere,
+                    collageLook = src.style.collageLook
+                )
+            )
+        }
+        _ui.update {
+            it.copy(
+                scenes = updated,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                statusBanner = "Applied Scene ${src.id}'s style to all ${updated.size} scenes!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    fun insertCinemaIntroScene() {
+        val state = _ui.value
+        pushUndoSnapshot(state.scenes)
+        val dur = 3000L
+        val intro = SceneBeat(
+            id = 1,
+            line = state.projectTitle.ifBlank { state.channelWatermark },
+            headline = state.projectTitle.ifBlank { state.channelWatermark },
+            surroundings = "Vintage documentary title card",
+            animation = MotionPreset.POP_IN,
+            startMs = 0L,
+            endMs = dur,
+            words = emptyList(),
+            assets = listOf(
+                AssetRequirement(
+                    assetId = "intro_bg_${System.currentTimeMillis()}",
+                    sceneId = 1,
+                    role = AssetRole.BACKGROUND,
+                    promptToUser = "vintage dark archival parchment texture",
+                    skipped = true
+                )
+            ),
+            style = SceneStyleConfig(
+                visualTemplate = "CINEMA_INTRO_TITLE",
+                showHeadline = false,
+                showCaptions = false,
+                showAtmosphere = true
+            ),
+            chapterTitle = state.channelWatermark,
+            transitionType = SceneTransitionType.PAPER_WIPE
+        )
+        val shifted = listOf(intro) + state.scenes.mapIndexed { i, sc ->
+            sc.copy(
+                id = i + 2,
+                startMs = sc.startMs + dur,
+                endMs = sc.endMs + dur,
+                words = sc.words.map { w -> w.copy(startMs = w.startMs + dur, endMs = w.endMs + dur) }
+            )
+        }
+        _ui.update {
+            it.copy(
+                scenes = shifted,
+                activeSceneIndex = 0,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                statusBanner = "Added 3s Cinema Intro Card at Scene 1!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    fun insertChapterDividerScene() {
+        val state = _ui.value
+        val insertAt = state.activeSceneIndex.coerceIn(0, state.scenes.size)
+        pushUndoSnapshot(state.scenes)
+        val dur = 2500L
+        val startAt = state.scenes.getOrNull(insertAt)?.startMs ?: (state.scenes.lastOrNull()?.endMs ?: 0L)
+        val chapterNum = state.scenes.count { it.style.visualTemplate == "CINEMA_INTRO_TITLE" } + 1
+        val divider = SceneBeat(
+            id = insertAt + 1,
+            line = "CHAPTER $chapterNum",
+            headline = "ACT $chapterNum",
+            surroundings = "Chapter divider card",
+            animation = MotionPreset.POP_IN,
+            startMs = startAt,
+            endMs = startAt + dur,
+            words = emptyList(),
+            assets = listOf(
+                AssetRequirement(
+                    assetId = "chap_bg_${System.currentTimeMillis()}",
+                    sceneId = insertAt + 1,
+                    role = AssetRole.BACKGROUND,
+                    promptToUser = "archival paper chapter divider",
+                    skipped = true
+                )
+            ),
+            style = SceneStyleConfig(
+                visualTemplate = "CINEMA_INTRO_TITLE",
+                showHeadline = false,
+                showCaptions = false,
+                showAtmosphere = true
+            ),
+            chapterTitle = "CHAPTER $chapterNum",
+            transitionType = SceneTransitionType.PAPER_WIPE
+        )
+        val before = state.scenes.take(insertAt)
+        val after = state.scenes.drop(insertAt).map { sc ->
+            sc.copy(
+                startMs = sc.startMs + dur,
+                endMs = sc.endMs + dur,
+                words = sc.words.map { w -> w.copy(startMs = w.startMs + dur, endMs = w.endMs + dur) }
+            )
+        }
+        val combined = (before + divider + after).mapIndexed { i, sc -> sc.copy(id = i + 1) }
+        _ui.update {
+            it.copy(
+                scenes = combined,
+                activeSceneIndex = insertAt,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                statusBanner = "Inserted Chapter Divider at Scene ${insertAt + 1}!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    fun appendYouTubeOutroScene() {
+        val state = _ui.value
+        pushUndoSnapshot(state.scenes)
+        val dur = 5000L
+        val startAt = state.scenes.lastOrNull()?.endMs ?: 0L
+        val nextId = state.scenes.size + 1
+        val outro = SceneBeat(
+            id = nextId,
+            line = "Subscribe for more mysteries on ${state.channelWatermark}",
+            headline = "WATCH NEXT",
+            surroundings = "YouTube end screen card",
+            animation = MotionPreset.POP_IN,
+            startMs = startAt,
+            endMs = startAt + dur,
+            words = emptyList(),
+            assets = listOf(
+                AssetRequirement(
+                    assetId = "outro_bg_${System.currentTimeMillis()}",
+                    sceneId = nextId,
+                    role = AssetRole.BACKGROUND,
+                    promptToUser = "vintage dark archive end screen",
+                    skipped = true
+                )
+            ),
+            style = SceneStyleConfig(
+                visualTemplate = "YOUTUBE_OUTRO_ENDSCREEN",
+                showHeadline = false,
+                showCaptions = false,
+                showAtmosphere = true
+            ),
+            chapterTitle = state.channelWatermark,
+            transitionType = SceneTransitionType.CROSSFADE
+        )
+        val updated = state.scenes + outro
+        _ui.update {
+            it.copy(
+                scenes = updated,
+                activeSceneIndex = updated.lastIndex,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                statusBanner = "Added 5s YouTube Outro End-Screen!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    fun setActiveSceneExactDuration(durationMs: Long) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        val clampedDur = durationMs.coerceIn(1000L, 25000L)
+        val newEnd = scene.startMs + clampedDur
+        val newWords = VoiceoverAligner.buildWordTimings(scene.line, scene.startMs, newEnd)
+        updateSceneAt(sIdx, scene.copy(endMs = newEnd, words = newWords), continuousEdit = true)
     }
 
     fun nudgeTouchTarget(

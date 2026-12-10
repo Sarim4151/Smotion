@@ -40,7 +40,12 @@ object DynamicSceneTemplatesRenderer {
         FILMSTRIP_CONTACT_SHEET, // 6: 35mm cinema filmstrip with sprocket perforations & light leak
         FOLDED_MAP_FOLIO,        // 7: Creased tri-fold archival folio + rotating compass rose
         MAP_ROUTE_JOURNEY,       // 8: Animated dotted red documentary map route + pulsing origin/dest pins
-        HISTORICAL_TIMELINE      // 9: Animated brass & ink horizontal year timeline synced to narration
+        HISTORICAL_TIMELINE,     // 9: Animated brass & ink horizontal year timeline synced to narration
+        SPLIT_SCREEN_COMPARE,    // 10: Archival split-screen side-by-side comparison + brass divider & VS badge
+        TRIPTYCH_THREE_PANELS,   // 11: 3-panel staggered documentary collage (ideal for 3 theories / comparisons)
+        CINEMA_INTRO_TITLE,      // 12: Dramatic channel intro / chapter divider card with expanding brass rules
+        YOUTUBE_OUTRO_ENDSCREEN, // 13: YouTube end-screen with 2 animated video frames + pulsing Subscribe seal
+        ANIMATED_DATA_CHART      // 14: Live animated archival bar chart & counter card from user numbers
     }
 
     fun templateForScene(sceneIndex: Int, scene: SceneBeat): SceneVisualTemplate {
@@ -174,6 +179,59 @@ object DynamicSceneTemplatesRenderer {
                 canvas.drawPath(yarnPath, yarnP)
                 // Red push-pin at anchor
                 drawPushPin(canvas, startX, startY, unit)
+            }
+            SceneVisualTemplate.SPLIT_SCREEN_COMPARE -> {
+                val secondBmp = extraBitmaps.firstOrNull() ?: bmp
+                val gap = 10f * strokeUnit
+                val leftR = RectF(-halfW, -halfH, -gap * 0.5f, halfH)
+                val rightR = RectF(gap * 0.5f, -halfH, halfW, halfH)
+                val bgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(244, 236, 218) }
+                canvas.drawRect(-halfW - 8f * strokeUnit, -halfH - 8f * strokeUnit, halfW + 8f * strokeUnit, halfH + 8f * strokeUnit, bgP)
+                canvas.save(); canvas.clipRect(leftR); canvas.drawBitmap(bmp, null, leftR, basePaint); canvas.restore()
+                canvas.save(); canvas.clipRect(rightR); canvas.drawBitmap(secondBmp, null, rightR, basePaint); canvas.restore()
+                val divP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(212, 172, 84); strokeWidth = 4f * strokeUnit }
+                canvas.drawLine(0f, -halfH * 1.02f, 0f, halfH * 1.02f, divP)
+                val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(186, 36, 36) }
+                canvas.drawCircle(0f, 0f, 28f * strokeUnit, badgeFill)
+                val vsP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE; textSize = 22f * strokeUnit; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText("VS", 0f, 8f * strokeUnit, vsP)
+            }
+            SceneVisualTemplate.TRIPTYCH_THREE_PANELS -> {
+                val labels = calloutText.split("|").map { it.trim().uppercase() }.filter { it.isNotEmpty() }
+                val bmps = listOf(
+                    bmp,
+                    extraBitmaps.getOrNull(0) ?: bmp,
+                    extraBitmaps.getOrNull(1) ?: extraBitmaps.getOrNull(0) ?: bmp
+                )
+                val gap = 14f * strokeUnit
+                val panelW = (w - gap * 2f) / 3f
+                val panelH = h * 0.88f
+                val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(246, 239, 224) }
+                val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f * strokeUnit; color = Color.rgb(88, 68, 44) }
+                val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(26, 22, 18); textSize = 18f * strokeUnit; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER
+                }
+                for (i in 0..2) {
+                    val popT = easeOutCubic(((elapsedMs - i * 180L).coerceAtLeast(0L) / 380f).coerceIn(0f, 1f))
+                    if (popT <= 0.01f) continue
+                    val px = -halfW + i * (panelW + gap)
+                    val py = -panelH * 0.5f + (1f - popT) * 28f * strokeUnit
+                    val cardR = RectF(px, py, px + panelW, py + panelH)
+                    val imgR = RectF(px + 6f * strokeUnit, py + 6f * strokeUnit, px + panelW - 6f * strokeUnit, py + panelH - 36f * strokeUnit)
+                    canvas.save()
+                    canvas.rotate((i - 1) * 1.8f, cardR.centerX(), cardR.centerY())
+                    canvas.drawRoundRect(cardR, 6f * strokeUnit, 6f * strokeUnit, cardBg)
+                    canvas.save(); canvas.clipRect(imgR); canvas.drawBitmap(bmps[i], null, imgR, basePaint); canvas.restore()
+                    canvas.drawRoundRect(cardR, 6f * strokeUnit, 6f * strokeUnit, cardBorder)
+                    val lbl = labels.getOrElse(i) { "THEORY ${i + 1}" }.take(16)
+                    canvas.drawText(lbl, cardR.centerX(), cardR.bottom - 12f * strokeUnit, tagPaint)
+                    canvas.restore()
+                }
+            }
+            SceneVisualTemplate.CINEMA_INTRO_TITLE, SceneVisualTemplate.YOUTUBE_OUTRO_ENDSCREEN, SceneVisualTemplate.ANIMATED_DATA_CHART -> {
+                // Dedicated full-frame Intro / Outro / Data Chart rendered by atmosphere layer
             }
             SceneVisualTemplate.FOLDED_MAP_FOLIO, SceneVisualTemplate.MAP_ROUTE_JOURNEY, SceneVisualTemplate.HISTORICAL_TIMELINE -> {
                 // Rotating vintage compass rose in bottom-right corner
@@ -309,6 +367,147 @@ object DynamicSceneTemplatesRenderer {
                     }
                 }
             }
+            SceneVisualTemplate.CINEMA_INTRO_TITLE -> {
+                val enterT = easeOutCubic((elapsedMs / 650f).coerceIn(0f, 1f))
+                val lineHalf = w * 0.36f * enterT
+                val ruleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(218, 178, 92)
+                    strokeWidth = 3f * unit
+                }
+                canvas.drawLine(w * 0.5f - lineHalf, h * 0.36f, w * 0.5f + lineHalf, h * 0.36f, ruleP)
+                canvas.drawLine(w * 0.5f - lineHalf, h * 0.64f, w * 0.5f + lineHalf, h * 0.64f, ruleP)
+
+                val subP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb((220 * enterT).toInt(), 218, 178, 92)
+                    textSize = 22f * unit
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                    letterSpacing = 0.18f
+                }
+                val kicker = scene.chapterTitle.ifBlank { "DOCUMENTARY CHAPTER" }.uppercase()
+                canvas.drawText(kicker, w * 0.5f, h * 0.32f, subP)
+
+                val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb((255 * enterT).toInt(), 252, 246, 232)
+                    textSize = 56f * unit
+                    typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) }
+                        ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                val mainTitle = scene.headline.ifBlank { "WHAT, IF AND WHY?" }.uppercase()
+                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(titleP, mainTitle, w * 0.84f), w * 0.5f, h * 0.52f, titleP)
+            }
+            SceneVisualTemplate.YOUTUBE_OUTRO_ENDSCREEN -> {
+                val enterT = easeOutCubic((elapsedMs / 600f).coerceIn(0f, 1f))
+                val dashP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 3.5f * unit
+                    color = Color.argb((220 * enterT).toInt(), 218, 178, 92)
+                    pathEffect = DashPathEffect(floatArrayOf(12f * unit, 8f * unit), (timeSec * 18.0).toFloat())
+                }
+                val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb((120 * enterT).toInt(), 18, 16, 14)
+                }
+                val lblP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb((240 * enterT).toInt(), 248, 240, 222)
+                    textSize = 22f * unit
+                    typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) }
+                        ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                val cardW = w * 0.34f
+                val cardH = cardW * 0.5625f
+                val leftRect = RectF(w * 0.08f, h * 0.44f, w * 0.08f + cardW, h * 0.44f + cardH)
+                val rightRect = RectF(w * 0.58f, h * 0.44f, w * 0.58f + cardW, h * 0.44f + cardH)
+                canvas.drawRoundRect(leftRect, 12f * unit, 12f * unit, cardBg)
+                canvas.drawRoundRect(leftRect, 12f * unit, 12f * unit, dashP)
+                canvas.drawText("NEXT MYSTERY", leftRect.centerX(), leftRect.centerY() + 8f * unit, lblP)
+                canvas.drawRoundRect(rightRect, 12f * unit, 12f * unit, cardBg)
+                canvas.drawRoundRect(rightRect, 12f * unit, 12f * unit, dashP)
+                canvas.drawText("WATCH THIS", rightRect.centerX(), rightRect.centerY() + 8f * unit, lblP)
+
+                val pulse = 1f + sin(timeSec * 3.2).toFloat() * 0.045f
+                val subR = 54f * unit * pulse
+                val subFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((235 * enterT).toInt(), 198, 36, 36) }
+                canvas.drawCircle(w * 0.5f, h * 0.28f, subR, subFill)
+                canvas.drawCircle(w * 0.5f, h * 0.28f, subR + 6f * unit, dashP)
+                lblP.textSize = 18f * unit
+                canvas.drawText("SUBSCRIBE", w * 0.5f, h * 0.28f + 6f * unit, lblP)
+            }
+            SceneVisualTemplate.ANIMATED_DATA_CHART -> {
+                val raw = scene.style.dataChartSpec.trim().ifBlank {
+                    "1587: 117 | 1588: 117 | 1590: 0"
+                }
+                val pairs = raw.split("|").mapNotNull { entry ->
+                    val parts = entry.split(":", limit = 2)
+                    val lbl = parts.getOrNull(0)?.trim()?.uppercase() ?: return@mapNotNull null
+                    val numStr = parts.getOrNull(1)?.trim()?.replace(Regex("[^0-9.]"), "") ?: ""
+                    val v = numStr.toFloatOrNull() ?: return@mapNotNull null
+                    lbl to v
+                }.take(6)
+                if (pairs.isNotEmpty()) {
+                    val card = RectF(w * 0.12f, h * 0.24f, w * 0.88f, h * 0.76f)
+                    val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(232, 244, 236, 218) }
+                    canvas.drawRoundRect(card, 14f * unit, 14f * unit, bg)
+                    val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 3f * unit
+                        color = Color.rgb(72, 54, 34)
+                    }
+                    canvas.drawRoundRect(card, 14f * unit, 14f * unit, border)
+
+                    val maxVal = pairs.maxOf { it.second }.coerceAtLeast(1f)
+                    val growT = easeOutCubic((progress * 1.35f).coerceIn(0f, 1f))
+                    val plotBottom = card.bottom - 54f * unit
+                    val plotTop = card.top + 56f * unit
+                    val plotH = (plotBottom - plotTop).coerceAtLeast(60f * unit)
+                    val slotW = (card.width() - 60f * unit) / pairs.size
+                    val barW = (slotW * 0.58f).coerceAtMost(84f * unit)
+
+                    val gridP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(45, 70, 52, 34)
+                        strokeWidth = 1.4f * unit
+                    }
+                    for (g in 0..3) {
+                        val gy = plotBottom - plotH * (g / 3f)
+                        canvas.drawLine(card.left + 26f * unit, gy, card.right - 26f * unit, gy, gridP)
+                    }
+
+                    val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.rgb(24, 20, 16)
+                        textSize = 24f * unit
+                        typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) }
+                            ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                        textAlign = Paint.Align.CENTER
+                    }
+                    val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.rgb(52, 42, 30)
+                        textSize = 19f * unit
+                        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                        textAlign = Paint.Align.CENTER
+                    }
+                    val barColors = intArrayOf(
+                        Color.rgb(186, 44, 44),
+                        Color.rgb(42, 92, 128),
+                        Color.rgb(196, 142, 36),
+                        Color.rgb(54, 118, 72),
+                        Color.rgb(112, 58, 122),
+                        Color.rgb(164, 78, 38)
+                    )
+                    pairs.forEachIndexed { idx, (lbl, targetVal) ->
+                        val bx = card.left + 30f * unit + slotW * idx + slotW * 0.5f
+                        val curVal = targetVal * growT
+                        val bh = (curVal / maxVal) * plotH
+                        barPaint.color = barColors[idx % barColors.size]
+                        val barRect = RectF(bx - barW * 0.5f, plotBottom - bh, bx + barW * 0.5f, plotBottom)
+                        canvas.drawRoundRect(barRect, 6f * unit, 6f * unit, barPaint)
+                        val displayNum = if (targetVal == targetVal.toInt().toFloat()) curVal.toInt().toString() else String.format("%.1f", curVal)
+                        canvas.drawText(displayNum, bx, (plotBottom - bh - 10f * unit).coerceAtLeast(card.top + 32f * unit), valPaint)
+                        canvas.drawText(lbl.take(12), bx, card.bottom - 18f * unit, lblPaint)
+                    }
+                }
+            }
             else -> {
                 // Subtle corner registration brackets
                 val bP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -354,7 +553,9 @@ object DynamicSceneTemplatesRenderer {
         accentHex: Int,
         unit: Float,
         basePaint: Paint,
-        shadowPaint: Paint
+        shadowPaint: Paint,
+        extraBitmaps: List<Bitmap> = emptyList(),
+        calloutText: String = ""
     ) {
         if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return
         val w = bmp.width.toFloat()
@@ -650,7 +851,7 @@ object DynamicSceneTemplatesRenderer {
             val label = ov.text.trim()
             if (label.isEmpty()) return@forEachIndexed
 
-            val delayMs = idx * 120L
+            val delayMs = if (ov.appearDelayMs > 0L) ov.appearDelayMs else idx * 120L
             val enterT = easeOutCubic(((elapsedMs - delayMs).coerceAtLeast(0L) / 360f).coerceIn(0f, 1f))
             if (enterT <= 0.01f) return@forEachIndexed
 

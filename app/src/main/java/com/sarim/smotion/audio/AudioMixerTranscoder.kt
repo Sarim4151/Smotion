@@ -113,8 +113,9 @@ object AudioMixerTranscoder {
 
             scenes.forEachIndexed { idx, scene ->
                 // v10.22 Synced micro-foley for user-added text labels, hand-drawn annotations & emphasized words
-                scene.customTextOverlays.forEachIndexed { tIdx, _ ->
-                    val popSample = (((scene.startMs + tIdx * 120L) * SAMPLE_RATE) / 1000L).toInt()
+                scene.customTextOverlays.forEachIndexed { tIdx, ov ->
+                    val dMs = if (ov.appearDelayMs > 0L) ov.appearDelayMs else tIdx * 120L
+                    val popSample = (((scene.startMs + dMs) * SAMPLE_RATE) / 1000L).toInt()
                     addStickerPop(mix, popSample, gain = 0.14f * sfxMult)
                 }
                 scene.customAnnotations.forEach { ann ->

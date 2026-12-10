@@ -492,7 +492,9 @@ class VoxFramePainter(
                     accentHex = theme.accentHex,
                     unit = unit,
                     basePaint = bitmapPaint,
-                    shadowPaint = liftShadowPaint
+                    shadowPaint = liftShadowPaint,
+                    extraBitmaps = layers.filter { it.role == AssetRole.PROP_OVERLAY }.mapNotNull { it.frameAt(elapsed) },
+                    calloutText = scene.graphicCalloutText
                 )
                 canvas.restore()
             } else if (titleSheetHero) {

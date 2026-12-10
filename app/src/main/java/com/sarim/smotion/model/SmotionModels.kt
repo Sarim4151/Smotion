@@ -414,7 +414,8 @@ data class CustomTextOverlay(
     val rotationDeg: Float = 0.0f,
     /** TORN_PAPER, NEWSPRINT_TAG, YELLOW_HIGHLIGHT, TYPEWRITER_STAMP, CLEAN_OUTLINE */
     val style: String = "TORN_PAPER",
-    val colorHex: Int = 0xFF14110D.toInt()
+    val colorHex: Int = 0xFF14110D.toInt(),
+    val appearDelayMs: Long = 0L
 )
 
 @Serializable
@@ -467,7 +468,9 @@ data class SceneStyleConfig(
     val mapRouteSpec: String = "",
     val timelineSpec: String = "",
     /** v10.22 Comma-separated lowercase words emphasized in captions (crimson/gold pop + synced foley tick) */
-    val emphasizedWords: String = ""
+    val emphasizedWords: String = "",
+    /** v10.23 Animated Data Chart spec: e.g. "1587: 117 | 1588: 117 | 1590: 0" */
+    val dataChartSpec: String = ""
 )
 
 data class SceneBeat(

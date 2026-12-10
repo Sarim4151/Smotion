@@ -628,6 +628,14 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSetKeyframeStart = viewModel::setKeyframeStartFromCurrent,
                     onSetKeyframeEnd = viewModel::setKeyframeEndFromCurrent,
                     onTouchTargetTransform = viewModel::nudgeTouchTarget,
+                    onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
+                    onApplyStyleToAll = viewModel::applyActiveSceneStyleToAll,
+                    onInsertIntro = viewModel::insertCinemaIntroScene,
+                    onInsertChapter = viewModel::insertChapterDividerScene,
+                    onAppendOutro = viewModel::appendYouTubeOutroScene,
+                    onSetExactDuration = viewModel::setActiveSceneExactDuration,
+                    onUndoEdit = viewModel::undoScenes,
+                    onRedoEdit = viewModel::redoScenes,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
 
@@ -2137,6 +2145,14 @@ private fun SceneDirectorStage(
     onSetKeyframeStart: () -> Unit,
     onSetKeyframeEnd: () -> Unit,
     onTouchTargetTransform: (String, Float, Float, Float, Float) -> Unit,
+    onGenerateAiImage: () -> Unit,
+    onApplyStyleToAll: () -> Unit,
+    onInsertIntro: () -> Unit,
+    onInsertChapter: () -> Unit,
+    onAppendOutro: () -> Unit,
+    onSetExactDuration: (Long) -> Unit,
+    onUndoEdit: () -> Unit,
+    onRedoEdit: () -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2472,6 +2488,13 @@ private fun SceneDirectorStage(
                         Text("Vault (${ui.vaultAssets.size})")
                     }
                 }
+                Button(
+                    onClick = onGenerateAiImage,
+                    enabled = !ui.isGeneratingAiImage,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (ui.isGeneratingAiImage) "Generating AI Illustration..." else "✨ AI Generate Documentary Art for This Slot")
+                }
                 if (slot.importedUri != null && slot.role != AssetRole.BACKGROUND) {
                     OutlinedButton(
                         onClick = onOpenSlotInAutoPng,
@@ -2544,7 +2567,17 @@ private fun SceneDirectorStage(
     if (showManualEditor) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Scene ${scene.id} Full Manual Editor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Scene ${scene.id} Full Manual Editor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = onUndoEdit, enabled = ui.canUndo) { Text("↶ Undo") }
+                        OutlinedButton(onClick = onRedoEdit, enabled = ui.canRedo) { Text("↷ Redo") }
+                    }
+                }
                 var editorTab by remember { mutableStateOf(0) }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val tabs = listOf(
@@ -2909,7 +2942,12 @@ private fun SceneDirectorStage(
                             "FILMSTRIP_CONTACT_SHEET" to "35mm Filmstrip",
                             "FOLDED_MAP_FOLIO" to "Map Folio",
                             "MAP_ROUTE_JOURNEY" to "Map Route",
-                            "HISTORICAL_TIMELINE" to "Timeline"
+                            "HISTORICAL_TIMELINE" to "Timeline",
+                            "SPLIT_SCREEN_COMPARE" to "Split-Screen",
+                            "TRIPTYCH_THREE_PANELS" to "3-Panel Triptych",
+                            "ANIMATED_DATA_CHART" to "Data Chart",
+                            "CINEMA_INTRO_TITLE" to "Cinema Intro",
+                            "YOUTUBE_OUTRO_ENDSCREEN" to "YT Outro"
                         ).forEach { (key, label) ->
                             FilterChip(
                                 selected = scene.style.visualTemplate == key,
@@ -2934,6 +2972,23 @@ private fun SceneDirectorStage(
                             label = { Text("Timeline Milestones (e.g. 1587: Founded | 1590: Empty | Today: Mystery)") },
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+                    if (scene.style.visualTemplate == "ANIMATED_DATA_CHART") {
+                        OutlinedTextField(
+                            value = scene.style.dataChartSpec,
+                            onValueChange = { onUpdateSceneStyle(false) { st -> st.copy(dataChartSpec = it) } },
+                            label = { Text("Animated Chart Data (e.g. 1587: 117 | 1588: 117 | 1590: 0)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    OutlinedButton(onClick = onApplyStyleToAll, modifier = Modifier.fillMaxWidth()) {
+                        Text("📋 Apply This Scene's Look & Text Style to All Scenes")
+                    }
+                    Text("Quick Episode Structure Cards", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = onInsertIntro) { Text("🎬 + Intro") }
+                        OutlinedButton(onClick = onInsertChapter) { Text("📑 + Chapter") }
+                        OutlinedButton(onClick = onAppendOutro) { Text("📺 + YT Outro") }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Background Atmosphere (Watermark & Dust)", style = MaterialTheme.typography.bodySmall)
@@ -3164,10 +3219,45 @@ private fun SceneDirectorStage(
                 }
 
                 if (editorTab == 6) {
+                    val sceneDurMs = (scene.endMs - scene.startMs).coerceAtLeast(1000L)
                     Text(
-                        "Scene Timing: ${String.format("%.1f", scene.startMs / 1000f)}s → ${String.format("%.1f", scene.endMs / 1000f)}s (${String.format("%.1f", (scene.endMs - scene.startMs) / 1000f)}s)",
-                        style = MaterialTheme.typography.labelMedium
+                        "Scene Timing: ${String.format("%.1f", scene.startMs / 1000f)}s → ${String.format("%.1f", scene.endMs / 1000f)}s (${String.format("%.1f", sceneDurMs / 1000f)}s)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
                     )
+                    SmotionSlider(
+                        label = "Scene Duration",
+                        value = (sceneDurMs / 1000f).coerceIn(1f, 20f),
+                        range = 1f..20f,
+                        default = 4f,
+                        valueText = "${String.format("%.1f", sceneDurMs / 1000f)}s",
+                        onChange = { sec -> onSetExactDuration((sec * 1000f).toLong()) }
+                    )
+                    if (scene.customTextOverlays.isNotEmpty() || scene.customAnnotations.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text("Multi-Layer Reveal Timing (Sync to Exact Spoken Word)", style = MaterialTheme.typography.labelMedium)
+                        val maxDelaySec = (sceneDurMs / 1000f).coerceAtLeast(1f)
+                        scene.customTextOverlays.forEachIndexed { idx, ov ->
+                            SmotionSlider(
+                                label = "🏷️ Text #${idx + 1}: ${ov.text.take(14)}",
+                                value = (ov.appearDelayMs / 1000f).coerceIn(0f, maxDelaySec),
+                                range = 0f..maxDelaySec,
+                                default = 0f,
+                                valueText = "+${String.format("%.2f", ov.appearDelayMs / 1000f)}s",
+                                onChange = { sec -> onUpdateTextOverlay(ov.id, true) { it.copy(appearDelayMs = (sec * 1000f).toLong()) } }
+                            )
+                        }
+                        scene.customAnnotations.forEachIndexed { idx, ann ->
+                            SmotionSlider(
+                                label = "🖊️ Draw #${idx + 1} (${ann.kind})",
+                                value = (ann.delayMs / 1000f).coerceIn(0f, maxDelaySec),
+                                range = 0f..maxDelaySec,
+                                default = 0.22f,
+                                valueText = "+${String.format("%.2f", ann.delayMs / 1000f)}s",
+                                onChange = { sec -> onUpdateAnnotation(ann.id, true) { it.copy(delayMs = (sec * 1000f).toLong()) } }
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick = { onTrimTiming(-500L, 0L) }, modifier = Modifier.weight(1f)) {
                             Text("Start -0.5s")
