@@ -717,7 +717,7 @@ class LocalScriptBrain(private val context: Context) {
         lessons: List<DirectorLesson>
     ): LlmScenePayload? {
         val sysPrompt = "Revise ONLY Scene ${scene.id} of a documentary video. Return ONLY one valid JSON object matching LlmScenePayload. ${formatLessonsBlock(lessons)}"
-        val usrPrompt = "Scene ${scene.id}: line="${scene.line}", headline="${scene.headline}". Feedback: "$feedback"."
+        val usrPrompt = "Scene ${scene.id}: line=\"${scene.line}\", headline=\"${scene.headline}\". Feedback: \"$feedback\"."
         val raw = SmotionNativeLlmEngine.generateJson(modelPath, sysPrompt, usrPrompt, maxNewTokens = 260, temperature = 0.15f) ?: return null
         val jsonText = extractJsonObject(raw) ?: return null
         return normalizeScene(scene.id, json.decodeFromString<LlmScenePayload>(jsonText))
