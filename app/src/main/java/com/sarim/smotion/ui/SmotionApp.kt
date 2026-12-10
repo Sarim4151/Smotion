@@ -870,7 +870,6 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     )
                     ApiKeyLinkInputField(
                         title = "OpenRouter API Key (100+ Free & Pro LLMs)",
-                        subtitle = "Powers fast script direction & AI scene fixes via OpenRouter",
                         value = openRouterKey,
                         onValueChange = { openRouterKey = it },
                         placeholder = "sk-or-v1-...",

@@ -91,23 +91,6 @@ class LocalScriptBrain(private val context: Context) {
         }
 
         // v10.19: Prefer fast Gemini API (~7s) when key is set; use local .litertlm offline or as fallback
-        if (openRouterApiKey.isNotBlank()) {
-            try {
-                val fixed = runOpenRouterCloudSceneFix(scene, feedback, lessons, openRouterApiKey.trim(), openRouterModel.trim())
-                if (fixed != null) {
-                    SmotionLogStore.i(TAG, "Fixed Scene ${scene.id} using OpenRouter API.")
-                    return@withContext SceneFixResult(
-                        updatedScene = fixed.copy(id = scene.id),
-                        usedLocalLlm = true,
-                        learnedRule = learnedRule,
-                        note = "Fixed Scene ${scene.id} via OpenRouter API & saved lesson."
-                    )
-                }
-            } catch (t: Throwable) {
-                SmotionLogStore.w(TAG, "OpenRouter scene fix failed; trying Gemini / offline patch", t)
-            }
-        }
-
         if (geminiApiKey.isNotBlank()) {
             try {
                 val cloudPlan = runGeminiCloudPlan(cleaned, lessons, geminiApiKey.trim())
@@ -190,6 +173,23 @@ class LocalScriptBrain(private val context: Context) {
                 }
             } catch (t: Throwable) {
                 SmotionLogStore.w(TAG, "LiteRT-LM scene fix failed; applying smart offline patch", t)
+            }
+        }
+
+        if (openRouterApiKey.isNotBlank()) {
+            try {
+                val fixed = runOpenRouterCloudSceneFix(scene, feedback, lessons, openRouterApiKey.trim(), openRouterModel.trim())
+                if (fixed != null) {
+                    SmotionLogStore.i(TAG, "Fixed Scene ${scene.id} using OpenRouter API.")
+                    return@withContext SceneFixResult(
+                        updatedScene = fixed.copy(id = scene.id),
+                        usedLocalLlm = true,
+                        learnedRule = learnedRule,
+                        note = "Fixed Scene ${scene.id} via OpenRouter API & saved lesson."
+                    )
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.w(TAG, "OpenRouter scene fix failed; trying Gemini / offline patch", t)
             }
         }
 

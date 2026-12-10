@@ -291,7 +291,7 @@ object CinemaPolishAndTransitionsRenderer {
         centerX: Float,
         baselineY: Float,
         maxWidth: Float,
-        chunk: List<com.sarim.smotion.model.WordTiming>,
+        chunk: List<com.sarim.smotion.model.CaptionWord>,
         activeGlobalIndex: Int,
         chunkStart: Int,
         accentHex: Int,

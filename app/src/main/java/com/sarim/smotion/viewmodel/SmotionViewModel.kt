@@ -2095,7 +2095,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             SmotionLogStore.i("AutoFill", "Scene ${sc.id} ${slot.role.key} query=\"${q.take(48)}\" -> ${candidates.size} hit(s)")
             if (candidates.isNotEmpty()) { usedQuery = q; break }
         }
-        if (candidates.isEmpty()) return null
+        if (candidates.isEmpty()) {
+            // v10.23 Automation Gap Fix: fallback to in-app AI documentary art so auto-fill never leaves empty slots
+            val aiArt = AiImageGenerator.generateDocumentaryArt(
+                context = ctx,
+                prompt = slot.promptToUser.ifBlank { sc.headline },
+                openRouterApiKey = keys.openRouterApiKey
+            )
+            if (aiArt != null) {
+                SmotionLogStore.i("AutoFill", "Scene ${sc.id} ${slot.role.key} <- ${aiArt.sourceLabel}")
+                return aiArt.uri to FreeMediaCandidate(
+                    id = "ai_${sc.id}_${slotIdx}",
+                    title = slot.promptToUser.ifBlank { sc.headline },
+                    sourceName = aiArt.sourceLabel,
+                    licenseLabel = "AI Generated",
+                    downloadUrl = aiArt.uri.toString()
+                )
+            }
+            return null
+        }
 
         val queryTokens = usedQuery.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
         val ranked = candidates.sortedWith(
@@ -3544,7 +3562,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         if (state.isGeneratingAiImage) return
 
         viewModelScope.launch {
-            _ui.update { it.copy(isGeneratingAiImage = true, errorMessage = null, statusBanner = "Generating AI illustration...") }
+            _ui.update { it.copy(isGeneratingAiImage = true, errorMessage = null, generalToolStatus = "Generating AI illustration...") }
             try {
                 val keys = ApiKeysStore.load(getApplication())
                 val res = AiImageGenerator.generateDocumentaryArt(
@@ -3554,7 +3572,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 )
                 if (res != null) {
                     attachMediaToActiveSlot(res.uri, skipAutoConvert = true)
-                    _ui.update { it.copy(isGeneratingAiImage = false, statusBanner = "Generated via ${res.sourceLabel}!") }
+                    _ui.update { it.copy(isGeneratingAiImage = false, generalToolStatus = "Generated via ${res.sourceLabel}!") }
                 } else {
                     _ui.update { it.copy(isGeneratingAiImage = false, errorMessage = "AI image generation failed. Check internet connection or OpenRouter key.") }
                 }
@@ -3591,7 +3609,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 scenes = updated,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
-                statusBanner = "Applied Scene ${src.id}'s style to all ${updated.size} scenes!"
+                generalToolStatus = "Applied Scene ${src.id}'s style to all ${updated.size} scenes!"
             )
         }
         autoSave()
@@ -3643,7 +3661,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 activeSceneIndex = 0,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
-                statusBanner = "Added 3s Cinema Intro Card at Scene 1!"
+                generalToolStatus = "Added 3s Cinema Intro Card at Scene 1!"
             )
         }
         autoSave()
@@ -3699,7 +3717,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 activeSceneIndex = insertAt,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
-                statusBanner = "Inserted Chapter Divider at Scene ${insertAt + 1}!"
+                generalToolStatus = "Inserted Chapter Divider at Scene ${insertAt + 1}!"
             )
         }
         autoSave()
@@ -3746,7 +3764,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 activeSceneIndex = updated.lastIndex,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
-                statusBanner = "Added 5s YouTube Outro End-Screen!"
+                generalToolStatus = "Added 5s YouTube Outro End-Screen!"
             )
         }
         autoSave()

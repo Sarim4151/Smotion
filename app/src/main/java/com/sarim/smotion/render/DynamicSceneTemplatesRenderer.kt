@@ -62,6 +62,14 @@ object DynamicSceneTemplatesRenderer {
                 SceneVisualTemplate.DIAGONAL_BROADSHEET
             text.contains("theor") || text.contains("evidence") || text.contains("mystery") || text.contains("suspect") ->
                 SceneVisualTemplate.DETECTIVE_PINBOARD_WEB
+            text.contains("three theories") || text.contains("3 theories") || text.contains("theories") ->
+                SceneVisualTemplate.TRIPTYCH_THREE_PANELS
+            text.contains("versus") || text.contains(" vs ") || text.contains("compare") ->
+                SceneVisualTemplate.SPLIT_SCREEN_COMPARE
+            text.contains("route") || text.contains("voyage") || text.contains("sailed") || text.contains("journey") ->
+                SceneVisualTemplate.MAP_ROUTE_JOURNEY
+            text.contains("timeline") || text.contains("years later") || text.contains("decade") ->
+                SceneVisualTemplate.HISTORICAL_TIMELINE
             text.contains("ship") || text.contains("sail") || text.contains("island") || text.contains("map") ->
                 SceneVisualTemplate.FOLDED_MAP_FOLIO
             else -> SceneVisualTemplate.entries[sceneIndex % SceneVisualTemplate.entries.size]
@@ -180,60 +188,7 @@ object DynamicSceneTemplatesRenderer {
                 // Red push-pin at anchor
                 drawPushPin(canvas, startX, startY, unit)
             }
-            SceneVisualTemplate.SPLIT_SCREEN_COMPARE -> {
-                val secondBmp = extraBitmaps.firstOrNull() ?: bmp
-                val gap = 10f * strokeUnit
-                val leftR = RectF(-halfW, -halfH, -gap * 0.5f, halfH)
-                val rightR = RectF(gap * 0.5f, -halfH, halfW, halfH)
-                val bgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(244, 236, 218) }
-                canvas.drawRect(-halfW - 8f * strokeUnit, -halfH - 8f * strokeUnit, halfW + 8f * strokeUnit, halfH + 8f * strokeUnit, bgP)
-                canvas.save(); canvas.clipRect(leftR); canvas.drawBitmap(bmp, null, leftR, basePaint); canvas.restore()
-                canvas.save(); canvas.clipRect(rightR); canvas.drawBitmap(secondBmp, null, rightR, basePaint); canvas.restore()
-                val divP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(212, 172, 84); strokeWidth = 4f * strokeUnit }
-                canvas.drawLine(0f, -halfH * 1.02f, 0f, halfH * 1.02f, divP)
-                val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(186, 36, 36) }
-                canvas.drawCircle(0f, 0f, 28f * strokeUnit, badgeFill)
-                val vsP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE; textSize = 22f * strokeUnit; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText("VS", 0f, 8f * strokeUnit, vsP)
-            }
-            SceneVisualTemplate.TRIPTYCH_THREE_PANELS -> {
-                val labels = calloutText.split("|").map { it.trim().uppercase() }.filter { it.isNotEmpty() }
-                val bmps = listOf(
-                    bmp,
-                    extraBitmaps.getOrNull(0) ?: bmp,
-                    extraBitmaps.getOrNull(1) ?: extraBitmaps.getOrNull(0) ?: bmp
-                )
-                val gap = 14f * strokeUnit
-                val panelW = (w - gap * 2f) / 3f
-                val panelH = h * 0.88f
-                val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(246, 239, 224) }
-                val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f * strokeUnit; color = Color.rgb(88, 68, 44) }
-                val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(26, 22, 18); textSize = 18f * strokeUnit; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER
-                }
-                for (i in 0..2) {
-                    val popT = easeOutCubic(((elapsedMs - i * 180L).coerceAtLeast(0L) / 380f).coerceIn(0f, 1f))
-                    if (popT <= 0.01f) continue
-                    val px = -halfW + i * (panelW + gap)
-                    val py = -panelH * 0.5f + (1f - popT) * 28f * strokeUnit
-                    val cardR = RectF(px, py, px + panelW, py + panelH)
-                    val imgR = RectF(px + 6f * strokeUnit, py + 6f * strokeUnit, px + panelW - 6f * strokeUnit, py + panelH - 36f * strokeUnit)
-                    canvas.save()
-                    canvas.rotate((i - 1) * 1.8f, cardR.centerX(), cardR.centerY())
-                    canvas.drawRoundRect(cardR, 6f * strokeUnit, 6f * strokeUnit, cardBg)
-                    canvas.save(); canvas.clipRect(imgR); canvas.drawBitmap(bmps[i], null, imgR, basePaint); canvas.restore()
-                    canvas.drawRoundRect(cardR, 6f * strokeUnit, 6f * strokeUnit, cardBorder)
-                    val lbl = labels.getOrElse(i) { "THEORY ${i + 1}" }.take(16)
-                    canvas.drawText(lbl, cardR.centerX(), cardR.bottom - 12f * strokeUnit, tagPaint)
-                    canvas.restore()
-                }
-            }
-            SceneVisualTemplate.CINEMA_INTRO_TITLE, SceneVisualTemplate.YOUTUBE_OUTRO_ENDSCREEN, SceneVisualTemplate.ANIMATED_DATA_CHART -> {
-                // Dedicated full-frame Intro / Outro / Data Chart rendered by atmosphere layer
-            }
-            SceneVisualTemplate.FOLDED_MAP_FOLIO, SceneVisualTemplate.MAP_ROUTE_JOURNEY, SceneVisualTemplate.HISTORICAL_TIMELINE -> {
+            SceneVisualTemplate.FOLDED_MAP_FOLIO -> {
                 // Rotating vintage compass rose in bottom-right corner
                 drawCompassRose(canvas, w * 0.89f, h * 0.74f, 62f * unit, (timeSec * 8.0).toFloat(), theme.accentHex, unit)
             }
@@ -720,7 +675,64 @@ object DynamicSceneTemplatesRenderer {
                 drawPushPin(canvas, 0f, -halfH - pad * 0.35f, strokeUnit * 1.15f)
             }
 
-            SceneVisualTemplate.FOLDED_MAP_FOLIO -> {
+            SceneVisualTemplate.SPLIT_SCREEN_COMPARE -> {
+                val secondBmp = extraBitmaps.firstOrNull() ?: bmp
+                val gap = 10f * strokeUnit
+                val leftR = RectF(-halfW, -halfH, -gap * 0.5f, halfH)
+                val rightR = RectF(gap * 0.5f, -halfH, halfW, halfH)
+                val bgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(244, 236, 218) }
+                canvas.drawRect(-halfW - 8f * strokeUnit, -halfH - 8f * strokeUnit, halfW + 8f * strokeUnit, halfH + 8f * strokeUnit, bgP)
+                canvas.save(); canvas.clipRect(leftR); canvas.drawBitmap(bmp, null, leftR, basePaint); canvas.restore()
+                canvas.save(); canvas.clipRect(rightR); canvas.drawBitmap(secondBmp, null, rightR, basePaint); canvas.restore()
+                val divP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(212, 172, 84); strokeWidth = 4f * strokeUnit }
+                canvas.drawLine(0f, -halfH * 1.02f, 0f, halfH * 1.02f, divP)
+                val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(186, 36, 36) }
+                canvas.drawCircle(0f, 0f, 28f * strokeUnit, badgeFill)
+                val vsP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE; textSize = 22f * strokeUnit; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText("VS", 0f, 8f * strokeUnit, vsP)
+            }
+            SceneVisualTemplate.TRIPTYCH_THREE_PANELS -> {
+                val labels = calloutText.split("|").map { it.trim().uppercase() }.filter { it.isNotEmpty() }
+                val bmps = listOf(
+                    bmp,
+                    extraBitmaps.getOrNull(0) ?: bmp,
+                    extraBitmaps.getOrNull(1) ?: extraBitmaps.getOrNull(0) ?: bmp
+                )
+                val gap = 14f * strokeUnit
+                val panelW = (w - gap * 2f) / 3f
+                val panelH = h * 0.88f
+                val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(246, 239, 224) }
+                val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f * strokeUnit; color = Color.rgb(88, 68, 44) }
+                val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(26, 22, 18); textSize = 18f * strokeUnit; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER
+                }
+                for (i in 0..2) {
+                    val popT = easeOutCubic(((elapsedMs - i * 180L).coerceAtLeast(0L) / 380f).coerceIn(0f, 1f))
+                    if (popT <= 0.01f) continue
+                    val px = -halfW + i * (panelW + gap)
+                    val py = -panelH * 0.5f + (1f - popT) * 28f * strokeUnit
+                    val cardR = RectF(px, py, px + panelW, py + panelH)
+                    val imgR = RectF(px + 6f * strokeUnit, py + 6f * strokeUnit, px + panelW - 6f * strokeUnit, py + panelH - 36f * strokeUnit)
+                    canvas.save()
+                    canvas.rotate((i - 1) * 1.8f, cardR.centerX(), cardR.centerY())
+                    canvas.drawRoundRect(cardR, 6f * strokeUnit, 6f * strokeUnit, cardBg)
+                    canvas.save(); canvas.clipRect(imgR); canvas.drawBitmap(bmps[i], null, imgR, basePaint); canvas.restore()
+                    canvas.drawRoundRect(cardR, 6f * strokeUnit, 6f * strokeUnit, cardBorder)
+                    val lbl = labels.getOrElse(i) { "THEORY ${i + 1}" }.take(16)
+                    canvas.drawText(lbl, cardR.centerX(), cardR.bottom - 12f * strokeUnit, tagPaint)
+                    canvas.restore()
+                }
+            }
+            SceneVisualTemplate.CINEMA_INTRO_TITLE,
+            SceneVisualTemplate.YOUTUBE_OUTRO_ENDSCREEN,
+            SceneVisualTemplate.ANIMATED_DATA_CHART -> {
+                // Dedicated full-frame Intro / Outro / Data Chart rendered by atmosphere layer
+            }
+            SceneVisualTemplate.FOLDED_MAP_FOLIO,
+            SceneVisualTemplate.MAP_ROUTE_JOURNEY,
+            SceneVisualTemplate.HISTORICAL_TIMELINE -> {
                 val pad = 14f * strokeUnit
                 val folio = RectF(-halfW - pad, -halfH - pad, halfW + pad, halfH + pad)
                 canvas.drawRect(
