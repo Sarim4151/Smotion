@@ -1647,8 +1647,45 @@ private fun SetupStage(
                 onChange = { onSentencePauseChange(it.toInt()) },
                 hint = "Reset = 280 ms natural breath pause."
             )
+            val nekoEngine = ui.localTtsEngines.firstOrNull { it.isNekoSpeak }
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (nekoEngine != null) {
+                        Text(
+                            "NekoSpeak Detected ✓ (Pocket-TTS / Kokoro / Voice Clone)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = ui.selectedTtsEnginePkg == nekoEngine.packageName,
+                                onClick = { onSelectTtsEngine(nekoEngine.packageName) },
+                                label = { Text(if (ui.selectedTtsEnginePkg == nekoEngine.packageName) "NekoSpeak Active ✓" else "Use NekoSpeak") }
+                            )
+                            Button(
+                                onClick = {
+                                    onSelectTtsEngine(nekoEngine.packageName)
+                                    onGenerateDraftVoice()
+                                },
+                                enabled = !ui.isGeneratingDraftVoice
+                            ) {
+                                Text("Synthesize via NekoSpeak")
+                            }
+                        }
+                    } else {
+                        Text(
+                            "NekoSpeak Offline TTS (Optional): Install NekoSpeak v1.5.9+ ARM64 on your phone to unlock Pocket-TTS voice cloning & Kokoro directly inside Smotion.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
             if (ui.localTtsEngines.isNotEmpty()) {
-                Text("On-Device Voice Engine (Supports Sherpa-ONNX Kokoro/Piper APK)", style = MaterialTheme.typography.labelMedium)
+                Text("On-Device Voice Engine (Supports NekoSpeak & Sherpa-ONNX APK)", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         selected = ui.selectedTtsEnginePkg == null,
@@ -2996,6 +3033,57 @@ private fun SceneDirectorStage(
                             label = { Text("Animated Chart Data (e.g. 1587: 117 | 1588: 117 | 1590: 0)") },
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+                    Text("Offline Overlay Pack (Paper / Ink / 35mm Film)", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "AUTO" to "Auto Pack",
+                            "NONE" to "Clean",
+                            "PAPER_GRAIN_VIGNETTE" to "Aged Parchment",
+                            "INK_BLEED_BORDER" to "Ink Deckle",
+                            "FILM_35MM_DUST" to "35mm Cinema",
+                            "HALFTONE_PRESS" to "Halftone Press",
+                            "ARCHIVAL_GRID_BLUEPRINT" to "Blueprint Grid"
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = scene.style.offlineOverlayPack == key,
+                                onClick = { onUpdateSceneStyle(false) { st -> st.copy(offlineOverlayPack = key) } },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Text("Offline Documentary Vector Emblem", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "AUTO" to "Auto Emblem",
+                            "NONE" to "None",
+                            "COMPASS" to "Compass",
+                            "MAGNIFIER" to "Magnifier",
+                            "WAX_SEAL" to "Wax Seal",
+                            "SHIP" to "Ship",
+                            "SCROLL" to "Scroll",
+                            "PYRAMID" to "Pyramid",
+                            "CROWN" to "Crown",
+                            "HOURGLASS" to "Hourglass",
+                            "FINGERPRINT" to "Fingerprint",
+                            "REDACTED" to "Classified",
+                            "SWORDS" to "Conflict",
+                            "GLOBE" to "Globe",
+                            "ATOM" to "Atom",
+                            "DNA" to "DNA",
+                            "PLANET" to "Planet",
+                            "LIGHTNING" to "Lightning",
+                            "BRAIN" to "Mind",
+                            "SCALES" to "Scales",
+                            "FILM_REEL" to "Film Reel",
+                            "QUESTION_SEAL" to "Mystery ?"
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = scene.style.offlineSymbolId == key,
+                                onClick = { onUpdateSceneStyle(false) { st -> st.copy(offlineSymbolId = key) } },
+                                label = { Text(label) }
+                            )
+                        }
                     }
                     OutlinedButton(onClick = onApplyStyleToAll, modifier = Modifier.fillMaxWidth()) {
                         Text("📋 Apply This Scene's Look & Text Style to All Scenes")

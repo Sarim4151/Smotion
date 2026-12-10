@@ -470,7 +470,11 @@ data class SceneStyleConfig(
     /** v10.22 Comma-separated lowercase words emphasized in captions (crimson/gold pop + synced foley tick) */
     val emphasizedWords: String = "",
     /** v10.23 Animated Data Chart spec: e.g. "1587: 117 | 1588: 117 | 1590: 0" */
-    val dataChartSpec: String = ""
+    val dataChartSpec: String = "",
+    /** v10.25 Offline animated paper/ink/35mm film overlay pack */
+    val offlineOverlayPack: String = "AUTO",
+    /** v10.25 Offline historical/science/documentary vector emblem stamp */
+    val offlineSymbolId: String = "AUTO"
 )
 
 data class SceneBeat(

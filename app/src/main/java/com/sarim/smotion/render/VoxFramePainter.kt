@@ -271,6 +271,29 @@ class VoxFramePainter(
             customTypeface = customTypeface
         )
 
+        // v10.25 Offline animated paper, ink & 35mm film overlay texture pack
+        OfflineOverlayTextureEngine.drawOverlay(
+            canvas = canvas,
+            width = width,
+            height = height,
+            theme = theme,
+            scene = scene,
+            template = visualTemplate,
+            elapsedMs = elapsed,
+            unit = unit
+        )
+
+        // v10.25 Offline historical, science & documentary vector emblem stamp
+        OfflineVectorSymbolLibrary.drawSceneEmblem(
+            canvas = canvas,
+            width = width,
+            height = height,
+            theme = theme,
+            scene = scene,
+            elapsedMs = elapsed,
+            unit = unit
+        )
+
         // v9.2 Procedural Particle System layer (ambient behind foreground cutouts & overlays)
         ViralParticlesAndVfxRenderer.drawParticles(
             canvas = canvas,

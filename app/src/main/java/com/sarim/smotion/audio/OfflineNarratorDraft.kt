@@ -22,7 +22,8 @@ import kotlin.math.tanh
 data class LocalTtsEngineOption(
     val packageName: String,
     val label: String,
-    val isSherpaOrNeural: Boolean
+    val isSherpaOrNeural: Boolean,
+    val isNekoSpeak: Boolean = false
 )
 
 data class LocalVoiceOption(
@@ -48,14 +49,20 @@ object OfflineNarratorDraft {
                 .map { info ->
                     val pkg = info.name ?: ""
                     val rawLabel = info.label?.take(24) ?: pkg.substringAfterLast(".")
-                    val isSherpa = pkg.contains("sherpa", true) || pkg.contains("piper", true) || pkg.contains("kokoro", true)
+                    val isNeko = pkg.contains("neko", true) || rawLabel.contains("neko", true)
+                    val isSherpa = isNeko || pkg.contains("sherpa", true) || pkg.contains("piper", true) || pkg.contains("kokoro", true)
                     LocalTtsEngineOption(
                         packageName = pkg,
-                        label = if (isSherpa) "★ $rawLabel (AI)" else rawLabel,
-                        isSherpaOrNeural = isSherpa
+                        label = when {
+                            isNeko -> "★ NekoSpeak (Pocket/Kokoro AI)"
+                            isSherpa -> "★ $rawLabel (AI)"
+                            else -> rawLabel
+                        },
+                        isSherpaOrNeural = isSherpa,
+                        isNekoSpeak = isNeko
                     )
                 }
-                .sortedByDescending { it.isSherpaOrNeural }
+                .sortedWith(compareByDescending<LocalTtsEngineOption> { it.isNekoSpeak }.thenByDescending { it.isSherpaOrNeural })
         } finally {
             runCatching { engine.shutdown() }
         }
@@ -75,15 +82,16 @@ object OfflineNarratorDraft {
                     engine.voices
                         .orEmpty()
                         .filter { v ->
-                            v.locale?.language.equals("en", ignoreCase = true) &&
-                                !v.isNetworkConnectionRequired
+                            val isNekoPkg = enginePackageName?.contains("neko", true) == true
+                            val langOk = isNekoPkg || v.locale?.language.equals("en", ignoreCase = true)
+                            langOk && !v.isNetworkConnectionRequired
                         }
                         .sortedWith(
                             compareByDescending<Voice> { it.quality }
                                 .thenBy { it.latency }
                                 .thenBy { it.name }
                         )
-                        .take(6)
+                        .take(if (enginePackageName?.contains("neko", true) == true) 16 else 8)
                         .mapIndexed { idx, v ->
                             val region = v.locale?.country?.uppercase()?.ifBlank { "EN" } ?: "EN"
                             val qual = if (v.quality >= Voice.QUALITY_HIGH) "HD Neural" else "Local"

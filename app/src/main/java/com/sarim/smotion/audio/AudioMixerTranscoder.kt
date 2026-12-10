@@ -242,6 +242,25 @@ object AudioMixerTranscoder {
                     }
                     SceneSfxCue.AUTO -> Unit
                 }
+
+                // v10.25 Offline Studio Documentary SFX Pack: template-matched foley + hand-drawn annotation nib scratch
+                when (scene.style.visualTemplate) {
+                    "MAP_ROUTE_JOURNEY", "FOLDED_MAP_FOLIO" ->
+                        OfflineDocumentarySfxPack.addCompassTick(mix, startSample + (SAMPLE_RATE * 0.12f).toInt(), gain = 0.16f * sfxMult)
+                    "FILMSTRIP_CONTACT_SHEET", "ARCHED_FILM_GATE" ->
+                        OfflineDocumentarySfxPack.addProjectorClick(mix, startSample, gain = 0.16f * sfxMult, seed = scene.id * 17)
+                    "CIRCULAR_LENS_SPOTLIGHT" ->
+                        OfflineDocumentarySfxPack.addNewsroomStamp(mix, startSample + (SAMPLE_RATE * 0.18f).toInt(), gain = 0.20f * sfxMult, seed = scene.id * 29)
+                    "CINEMA_INTRO_TITLE", "OCTAGON_ARCHIVE_BADGE" ->
+                        OfflineDocumentarySfxPack.addWaxSealPress(mix, startSample + (SAMPLE_RATE * 0.10f).toInt(), gain = 0.19f * sfxMult)
+                }
+                if (idx == 0) {
+                    OfflineDocumentarySfxPack.addSuspenseRiser(mix, startSample, gain = 0.15f * sfxMult)
+                }
+                scene.customAnnotations.forEachIndexed { aIdx, ann ->
+                    val annSample = (((scene.startMs + ann.delayMs) * SAMPLE_RATE) / 1000L).toInt()
+                    OfflineDocumentarySfxPack.addPenScratch(mix, annSample, gain = 0.14f * sfxMult, seed = scene.id * 31 + aIdx)
+                }
             }
 
             // Retention Motion Pack: a sound for every move the painter makes (same timings).
