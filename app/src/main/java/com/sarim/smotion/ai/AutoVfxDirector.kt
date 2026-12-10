@@ -226,12 +226,12 @@ object AutoVfxDirector {
                 sc.boardSurface != com.sarim.smotion.model.BoardSurface.NONE ||
                 sc.scienceDiagram != com.sarim.smotion.model.ScienceDiagramType.NONE
             if (!hasMedia && !hasGraphic) {
-                val fallbackOverlay = VoxDirectorPlaybook.inferGraphicOverlay(sc.line, idx)
-                    .let { VoxGraphicOverlay.fromKey(it) }
+                val (inferredKey, inferredCallout) = VoxDirectorPlaybook.inferGraphicOverlay(sc.line, idx)
+                val fallbackOverlay = VoxGraphicOverlay.fromKey(inferredKey)
                     .let { if (it == VoxGraphicOverlay.NONE) VoxGraphicOverlay.KINETIC_HIGHLIGHT else it }
                 updated = updated.copy(
                     graphicOverlay = fallbackOverlay,
-                    graphicCalloutText = updated.graphicCalloutText.ifBlank { updated.headline.ifBlank { updated.line.take(48) } }
+                    graphicCalloutText = updated.graphicCalloutText.ifBlank { inferredCallout.ifBlank { updated.headline.ifBlank { updated.line.take(48) } } }
                 )
                 fixes += "Scene ${idx + 1}: added ${fallbackOverlay.key} to prevent empty frame"
             }
