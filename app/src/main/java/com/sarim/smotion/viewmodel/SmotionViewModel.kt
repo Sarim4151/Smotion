@@ -2182,6 +2182,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     sourceName = aiArt.sourceLabel,
                     licenseLabel = "AI Generated",
                     downloadUrl = aiArt.uri.toString()
+                )
             }
         }
 
