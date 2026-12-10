@@ -4246,8 +4246,9 @@ private fun FinalExportStage(
                     Text("Snap Captions", maxLines = 1)
                 }
             }
+            val uploadPackClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             Button(onClick = onExportChaptersSrt, modifier = Modifier.fillMaxWidth()) {
-                Text("Export YouTube Chapters + .SRT Subtitles")
+                Text("Export YouTube Upload Pack + .SRT Subtitles")
             }
             ui.lastSrtExportPath?.let { path ->
                 Text("Saved SRT: $path", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -4257,11 +4258,17 @@ private fun FinalExportStage(
                     value = ch,
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("YouTube Description Chapters (Copy-Paste)") },
+                    label = { Text("YouTube Upload Pack (Title, Chapters, Pinned Comment, Tags)") },
                     modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    maxLines = 6
+                    minLines = 4,
+                    maxLines = 8
                 )
+                OutlinedButton(
+                    onClick = { uploadPackClipboard.setText(androidx.compose.ui.text.AnnotatedString(ch)) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("📋 1-Tap Copy Full YouTube Upload Pack")
+                }
             }
             Text("Free CC0 Sound Effects (Internet Archive)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
