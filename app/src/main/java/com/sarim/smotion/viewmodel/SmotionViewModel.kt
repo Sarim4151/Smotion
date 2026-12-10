@@ -141,7 +141,7 @@ data class SmotionUiState(
     val localTtsEngines: List<LocalTtsEngineOption> = emptyList(),
     val selectedTtsEnginePkg: String? = null,
     val localVoices: List<LocalVoiceOption> = emptyList(),
-    val hostPersona: HostPuppetPersona = HostPuppetPersona.DOCUMENTARY_HOST,
+    val hostPersona: HostPuppetPersona = HostPuppetPersona.NONE,
     val speechEnvelope: List<Float> = emptyList(),
     val envelopeBinMs: Int = 100,
     val isDubbingHindi: Boolean = false,
@@ -246,6 +246,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private val prefs = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE)
 
     private val undoStack = ArrayDeque<List<SceneBeat>>()
+    private var lastNeuralSentenceRangesMs: List<Triple<Long, Long, Long>> = emptyList()
     private val redoStack = ArrayDeque<List<SceneBeat>>()
 
     private val _ui = MutableStateFlow(
@@ -955,6 +956,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 onProgress = { msg -> _ui.update { it.copy(neuralVoiceStatus = msg) } }
             )
             if (res.uri != null) {
+                lastNeuralSentenceRangesMs = res.sentenceRangesMs
                 val dur = if (res.durationMs > 0L) res.durationMs else VoiceoverAligner.readAudioDurationMs(ctx, res.uri)
                 _ui.update {
                     it.copy(
@@ -2732,6 +2734,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun importVoiceover(uri: Uri) {
+        lastNeuralSentenceRangesMs = emptyList()
         val ctx = getApplication<Application>()
         try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
         viewModelScope.launch {
@@ -2852,6 +2855,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             onProgress = { msg -> _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: $msg") } }
                         )
                         if (neuralRes.uri != null) {
+                            lastNeuralSentenceRangesMs = neuralRes.sentenceRangesMs
                             activeVoiceUri = neuralRes.uri
                             activeVoiceName = "Auto Human AI: ${neuralRes.usedPackName}"
                             activeVoiceDur = if (neuralRes.durationMs > 0L) neuralRes.durationMs else VoiceoverAligner.readAudioDurationMs(ctx, neuralRes.uri)
@@ -2904,7 +2908,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     lessons = state.lessons,
                     geminiApiKey = keys.geminiApiKey
                 )
-                val rawAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, activeVoiceUri)
+                val rawAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, activeVoiceUri, lastNeuralSentenceRangesMs)
                 if (state.fullAutoPilotEnabled) {
                     val have = StarterPaperPack.installedNames(ctx)
                     // shortcut: max 10 new pack items per run keeps Auto-Pilot fast; the Stage 1 button installs the rest
@@ -3530,7 +3534,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     context = ctx,
                     title = state.projectTitle,
                     // Beat sync: cuts within 150 ms of a music beat move onto it.
-                    scenes = if (state.retentionMotionEnabled) BeatGrid.snapCuts(state.scenes, state.beatGrid) else state.scenes,
+                    scenes = if (state.retentionMotionEnabled && state.voiceoverUri == null) BeatGrid.snapCuts(state.scenes, state.beatGrid) else state.scenes,
                     format = state.aspectFormat,
                     theme = state.theme,
                     voiceoverUri = state.voiceoverUri,

@@ -64,9 +64,14 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
     fun inferGraphicOverlay(line: String, sceneIndex: Int = 0): Pair<String, String> {
         val l = line.lowercase()
         return when {
-            l.contains("what if") || l.contains("imagine if") || l.contains("versus") || l.contains(" vs ") || l.contains("myth") -> {
-                val callout = if (l.contains("myth")) "MYTH|SCIENCE FACT" else "WHAT IF?|REALITY"
-                VoxGraphicOverlay.HYPOTHESIS_SPLIT.key to callout
+            l.contains(" versus ") || l.contains(" vs ") -> {
+                VoxGraphicOverlay.VS_SPLIT_SCREEN.key to line.trim().take(32).uppercase()
+            }
+            (line.count { it == '?' } >= 2 || (l.contains(" or ") && l.endsWith("?"))) -> {
+                VoxGraphicOverlay.CINEMA_THEORY_CARDS.key to line.trim().take(72)
+            }
+            Regex("""\bno\s+\w+.*\bno\s+\w+""", RegexOption.IGNORE_CASE).containsMatchIn(line) -> {
+                VoxGraphicOverlay.CINEMA_DASH_BULLETS.key to line.trim().take(72)
             }
             l.contains("equation") || l.contains("formula") || l.contains("e = mc") || l.contains("gravity") ||
                 l.contains("quantum") || l.contains("dna") || l.contains("photon") || l.contains("relativity") || l.contains("newton") -> {
@@ -412,7 +417,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
 
             val act = inferStoryAct(s.line, idx, scenes.size)
             val prevAct = if (idx > 0) inferStoryAct(scenes[idx - 1].line, idx - 1, scenes.size) else null
-            val showBumper = (idx == 0) || (act != prevAct)
+            val showBumper = false
 
             val citation = s.sourceCitation.ifBlank { inferSourceCitation(s.line, overlay) }
             val sfx = if (s.sfxCue.isBlank() || s.sfxCue == "auto") inferSfxCue(overlay, anim, idx, s.line) else s.sfxCue

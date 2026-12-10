@@ -13,17 +13,16 @@ import android.graphics.Typeface
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Cinema-Grade Offline Vector Cartography Renderer (Vox / Johnny Harris Documentary Style).
- * - High-detail multi-vertex country & island polygons smoothed with quadratic Bezier curves.
- * - Bathymetric ocean radial gradient, graticule degree lines, soft coastal glow, and crisp borders.
- * - Auto-zooms smoothly into the origin -> destination corridor, highlights matched regions,
- *   draws an animated glowing great-circle route arc with directional arrow, and places
- *   non-overlapping city callout badges strictly inside `bounds`.
+ * v10.9 Vintage Torn-Parchment World Map Renderer:
+ * Styled directly after antique torn-edge parchment paper maps with aged sepia / burnt-umber
+ * continents, organic deckle torn borders, subtle paper fold creases, accurate multi-stop routes
+ * (e.g., Ethiopia -> Yemen -> Turkey -> Europe, England -> Roanoke), and clean vintage pins.
  */
 object OfflineGeoMapRenderer {
 
@@ -31,7 +30,7 @@ object OfflineGeoMapRenderer {
     private data class GeoCity(val name: String, val aliases: List<String>, val lon: Float, val lat: Float)
 
     private val polygons = listOf(
-        // High-detail India + Peninsula
+        // India + Peninsula
         GeoPoly("India", listOf("india", "delhi", "mumbai", "south asia", "asia"), listOf(
             68.2f to 23.7f, 70.1f to 24.5f, 71.0f to 27.0f, 73.5f to 29.8f, 74.6f to 32.5f,
             73.8f to 34.8f, 76.2f to 35.8f, 78.6f to 35.4f, 79.4f to 32.8f, 78.8f to 30.8f,
@@ -45,7 +44,7 @@ object OfflineGeoMapRenderer {
         GeoPoly("Sri Lanka", listOf("sri lanka"), listOf(
             79.8f to 9.6f, 81.2f to 8.5f, 81.8f to 6.8f, 80.5f to 5.9f, 79.7f to 7.4f, 79.8f to 9.6f
         )),
-        // Continental Europe (Iberia, France, Italy boot, Balkans, Germany, Poland)
+        // Continental Europe
         GeoPoly("Europe", listOf("europe", "paris", "france", "germany", "italy", "spain", "rome", "berlin", "greece", "athens", "poland", "portugal", "netherlands", "venice"), listOf(
             -9.2f to 37.0f, -9.4f to 39.5f, -8.8f to 42.9f, -4.5f to 43.4f, -1.6f to 43.4f,
             -1.4f to 46.2f, -4.6f to 48.3f, -1.6f to 49.6f, 2.2f to 51.0f, 4.8f to 52.9f,
@@ -71,13 +70,13 @@ object OfflineGeoMapRenderer {
             8.0f to 58.1f, 5.2f to 59.0f
         )),
         // Middle East / Arabian Peninsula / Turkey
-        GeoPoly("Middle East", listOf("middle east", "arabia", "dubai", "iran", "turkey", "egypt", "yemen", "iraq", "saudi arabia", "israel", "mecca"), listOf(
+        GeoPoly("Middle East", listOf("middle east", "arabia", "dubai", "iran", "turkey", "egypt", "yemen", "iraq", "saudi arabia", "israel", "mecca", "persia"), listOf(
             26.5f to 39.8f, 36.0f to 41.6f, 44.0f to 40.0f, 49.0f to 38.2f, 54.0f to 37.0f,
             61.2f to 35.5f, 61.5f to 25.2f, 56.4f to 26.2f, 59.8f to 22.5f, 53.0f to 16.5f,
             45.0f to 12.8f, 43.3f to 12.7f, 41.0f to 18.5f, 38.2f to 23.0f, 34.8f to 29.5f,
             35.5f to 33.5f, 36.0f to 36.8f, 30.0f to 36.4f, 26.8f to 38.4f, 26.5f to 39.8f
         )),
-        // High-detail Africa
+        // Africa
         GeoPoly("Africa", listOf("africa", "sahara", "cairo", "kenya", "nile", "south africa", "ethiopia", "nigeria", "morocco", "ghana", "sudan", "congo", "tanzania"), listOf(
             -17.4f to 14.7f, -16.5f to 20.8f, -13.2f to 27.6f, -9.8f to 31.8f, -5.8f to 35.8f,
             3.0f to 36.8f, 10.8f to 37.1f, 11.5f to 33.0f, 20.2f to 32.5f, 25.2f to 31.6f,
@@ -112,14 +111,14 @@ object OfflineGeoMapRenderer {
             97.5f to 24.5f, 102.0f to 21.5f, 108.5f to 21.5f, 109.3f to 13.0f, 105.0f to 8.8f,
             101.0f to 13.2f, 103.8f to 1.4f, 100.2f to 5.5f, 98.5f to 14.5f, 94.5f to 16.5f, 97.5f to 24.5f
         )),
-        // Japan Archipelago
+        // Japan
         GeoPoly("Japan", listOf("japan", "tokyo", "pacific"), listOf(
             130.2f to 31.4f, 132.0f to 33.4f, 135.8f to 34.4f, 139.8f to 35.5f, 141.0f to 38.5f,
             141.8f to 41.4f, 145.4f to 43.8f, 142.0f to 45.2f, 140.0f to 42.2f, 139.5f to 38.0f,
             136.6f to 36.8f, 131.5f to 34.2f, 130.2f to 31.4f
         )),
-        // High-detail USA
-        GeoPoly("USA", listOf("usa", "america", "united states", "new york", "washington", "americas"), listOf(
+        // USA
+        GeoPoly("USA", listOf("usa", "america", "united states", "new york", "washington", "americas", "roanoke", "virginia"), listOf(
             -124.6f to 48.3f, -110.0f to 49.0f, -95.0f to 49.0f, -89.5f to 48.0f, -84.0f to 46.2f,
             -82.5f to 42.8f, -76.0f to 44.2f, -71.0f to 45.2f, -67.0f to 45.0f, -70.0f to 41.8f,
             -74.0f to 40.5f, -75.5f to 35.5f, -80.2f to 32.0f, -80.1f to 25.8f, -81.8f to 25.2f,
@@ -170,19 +169,123 @@ object OfflineGeoMapRenderer {
     )
 
     private val cities = listOf(
-        GeoCity("India", listOf("india", "delhi", "mumbai", "south asia", "asia"), 77.2f, 24.5f),
-        GeoCity("Europe", listOf("europe", "london", "paris", "uk", "germany", "france", "italy"), 10.5f, 49.0f),
-        GeoCity("USA", listOf("usa", "america", "americas", "new york", "washington"), -96.5f, 39.2f),
+        GeoCity("Ethiopia", listOf("ethiopia", "addis", "abyssinia"), 39.5f, 9.1f),
+        GeoCity("Yemen", listOf("yemen", "mocha", "aden"), 45.2f, 15.2f),
+        GeoCity("Turkey", listOf("turkey", "istanbul", "constantinople", "ottoman", "anatolia"), 32.8f, 39.9f),
+        GeoCity("Egypt", listOf("egypt", "cairo", "nile", "alexandria"), 31.2f, 29.8f),
+        GeoCity("England", listOf("england", "london", "uk", "britain"), -0.5f, 51.5f),
+        GeoCity("Roanoke", listOf("roanoke", "virginia"), -75.7f, 35.9f),
+        GeoCity("Greece", listOf("greece", "athens", "sparta", "olympus"), 23.7f, 38.0f),
+        GeoCity("Italy", listOf("italy", "rome", "venice"), 12.5f, 41.9f),
+        GeoCity("Spain", listOf("spain", "madrid"), -3.7f, 40.4f),
+        GeoCity("France", listOf("france", "paris"), 2.3f, 48.8f),
+        GeoCity("Germany", listOf("germany", "berlin"), 13.4f, 52.5f),
+        GeoCity("India", listOf("india", "delhi", "mumbai", "south asia"), 77.2f, 22.5f),
+        GeoCity("Europe", listOf("europe"), 10.5f, 49.0f),
+        GeoCity("USA", listOf("usa", "america", "united states", "new york", "washington", "americas"), -96.5f, 39.2f),
         GeoCity("China", listOf("china", "beijing", "shanghai"), 113.5f, 34.8f),
         GeoCity("Japan", listOf("japan", "tokyo"), 139.7f, 35.7f),
         GeoCity("Russia", listOf("russia", "moscow"), 52.0f, 57.0f),
-        GeoCity("Africa", listOf("africa", "cairo", "egypt", "kenya"), 21.0f, 5.0f),
+        GeoCity("Africa", listOf("africa", "sahara", "kenya"), 21.0f, 5.0f),
         GeoCity("Brazil", listOf("brazil", "south america", "amazon"), -51.5f, -13.5f),
         GeoCity("Australia", listOf("australia", "sydney", "oceania"), 134.5f, -25.2f),
-        GeoCity("Middle East", listOf("middle east", "dubai", "arabia"), 47.0f, 24.5f),
+        GeoCity("Middle East", listOf("middle east", "dubai", "arabia", "saudi", "mecca", "persia", "iran"), 47.0f, 24.5f),
+        GeoCity("Mexico", listOf("mexico"), -99.1f, 19.4f),
         GeoCity("Atlantic", listOf("atlantic"), -35.0f, 26.0f),
         GeoCity("Pacific", listOf("pacific", "ocean"), -145.0f, 12.0f)
     )
+
+    fun detectNamedPlace(text: String): String? {
+        val l = text.lowercase()
+        if (l.isBlank()) return null
+        val matchedCity = cities.firstOrNull { c ->
+            c.aliases.any { alias -> Regex("""\b${Regex.escape(alias)}\b""").containsMatchIn(l) }
+        }
+        if (matchedCity != null) return matchedCity.name
+        val matchedPoly = polygons.firstOrNull { p ->
+            p.aliases.any { alias -> Regex("""\b${Regex.escape(alias)}\b""").containsMatchIn(l) }
+        }
+        return matchedPoly?.name
+    }
+
+    /**
+     * Builds an organic ragged torn-parchment outer sheet path (matching antique torn world maps).
+     */
+    private fun buildTornParchmentPath(rect: RectF, u: Float): Path {
+        val path = Path()
+        val amp = 7f * u
+        val stepsX = 26
+        val stepsY = 18
+        fun jitter(i: Int, salt: Int): Float {
+            val v = sin((i * 1.93 + salt * 3.71)) * 0.65 + cos((i * 3.17 + salt * 1.19)) * 0.35
+            return (v * amp).toFloat()
+        }
+        path.moveTo(rect.left + jitter(0, 1), rect.top + jitter(0, 2))
+        for (i in 1..stepsX) {
+            val x = rect.left + (rect.width() * i / stepsX)
+            path.lineTo(x, rect.top + jitter(i, 3))
+        }
+        for (i in 1..stepsY) {
+            val y = rect.top + (rect.height() * i / stepsY)
+            path.lineTo(rect.right + jitter(i, 7), y)
+        }
+        for (i in stepsX - 1 downTo 0) {
+            val x = rect.left + (rect.width() * i / stepsX)
+            path.lineTo(x, rect.bottom + jitter(i, 11))
+        }
+        for (i in stepsY - 1 downTo 0) {
+            val y = rect.top + (rect.height() * i / stepsY)
+            path.lineTo(rect.left + jitter(i, 17), y)
+        }
+        path.close()
+        return path
+    }
+
+    /**
+     * Renders the antique torn-edge parchment paper surface with subtle creases and warm vignette.
+     */
+    private fun drawVintageParchmentSheet(canvas: Canvas, card: RectF, u: Float): Path {
+        val tornPath = buildTornParchmentPath(card, u)
+
+        // Soft paper lift shadow
+        canvas.save()
+        canvas.translate(5f * u, 9f * u)
+        canvas.drawPath(tornPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55000000 })
+        canvas.restore()
+
+        // Warm aged parchment base gradient
+        val paperBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                card.centerX(), card.centerY(), max(card.width(), card.height()) * 0.68f,
+                intArrayOf(0xFFF6EBD2.toInt(), 0xFFECD9B0.toInt(), 0xFFD9BC86.toInt()),
+                floatArrayOf(0f, 0.62f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawPath(tornPath, paperBg)
+
+        // Subtle antique paper fold creases (vertical + horizontal)
+        canvas.save()
+        canvas.clipPath(tornPath)
+        val creaseDark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1A5C3D18; strokeWidth = 2.2f * u }
+        val creaseLight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFDF5; strokeWidth = 1.6f * u }
+        val midX = card.left + card.width() * 0.44f
+        val midY = card.top + card.height() * 0.52f
+        canvas.drawLine(midX, card.top, midX - 4f * u, card.bottom, creaseDark)
+        canvas.drawLine(midX + 2.5f * u, card.top, midX - 1.5f * u, card.bottom, creaseLight)
+        canvas.drawLine(card.left, midY, card.right, midY + 3f * u, creaseDark)
+        canvas.drawLine(card.left, midY + 2f * u, card.right, midY + 5f * u, creaseLight)
+        canvas.restore()
+
+        // Deckle burnt-parchment outer edge
+        canvas.drawPath(tornPath, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF9C7644.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 2.6f * u
+            strokeJoin = Paint.Join.ROUND
+        })
+        return tornPath
+    }
 
     fun drawRealWorldMap(
         canvas: Canvas,
@@ -196,37 +299,42 @@ object OfflineGeoMapRenderer {
     ) {
         val s = FrameLayoutEngine.slotScale(bounds, unit)
         val u = unit * s
-        val boxW = bounds.width()
-        val boxH = bounds.height()
-        val left = bounds.left
-        val top = bounds.top
-        val card = RectF(left, top, left + boxW, top + boxH)
+        val pad = 8f * u
+        val card = RectF(bounds.left + pad, bounds.top + pad, bounds.right - pad, bounds.bottom - pad)
 
-        // Parse Origin -> Destination from calloutText
-        val rawParts = calloutText.split("->", "→", " to ", "|").map { it.trim() }.filter { it.isNotEmpty() }
-        val originCity = findCity(rawParts.getOrNull(0) ?: calloutText) ?: cities[0]
-        val destCity = findCity(rawParts.getOrNull(1) ?: "") ?: if (originCity.name == "India") cities[1] else cities[2]
+        // Parse ALL stops in order (e.g., "ETHIOPIA -> YEMEN -> TURKEY -> EUROPE")
+        val rawParts = calloutText.split("->", "→", " to ", "|", ",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val stops = rawParts.mapNotNull { findCity(it) }.distinctBy { it.name }.ifEmpty {
+            val single = findCity(calloutText)
+            if (single != null) listOf(single) else listOf(cities[0], cities[12])
+        }
 
-        // Preserve geographic aspect ratio so continents are NEVER squished!
-        val footerH = 44f * u
-        val headerH = 32f * u
-        val mapRect = RectF(left + 6f * u, top + headerH, left + boxW - 6f * u, top + boxH - footerH)
+        val tornPath = drawVintageParchmentSheet(canvas, card, u)
+
+        val mapRect = RectF(card.left + 16f * u, card.top + 16f * u, card.right - 16f * u, card.bottom - 36f * u)
         val mapAspect = mapRect.width() / max(1f, mapRect.height())
 
-        val midLon = (originCity.lon + destCity.lon) / 2f
-        val midLat = (originCity.lat + destCity.lat) / 2f
-        val baseLonSpan = (kotlin.math.abs(originCity.lon - destCity.lon) + 74f).coerceIn(105f, 240f)
-        val targetLatSpan = (baseLonSpan / mapAspect).coerceIn(56f, 130f)
-        val targetLonSpan = (targetLatSpan * mapAspect).coerceIn(105f, 330f)
+        val minStopLon = stops.minOf { it.lon }
+        val maxStopLon = stops.maxOf { it.lon }
+        val minStopLat = stops.minOf { it.lat }
+        val maxStopLat = stops.maxOf { it.lat }
+        val midLon = (minStopLon + maxStopLon) / 2f
+        val midLat = (minStopLat + maxStopLat) / 2f
 
-        val zoomT = (progress / 0.42f).coerceIn(0f, 1f)
+        val baseLonSpan = ((maxStopLon - minStopLon) + 84f).coerceIn(110f, 290f)
+        val targetLatSpan = (baseLonSpan / mapAspect).coerceIn(60f, 138f)
+        val targetLonSpan = (targetLatSpan * mapAspect).coerceIn(110f, 340f)
+
+        val zoomT = (progress / 0.38f).coerceIn(0f, 1f)
         val easeZoom = 1f - (1f - zoomT) * (1f - zoomT)
-        val fullLonSpan = 340f
-        val fullLatSpan = (fullLonSpan / mapAspect).coerceAtMost(145f)
+        val fullLonSpan = 350f
+        val fullLatSpan = (fullLonSpan / mapAspect).coerceAtMost(148f)
 
         val curLonSpan = fullLonSpan + (targetLonSpan - fullLonSpan) * easeZoom
         val curLatSpan = fullLatSpan + (targetLatSpan - fullLatSpan) * easeZoom
-        val curCenterLon = 15f + (midLon - 15f) * easeZoom
+        val curCenterLon = 12f + (midLon - 12f) * easeZoom
         val curCenterLat = 16f + (midLat - 16f) * easeZoom
 
         val curMinLon = (curCenterLon - curLonSpan / 2f).coerceIn(-180f, 120f)
@@ -234,256 +342,139 @@ object OfflineGeoMapRenderer {
         val curMinLat = (curCenterLat - curLatSpan / 2f).coerceIn(-68f, 40f)
         val curMaxLat = (curMinLat + curLatSpan).coerceAtMost(84f)
 
-        fun projX(lon: Float): Float {
-            val f = (lon - curMinLon) / max(1f, curMaxLon - curMinLon)
-            return mapRect.left + f * mapRect.width()
-        }
-        fun projY(lat: Float): Float {
-            val f = (curMaxLat - lat) / max(1f, curMaxLat - curMinLat)
-            return mapRect.top + f * mapRect.height()
-        }
+        fun projX(lon: Float): Float = mapRect.left + ((lon - curMinLon) / max(1f, curMaxLon - curMinLon)) * mapRect.width()
+        fun projY(lat: Float): Float = mapRect.top + ((curMaxLat - lat) / max(1f, curMaxLat - curMinLat)) * mapRect.height()
 
-        // Card drop shadow
-        val shadowP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55000000 }
-        canvas.drawRoundRect(RectF(left + 6f * u, top + 8f * u, left + boxW + 6f * u, top + boxH + 8f * u), 18f * u, 18f * u, shadowP)
-
-        // Rich bathymetric ocean gradient
-        val oceanBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                card.centerX(), card.centerY(), max(boxW, boxH) * 0.72f,
-                intArrayOf(0xFF0E2A47.toInt(), 0xFF081A2E.toInt(), 0xFF040D1A.toInt()),
-                floatArrayOf(0f, 0.58f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRoundRect(card, 18f * u, 18f * u, oceanBg)
-
-        // Top telemetry header strip inside card
-        val headerBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAA040C18.toInt() }
-        canvas.drawRoundRect(RectF(left, top, left + boxW, top + headerH), 18f * u, 18f * u, headerBg)
-        val hdrP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF7DD3FC.toInt()
-            textSize = 15f * u
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        canvas.drawText("GEO-VECTOR // SAT-MAP", left + 14f * u, top + headerH - 9f * u, hdrP)
-        val liveP = Paint(hdrP).apply { color = accentHex; textAlign = Paint.Align.RIGHT }
-        canvas.drawText("LIVE TRACK", left + boxW - 14f * u, top + headerH - 9f * u, liveP)
-
-        // Clip map viewport
         canvas.save()
+        canvas.clipPath(tornPath)
         canvas.clipRect(mapRect)
 
-        // Subtle graticule grid
-        val gridP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2238BDF8; strokeWidth = 1.2f * u }
+        // Subtle antique lat/lon hairline grid
+        val gridP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x165E3F1C; strokeWidth = 1f * u }
         var glon = -150f
-        while (glon <= 180f) {
-            val x = projX(glon)
-            canvas.drawLine(x, mapRect.top, x, mapRect.bottom, gridP)
-            glon += 30f
-        }
+        while (glon <= 180f) { canvas.drawLine(projX(glon), mapRect.top, projX(glon), mapRect.bottom, gridP); glon += 30f }
         var glat = -60f
-        while (glat <= 75f) {
-            val y = projY(glat)
-            canvas.drawLine(mapRect.left, y, mapRect.right, y, gridP)
-            glat += 25f
-        }
+        while (glat <= 75f) { canvas.drawLine(mapRect.left, projY(glat), mapRect.right, projY(glat), gridP); glat += 25f }
 
-        // High-craft layered country fills (coastal glow + elevated gradient + crisp border)
-        val coastGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x3338BDF8
-            style = Paint.Style.STROKE
-            strokeWidth = 5f * u
-            strokeJoin = Paint.Join.ROUND
-        }
-        val baseFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // Aged sepia / burnt-umber continents (matching antique watercolor parchment map)
+        val sepiaFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                mapRect.left, mapRect.top, mapRect.left, mapRect.bottom,
-                0xFF234263.toInt(), 0xFF172F49.toInt(), Shader.TileMode.CLAMP
+                mapRect.left, mapRect.top, mapRect.right, mapRect.bottom,
+                intArrayOf(0xFFA06B35.toInt(), 0xFF835022.toInt(), 0xFF6A3D16.toInt()),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
             )
             style = Paint.Style.FILL
         }
-        val baseStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF5A8BB5.toInt()
+        val sepiaHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF6B3412.toInt()
+            style = Paint.Style.FILL
+        }
+        val sepiaCoast = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF47270E.toInt()
             style = Paint.Style.STROKE
             strokeWidth = 1.6f * u
             strokeJoin = Paint.Join.ROUND
         }
-        val originFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accentHex
-            alpha = 225
-            style = Paint.Style.FILL
-        }
-        val originStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 2.4f * u
-            strokeJoin = Paint.Join.ROUND
-        }
-        val destFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFEF4444.toInt()
-            alpha = 220
-            style = Paint.Style.FILL
-        }
-        val destStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFCA5A5.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 2.4f * u
-            strokeJoin = Paint.Join.ROUND
-        }
 
-        val q0 = rawParts.getOrNull(0)?.lowercase() ?: calloutText.lowercase()
-        val q1 = rawParts.getOrNull(1)?.lowercase() ?: ""
-
+        val lowerCallout = calloutText.lowercase()
         for (poly in polygons) {
             val path = buildSmoothGeoPath(poly.coords, ::projX, ::projY)
-            val isOrigin = poly.name.equals(originCity.name, true) ||
-                (q0.isNotBlank() && poly.aliases.any { q0.contains(it) })
-            val isDest = !isOrigin && (poly.name.equals(destCity.name, true) ||
-                (q1.isNotBlank() && poly.aliases.any { q1.contains(it) }))
-
-            canvas.drawPath(path, coastGlow)
-            when {
-                isOrigin -> {
-                    canvas.drawPath(path, originFill)
-                    canvas.drawPath(path, originStroke)
-                }
-                isDest -> {
-                    canvas.drawPath(path, destFill)
-                    canvas.drawPath(path, destStroke)
-                }
-                else -> {
-                    canvas.drawPath(path, baseFill)
-                    canvas.drawPath(path, baseStroke)
-                }
-            }
+            val isMentioned = poly.aliases.any { lowerCallout.contains(it) }
+            canvas.drawPath(path, if (isMentioned) sepiaHighlight else sepiaFill)
+            canvas.drawPath(path, sepiaCoast)
         }
 
-        // Animated curved great-circle flight/trade route arc
+        // Animated multi-stop crimson-ink route arcs across ALL stops
+        val totalSegs = max(1, stops.size - 1)
         val routeT = ((progress - 0.12f) / 0.72f).coerceIn(0f, 1f)
-        val p1x = projX(originCity.lon)
-        val p1y = projY(originCity.lat)
-        val p2x = projX(destCity.lon)
-        val p2y = projY(destCity.lat)
-        val lift = min(mapRect.height() * 0.28f, 54f * u)
-        val ctrlX = (p1x + p2x) / 2f
-        val ctrlY = min(p1y, p2y) - lift
-
-        // Sample quadratic Bezier up to routeT for smooth tip position & tangent
-        val invT = 1f - routeT
-        val curX = invT * invT * p1x + 2f * invT * routeT * ctrlX + routeT * routeT * p2x
-        val curY = invT * invT * p1y + 2f * invT * routeT * ctrlY + routeT * routeT * p2y
-
-        val arcPath = Path().apply {
-            moveTo(p1x, p1y)
-            val segs = 24
-            for (k in 1..segs) {
-                val ft = (k / segs.toFloat()) * routeT
-                val it = 1f - ft
-                val sx = it * it * p1x + 2f * it * ft * ctrlX + ft * ft * p2x
-                val sy = it * it * p1y + 2f * it * ft * ctrlY + ft * ft * p2y
-                lineTo(sx, sy)
-            }
-        }
-        val arcGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 9f * u
-            color = accentHex
-            alpha = 75
+            strokeWidth = 3.6f * u
+            color = 0xFFB91C1C.toInt()
+            strokeCap = Paint.Cap.ROUND
+            pathEffect = DashPathEffect(floatArrayOf(11f * u, 6f * u), 0f)
+        }
+        val routeGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 7.5f * u
+            color = 0x33B91C1C
             strokeCap = Paint.Cap.ROUND
         }
-        val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 3.8f * u
-            color = accentHex
-            strokeCap = Paint.Cap.ROUND
-            pathEffect = DashPathEffect(floatArrayOf(12f * u, 7f * u), 0f)
-        }
-        canvas.drawPath(arcPath, arcGlow)
-        canvas.drawPath(arcPath, arcPaint)
 
-        // Pulsing radar rings & crisp city pins
-        val pulse = 1f + 0.35f * sin(elapsedMs / 130.0).toFloat()
-        val ringP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 2f * u; color = accentHex; alpha = 160
-        }
-        val pinCore = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val pinAccent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3B30.toInt() }
+        for (i in 0 until stops.size - 1) {
+            val segStart = i.toFloat() / totalSegs
+            val segEnd = (i + 1).toFloat() / totalSegs
+            val segT = ((routeT - segStart) / max(0.01f, segEnd - segStart)).coerceIn(0f, 1f)
+            if (segT <= 0f) continue
 
-        canvas.drawCircle(p1x, p1y, 14f * u * pulse, ringP)
-        canvas.drawCircle(p1x, p1y, 6.5f * u, pinAccent)
-        canvas.drawCircle(p1x, p1y, 3f * u, pinCore)
+            val p1x = projX(stops[i].lon); val p1y = projY(stops[i].lat)
+            val p2x = projX(stops[i + 1].lon); val p2y = projY(stops[i + 1].lat)
+            val lift = min(mapRect.height() * 0.22f, 40f * u)
+            val ctrlX = (p1x + p2x) / 2f
+            val ctrlY = min(p1y, p2y) - lift
 
-        // Directional arrow tip at moving head of route
-        if (routeT > 0.05f) {
-            val dx = 2f * invT * (ctrlX - p1x) + 2f * routeT * (p2x - ctrlX)
-            val dy = 2f * invT * (ctrlY - p1y) + 2f * routeT * (p2y - ctrlY)
-            val ang = atan2(dy.toDouble(), dx.toDouble()).toFloat()
-            val headLen = 13f * u
-            val arrowP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
-            val tri = Path().apply {
-                moveTo(curX + cos(ang) * headLen, curY + sin(ang) * headLen)
-                lineTo(curX + cos(ang + 2.45f) * headLen * 0.72f, curY + sin(ang + 2.45f) * headLen * 0.72f)
-                lineTo(curX + cos(ang - 2.45f) * headLen * 0.72f, curY + sin(ang - 2.45f) * headLen * 0.72f)
-                close()
+            val arcPath = Path().apply {
+                moveTo(p1x, p1y)
+                val nPts = 20
+                for (k in 1..nPts) {
+                    val ft = (k / nPts.toFloat()) * segT
+                    val inv = 1f - ft
+                    val sx = inv * inv * p1x + 2f * inv * ft * ctrlX + ft * ft * p2x
+                    val sy = inv * inv * p1y + 2f * inv * ft * ctrlY + ft * ft * p2y
+                    lineTo(sx, sy)
+                }
             }
-            canvas.drawPath(tri, arrowP)
+            canvas.drawPath(arcPath, routeGlow)
+            canvas.drawPath(arcPath, routePaint)
+
+            if (segT > 0.1f) {
+                val inv = 1f - segT
+                val curX = inv * inv * p1x + 2f * inv * segT * ctrlX + segT * segT * p2x
+                val curY = inv * inv * p1y + 2f * inv * segT * ctrlY + segT * segT * p2y
+                val dx = 2f * inv * (ctrlX - p1x) + 2f * segT * (p2x - ctrlX)
+                val dy = 2f * inv * (ctrlY - p1y) + 2f * segT * (p2y - ctrlY)
+                val ang = atan2(dy.toDouble(), dx.toDouble())
+                val aLen = 10f * u
+                val arrow = Path().apply {
+                    moveTo(curX, curY)
+                    lineTo((curX - aLen * cos(ang - 0.5)).toFloat(), (curY - aLen * sin(ang - 0.5)).toFloat())
+                    lineTo((curX - aLen * cos(ang + 0.5)).toFloat(), (curY - aLen * sin(ang + 0.5)).toFloat())
+                    close()
+                }
+                canvas.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB91C1C.toInt() })
+            }
         }
 
-        // Crisp floating city badges (clamped inside mapRect so they never clip)
-        drawCityBadge(canvas, mapRect, p1x, p1y + 22f * u, originCity.name.uppercase(), accentHex, u)
-        if (routeT > 0.45f) {
-            drawCityBadge(canvas, mapRect, p2x, p2y - 22f * u, destCity.name.uppercase(), 0xFFEF4444.toInt(), u)
+        // Vintage crimson pins & crisp sepia-ink parchment labels for every stop
+        val pinFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB91C1C.toInt() }
+        val pinCore = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFDF6E3.toInt() }
+        stops.forEachIndexed { idx, city ->
+            val appearAt = if (stops.size <= 1) 0f else (idx.toFloat() / totalSegs) * 0.72f
+            if (progress < appearAt) return@forEachIndexed
+            val cx = projX(city.lon)
+            val cy = projY(city.lat)
+            canvas.drawCircle(cx, cy, 6.5f * u, pinFill)
+            canvas.drawCircle(cx, cy, 2.8f * u, pinCore)
+            drawVintageCityLabel(canvas, mapRect, cx, cy - 16f * u, city.name.uppercase(), u, customTypeface)
         }
 
         canvas.restore()
 
-        // Card outer border
-        val borderP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 3f * u; color = accentHex
+        // Clean vintage route caption strip along bottom of parchment
+        val footerText = stops.joinToString("  →  ") { it.name.uppercase() }
+        val footerP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF3E2410.toInt()
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.12f
+            typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
         }
-        canvas.drawRoundRect(card, 18f * u, 18f * u, borderP)
-
-        // Bottom telemetry bar (clean dark strip with auto-fit route & coordinates)
-        val routeText = calloutText.ifBlank { "${originCity.name} → ${destCity.name}" }.uppercase()
-        val coordText = String.format("%.0f°N %.0f°E → %.0f°N %.0f°E", originCity.lat, originCity.lon, destCity.lat, destCity.lon)
-        val lblP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            typeface = customTypeface ?: Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        val leftMaxW = boxW * 0.52f - 18f * u
-        FrameLayoutEngine.fitTextSize(lblP, routeText, leftMaxW, 20f * u, 13f * u)
-        canvas.drawText(FrameLayoutEngine.ellipsizeToFit(lblP, routeText, leftMaxW), left + 14f * u, top + boxH - 14f * u, lblP)
-
-        val coordP = Paint(lblP).apply {
-            color = accentHex
-            textAlign = Paint.Align.RIGHT
-        }
-        val rightMaxW = boxW * 0.44f - 18f * u
-        FrameLayoutEngine.fitTextSize(coordP, coordText, rightMaxW, 17f * u, 11f * u)
-        canvas.drawText(FrameLayoutEngine.ellipsizeToFit(coordP, coordText, rightMaxW), left + boxW - 14f * u, top + boxH - 14f * u, coordP)
-    }
-
-    // ---------------------------------------------------------------- paper country zoom (auto when a place is named)
-
-    // Too vague (or a brand) to zoom on by themselves.
-    private val genericAliases = setOf("asia", "pacific", "eurasia", "oceania", "americas", "america", "arctic", "amazon", "europe")
-
-    /** Name of the place the line mentions (longest whole-word alias wins), or null. */
-    fun namedPlace(text: String): String? {
-        val l = " " + text.lowercase().replace(Regex("[^a-z ]"), " ") + " "
-        var best: GeoPoly? = null
-        var bestLen = 0
-        for (poly in polygons) for (a in poly.aliases) {
-            if (a in genericAliases || a.length <= bestLen) continue
-            if (l.contains(" $a ")) { best = poly; bestLen = a.length }
-        }
-        return best?.name
+        FrameLayoutEngine.fitTextSize(footerP, footerText, card.width() * 0.88f, 20f * u, 11f * u)
+        canvas.drawText(footerText, card.centerX(), card.bottom - 12f * u, footerP)
     }
 
     /**
-     * Johnny-Harris-style paper map: a circle mask grows to reveal a cream paper world map,
-     * the camera zooms onto [placeName], the country lifts as an accent paper cutout and a pin + tape label lands.
+     * Vintage torn-parchment country zoom (used by RetentionMotionKit when a single place is named).
      */
     fun drawPaperCountryZoom(
         canvas: Canvas,
@@ -495,88 +486,83 @@ object OfflineGeoMapRenderer {
         accentHex: Int,
         customTypeface: Typeface? = null
     ) {
-        val target = polygons.firstOrNull { it.name == placeName } ?: return
-        val u = unit * FrameLayoutEngine.slotScale(bounds, unit)
-        val reveal = (elapsedMs / 550f).coerceIn(0f, 1f)
+        val s = FrameLayoutEngine.slotScale(bounds, unit)
+        val u = unit * s
+        val targetCity = findCity(placeName)
+        val targetPoly = polygons.firstOrNull { p ->
+            p.name.equals(placeName, true) || p.aliases.any { placeName.lowercase().contains(it) }
+        } ?: polygons.first()
+
+        val reveal = (elapsedMs / 520f).coerceIn(0f, 1f)
         if (reveal <= 0f) return
         val easeR = 1f - (1f - reveal) * (1f - reveal) * (1f - reveal)
 
-        val shadowP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x44000000 }
-        canvas.drawRoundRect(RectF(bounds.left + 6f * u, bounds.top + 8f * u, bounds.right + 6f * u, bounds.bottom + 8f * u), 14f * u, 14f * u, shadowP)
+        val pad = 8f * u
+        val card = RectF(bounds.left + pad, bounds.top + pad, bounds.right - pad, bounds.bottom - pad)
 
         canvas.save()
         val clip = Path().apply {
-            addCircle(bounds.centerX(), bounds.centerY(), easeR * kotlin.math.hypot(bounds.width(), bounds.height()) / 2f, Path.Direction.CW)
+            addCircle(card.centerX(), card.centerY(), easeR * hypot(card.width(), card.height()) * 0.62f, Path.Direction.CW)
         }
         canvas.clipPath(clip)
-        canvas.clipRect(bounds)
-        canvas.drawRect(bounds, Paint().apply { color = 0xFFF2E6CB.toInt() })
-        // Ocean hatching like an old printed atlas.
-        val hatch = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2A3B5B7A; strokeWidth = 1.4f * u }
-        var hy = bounds.top
-        while (hy < bounds.bottom) { canvas.drawLine(bounds.left, hy, bounds.right, hy, hatch); hy += 9f * u }
 
-        // Zoom world -> country bbox.
-        val minLon = target.coords.minOf { it.first }; val maxLon = target.coords.maxOf { it.first }
-        val minLat = target.coords.minOf { it.second }; val maxLat = target.coords.maxOf { it.second }
-        val aspect = bounds.width() / max(1f, bounds.height())
-        var tLonSpan = (maxLon - minLon) * 2.2f + 8f
-        var tLatSpan = (maxLat - minLat) * 2.2f + 6f
+        val tornPath = drawVintageParchmentSheet(canvas, card, u)
+        canvas.clipPath(tornPath)
+
+        val mapRect = RectF(card.left + 12f * u, card.top + 12f * u, card.right - 12f * u, card.bottom - 12f * u)
+        val minLon = targetPoly.coords.minOf { it.first }
+        val maxLon = targetPoly.coords.maxOf { it.first }
+        val minLat = targetPoly.coords.minOf { it.second }
+        val maxLat = targetPoly.coords.maxOf { it.second }
+
+        val aspect = mapRect.width() / max(1f, mapRect.height())
+        var tLonSpan = ((maxLon - minLon) * 2.1f + 16f).coerceIn(55f, 160f)
+        var tLatSpan = ((maxLat - minLat) * 2.1f + 12f).coerceIn(38f, 110f)
         if (tLonSpan / tLatSpan < aspect) tLonSpan = tLatSpan * aspect else tLatSpan = tLonSpan / aspect
         val wLonSpan = 340f
         val wLatSpan = wLonSpan / aspect
-        val zt = ((progress - 0.12f) / 0.45f).coerceIn(0f, 1f)
+
+        val zt = ((progress - 0.10f) / 0.45f).coerceIn(0f, 1f)
         val z = zt * zt * (3f - 2f * zt)
-        val cLon = 15f + ((minLon + maxLon) / 2f - 15f) * z
-        val cLat = 18f + ((minLat + maxLat) / 2f - 18f) * z
+        val focusLon = targetCity?.lon ?: ((minLon + maxLon) / 2f)
+        val focusLat = targetCity?.lat ?: ((minLat + maxLat) / 2f)
+        val cLon = 15f + (focusLon - 15f) * z
+        val cLat = 18f + (focusLat - 18f) * z
         val lonSpan = wLonSpan + (tLonSpan - wLonSpan) * z
         val latSpan = wLatSpan + (tLatSpan - wLatSpan) * z
-        val projX = { lon: Float -> bounds.left + ((lon - (cLon - lonSpan / 2f)) / lonSpan) * bounds.width() }
-        val projY = { lat: Float -> bounds.top + (((cLat + latSpan / 2f) - lat) / latSpan) * bounds.height() }
+        val projX = { lon: Float -> mapRect.left + ((lon - (cLon - lonSpan / 2f)) / lonSpan) * mapRect.width() }
+        val projY = { lat: Float -> mapRect.top + (((cLat + latSpan / 2f) - lat) / latSpan) * mapRect.height() }
 
-        val land = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD8C291.toInt() }
-        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF4A3A28.toInt(); style = Paint.Style.STROKE; strokeWidth = 2f * u; strokeJoin = Paint.Join.ROUND
+        val sepiaLand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF915E2D.toInt() }
+        val sepiaInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF47270E.toInt(); style = Paint.Style.STROKE; strokeWidth = 1.8f * u; strokeJoin = Paint.Join.ROUND
         }
         for (poly in polygons) {
-            if (poly === target) continue
+            if (poly === targetPoly) continue
             val path = buildSmoothGeoPath(poly.coords, projX, projY)
-            canvas.drawPath(path, land)
-            canvas.drawPath(path, ink)
+            canvas.drawPath(path, sepiaLand)
+            canvas.drawPath(path, sepiaInk)
         }
-        // Target country lifts off the page as a paper cutout.
-        val lift = (6f * u) * z
-        val tPath = buildSmoothGeoPath(target.coords, projX, projY)
-        canvas.save(); canvas.translate(lift * 0.6f, lift); canvas.drawPath(tPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55000000 }); canvas.restore()
-        canvas.save(); canvas.translate(-lift * 0.3f, -lift * 0.5f)
-        canvas.drawPath(tPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentHex })
-        canvas.drawPath(tPath, Paint(ink).apply { color = Color.WHITE; strokeWidth = 3.2f * u })
+
+        // Focus region in richer burnt umber with subtle lift
+        val lift = (4f * u) * z
+        val tPath = buildSmoothGeoPath(targetPoly.coords, projX, projY)
+        canvas.save(); canvas.translate(lift * 0.5f, lift); canvas.drawPath(tPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x44000000 }); canvas.restore()
+        canvas.save(); canvas.translate(-lift * 0.25f, -lift * 0.4f)
+        canvas.drawPath(tPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF6B3714.toInt() })
+        canvas.drawPath(tPath, Paint(sepiaInk).apply { color = 0xFFF7E8C8.toInt(); strokeWidth = 2.4f * u })
         canvas.restore()
 
-        // Pin + tape label once the zoom lands.
-        val pinT = ((progress - 0.55f) / 0.12f).coerceIn(0f, 1f)
+        val pinT = ((progress - 0.48f) / 0.14f).coerceIn(0f, 1f)
         if (pinT > 0f) {
-            val px = projX((minLon + maxLon) / 2f)
-            val py = projY((minLat + maxLat) / 2f)
-            val drop = (1f - pinT) * 40f * u
-            canvas.drawCircle(px, py - drop, 9f * u, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD7261E.toInt() })
-            canvas.drawCircle(px, py - drop, 3.5f * u, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-            val lbl = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF1B1B1B.toInt(); textAlign = Paint.Align.CENTER
-                typeface = customTypeface ?: Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            }
-            val text = placeName.uppercase()
-            FrameLayoutEngine.fitTextSize(lbl, text, bounds.width() * 0.6f, 30f * u, 14f * u)
-            val tw = lbl.measureText(text) + 26f * u
-            val ty = (py - drop - 26f * u).coerceAtLeast(bounds.top + 30f * u)
-            canvas.save()
-            canvas.rotate(-3f, px, ty)
-            canvas.drawRect(RectF(px - tw / 2f, ty - lbl.textSize, px + tw / 2f, ty + 10f * u), Paint().apply { color = 0xE6F7E27A.toInt() })
-            canvas.drawText(text, px, ty, lbl)
-            canvas.restore()
+            val px = projX(focusLon)
+            val py = projY(focusLat)
+            val drop = (1f - pinT) * 32f * u
+            canvas.drawCircle(px, py - drop, 8f * u, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB91C1C.toInt() })
+            canvas.drawCircle(px, py - drop, 3.2f * u, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+            drawVintageCityLabel(canvas, mapRect, px, py - drop - 20f * u, placeName.uppercase(), u, customTypeface)
         }
         canvas.restore()
-        canvas.drawRoundRect(bounds, 14f * u, 14f * u, Paint(ink).apply { color = 0xFF2B2117.toInt(); strokeWidth = 4f * u })
     }
 
     private fun buildSmoothGeoPath(
@@ -599,19 +585,20 @@ object OfflineGeoMapRenderer {
         return path
     }
 
-    private fun drawCityBadge(
+    private fun drawVintageCityLabel(
         canvas: Canvas,
         mapRect: RectF,
         x: Float,
         y: Float,
         label: String,
-        accent: Int,
-        u: Float
+        u: Float,
+        customTypeface: Typeface? = null
     ) {
         val txtP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = 0xFF2B180A.toInt()
             textSize = 16f * u
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            letterSpacing = 0.08f
+            typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val tw = txtP.measureText(label)
@@ -620,10 +607,10 @@ object OfflineGeoMapRenderer {
         val cx = x.coerceIn(mapRect.left + bw / 2f + 6f * u, mapRect.right - bw / 2f - 6f * u)
         val cy = y.coerceIn(mapRect.top + bh / 2f + 6f * u, mapRect.bottom - bh / 2f - 6f * u)
         val r = RectF(cx - bw / 2f, cy - bh / 2f, cx + bw / 2f, cy + bh / 2f)
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xDD060E1A.toInt() }
-        val brd = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.8f * u; color = accent }
-        canvas.drawRoundRect(r, 6f * u, 6f * u, bg)
-        canvas.drawRoundRect(r, 6f * u, 6f * u, brd)
+        canvas.drawRoundRect(r, 4f * u, 4f * u, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEBF7EBD0.toInt() })
+        canvas.drawRoundRect(r, 4f * u, 4f * u, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 1.4f * u; color = 0xFF6B3E18.toInt()
+        })
         val fm = txtP.fontMetrics
         canvas.drawText(label, cx, cy - (fm.ascent + fm.descent) / 2f, txtP)
     }

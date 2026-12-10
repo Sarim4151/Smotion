@@ -175,39 +175,7 @@ class VoxFramePainter(
         val posterStep = if (posterize12Fps) floor(timeMs / 83.33).toInt() else (timeMs / 16).toInt()
         val wiggleDeg = sin(posterStep * 2.1).toFloat() * 1.4f
 
-        // 0A. v9.3 Lemmino / Johnny Harris Full-Screen Documentary Chapter Title Card (first 1,100ms)
-        if (ScienceDocumentaryOverlaysRenderer.drawDocumentaryChapterCard(
-                canvas = canvas,
-                width = width,
-                height = height,
-                scene = scene,
-                sceneIndex = sceneIndex,
-                elapsedMs = elapsed,
-                channelWatermark = channelWatermark,
-                accentHex = theme.accentHex,
-                unit = unit,
-                customTypeface = customTypeface
-            )
-        ) {
-            return
-        }
-
-        // 0B. If the full-screen WHAT / IF / WHY Act Bumper is active (first 850ms), render it cleanly alone
-        if (ScienceDiagramRenderer.drawActBumperIfActive(
-                canvas = canvas,
-                width = width,
-                height = height,
-                act = scene.storyAct,
-                showActBumper = scene.showActBumper,
-                elapsedMs = elapsed,
-                headline = scene.headline,
-                channelWatermark = channelWatermark,
-                unit = unit,
-                accentHex = theme.accentHex
-            )
-        ) {
-            return
-        }
+        // v10.9 Seamless clip flow: no black chapter cards between clips (corner HUD drawn cleanly below).
 
         // v9.2 AI Auto-VFX Director resolution + Impact Camera Shake + 3D Parallax Drift
         val resolvedVfx = AutoVfxDirector.resolveForScene(
@@ -638,20 +606,18 @@ class VoxFramePainter(
             }
         }
 
-        // 9. Documentary Film Grain, Halftone Accent & Vignette finish
-        if (hostPersona != HostPuppetPersona.NONE) {
-            val amp = VoiceoverWaveformExtractor.amplitudeAt(speechEnvelope, timeMs, envelopeBinMs)
-            PaperHostPuppetRenderer.drawHostPuppet(
-                canvas = canvas,
-                width = width,
-                height = height,
-                persona = hostPersona,
-                timeMs = timeMs,
-                audioAmplitude = amp,
-                posterStep = posterStep,
-                unit = unit
-            )
-        }
+        // 9. v10.9 Cinema Documentary Corner HUD (replaces full-screen chapter cards & removes cartoon puppet)
+        CinemaEditorialKit.drawDocumentaryCornerHud(
+            canvas = canvas,
+            width = width,
+            height = height,
+            scene = scene,
+            sceneIndex = sceneIndex,
+            totalScenes = totalScenes,
+            channelWatermark = channelWatermark,
+            unit = unit,
+            customTypeface = customTypeface
+        )
 
         if (showRetentionBar) {
             val denom = if (totalVideoDurationMs > 0L) totalVideoDurationMs.toFloat() else max(1L, scene.endMs).toFloat()
@@ -890,37 +856,27 @@ class VoxFramePainter(
             VoxGraphicOverlay.GEO_FLIGHT_PATH -> {
                 val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
                 val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
-                SpecialSceneEffectsRenderer.drawGeoFlightPath(
+                CinemaEditorialKit.drawGlassRouteCard(
                     canvas = canvas,
                     bounds = bounds,
                     calloutText = label,
+                    elapsedMs = elapsedMs,
                     progress = ovProgress,
-                    wiggleDeg = wiggleDeg,
                     unit = unit,
                     customTypeface = customTypeface
                 )
             }
 
             VoxGraphicOverlay.STAT_COUNTER -> {
-                val badgeW = min(bounds.width() * 0.90f, 640f * unit)
-                val badgeH = min(bounds.height() * 0.72f, 150f * unit)
-                val cx = bounds.centerX()
-                val cy = bounds.centerY()
-                val displayText = animateNumericLabel(label, t)
-                canvas.save()
-                canvas.clipRect(bounds)
-                canvas.translate(cx, cy)
-                canvas.rotate(-1.8f + wiggleDeg * 0.5f)
-                canvas.scale(0.55f + 0.45f * t, 0.55f + 0.45f * t)
-                val rect = RectF(-badgeW / 2f, -badgeH / 2f, badgeW / 2f, badgeH / 2f)
-                canvas.drawRoundRect(RectF(rect.left + 8f * u, rect.top + 10f * u, rect.right + 8f * u, rect.bottom + 10f * u), 14f * u, 14f * u, shadowPaint)
-                canvas.drawRoundRect(rect, 14f * u, 14f * u, accentPaint)
-                canvas.drawRoundRect(rect, 14f * u, 14f * u, cardStrokePaint)
-                FrameLayoutEngine.fitTextSize(statTextPaint, displayText, badgeW - 36f * u, 50f * u, 20f * u)
-                val safeText = FrameLayoutEngine.ellipsizeToFit(statTextPaint, displayText, badgeW - 36f * u)
-                val fm = statTextPaint.fontMetrics
-                canvas.drawText(safeText, 0f, -(fm.ascent + fm.descent) / 2f, statTextPaint)
-                canvas.restore()
+                CinemaEditorialKit.drawBigStatReveal(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = label,
+                    headline = scene.headline,
+                    elapsedMs = elapsedMs,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
             }
 
             VoxGraphicOverlay.BAR_CHART -> {
@@ -949,35 +905,16 @@ class VoxFramePainter(
                 canvas.restore()
             }
 
-            VoxGraphicOverlay.HIGHLIGHT_CIRCLE -> {
-                val r = min(bounds.width(), bounds.height()) * 0.36f
-                val oval = RectF(bounds.centerX() - r, bounds.centerY() - r, bounds.centerX() + r, bounds.centerY() + r)
-                canvas.drawArc(oval, -90f, 360f * t, false, redPenPaint)
-            }
-
+            VoxGraphicOverlay.HIGHLIGHT_CIRCLE,
             VoxGraphicOverlay.CALLOUT_ARROW -> {
-                canvas.save()
-                canvas.clipRect(bounds)
-                val startX = bounds.left + bounds.width() * 0.14f
-                val startY = bounds.top + bounds.height() * 0.62f
-                val endX = bounds.left + bounds.width() * 0.72f
-                val endY = bounds.top + bounds.height() * 0.28f
-                val curX = startX + (endX - startX) * t
-                val curY = startY + (endY - startY) * t
-                val path = Path().apply {
-                    moveTo(startX, startY)
-                    quadTo((startX + endX) / 2f, bounds.top + bounds.height() * 0.18f, curX, curY)
-                }
-                canvas.drawPath(path, arrowPaint)
-                val pillW = min(bounds.width() * 0.78f, 380f * u)
-                val pillH = min(bounds.height() * 0.36f, 64f * u)
-                val pill = RectF(bounds.centerX() - pillW / 2f, bounds.bottom - pillH - 10f * u, bounds.centerX() + pillW / 2f, bounds.bottom - 10f * u)
-                canvas.drawRoundRect(pill, 10f * u, 10f * u, accentPaint)
-                canvas.drawRoundRect(pill, 10f * u, 10f * u, cardStrokePaint)
-                FrameLayoutEngine.fitTextSize(statTextPaint, label, pillW - 24f * u, 26f * u, 14f * u)
-                val fm = statTextPaint.fontMetrics
-                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(statTextPaint, label, pillW - 24f * u), pill.centerX(), pill.centerY() - (fm.ascent + fm.descent) / 2f, statTextPaint)
-                canvas.restore()
+                CinemaEditorialKit.drawPointerCallout(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = label,
+                    elapsedMs = elapsedMs,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
             }
 
             VoxGraphicOverlay.NEWSPAPER_QUOTE -> {
@@ -998,45 +935,17 @@ class VoxFramePainter(
             }
 
             VoxGraphicOverlay.TIMELINE_ERAS -> {
-                val milestones = scene.graphicCalloutText.split("|").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty {
-                    listOf("PAST", "TURNING POINT", "TODAY")
-                }.take(4)
-                val boxW = bounds.width()
-                val boxH = min(bounds.height(), 190f * unit)
-                val left = bounds.left
-                val top = bounds.centerY() - boxH / 2f
-                canvas.save()
-                canvas.clipRect(bounds)
-                val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6141821.toInt() }
-                canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 16f * u, 16f * u, bg)
-
-                val railY = top + boxH * 0.42f
-                val padX = min(56f * u, boxW * 0.12f)
-                val railStart = left + padX
-                val railEnd = left + boxW - padX
-                val railBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF334155.toInt(); strokeWidth = 7f * u }
-                val railFg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accentHex; strokeWidth = 7f * u }
-                canvas.drawLine(railStart, railY, railEnd, railY, railBg)
-                canvas.drawLine(railStart, railY, railStart + (railEnd - railStart) * t, railY, railFg)
-
-                val slotW = (boxW - padX) / milestones.size.coerceAtLeast(1)
-                val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE
-                    typeface = customTypeface ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
-                }
-                milestones.forEachIndexed { idx, mLabel ->
-                    val frac = if (milestones.size == 1) 0.5f else idx.toFloat() / (milestones.size - 1)
-                    val nx = railStart + (railEnd - railStart) * frac
-                    val active = t >= frac - 0.08f
-                    val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = if (active) theme.accentHex else 0xFF64748B.toInt()
-                    }
-                    canvas.drawCircle(nx, railY, if (active) 14f * u else 10f * u, nodePaint)
-                    FrameLayoutEngine.fitTextSize(lblPaint, mLabel, slotW * 0.90f, 24f * u, 13f * u)
-                    canvas.drawText(FrameLayoutEngine.ellipsizeToFit(lblPaint, mLabel, slotW * 0.90f), nx, railY + 46f * u, lblPaint)
-                }
-                canvas.restore()
+                val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
+                val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
+                CinemaEditorialKit.drawGoldMilestoneTimeline(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = scene.graphicCalloutText,
+                    headline = scene.headline,
+                    progress = ovProgress,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
             }
 
             VoxGraphicOverlay.FORMULA_BLACKBOARD -> {
@@ -1081,42 +990,39 @@ class VoxFramePainter(
             }
 
             VoxGraphicOverlay.HYPOTHESIS_SPLIT -> {
-                val sides = scene.graphicCalloutText.split("|").map { it.trim() }
-                val leftSide = sides.getOrElse(0) { "WHAT IF?" }.ifBlank { "WHAT IF?" }
-                val rightSide = sides.getOrElse(1) { "REALITY" }.ifBlank { "REALITY" }
-                val boxW = bounds.width()
-                val boxH = min(bounds.height(), 168f * unit)
-                val left = bounds.left
-                val top = bounds.centerY() - boxH / 2f
-                val halfW = boxW / 2f - 10f * u
-                canvas.save()
-                canvas.clipRect(bounds)
+                CinemaEditorialKit.drawBigStatReveal(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = scene.headline.ifBlank { label.substringBefore("|") },
+                    headline = scene.headline,
+                    elapsedMs = elapsedMs,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
+            }
 
-                val leftBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accentHex }
-                val rightBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEE18181B.toInt() }
-                canvas.drawRoundRect(RectF(left, top, left + halfW * t, top + boxH), 14f * u, 14f * u, leftBg)
-                canvas.drawRoundRect(RectF(bounds.centerX() + 10f * u, top, bounds.centerX() + 10f * u + halfW * t, top + boxH), 14f * u, 14f * u, rightBg)
+            VoxGraphicOverlay.CINEMA_DASH_BULLETS -> {
+                CinemaEditorialKit.drawStaggeredDashBullets(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = scene.graphicCalloutText,
+                    line = scene.line,
+                    elapsedMs = elapsedMs,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
+            }
 
-                val lText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFF111111.toInt(); typeface = customTypeface ?: Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
-                }
-                val rText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE; typeface = customTypeface ?: Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
-                }
-                FrameLayoutEngine.fitTextSize(lText, leftSide, halfW - 36f * u, 32f * u, 15f * u)
-                FrameLayoutEngine.fitTextSize(rText, rightSide, halfW - 36f * u, 32f * u, 15f * u)
-                val fmL = lText.fontMetrics
-                val textY = top + boxH / 2f - (fmL.ascent + fmL.descent) / 2f
-                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(lText, leftSide, halfW - 36f * u), left + halfW / 2f, textY, lText)
-                canvas.drawText(FrameLayoutEngine.ellipsizeToFit(rText, rightSide, halfW - 36f * u), bounds.centerX() + 10f * u + halfW / 2f, textY, rText)
-
-                val vsBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE53935.toInt() }
-                canvas.drawCircle(bounds.centerX(), top + boxH / 2f, 28f * u, vsBg)
-                val vsTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE; textSize = 22f * u; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText("VS", bounds.centerX(), top + boxH / 2f + 8f * u, vsTxt)
-                canvas.restore()
+            VoxGraphicOverlay.CINEMA_THEORY_CARDS -> {
+                CinemaEditorialKit.drawNumberedTheoryCards(
+                    canvas = canvas,
+                    bounds = bounds,
+                    calloutText = scene.graphicCalloutText,
+                    line = scene.line,
+                    elapsedMs = elapsedMs,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
             }
 
             VoxGraphicOverlay.KINETIC_HIGHLIGHT -> {

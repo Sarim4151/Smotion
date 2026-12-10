@@ -1,13 +1,21 @@
-# Smotion v10.8 — Complete Studio Guide & AI Agent Specification (v10.8.0)
+# Smotion v10.9 — Complete Studio Guide & AI Agent Specification (v10.9.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `10.8.0` (`versionCode = 34`)  
+> **Current Version:** `10.9.0` (`versionCode = 35`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.9 (Cinema Documentary Kit, Vintage Parchment Map & Exact Caption Sync)
+- **Removed Black Chapter Cards Between Clips**: Eliminated full-screen dark chapter interstitials (`CHAPTER 01`, `ACT II`, etc.) so clips flow seamlessly. Replaced with a sleek non-intrusive **Corner Documentary HUD** (top-left tracked chapter/title + thin gold rule, top-right year/topic tag, bottom-right `01 / 08` scene counter).
+- **Removed Persistent `VS` / `LEGEND vs DISCOVERY` Cards**: `"What if..."` hooks no longer trigger `VS` split boxes; `VS` split now appears only when the script explicitly compares two sides with `" vs "` or `"versus"`.
+- **Removed Talking Cartoon Man Puppet**: Default `hostPersona` is now `NONE` and the bottom-left cartoon avatar is disabled so it never overlaps citations or captions.
+- **Sample-Accurate Narration-to-Caption Sync**: `LocalNeuralVoiceEngine` now records exact per-sentence `(startMs, spokenEndMs, slotEndMs)` timestamps directly from generated audio samples, `VoiceoverAligner` locks scenes and words to the active spoken window (excluding sentence pauses), and `BeatGrid.snapCuts` no longer shifts cuts away from spoken voiceover on export.
+- **Vintage Torn-Parchment Sepia World Map (`OfflineGeoMapRenderer.kt`)**: Replaced the dark-blue radar box with an antique torn-edge parchment world map featuring aged sepia/burnt-umber continents, paper fold creases, accurate coordinates for Ethiopia, Yemen, Turkey, England, Roanoke, Greece, Egypt, and multi-stop animated crimson-ink route arcs.
+- **Cinema Editorial Motion-Graphics Kit (`render/CinemaEditorialKit.kt`)**: Added big tracked rolling stat/year reveals with thin gold rule (`1587`, `117 PEOPLE`, `400+ YEARS UNSOLVED`), dark glass route cards (`ENGLAND ---> ROANOKE`), clean hairline pointer callouts (`CARVED POST`, `FORT ENTRANCE`), horizontal animated gold milestone timelines (`1587 — 1588 — 1589 — 1590`), staggered dash-bullet lists (`CINEMA_DASH_BULLETS`), and 3-card numbered theory rows (`CINEMA_THEORY_CARDS`).
 
 ## What's New in v10.8 (Script-Driven Props + Easier Editing)
 

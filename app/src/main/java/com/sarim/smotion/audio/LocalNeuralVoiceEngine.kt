@@ -58,7 +58,8 @@ object LocalNeuralVoiceEngine {
         val uri: Uri?,
         val durationMs: Long = 0L,
         val usedPackName: String = "",
-        val error: String? = null
+        val error: String? = null,
+        val sentenceRangesMs: List<Triple<Long, Long, Long>> = emptyList()
     )
 
     val CATALOG: List<NeuralVoicePack> = listOf(
@@ -301,7 +302,9 @@ object LocalNeuralVoiceEngine {
             val sid = if (pack.arch == EngineArch.KOKORO) kokoroSid.coerceIn(0, 10) else 0
             val clampedSpeed = speed.coerceIn(0.65f, 1.35f)
             val allChunks = mutableListOf<FloatArray>()
+            val sentenceRangesMs = mutableListOf<Triple<Long, Long, Long>>()
             var sampleRate = 22050
+            var cumulativeSamples = 0L
 
             SmotionLogStore.i(TAG, "Split script into ${sentences.size} sentence(s), sid=$sid, speed=$clampedSpeed")
 
@@ -327,14 +330,20 @@ object LocalNeuralVoiceEngine {
                 }
                 if (generated.sampleRate > 0) sampleRate = generated.sampleRate
                 SmotionLogStore.i(TAG, "Sentence ${idx + 1}/${sentences.size}: samples=${generated.samples.size}, sr=${generated.sampleRate}")
+                val startMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
                 if (generated.samples.isNotEmpty()) {
                     allChunks += generated.samples
-                    if (idx < sentences.lastIndex) {
-                        val extraPause = if (sentence.endsWith("?") || sentence.endsWith("!")) 160 else 0
-                        val pauseSamples = ((sentencePauseMs + extraPause).coerceIn(120, 1200) * sampleRate) / 1000
-                        allChunks += FloatArray(pauseSamples)
-                    }
+                    cumulativeSamples += generated.samples.size
                 }
+                val spokenEndMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
+                if (generated.samples.isNotEmpty() && idx < sentences.lastIndex) {
+                    val extraPause = if (sentence.endsWith("?") || sentence.endsWith("!")) 160 else 0
+                    val pauseSamples = ((sentencePauseMs + extraPause).coerceIn(120, 1200) * sampleRate) / 1000
+                    allChunks += FloatArray(pauseSamples)
+                    cumulativeSamples += pauseSamples
+                }
+                val slotEndMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
+                sentenceRangesMs += Triple(startMs, max(startMs + 200L, spokenEndMs), max(startMs + 200L, slotEndMs))
             }
 
             val totalSamples = allChunks.sumOf { it.size }
@@ -364,7 +373,8 @@ object LocalNeuralVoiceEngine {
             SynthesisResult(
                 uri = Uri.fromFile(outFile),
                 durationMs = durationMs,
-                usedPackName = pack.displayName
+                usedPackName = pack.displayName,
+                sentenceRangesMs = sentenceRangesMs
             )
         } catch (t: Throwable) {
             SmotionLogStore.e(TAG, "Neural TTS synthesis exception for ${pack.id}", t)

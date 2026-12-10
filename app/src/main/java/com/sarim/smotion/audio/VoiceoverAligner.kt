@@ -33,7 +33,8 @@ object VoiceoverAligner {
     suspend fun alignScenesToVoiceover(
         context: Context,
         plan: LlmPlanPayload,
-        audioUri: Uri?
+        audioUri: Uri?,
+        exactSentenceRangesMs: List<Triple<Long, Long, Long>> = emptyList()
     ): List<SceneBeat> = withContext(Dispatchers.Default) {
         if (plan.scenes.isEmpty()) return@withContext emptyList()
 
@@ -68,10 +69,12 @@ object VoiceoverAligner {
         }
         boundaries.add(totalDurationMs)
 
+        val useExactRanges = exactSentenceRangesMs.size == plan.scenes.size
         plan.scenes.mapIndexed { idx, scene ->
-            val startMs = boundaries[idx]
-            val endMs = boundaries[idx + 1]
-            val words = buildWordTimings(scene.line, startMs, endMs)
+            val startMs = if (useExactRanges) exactSentenceRangesMs[idx].first else boundaries[idx]
+            val spokenEndMs = if (useExactRanges) exactSentenceRangesMs[idx].second else boundaries[idx + 1]
+            val endMs = if (useExactRanges) exactSentenceRangesMs[idx].third else boundaries[idx + 1]
+            val words = buildWordTimings(scene.line, startMs, spokenEndMs)
             val assetReqs = scene.assets.mapIndexed { aIdx, a ->
                 val role = AssetRole.fromKey(a.role)
                 AssetRequirement(
@@ -99,7 +102,7 @@ object VoiceoverAligner {
                 boardLines = scene.boardLines,
                 scienceDiagram = ScienceDiagramType.fromKey(scene.scienceDiagram),
                 storyAct = StoryAct.fromKey(scene.storyAct),
-                showActBumper = scene.showActBumper,
+                showActBumper = false,
                 startMs = startMs,
                 endMs = endMs,
                 words = words,

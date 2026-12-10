@@ -129,7 +129,9 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     COMIC_VS_MOVIE_CARD("comic_vs_movie_card", "Comic Canon vs Movie Split"),
     HERO_ALIGNMENT_CARD("hero_alignment_card", "Hero/Villain Alignment Card"),
     COMIC_ARC_TIMELINE("comic_arc_timeline", "Comic Reading-Order Arc"),
-    COMIC_PAGE_LAYOUT_PREVIEW("comic_page_layout_preview", "4-Panel Motion-Comic Grid");
+    COMIC_PAGE_LAYOUT_PREVIEW("comic_page_layout_preview", "4-Panel Motion-Comic Grid"),
+    CINEMA_DASH_BULLETS("cinema_dash_bullets", "Cinema Dash Bullets (— List)"),
+    CINEMA_THEORY_CARDS("cinema_theory_cards", "Cinema 3-Card Theory Row");
 
     companion object {
         fun fromKey(raw: String): VoxGraphicOverlay {
