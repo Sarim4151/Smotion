@@ -40,7 +40,7 @@ jobs:
           curl -fsSL -o app/src/main/assets/fonts/Oswald-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/oswald/Oswald%5Bwght%5D.ttf" || true
           curl -fsSL -o app/src/main/assets/fonts/Cinzel-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/cinzel/Cinzel%5Bwght%5D.ttf" || true
           curl -fsSL -o app/src/main/assets/fonts/CourierPrime-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/courierprime/CourierPrime-Bold.ttf" || true
-          curl -fsSL -o app/src/main/assets/fonts/Merriweather-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/merriweather/Merriweather-Bold.ttf" || curl -fsSL -o app/src/main/assets/fonts/Merriweather-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/merriweather/Merriweather%5Bopsz%2Cwdth%2Cwght%5D.ttf" || true
+          curl -fsSL -o app/src/main/assets/fonts/Merriweather-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/merriweather/Merriweather%5Bopsz%2Cwdth%2Cwght%5D.ttf" || true
           curl -fsSL -o app/src/main/assets/fonts/Bangers-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/bangers/Bangers-Regular.ttf" || true
           # Remove any tiny HTML error files if a font URL ever redirected
           find app/src/main/assets/fonts -type f -size -10k -delete || true

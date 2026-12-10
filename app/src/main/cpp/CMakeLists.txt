@@ -24,4 +24,4 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
 endif()
 
 find_library(log-lib log)
-target_link_libraries(smotion_llm PRIVATE ${log-lib} pthread)
+target_link_libraries(smotion_llm PRIVATE ${log-lib})
