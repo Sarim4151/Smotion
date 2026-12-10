@@ -692,6 +692,9 @@ class VoxFramePainter(
             )
         }
 
+        // 7b. v10.31 Universal cinema depth vignette + bottom caption contrast scrim
+        CinemaPolishAndTransitionsRenderer.drawCinemaDepthVignette(canvas, width, height, scene.style.showCaptions)
+
         // 8. Word-synced captions (all styles + per-scene scale & vertical offset)
         if (scene.style.showCaptions) {
             val cScale = scene.style.captionScale.coerceIn(0.6f, 1.5f)
@@ -762,7 +765,7 @@ class VoxFramePainter(
         if (showRetentionBar) {
             val denom = if (totalVideoDurationMs > 0L) totalVideoDurationMs.toFloat() else max(1L, scene.endMs).toFloat()
             val overall = (timeMs / denom).coerceIn(0f, 1f)
-            SpecialSceneEffectsRenderer.drawRetentionProgressBar(canvas, width, overall, theme.accentHex, unit)
+            SpecialSceneEffectsRenderer.drawRetentionProgressBar(canvas, width, overall, theme.accentHex, unit, totalScenes)
         }
         if (showSubscribeStamp && sceneIndex == totalScenes - 1) {
             val remaining = (scene.endMs - timeMs).coerceAtLeast(0L)

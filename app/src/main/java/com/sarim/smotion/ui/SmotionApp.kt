@@ -608,6 +608,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSelectCameraMotion = viewModel::setActiveSceneCameraMotion,
                     onApplyPacingMultiplier = viewModel::applyGlobalPacingMultiplier,
                     onBatchAutoFillEmptyScenes = viewModel::batchAutoFillEmptyScenes,
+                    onBatchGenerateAiArt = viewModel::batchGenerateAllMissingAiArt,
                     onOpenSlotInAutoPng = {
                         viewModel.openActiveSlotInAutoPngStudio()
                         showAutoPngDialog = true
@@ -2201,6 +2202,7 @@ private fun SceneDirectorStage(
     onSelectCameraMotion: (CameraMotionPreset) -> Unit,
     onApplyPacingMultiplier: (Float) -> Unit,
     onBatchAutoFillEmptyScenes: () -> Unit,
+    onBatchGenerateAiArt: () -> Unit,
     onOpenSlotInAutoPng: () -> Unit,
     onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
@@ -3655,6 +3657,13 @@ private fun SceneDirectorStage(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (ui.isBatchAutoFilling) "Auto-Filling Empty Scenes..." else "1-Tap Batch Auto-Fill All Empty Scenes")
+            }
+            OutlinedButton(
+                onClick = onBatchGenerateAiArt,
+                enabled = !ui.isBatchAutoFilling && !ui.isGeneratingAiImage,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (ui.isGeneratingAiImage) "Generating Cohesive AI Art..." else "✨ 1-Tap AI Illustrate All Empty Scenes (Free Cloudflare)")
             }
             ui.generalToolStatus?.let { status ->
                 Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

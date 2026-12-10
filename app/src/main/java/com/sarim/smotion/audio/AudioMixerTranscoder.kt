@@ -105,6 +105,38 @@ object AudioMixerTranscoder {
                 val bgmGain = smoothDuck * moodMul * bgmGainMultiplier.coerceIn(0f, 1.8f)
                 mix[i] += bgmPcm[i % bgmPcm.size] * bgmGain
             }
+        } else if (enableAutoSfx && bgmGainMultiplier > 0.02f) {
+            // v10.31 Universal Procedural Documentary Ambient Bed (warm subtle cinema drone + archival air, voice-ducked)
+            var env = 0f
+            var smoothDuck = 0.28f
+            val fadeInSamples = (SAMPLE_RATE * 0.8f).toInt().coerceAtLeast(1)
+            val fadeOutSamples = (SAMPLE_RATE * 1.2f).toInt().coerceAtLeast(1)
+            val bgmUser = bgmGainMultiplier.coerceIn(0f, 1.8f)
+            var rng = 0x5A17C3B1
+            var lpNoise = 0f
+            for (i in 0 until totalSamples) {
+                val t = i.toDouble() / SAMPLE_RATE.toDouble()
+                val vAbs = if (voicePcm != null && i < voicePcm.size) abs(voicePcm[i]) else 0f
+                env = env * 0.995f + vAbs * 0.005f
+                val targetDuck = if (env > 0.022f) 0.11f else 0.28f
+                smoothDuck += (targetDuck - smoothDuck) * 0.0014f
+
+                val lfo = 0.72 + 0.28 * sin(2.0 * PI * 0.125 * t)
+                val drone = (
+                    0.55 * sin(2.0 * PI * 110.0 * t) +
+                    0.30 * sin(2.0 * PI * 164.81 * t + 0.4) +
+                    0.15 * sin(2.0 * PI * 220.0 * t + 1.1)
+                ).toFloat() * lfo.toFloat()
+
+                rng = (rng * 1103515245 + 12345)
+                val white = ((rng ushr 16) and 0x7FFF) / 16384f - 1f
+                lpNoise = lpNoise * 0.97f + white * 0.03f
+
+                val fadeIn = (i.toFloat() / fadeInSamples).coerceIn(0f, 1f)
+                val fadeOut = ((totalSamples - 1 - i).toFloat() / fadeOutSamples).coerceIn(0f, 1f)
+                val bedSample = (drone * 0.038f + lpNoise * 0.014f) * smoothDuck * bgmUser * fadeIn * fadeOut
+                mix[i] += bedSample
+            }
         }
 
         if (enableAutoSfx && sfxGainMultiplier > 0.02f) {

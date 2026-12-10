@@ -2,7 +2,10 @@ package com.sarim.smotion.render
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.RectF
 import android.graphics.Typeface
 import com.sarim.smotion.model.CameraMotionPreset
@@ -422,6 +425,41 @@ object CinemaPolishAndTransitionsRenderer {
 
             canvas.restore()
             x += baseTileW + (if (idx < fullText.lastIndex && fullText[idx + 1] != ' ') gapX else 0f)
+        }
+    }
+
+    /**
+     * v10.31 Universal Cinema Depth Vignette + Bottom Caption Contrast Scrim:
+     * Gently frames the edges and deepens the bottom caption band so every caption style pops cleanly.
+     */
+    fun drawCinemaDepthVignette(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        showCaptionScrim: Boolean
+    ) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                w * 0.5f, h * 0.46f, max(w, h) * 0.78f,
+                intArrayOf(Color.TRANSPARENT, Color.argb(26, 8, 8, 10), Color.argb(118, 6, 6, 8)),
+                floatArrayOf(0.45f, 0.78f, 1.0f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, w, h, vigPaint)
+        if (showCaptionScrim) {
+            val scrimTop = h * 0.76f
+            val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, scrimTop, 0f, h,
+                    intArrayOf(Color.TRANSPARENT, Color.argb(145, 8, 8, 10)),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, scrimTop, w, h, scrimPaint)
         }
     }
 }

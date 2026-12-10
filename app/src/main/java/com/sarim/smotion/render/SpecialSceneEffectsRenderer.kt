@@ -302,12 +302,24 @@ object SpecialSceneEffectsRenderer {
         width: Int,
         overallProgress: Float,
         accentHex: Int,
-        unit: Float
+        unit: Float,
+        totalScenes: Int = 1
     ) {
-        val barH = 9f * unit
-        canvas.drawRect(0f, 0f, width.toFloat(), barH, Paint().apply { color = 0x55000000 })
+        val barH = 7f * unit
+        canvas.drawRect(0f, 0f, width.toFloat(), barH, Paint().apply { color = 0x66000000 })
         val fillW = (width * overallProgress.coerceIn(0f, 1f))
         canvas.drawRect(0f, 0f, fillW, barH, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentHex })
+        if (fillW > 4f * unit) {
+            canvas.drawCircle(fillW, barH * 0.5f, 4.2f * unit, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF8F6F0.toInt() })
+        }
+        // Subtle chapter tick notches across the progress bar
+        if (totalScenes in 2..24) {
+            val tickP = Paint().apply { color = 0xAA0A0A0C.toInt(); strokeWidth = 2f * unit }
+            for (i in 1 until totalScenes) {
+                val tx = (width.toFloat() * i) / totalScenes.toFloat()
+                canvas.drawLine(tx, 0f, tx, barH, tickP)
+            }
+        }
     }
 
     /**

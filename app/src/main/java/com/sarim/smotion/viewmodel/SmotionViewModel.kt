@@ -2364,6 +2364,80 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * v10.31 Universal 1-Tap AI Illustration Batch Generator:
+     * Fills every empty MAIN_SUBJECT slot across the episode using the domain-locked art style bible
+     * (Free Cloudflare Workers AI FLUX -> Gemini -> OpenRouter -> Pollinations).
+     */
+    fun batchGenerateAllMissingAiArt() {
+        val st = _ui.value
+        if (st.isBatchAutoFilling || st.isGeneratingAiImage || st.scenes.isEmpty()) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(isBatchAutoFilling = true, isGeneratingAiImage = true, generalToolStatus = "Generating cohesive AI art for empty scenes...") }
+            pushUndoSnapshot(st.scenes)
+            val keys = ApiKeysStore.load(ctx)
+            val domainStyle = AiImageGenerator.styleDirectiveForDomain(
+                ScriptSemanticDirector.analyzeWholeScript(st.scriptText).domain
+            )
+            val targets = st.scenes.filter { sc ->
+                sc.assets.any { it.role == AssetRole.MAIN_SUBJECT && it.importedUri == null }
+            }
+            if (targets.isEmpty()) {
+                _ui.update {
+                    it.copy(
+                        isBatchAutoFilling = false,
+                        isGeneratingAiImage = false,
+                        generalToolStatus = "All scenes already have main illustrations!"
+                    )
+                }
+                return@launch
+            }
+            var updatedScenes = st.scenes
+            var generatedCount = 0
+            targets.forEachIndexed { idx, sc ->
+                val slot = sc.assets.firstOrNull { it.role == AssetRole.MAIN_SUBJECT && it.importedUri == null } ?: return@forEachIndexed
+                _ui.update { it.copy(generalToolStatus = "AI Illustrating scene ${idx + 1}/${targets.size}: ${sc.headline.take(28)}...") }
+                val res = AiImageGenerator.generateDocumentaryArt(
+                    context = ctx,
+                    prompt = slot.promptToUser.ifBlank { sc.headline.ifBlank { sc.line.take(64) } },
+                    openRouterApiKey = keys.openRouterApiKey,
+                    geminiApiKey = keys.geminiApiKey,
+                    cloudflareAccountId = keys.cloudflareAccountId,
+                    cloudflareApiToken = keys.cloudflareApiToken,
+                    styleDirective = domainStyle
+                )
+                if (res != null) {
+                    generatedCount++
+                    updatedScenes = updatedScenes.map { s ->
+                        if (s.id != sc.id) s else s.copy(
+                            sourceCitation = s.sourceCitation.ifBlank { "Art: ${res.sourceLabel}" },
+                            assets = s.assets.map { a ->
+                                if (a.assetId == slot.assetId) a.copy(
+                                    importedUri = res.uri,
+                                    mediaKind = com.sarim.smotion.model.MediaKind.IMAGE
+                                ) else a
+                            }
+                        )
+                    }
+                    _ui.update { it.copy(scenes = updatedScenes) }
+                }
+            }
+            _ui.update {
+                it.copy(
+                    scenes = updatedScenes,
+                    isBatchAutoFilling = false,
+                    isGeneratingAiImage = false,
+                    canUndo = undoStack.isNotEmpty(),
+                    canRedo = redoStack.isNotEmpty(),
+                    generalToolStatus = if (generatedCount > 0) "Generated cohesive AI art for $generatedCount/${targets.size} scenes!" else "AI art generation failed — check Cloudflare key or internet."
+                )
+            }
+            autoSave()
+            refreshLivePreview()
+        }
+    }
+
     fun setExportProfile(profile: ExportQualityProfile) {
         _ui.update { it.copy(exportProfile = profile, generalToolStatus = "Export Profile: ${profile.label}") }
     }

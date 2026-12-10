@@ -79,21 +79,7 @@ object CinemaEditorialKit {
         val ruleW = min(hudPaint.measureText(leftLabel) * 0.42f, 120f * unit)
         canvas.drawLine(padX, topY + 30f * unit, padX + ruleW, topY + 30f * unit, rulePaint)
 
-        // Top-right subtle metadata stamp (year/location or headline keyword)
-        val yearMatch = Regex("""\b(1[0-9]{3}|20[0-2][0-9])\b""").find("${scene.headline} ${scene.line}")?.value
-        val rightLabel = when {
-            yearMatch != null -> "${scene.headline.take(18).uppercase()} • $yearMatch"
-            scene.headline.isNotBlank() -> scene.headline.take(22).uppercase()
-            else -> ""
-        }
-        if (rightLabel.isNotBlank()) {
-            val rightPaint = Paint(hudPaint).apply {
-                textAlign = Paint.Align.RIGHT
-                color = 0xAAECE8DF.toInt()
-                textSize = 18f * unit
-            }
-            canvas.drawText(rightLabel, width - padX, topY + 20f * unit, rightPaint)
-        }
+        // v10.31: Top-right kept clean for the circular channel seal without duplicate headline clutter.
 
         // Bottom-right crisp scene counter: 01 / 08
         val counterText = String.format("%02d / %02d", sceneIndex + 1, max(1, totalScenes))
