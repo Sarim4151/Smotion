@@ -1,7 +1,7 @@
-# Smotion v10.15 — Complete Studio Guide & AI Agent Specification (v10.15.0)
+# Smotion v10.16 — Complete Studio Guide & AI Agent Specification (v10.16.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `10.15.0` (`versionCode = 41`)  
+> **Current Version:** `10.16.0` (`versionCode = 42`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -9,7 +9,7 @@
 
 ---
 
-## What's New in v10.10 – v10.15 (Pro Paper Motion, Adaptive Human Voice & Script Templates)
+## What's New in v10.10 – v10.16 (Pro Paper Motion, Adaptive Human Voice & Script Templates)
 - **Smooth Cinematic Camera Motion (`CinemaPolishAndTransitionsRenderer.kt`, `RetentionMotionKit.kt`, `VoxDirectorPlaybook.kt`)**: Removed repetitive 2.5s jump-zooms and beat-pulse throbbing; upgraded camera motion to subtle 3% cubic ease-in-out drifts, `130 ms` directional cut motion-blur, and automatic `STATIC_LOCK` on maps, charts, timelines, boards, and editorial cards.
 - **Emotion-Aware Human AI Voice (`LocalNeuralVoiceEngine.kt`)**: Added `VoiceEmotionMode` (`Auto Emotion (Smart)`, `Energetic`, `Enthusiastic`, `Calm & Warm`, `Suspense / Mystery`, `Studio Documentary`) + `Human Expressiveness` slider, sub-sentence breath pauses, studio vocal mastering (65 Hz high-pass, 7.6 kHz de-metallic smoothing, 210 Hz warmth), and smooth emotion-linked BGM ducking (`AudioMixerTranscoder.kt`).
 - **Pro Paper Motion Kit (`ProPaperMotionKit.kt`)**: Added letter-by-letter kinetic typography, cut-letter ransom paper titles, 320 ms focus-rack photo reveals, Polaroid frames with corner masking tape, match-cut text flashes, offset jagged-mask lower thirds, cycling archival texture, depth-scaled paper layers, difference-blend viewfinder HUD, trim-path accents, and Android 13+ AGSL `RuntimeShader` beat lens pass.

@@ -211,4 +211,43 @@ object AutoVfxDirector {
         val score = (100 - penalty).coerceIn(35, 100)
         return RetentionAuditReport(score = score, findings = findings)
     }
+
+    /**
+     * v10.16 Dinoctor-style pre-export shot self-audit:
+     * Ensures no scene has an empty visual frame or overlapping/sub-900ms cut timing.
+     */
+    fun auditAndFixShotsBeforeRender(scenes: List<SceneBeat>): Pair<List<SceneBeat>, List<String>> {
+        if (scenes.isEmpty()) return scenes to emptyList()
+        val fixes = mutableListOf<String>()
+        val fixed = scenes.mapIndexed { idx, sc ->
+            var updated = sc
+            val hasMedia = sc.assets.any { it.importedUri != null && !it.skipped }
+            val hasGraphic = sc.graphicOverlay != VoxGraphicOverlay.NONE ||
+                sc.boardSurface != com.sarim.smotion.model.BoardSurface.NONE ||
+                sc.scienceDiagram != com.sarim.smotion.model.ScienceDiagramType.NONE
+            if (!hasMedia && !hasGraphic) {
+                val fallbackOverlay = VoxDirectorPlaybook.inferGraphicOverlay(sc.line, idx)
+                    .let { VoxGraphicOverlay.fromKey(it) }
+                    .let { if (it == VoxGraphicOverlay.NONE) VoxGraphicOverlay.KINETIC_HIGHLIGHT else it }
+                updated = updated.copy(
+                    graphicOverlay = fallbackOverlay,
+                    graphicCalloutText = updated.graphicCalloutText.ifBlank { updated.headline.ifBlank { updated.line.take(48) } }
+                )
+                fixes += "Scene ${idx + 1}: added ${fallbackOverlay.key} to prevent empty frame"
+            }
+            if (idx > 0) {
+                val prevEnd = scenes[idx - 1].endMs
+                if (updated.startMs < prevEnd) {
+                    updated = updated.copy(startMs = prevEnd, endMs = maxOf(prevEnd + 900L, updated.endMs))
+                    fixes += "Scene ${idx + 1}: clamped startMs to prevent overlap"
+                }
+            }
+            if (updated.endMs - updated.startMs < 900L) {
+                updated = updated.copy(endMs = updated.startMs + 900L)
+                fixes += "Scene ${idx + 1}: extended duration to 900ms minimum"
+            }
+            updated
+        }
+        return fixed to fixes
+    }
 }

@@ -36,6 +36,7 @@ object FreeSfxArchiveFetcher {
         val searchUrl = "https://archive.org/advancedsearch.php?q=$encoded&fl[]=identifier&fl[]=title&fl[]=licenseurl&rows=8&page=1&output=json"
 
         val results = mutableListOf<SfxCandidate>()
+        results.addAll(searchDinoctorCc0Sounds(clean))
         if (freesoundApiKey.isNotBlank()) {
             results.addAll(searchFreesound(clean, freesoundApiKey.trim()))
         }
@@ -143,4 +144,42 @@ object FreeSfxArchiveFetcher {
             out
         }.getOrElse { emptyList() }
     }
+
+    private var cachedDinoctorPaths: List<String>? = null
+
+    /** Searches Dinoctor's public CC0 sound effects repository (151 soft documentary SFX). */
+    private fun searchDinoctorCc0Sounds(query: String): List<SfxCandidate> = runCatching {
+        val paths = cachedDinoctorPaths ?: run {
+            val treeJson = httpGetText("https://api.github.com/repos/Dinoctor/dinoctor-sounds/git/trees/main?recursive=1")
+                ?: return emptyList()
+            val arr = JSONObject(treeJson).optJSONArray("tree") ?: return emptyList()
+            val list = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val path = item.optString("path", "")
+                if (path.endsWith(".wav", true) || path.endsWith(".mp3", true) || path.endsWith(".ogg", true)) {
+                    list += path
+                }
+            }
+            cachedDinoctorPaths = list
+            list
+        }
+        val tokens = query.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+        val matched = if (tokens.isEmpty()) paths.take(8) else paths.filter { path ->
+            val lp = path.lowercase()
+            tokens.any { lp.contains(it) }
+        }.ifEmpty { paths.take(6) }.take(8)
+        matched.mapIndexed { idx, path ->
+            val ext = path.substringAfterLast('.', "wav").lowercase()
+            val cleanName = path.substringAfterLast('/').substringBeforeLast('.').replace('_', ' ').replace('-', ' ')
+            SfxCandidate(
+                id = "dinoctor_$idx",
+                title = "Dinoctor CC0: $cleanName",
+                source = "Dinoctor CC0 Sounds",
+                downloadUrl = "https://raw.githubusercontent.com/Dinoctor/dinoctor-sounds/main/${path.replace(" ", "%20")}",
+                fileExtension = ext,
+                license = "CC0 Public Domain"
+            )
+        }
+    }.getOrDefault(emptyList())
 }

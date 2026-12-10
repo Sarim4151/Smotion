@@ -518,4 +518,35 @@ object ProPaperMotionKit {
             (Color.blue(a) * inv + Color.blue(b) * t).toInt()
         )
     }
+
+    /** Alternates subtle studio key-light direction (top-left vs top-right) per scene. */
+    fun castShadowOffset(sceneIndex: Int, unit: Float): Pair<Float, Float> {
+        val fromLeft = (sceneIndex % 2 == 0)
+        return (if (fromLeft) 14f else -14f) * unit to 18f * unit
+    }
+
+    /** Soft directional studio spotlight gradient that grounds cutouts on the paper desk. */
+    fun drawDirectionalSceneLight(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        sceneIndex: Int,
+        accentHex: Int
+    ) {
+        val fromLeft = (sceneIndex % 2 == 0)
+        val cx = width * (if (fromLeft) 0.24f else 0.76f)
+        val cy = height * 0.18f
+        val r = max(width, height) * 0.78f
+        val grad = android.graphics.RadialGradient(
+            cx, cy, r,
+            intArrayOf(
+                Color.argb(26, 255, 248, 232),
+                Color.argb(10, Color.red(accentHex), Color.green(accentHex), Color.blue(accentHex)),
+                Color.argb(38, 8, 10, 14)
+            ),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply { shader = grad })
+    }
 }

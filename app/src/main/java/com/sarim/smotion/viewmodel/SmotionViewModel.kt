@@ -3587,12 +3587,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             try {
-                SmotionLogStore.i("Render", "Starting render: ${state.scenes.size} scenes, format=${state.aspectFormat.name}, profile=${state.exportProfile.name}, voice=${state.voiceoverName ?: "none"}")
+                val (auditedScenes, auditFixes) = AutoVfxDirector.auditAndFixShotsBeforeRender(state.scenes)
+                if (auditFixes.isNotEmpty()) {
+                    SmotionLogStore.i("ShotAudit", "Pre-export self-audit applied ${auditFixes.size} fix(es): ${auditFixes.joinToString("; ")}")
+                }
+                SmotionLogStore.i("Render", "Starting render: ${auditedScenes.size} scenes, format=${state.aspectFormat.name}, profile=${state.exportProfile.name}, voice=${state.voiceoverName ?: "none"}")
                 val res = VoxVideoRenderer.renderVideo(
                     context = ctx,
                     title = state.projectTitle,
                     // Beat sync: cuts within 150 ms of a music beat move onto it.
-                    scenes = if (state.retentionMotionEnabled && state.voiceoverUri == null) BeatGrid.snapCuts(state.scenes, state.beatGrid) else state.scenes,
+                    scenes = if (state.retentionMotionEnabled && state.voiceoverUri == null) BeatGrid.snapCuts(auditedScenes, state.beatGrid) else auditedScenes,
                     format = state.aspectFormat,
                     theme = state.theme,
                     voiceoverUri = state.voiceoverUri,

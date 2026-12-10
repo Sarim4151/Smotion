@@ -425,8 +425,9 @@ class VoxFramePainter(
                 canvas.rotate(rot + br + scene.style.subjectRotationDeg)
                 canvas.scale(scale * (1f + squash), scale * (1f - squash))
                 if (retentionMotion) {
-                    // Lift shadow: the cutout floats above the paper set.
-                    canvas.drawBitmap(mainBmp, -mainBmp.width / 2f + 12f * unit / scale, -mainBmp.height / 2f + 16f * unit / scale, liftShadowPaint)
+                    // Directional cast shadow opposite the scene's key light.
+                    val (sdx, sdy) = ProPaperMotionKit.castShadowOffset(sceneIndex, unit)
+                    canvas.drawBitmap(mainBmp, -mainBmp.width / 2f + sdx / scale, -mainBmp.height / 2f + sdy / scale, liftShadowPaint)
                 }
                 if (!useCutout) {
                     ProPaperMotionKit.drawPolaroidFrame(
@@ -677,6 +678,7 @@ class VoxFramePainter(
 
         canvas.restoreToCount(cameraSaved)
 
+        ProPaperMotionKit.drawDirectionalSceneLight(canvas, width, height, sceneIndex, theme.accentHex)
         ProPaperMotionKit.drawAgslLensBeatPass(canvas, width, height, RetentionMotionKit.beatPulse(timeMs, beatGrid))
         ProPaperMotionKit.drawViewfinderHud(canvas, width, height, timeMs, max(totalVideoDurationMs, scene.endMs), unit)
 
