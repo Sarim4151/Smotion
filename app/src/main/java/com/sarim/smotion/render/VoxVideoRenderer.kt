@@ -95,7 +95,8 @@ object VoxVideoRenderer {
         val renderW = if (exportProfile.is720p) (format.width * 2 / 3) else format.width
         val renderH = if (exportProfile.is720p) (format.height * 2 / 3) else format.height
 
-        val totalDurationMs = scenes.maxOf { it.endMs }.coerceAtLeast(1000L)
+        val voiceDurMs = voiceoverUri?.let { com.sarim.smotion.audio.VoiceoverAligner.readAudioDurationMs(context, it) } ?: 0L
+        val totalDurationMs = maxOf(scenes.maxOf { it.endMs }, voiceDurMs).coerceAtLeast(1000L)
         val totalFrames = ((totalDurationMs * renderFps) / 1000L).toInt().coerceAtLeast(renderFps)
         val outFile = File(context.cacheDir, "Smotion_${System.currentTimeMillis()}.mp4")
 

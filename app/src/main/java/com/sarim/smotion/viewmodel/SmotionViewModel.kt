@@ -3814,7 +3814,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     attachMediaToActiveSlot(res.uri, skipAutoConvert = true)
                     _ui.update { it.copy(isGeneratingAiImage = false, generalToolStatus = "Generated via ${res.sourceLabel}!") }
                 } else {
-                    _ui.update { it.copy(isGeneratingAiImage = false, errorMessage = "AI image generation failed. Check internet connection or OpenRouter key.") }
+                    _ui.update { it.copy(isGeneratingAiImage = false, errorMessage = "AI image generation failed. Check your Cloudflare Workers AI Account ID + Token (Free) or internet connection.") }
                 }
             } catch (t: Throwable) {
                 _ui.update { it.copy(isGeneratingAiImage = false, errorMessage = "AI art error: ${t.message}") }

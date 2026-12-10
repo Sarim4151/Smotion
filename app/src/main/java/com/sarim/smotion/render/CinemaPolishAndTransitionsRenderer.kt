@@ -432,6 +432,11 @@ object CinemaPolishAndTransitionsRenderer {
      * v10.31 Universal Cinema Depth Vignette + Bottom Caption Contrast Scrim:
      * Gently frames the edges and deepens the bottom caption band so every caption style pops cleanly.
      */
+    private var cachedVigW: Int = -1
+    private var cachedVigH: Int = -1
+    private var cachedVigPaint: Paint? = null
+    private var cachedScrimPaint: Paint? = null
+
     fun drawCinemaDepthVignette(
         canvas: Canvas,
         width: Int,
@@ -440,26 +445,29 @@ object CinemaPolishAndTransitionsRenderer {
     ) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                w * 0.5f, h * 0.46f, max(w, h) * 0.78f,
-                intArrayOf(Color.TRANSPARENT, Color.argb(26, 8, 8, 10), Color.argb(118, 6, 6, 8)),
-                floatArrayOf(0.45f, 0.78f, 1.0f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, 0f, w, h, vigPaint)
-        if (showCaptionScrim) {
-            val scrimTop = h * 0.76f
-            val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        if (cachedVigW != width || cachedVigH != height || cachedVigPaint == null || cachedScrimPaint == null) {
+            cachedVigW = width
+            cachedVigH = height
+            cachedVigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    w * 0.5f, h * 0.46f, max(w, h) * 0.78f,
+                    intArrayOf(Color.TRANSPARENT, Color.argb(26, 8, 8, 10), Color.argb(118, 6, 6, 8)),
+                    floatArrayOf(0.45f, 0.78f, 1.0f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            cachedScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
-                    0f, scrimTop, 0f, h,
+                    0f, h * 0.76f, 0f, h,
                     intArrayOf(Color.TRANSPARENT, Color.argb(145, 8, 8, 10)),
                     floatArrayOf(0f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
-            canvas.drawRect(0f, scrimTop, w, h, scrimPaint)
+        }
+        cachedVigPaint?.let { canvas.drawRect(0f, 0f, w, h, it) }
+        if (showCaptionScrim) {
+            cachedScrimPaint?.let { canvas.drawRect(0f, h * 0.76f, w, h, it) }
         }
     }
 }
