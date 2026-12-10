@@ -1,7 +1,7 @@
-# Smotion v10.11 — Complete Studio Guide & AI Agent Specification (v10.11.0)
+# Smotion v10.12 — Complete Studio Guide & AI Agent Specification (v10.12.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `10.11.0` (`versionCode = 35`)  
+> **Current Version:** `10.12.0` (`versionCode = 35`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -9,7 +9,7 @@
 
 ---
 
-## What's New in v10.11 (Cinema Documentary Kit, Vintage Parchment Map & Exact Caption Sync)
+## What's New in v10.12 (Cinema Documentary Kit, Vintage Parchment Map & Exact Caption Sync)
 - **Removed Black Chapter Cards Between Clips**: Eliminated full-screen dark chapter interstitials (`CHAPTER 01`, `ACT II`, etc.) so clips flow seamlessly. Replaced with a sleek non-intrusive **Corner Documentary HUD** (top-left tracked chapter/title + thin gold rule, top-right year/topic tag, bottom-right `01 / 08` scene counter).
 - **Removed Persistent `VS` / `LEGEND vs DISCOVERY` Cards**: `"What if..."` hooks no longer trigger `VS` split boxes; `VS` split now appears only when the script explicitly compares two sides with `" vs "` or `"versus"`.
 - **Removed Talking Cartoon Man Puppet**: Default `hostPersona` is now `NONE` and the bottom-left cartoon avatar is disabled so it never overlaps citations or captions.

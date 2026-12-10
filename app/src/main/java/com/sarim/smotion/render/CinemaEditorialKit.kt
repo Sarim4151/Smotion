@@ -581,4 +581,61 @@ object CinemaEditorialKit {
             canvas.drawText(txt, r.centerX(), r.centerY() + 26f * unit, titleP)
         }
     }
+
+    /** Translucent masking-tape strips pinning top corners of paper cutouts (Vox / Johnny Harris look). */
+    fun drawMaskingTapeCornerStrips(
+        canvas: Canvas,
+        bmpWidth: Float,
+        bmpHeight: Float,
+        unit: Float,
+        elapsedMs: Long
+    ) {
+        val alphaFrac = ((elapsedMs - 140L) / 220f).coerceIn(0f, 1f)
+        if (alphaFrac <= 0.02f) return
+        val tapeW = (bmpWidth * 0.24f).coerceIn(28f, 90f)
+        val tapeH = (tapeW * 0.34f).coerceIn(10f, 30f)
+        val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((185 * alphaFrac).toInt(), 238, 224, 186)
+        }
+        val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f
+            color = Color.argb((110 * alphaFrac).toInt(), 150, 130, 95)
+        }
+        canvas.save()
+        canvas.translate(-bmpWidth * 0.42f, -bmpHeight * 0.44f)
+        canvas.rotate(-32f)
+        val rL = RectF(-tapeW * 0.5f, -tapeH * 0.5f, tapeW * 0.5f, tapeH * 0.5f)
+        canvas.drawRect(rL, tapePaint)
+        canvas.drawRect(rL, edgePaint)
+        canvas.restore()
+
+        canvas.save()
+        canvas.translate(bmpWidth * 0.42f, -bmpHeight * 0.44f)
+        canvas.rotate(29f)
+        val rR = RectF(-tapeW * 0.5f, -tapeH * 0.5f, tapeW * 0.5f, tapeH * 0.5f)
+        canvas.drawRect(rR, tapePaint)
+        canvas.drawRect(rR, edgePaint)
+        canvas.restore()
+    }
+
+    /** Johnny Harris style translucent angled highlighter marker sweep under/over key text. */
+    fun drawHighlighterSweep(
+        canvas: Canvas,
+        rect: RectF,
+        progress: Float,
+        colorHex: Int = 0xFFFFD54F.toInt()
+    ) {
+        val sweep = (progress / 0.42f).coerceIn(0f, 1f)
+        if (sweep <= 0.01f) return
+        val ease = 1f - (1f - sweep) * (1f - sweep)
+        val hlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(128, Color.red(colorHex), Color.green(colorHex), Color.blue(colorHex))
+        }
+        canvas.save()
+        canvas.skew(-0.14f, 0f)
+        val endX = rect.left + rect.width() * ease
+        canvas.drawRect(rect.left, rect.top, endX, rect.bottom, hlPaint)
+        canvas.restore()
+    }
 }

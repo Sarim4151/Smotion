@@ -79,12 +79,30 @@ object AudioMixerTranscoder {
 
         val bgmPcm = bgmUri?.let { decodeAudioToMono44100(context, it, totalSamples) }
         if (bgmPcm != null && bgmPcm.isNotEmpty()) {
-            // Smooth voice-active ducking: -16 dB (0.16) when voice is active, 0.38 during pauses
+            // Smooth attack/release voice-active ducking + emotion-linked BGM dynamics
             var env = 0f
+            var smoothDuck = 0.34f
+            var sceneCursor = 0
             for (i in 0 until totalSamples) {
+                val timeMs = (i.toLong() * 1000L) / SAMPLE_RATE
+                while (sceneCursor + 1 < scenes.size && timeMs >= scenes[sceneCursor].endMs) {
+                    sceneCursor++
+                }
+                val activeScene = scenes.getOrNull(sceneCursor)
+                val moodMul = if (activeScene != null) {
+                    when (LocalNeuralVoiceEngine.resolveSentenceMood(activeScene.line, sceneCursor, scenes.size, LocalNeuralVoiceEngine.VoiceEmotionMode.AUTO_ADAPTIVE)) {
+                        LocalNeuralVoiceEngine.SentenceMood.ENERGETIC,
+                        LocalNeuralVoiceEngine.SentenceMood.ENTHUSIASTIC -> 1.16f
+                        LocalNeuralVoiceEngine.SentenceMood.CALM,
+                        LocalNeuralVoiceEngine.SentenceMood.SUSPENSE -> 0.74f
+                        LocalNeuralVoiceEngine.SentenceMood.DOCUMENTARY -> 1.00f
+                    }
+                } else 1.00f
                 val vAbs = if (voicePcm != null && i < voicePcm.size) abs(voicePcm[i]) else 0f
                 env = env * 0.995f + vAbs * 0.005f
-                val bgmGain = (if (env > 0.025f) 0.15f else 0.36f) * bgmGainMultiplier.coerceIn(0f, 1.8f)
+                val targetDuck = if (env > 0.022f) 0.14f else 0.34f
+                smoothDuck += (targetDuck - smoothDuck) * 0.0015f
+                val bgmGain = smoothDuck * moodMul * bgmGainMultiplier.coerceIn(0f, 1.8f)
                 mix[i] += bgmPcm[i % bgmPcm.size] * bgmGain
             }
         }

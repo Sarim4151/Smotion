@@ -348,42 +348,52 @@ object LocalNeuralVoiceEngine {
                 val delivery = moodDelivery(mood, expr, sentencePauseMs)
                 val sentSpeed = (baseSpeed * delivery.speedMul).coerceIn(0.84f, 1.26f)
                 onProgress("Synthesizing ${mood.name.lowercase()} delivery (${idx + 1}/${sentences.size})...")
-                var generated = tts.generate(
-                    text = sentence,
-                    sid = sid,
-                    speed = sentSpeed
-                )
-                if (generated.samples.isEmpty()) {
-                    val simplified = sentence.replace(Regex("""[^A-Za-z0-9\u0900-\u097F\s.,!?']"""), " ")
-                        .replace(Regex("""\s+"""), " ")
-                        .trim()
-                    SmotionLogStore.w(TAG, "Sentence ${idx + 1} returned 0 samples; retrying simplified: \"${simplified.take(60)}\"")
-                    if (simplified.isNotBlank()) {
-                        generated = tts.generate(
-                            text = simplified,
-                            sid = sid,
-                            speed = sentSpeed
-                        )
-                    }
-                }
-                if (generated.sampleRate > 0) sampleRate = generated.sampleRate
-                SmotionLogStore.i(TAG, "Sentence ${idx + 1}/${sentences.size} [$mood]: samples=${generated.samples.size}, speed=$sentSpeed, pitch=${delivery.pitchMul}")
+                val clauses = splitLongSentenceClauses(sentence)
                 val startMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
-                if (generated.samples.isNotEmpty()) {
-                    var shaped = if (abs(delivery.pitchMul - 1f) > 0.004f) {
-                        shiftPitchSmooth(generated.samples, delivery.pitchMul)
-                    } else {
-                        generated.samples.copyOf()
+                var sentenceHadAudio = false
+                for ((cIdx, clause) in clauses.withIndex()) {
+                    var generated = tts.generate(
+                        text = clause,
+                        sid = sid,
+                        speed = sentSpeed
+                    )
+                    if (generated.samples.isEmpty()) {
+                        val simplified = clause.replace(Regex("""[^A-Za-z0-9\u0900-\u097F\s.,!?']"""), " ")
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                        SmotionLogStore.w(TAG, "Sentence ${idx + 1}.${cIdx + 1} returned 0 samples; retrying simplified: \"${simplified.take(60)}\"")
+                        if (simplified.isNotBlank()) {
+                            generated = tts.generate(
+                                text = simplified,
+                                sid = sid,
+                                speed = sentSpeed
+                            )
+                        }
                     }
-                    if (abs(delivery.gainMul - 1f) > 0.01f) {
-                        for (i in shaped.indices) shaped[i] = (shaped[i] * delivery.gainMul).coerceIn(-0.98f, 0.98f)
+                    if (generated.sampleRate > 0) sampleRate = generated.sampleRate
+                    if (generated.samples.isNotEmpty()) {
+                        sentenceHadAudio = true
+                        var shaped = if (abs(delivery.pitchMul - 1f) > 0.004f) {
+                            shiftPitchSmooth(generated.samples, delivery.pitchMul)
+                        } else {
+                            generated.samples.copyOf()
+                        }
+                        if (abs(delivery.gainMul - 1f) > 0.01f) {
+                            for (i in shaped.indices) shaped[i] = (shaped[i] * delivery.gainMul).coerceIn(-0.98f, 0.98f)
+                        }
+                        applyEdgeCosineFade(shaped, (sampleRate * 0.016f).toInt())
+                        allChunks += shaped
+                        cumulativeSamples += shaped.size
+                        if (cIdx < clauses.lastIndex) {
+                            val breathSamples = (110 * sampleRate) / 1000
+                            allChunks += buildNaturalRoomPause(breathSamples, idx * 13 + cIdx)
+                            cumulativeSamples += breathSamples
+                        }
                     }
-                    applyEdgeCosineFade(shaped, (sampleRate * 0.018f).toInt())
-                    allChunks += shaped
-                    cumulativeSamples += shaped.size
                 }
+                SmotionLogStore.i(TAG, "Sentence ${idx + 1}/${sentences.size} [$mood, ${clauses.size} clause(s)]: speed=$sentSpeed, pitch=${delivery.pitchMul}")
                 val spokenEndMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
-                if (generated.samples.isNotEmpty() && idx < sentences.lastIndex) {
+                if (sentenceHadAudio && idx < sentences.lastIndex) {
                     val extraPause = if (sentence.endsWith("?") || sentence.endsWith("!")) 90 else 0
                     val pauseSamples = ((delivery.pauseMs + extraPause).coerceIn(130, 700) * sampleRate) / 1000
                     allChunks += buildNaturalRoomPause(pauseSamples, idx)
@@ -533,6 +543,34 @@ object LocalNeuralVoiceEngine {
             .replace(Regex("""[*_`#\[\]]"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
+    }
+
+    /** Splits long compound sentences (>11 words) at commas/semicolons so the AI takes natural micro-breaths. */
+    private fun splitLongSentenceClauses(sentence: String): List<String> {
+        val words = sentence.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size <= 11) return listOf(sentence)
+        val parts = sentence.split(Regex("(?<=[,;:])\\s+"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        if (parts.size <= 1) return listOf(sentence)
+        val merged = mutableListOf<String>()
+        var buf = StringBuilder()
+        for (part in parts) {
+            if (buf.isNotEmpty()) buf.append(" ")
+            buf.append(part)
+            if (buf.toString().split(Regex("\\s+")).size >= 5) {
+                merged += buf.toString()
+                buf = StringBuilder()
+            }
+        }
+        if (buf.isNotEmpty()) {
+            if (merged.isNotEmpty() && buf.toString().split(Regex("\\s+")).size < 3) {
+                merged[merged.lastIndex] = merged.last() + " " + buf.toString()
+            } else {
+                merged += buf.toString()
+            }
+        }
+        return if (merged.isEmpty()) listOf(sentence) else merged
     }
 
     private fun splitIntoNaturalSentences(text: String): List<String> {

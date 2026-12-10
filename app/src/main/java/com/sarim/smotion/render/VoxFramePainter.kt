@@ -414,6 +414,9 @@ class VoxFramePainter(
                     canvas.drawBitmap(mainBmp, -mainBmp.width / 2f + 12f * unit / scale, -mainBmp.height / 2f + 16f * unit / scale, liftShadowPaint)
                 }
                 canvas.drawBitmap(mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, bitmapPaint)
+                if (motion == MotionPreset.SLIDE_TAPE || motion == MotionPreset.POP_IN) {
+                    CinemaEditorialKit.drawMaskingTapeCornerStrips(canvas, mainBmp.width.toFloat(), mainBmp.height.toFloat(), unit, elapsed)
+                }
                 canvas.restore()
             } else if (titleSheetHero) {
                 CollageMotionKit.drawTitleSheet(canvas, heroRect, scene.headline.ifBlank { scene.line.take(40) }, elapsed, progress, unit, customTypeface)
@@ -919,6 +922,8 @@ class VoxFramePainter(
 
             VoxGraphicOverlay.NEWSPAPER_QUOTE -> {
                 drawTypographyCardInBounds(canvas, scene.line, bounds, wiggleDeg, unit)
+                val hlBand = RectF(bounds.left + 26f * u, bounds.centerY() - 12f * u, bounds.right - 26f * u, bounds.centerY() + 14f * u)
+                CinemaEditorialKit.drawHighlighterSweep(canvas, hlBand, t, theme.accentHex)
             }
 
             VoxGraphicOverlay.WORLD_MAP_ROUTE -> {
