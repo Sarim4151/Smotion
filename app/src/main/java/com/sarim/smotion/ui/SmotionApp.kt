@@ -787,7 +787,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Permanent API Keys Vault", fontWeight = FontWeight.Bold)
                     Text(
-                        "All 7 APIs live-connected • Tap 'Get Key ↗' to open signup page",
+                        "All 8 APIs live-connected • Tap 'Get Key ↗' to open signup page",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.tertiary
                     )
