@@ -66,7 +66,8 @@ class LocalScriptBrain(private val context: Context) {
         }
 
         val sentenceCount = splitScriptIntoSentences(cleaned).size
-        SmotionLogStore.i(TAG, "Planning script (${cleaned.length} chars, $sentenceCount sentences). LocalModel=${modelFilePath?.substringAfterLast('/') ?: "none"}, GeminiKey=${if (geminiApiKey.isNotBlank()) "set" else "none"}")
+        val wholeScriptProfile = ScriptSemanticDirector.analyzeWholeScript(cleaned)
+        SmotionLogStore.i(TAG, "Planning script (${cleaned.length} chars, $sentenceCount sentences, Domain=${wholeScriptProfile.domain.label}, ScienceDiagrams=${wholeScriptProfile.allowsScienceDiagrams}). LocalModel=${modelFilePath?.substringAfterLast('/') ?: "none"}, GeminiKey=${if (geminiApiKey.isNotBlank()) "set" else "none"}")
 
         // v10.22: Prefer OpenRouter API when configured, then fast Gemini API, then Local LiteRT-LM, then Playbook
         if (openRouterApiKey.isNotBlank()) {
@@ -75,7 +76,7 @@ class LocalScriptBrain(private val context: Context) {
                 if (orPlan != null && orPlan.scenes.isNotEmpty()) {
                     val guarded = enforceSceneBySceneAndAssets(cleaned, orPlan, sourceLabel = "OpenRouter")
                     val polished = guarded.copy(
-                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes)
+                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes, allowsScienceDiagrams = wholeScriptProfile.allowsScienceDiagrams)
                     )
                     val totalAssets = polished.scenes.sumOf { it.assets.size }
                     SmotionLogStore.i(TAG, "OpenRouter plan ready: ${polished.scenes.size} scenes, $totalAssets visual asset slots.")
@@ -97,7 +98,7 @@ class LocalScriptBrain(private val context: Context) {
                 if (cloudPlan != null && cloudPlan.scenes.isNotEmpty()) {
                     val guarded = enforceSceneBySceneAndAssets(cleaned, cloudPlan, sourceLabel = "Gemini")
                     val polished = guarded.copy(
-                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes)
+                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes, allowsScienceDiagrams = wholeScriptProfile.allowsScienceDiagrams)
                     )
                     val totalAssets = polished.scenes.sumOf { it.assets.size }
                     SmotionLogStore.i(TAG, "Gemini plan ready: ${polished.scenes.size} scenes, $totalAssets visual asset slots.")
@@ -120,7 +121,7 @@ class LocalScriptBrain(private val context: Context) {
                 if (llmPlan != null && llmPlan.scenes.isNotEmpty()) {
                     val guarded = enforceSceneBySceneAndAssets(cleaned, llmPlan, sourceLabel = "LiteRT-LM")
                     val polished = guarded.copy(
-                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes)
+                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes, allowsScienceDiagrams = wholeScriptProfile.allowsScienceDiagrams)
                     )
                     val totalAssets = polished.scenes.sumOf { it.assets.size }
                     SmotionLogStore.i(TAG, "LiteRT-LM plan ready: ${polished.scenes.size} scenes, $totalAssets visual asset slots.")
@@ -227,10 +228,12 @@ class LocalScriptBrain(private val context: Context) {
         val activeEngine = ensureEngine(modelPath) ?: return null
         val lessonsBlock = formatLessonsBlock(lessons)
         val sentences = splitScriptIntoSentences(script)
+        val semanticProfile = ScriptSemanticDirector.analyzeWholeScript(script)
 
         // Compact prompt for 1B-4B on-device .litertlm models. The script is sent in small
         // chunks so output stays short (no truncated JSON, no context overflow on 6 GB RAM).
         val systemPrompt = """
+            ${semanticProfile.briefForLlm}
             You are a Vox paper-collage motion graphics director for YouTube Shorts and documentaries.
             $APP_CAPABILITIES
             STRICT RULES:
@@ -466,28 +469,14 @@ class LocalScriptBrain(private val context: Context) {
 
     private fun buildTrainedOfflinePlan(script: String): LlmPlanPayload {
         val rawLines = splitScriptIntoSentences(script)
-
-        val rawScenes = rawLines.mapIndexed { idx, sentence ->
-            val headline = extractHeadline(sentence)
-            val (overlay, callout) = VoxDirectorPlaybook.inferGraphicOverlay(sentence, idx)
-            LlmScenePayload(
-                id = idx + 1,
-                line = sentence,
-                headline = headline,
-                surroundings = VoxDirectorPlaybook.inferExpertSurroundings(sentence),
-                animation = VoxDirectorPlaybook.pickBestAnimationForLine(sentence, idx),
-                graphicOverlay = overlay,
-                graphicCalloutText = callout,
-                sourceCitation = VoxDirectorPlaybook.inferSourceCitation(sentence, overlay),
-                sfxCue = VoxDirectorPlaybook.inferSfxCue(overlay, VoxDirectorPlaybook.pickBestAnimationForLine(sentence, idx), idx, sentence),
-                assets = VoxDirectorPlaybook.inferExpertAssets(sentence, headline)
-            )
-        }
-        val polished = VoxDirectorPlaybook.applyCraftPolish(rawScenes)
-        return LlmPlanPayload(
-            title = polished.firstOrNull()?.headline ?: "Smotion Video",
-            scenes = polished
+        val semanticProfile = ScriptSemanticDirector.analyzeWholeScript(script)
+        val semanticPlan = ScriptSemanticDirector.directWholeScript(script, rawLines)
+        val polished = VoxDirectorPlaybook.applyCraftPolish(
+            scenes = semanticPlan.scenes,
+            allowsScienceDiagrams = semanticProfile.allowsScienceDiagrams,
+            respectExplicitNone = true
         )
+        return semanticPlan.copy(scenes = polished)
     }
 
     private fun applyHeuristicSceneFix(scene: SceneBeat, feedback: String): LlmScenePayload {
@@ -654,8 +643,10 @@ class LocalScriptBrain(private val context: Context) {
     ): LlmPlanPayload? {
         val lessonsBlock = formatLessonsBlock(lessons)
         val sentences = splitScriptIntoSentences(script)
+        val semanticProfile = ScriptSemanticDirector.analyzeWholeScript(script)
         val numberedScript = sentences.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
         val prompt = """
+            ${semanticProfile.briefForLlm}
             You are an expert Vox paper-collage motion graphics director for YouTube documentaries, science, mythology, and comics.
             ${VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT}
             $APP_CAPABILITIES
@@ -752,8 +743,10 @@ class LocalScriptBrain(private val context: Context) {
     ): LlmPlanPayload? {
         val lessonsBlock = formatLessonsBlock(lessons)
         val sentences = splitScriptIntoSentences(script)
+        val semanticProfile = ScriptSemanticDirector.analyzeWholeScript(script)
         val numberedScript = sentences.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
         val prompt = """
+            ${semanticProfile.briefForLlm}
             You are an expert Vox paper-collage motion graphics director for YouTube documentaries, science, mythology, and comics.
             ${VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT}
             $APP_CAPABILITIES

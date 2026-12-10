@@ -375,7 +375,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         }
     }
 
-    fun applyCraftPolish(scenes: List<LlmScenePayload>): List<LlmScenePayload> {
+    fun applyCraftPolish(scenes: List<LlmScenePayload>, allowsScienceDiagrams: Boolean = false, respectExplicitNone: Boolean = false): List<LlmScenePayload> {
         val rotation = listOf("pop_in", "ken_burns", "slide_tape", "tilt_wiggle", "paper_wipe", "collage_burst")
         var lastAnim = ""
         var lastOverlay = ""
@@ -394,20 +394,31 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
 
             var overlay = s.graphicOverlay.trim().lowercase()
             var callout = s.graphicCalloutText.trim()
-            if (overlay.isEmpty() || overlay == "none") {
+            if (!respectExplicitNone && (overlay.isEmpty() || overlay == "none")) {
                 val (inferredOverlay, inferredCallout) = inferGraphicOverlay(s.line, idx)
-                overlay = inferredOverlay
-                if (callout.isEmpty()) callout = inferredCallout
+                if (allowsScienceDiagrams || inferredOverlay !in listOf("formula_blackboard", "academic_paper_highlight")) {
+                    overlay = inferredOverlay
+                    if (callout.isEmpty()) callout = inferredCallout
+                }
             }
             if (callout.isEmpty() && overlay != "none") {
                 callout = inferGraphicOverlay(s.line, idx).second.ifEmpty { s.headline.take(24) }
             }
 
-            // Infer board & diagram, then enforce clean 1-hero-graphic-per-scene variety!
-            val (rawBoard, rawBoardLines) = inferBoardWriting(s.line)
+            // Domain-gated board & diagram: NEVER inject physics/science diagrams into non-science scripts!
+            val (rawBoard, rawBoardLines) = if (allowsScienceDiagrams && !respectExplicitNone) inferBoardWriting(s.line) else (BoardSurface.NONE.key to emptyList())
             var boardSurface = if (s.boardSurface.isNotBlank() && s.boardSurface != "none") s.boardSurface else rawBoard
             var boardLines = if (s.boardLines.isNotEmpty()) s.boardLines else rawBoardLines
-            var diagram = if (s.scienceDiagram.isNotBlank() && s.scienceDiagram != "none") s.scienceDiagram else inferScienceDiagram(s.line)
+            if (!allowsScienceDiagrams && boardSurface in listOf(BoardSurface.GREEN_BLACKBOARD.key, BoardSurface.LAB_WHITEBOARD.key, BoardSurface.BLUEPRINT_GRID.key)) {
+                boardSurface = BoardSurface.NONE.key
+                boardLines = emptyList()
+            }
+            var diagram = when {
+                !allowsScienceDiagrams -> ScienceDiagramType.NONE.key
+                s.scienceDiagram.isNotBlank() && s.scienceDiagram != "none" -> s.scienceDiagram
+                !respectExplicitNone -> inferScienceDiagram(s.line)
+                else -> ScienceDiagramType.NONE.key
+            }
 
             // Prevent consecutive repetition of the same board/diagram/overlay
             if (boardSurface == lastBoard && boardSurface != "none") {

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.sarim.smotion.storage.ApiKeysStore
+import com.sarim.smotion.storage.CustomFontManager
 import com.sarim.smotion.storage.SmotionLogStore
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -636,6 +637,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSetExactDuration = viewModel::setActiveSceneExactDuration,
                     onUndoEdit = viewModel::undoScenes,
                     onRedoEdit = viewModel::redoScenes,
+                    onSelectBundledFont = viewModel::selectBundledStudioFont,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
 
@@ -2152,6 +2154,7 @@ private fun SceneDirectorStage(
     onSetExactDuration: (Long) -> Unit,
     onUndoEdit: () -> Unit,
     onRedoEdit: () -> Unit,
+    onSelectBundledFont: (String, String) -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2599,6 +2602,20 @@ private fun SceneDirectorStage(
                 HorizontalDivider()
 
                 if (editorTab == 0) {
+                    val fontCtx = LocalContext.current
+                    val bundledFonts = remember { CustomFontManager.listBundledFonts(fontCtx) }
+                    if (bundledFonts.isNotEmpty()) {
+                        Text("Studio Documentary Font (Bundled Offline)", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            bundledFonts.forEach { bf ->
+                                FilterChip(
+                                    selected = ui.customFontName == bf.displayName,
+                                    onClick = { onSelectBundledFont(bf.fileName, bf.displayName) },
+                                    label = { Text(bf.displayName) }
+                                )
+                            }
+                        }
+                    }
                     // 1. Headline
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Show Headline", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)

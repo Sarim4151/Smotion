@@ -180,6 +180,45 @@ object LocalNeuralVoiceEngine {
         return onnx != null && onnx.length() > 1_000_000L && tokens != null && hasEspeakFiles
     }
 
+    /**
+     * v10.24 Auto-extracts any pre-bundled offline neural TTS voice packs from APK assets/bundled_voices/
+     * into filesDir/neural_tts/<packId> on first launch (zero downloads needed on device).
+     */
+    fun installBundledVoicesIfNeeded(context: Context): Int {
+        var extracted = 0
+        val assetPacks = runCatching { context.assets.list("bundled_voices")?.toList() ?: emptyList() }.getOrDefault(emptyList())
+        for (packId in assetPacks) {
+            if (isPackInstalled(context, packId)) continue
+            val targetDir = packDirectory(context, packId)
+            val ok = runCatching {
+                copyAssetDirRecursive(context, "bundled_voices/$packId", targetDir)
+                isPackInstalled(context, packId)
+            }.getOrDefault(false)
+            if (ok) {
+                extracted++
+                SmotionLogStore.i(TAG, "Auto-installed bundled offline voice: $packId")
+            }
+        }
+        return extracted
+    }
+
+    private fun copyAssetDirRecursive(context: Context, assetPath: String, destDir: File) {
+        val children = context.assets.list(assetPath) ?: return
+        if (children.isEmpty()) {
+            runCatching {
+                context.assets.open(assetPath).use { inp ->
+                    destDir.parentFile?.mkdirs()
+                    destDir.outputStream().use { out -> inp.copyTo(out) }
+                }
+            }
+        } else {
+            destDir.mkdirs()
+            for (child in children) {
+                copyAssetDirRecursive(context, "$assetPath/$child", File(destDir, child))
+            }
+        }
+    }
+
     fun listInstalledPackIds(context: Context): Set<String> {
         return CATALOG.filter { isPackInstalled(context, it.id) }.map { it.id }.toSet()
     }

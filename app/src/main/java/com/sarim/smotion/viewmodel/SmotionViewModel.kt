@@ -13,6 +13,7 @@ import com.sarim.smotion.ai.AutoTemplatePresetEngine
 import com.sarim.smotion.ai.AutoVfxDirector
 import com.sarim.smotion.ai.DirectorMemoryStore
 import com.sarim.smotion.ai.LocalScriptBrain
+import com.sarim.smotion.ai.ScriptSemanticDirector
 import android.content.Context
 import com.sarim.smotion.audio.AudioPackManager
 import com.sarim.smotion.audio.BeatGrid
@@ -295,6 +296,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         SmotionLogStore.init(application)
+        viewModelScope.launch(Dispatchers.IO) {
+            val extracted = LocalNeuralVoiceEngine.installBundledVoicesIfNeeded(application)
+            if (extracted > 0) {
+                val installed = LocalNeuralVoiceEngine.listInstalledPackIds(application)
+                _ui.update { it.copy(installedNeuralVoiceIds = installed) }
+            }
+        }
         viewModelScope.launch(Dispatchers.Default) {
             for (ignored in previewTrigger) {
                 renderSingleLivePreviewFrame()
@@ -565,6 +573,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
 
+
+    fun selectBundledStudioFont(fileName: String, displayName: String) {
+        val selected = CustomFontManager.selectBundledFont(getApplication(), fileName, displayName)
+        if (selected != null) {
+            cachedTypeface = selected.second
+            cachedTypefaceLoaded = true
+            _ui.update { it.copy(customFontName = selected.first, generalToolStatus = "Studio Font: ${selected.first}") }
+            refreshLivePreview()
+        }
+    }
 
     fun importCustomFont(uri: Uri) {
         val ctx = getApplication<Application>()
@@ -3003,7 +3021,40 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     openRouterApiKey = keys.openRouterApiKey,
                     openRouterModel = keys.openRouterModel
                 )
-                val rawAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, activeVoiceUri, lastNeuralSentenceRangesMs)
+                val baseAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, activeVoiceUri, lastNeuralSentenceRangesMs)
+                val semanticProfile = ScriptSemanticDirector.analyzeWholeScript(state.scriptText)
+                val usedSemanticTemplates = mutableListOf<String>()
+                val rawAligned = baseAligned.mapIndexed { idx, sc ->
+                    val dir = ScriptSemanticDirector.directSentence(
+                        sentence = sc.line,
+                        index = idx,
+                        total = baseAligned.size,
+                        profile = semanticProfile,
+                        previousTemplates = usedSemanticTemplates
+                    )
+                    usedSemanticTemplates.add(dir.visualTemplate)
+                    val autoAnns = if (dir.intent == ScriptSemanticDirector.NarrativeIntent.SINGLE_CLUE_FOCUS && sc.customAnnotations.isEmpty()) {
+                        listOf(
+                            CustomAnnotationOverlay(
+                                id = "clue_circle_${sc.id}",
+                                kind = "CIRCLE",
+                                startX = 0.34f, startY = 0.36f, endX = 0.66f, endY = 0.60f,
+                                colorHex = 0xFFD32F2F.toInt(),
+                                delayMs = 360L
+                            )
+                        )
+                    } else sc.customAnnotations
+                    sc.copy(
+                        style = sc.style.copy(
+                            visualTemplate = if (sc.style.visualTemplate == "AUTO") dir.visualTemplate else sc.style.visualTemplate,
+                            emphasizedWords = sc.style.emphasizedWords.ifBlank { dir.emphasizedWords },
+                            mapRouteSpec = sc.style.mapRouteSpec.ifBlank { dir.mapRouteSpec },
+                            timelineSpec = sc.style.timelineSpec.ifBlank { dir.timelineSpec },
+                            dataChartSpec = sc.style.dataChartSpec.ifBlank { dir.dataChartSpec }
+                        ),
+                        customAnnotations = autoAnns
+                    )
+                }
                 if (state.fullAutoPilotEnabled) {
                     val have = StarterPaperPack.installedNames(ctx)
                     // shortcut: max 10 new pack items per run keeps Auto-Pilot fast; the Stage 1 button installs the rest
