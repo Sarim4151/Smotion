@@ -68,9 +68,22 @@ object CinemaPolishAndTransitionsRenderer {
         accentHex: Int,
         unit: Float
     ) {
-        if (transition == SceneTransitionType.HARD_CUT || elapsedMs < 0L || elapsedMs > 380L) return
+        if (elapsedMs < 0L || elapsedMs > 380L) return
         val w = width.toFloat()
         val h = height.toFloat()
+        if (elapsedMs <= 130L && (transition == SceneTransitionType.WHIP_PAN || transition == SceneTransitionType.PAPER_WIPE || transition == SceneTransitionType.HARD_CUT)) {
+            val blurFrac = (1f - elapsedMs / 130f).coerceIn(0f, 1f)
+            val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb((44 * blurFrac).toInt(), 245, 240, 228)
+                strokeWidth = 3.5f * unit
+            }
+            for (row in 0..9) {
+                val y = h * (0.08f + row * 0.09f)
+                val xOff = ((row % 3) * 0.12f) * w * blurFrac
+                canvas.drawLine(xOff, y, xOff + w * 0.65f * blurFrac, y, streakPaint)
+            }
+        }
+        if (transition == SceneTransitionType.HARD_CUT) return
         val frac = (1f - elapsedMs / 380f).coerceIn(0f, 1f)
 
         when (transition) {

@@ -234,6 +234,7 @@ class VoxFramePainter(
                 posterStep = posterStep,
                 unit = unit
             )
+            ProPaperMotionKit.drawDepthPaperLayers(target, width, height, theme, progress, unit)
         }
         }
         if (retentionMotion && collageLook == CollageMotionKit.Look.DIORAMA) {
@@ -309,16 +310,30 @@ class VoxFramePainter(
         if (scene.style.showHeadline && collageLook == CollageMotionKit.Look.RIBBON) {
             CollageMotionKit.drawRibbonBanner(canvas, width, layout.headerTop, scene.headline.ifBlank { channelWatermark }, elapsed, unit, customTypeface, typewriter = retentionMotion && RetentionMotionKit.wantsTypewriter(scene))
         } else if (scene.style.showHeadline && !titleSheetHero) {
-            PaperCollageSceneryRenderer.drawTornNewspaperMasthead(
-                canvas = canvas,
-                width = width,
-                topY = layout.headerTop,
-                headline = scene.headline.ifBlank { channelWatermark },
-                elapsedMs = elapsed,
-                unit = unit,
-                customTypeface = customTypeface,
-                typewriter = retentionMotion && RetentionMotionKit.wantsTypewriter(scene)
-            )
+            val hText = scene.headline.ifBlank { channelWatermark }
+            if (sceneIndex == 0 && elapsed <= 300L) {
+                ProPaperMotionKit.drawMatchCutTextFlash(canvas, width, height, hText, elapsed, unit, theme.accentHex, customTypeface)
+            }
+            when (scene.animation.lowercase()) {
+                "tilt_wiggle" -> ProPaperMotionKit.drawCutLetterPaperTitle(
+                    canvas, hText, width * 0.5f, layout.headerTop + 34f * unit, width - marginX * 2f,
+                    elapsed, unit, theme.accentHex, customTypeface
+                )
+                "pop_in", "collage_burst" -> ProPaperMotionKit.drawKineticLetterHeadline(
+                    canvas, hText, width * 0.5f, layout.headerTop + 44f * unit, width - marginX * 2f,
+                    elapsed, unit, theme.accentHex, customTypeface
+                )
+                else -> PaperCollageSceneryRenderer.drawTornNewspaperMasthead(
+                    canvas = canvas,
+                    width = width,
+                    topY = layout.headerTop,
+                    headline = hText,
+                    elapsedMs = elapsed,
+                    unit = unit,
+                    customTypeface = customTypeface,
+                    typewriter = retentionMotion && RetentionMotionKit.wantsTypewriter(scene)
+                )
+            }
         }
         if (showChannelWatermark && channelWatermark.isNotBlank()) {
             PaperCollageSceneryRenderer.drawChannelStampBadge(
@@ -413,8 +428,14 @@ class VoxFramePainter(
                     // Lift shadow: the cutout floats above the paper set.
                     canvas.drawBitmap(mainBmp, -mainBmp.width / 2f + 12f * unit / scale, -mainBmp.height / 2f + 16f * unit / scale, liftShadowPaint)
                 }
-                canvas.drawBitmap(mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, bitmapPaint)
-                if (motion == MotionPreset.SLIDE_TAPE || motion == MotionPreset.POP_IN) {
+                if (!useCutout) {
+                    ProPaperMotionKit.drawPolaroidFrame(
+                        canvas, mainBmp.width.toFloat(), mainBmp.height.toFloat(),
+                        scene.headline.ifBlank { scene.sourceCitation }, unit, elapsed, customTypeface
+                    )
+                }
+                ProPaperMotionKit.drawFocusRackBitmap(canvas, mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, elapsed, bitmapPaint)
+                if (motion == MotionPreset.SLIDE_TAPE || motion == MotionPreset.POP_IN || !useCutout) {
                     CinemaEditorialKit.drawMaskingTapeCornerStrips(canvas, mainBmp.width.toFloat(), mainBmp.height.toFloat(), unit, elapsed)
                 }
                 canvas.restore()
@@ -561,31 +582,30 @@ class VoxFramePainter(
                 OfflineGeoMapRenderer.drawPaperCountryZoom(canvas, overlayRect, autoMapPlace, elapsed, progress, unit, theme.accentHex, customTypeface)
             } else {
                 drawVoxGraphicOverlay(canvas, overlayRect, elapsed, scene, effectiveOverlay, wiggleDeg, unit)
+                if (effectiveOverlay == VoxGraphicOverlay.STAT_COUNTER || effectiveOverlay == VoxGraphicOverlay.TIMELINE_ERAS || scene.scienceDiagram != ScienceDiagramType.NONE) {
+                    ProPaperMotionKit.drawTrimPathGeometryAccent(canvas, overlayRect, progress, theme.accentHex, unit)
+                }
             }
         }
 
-        // 6D. Scanned-paper finish (fibre grain + fold creases) over the whole set, under text.
-        if (retentionMotion) RetentionMotionKit.drawPaperFinish(canvas, width, height, unit)
+        // 6D. Scanned-paper finish + cycling archival halftone texture (360ms stop-motion texture shift)
+        if (retentionMotion) {
+            RetentionMotionKit.drawPaperFinish(canvas, width, height, unit)
+            ProPaperMotionKit.drawCyclingArchivalTexture(canvas, width, height, timeMs)
+        }
 
-        // 7. Documentary Source Citation bar (cleanly above captions, never colliding)
+        // 7. Jagged-mask offset lower third for source citations
         if (scene.sourceCitation.isNotBlank()) {
-            val citePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xDDFFFFFF.toInt()
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-            }
-            val maxCiteW = (width - marginX * 2f - 28f * unit).coerceAtLeast(100f)
-            FrameLayoutEngine.fitTextSize(citePaint, scene.sourceCitation, maxCiteW, 22f * unit, 13f * unit)
-            val safeCite = FrameLayoutEngine.ellipsizeToFit(citePaint, scene.sourceCitation, maxCiteW)
-            val cw = citePaint.measureText(safeCite)
-            val citeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAA000000.toInt() }
-            val cy = layout.citationBaselineY
-            canvas.drawRoundRect(
-                RectF(marginX - 10f * unit, cy - 24f * unit, marginX + cw + 14f * unit, cy + 10f * unit),
-                6f * unit,
-                6f * unit,
-                citeBg
+            ProPaperMotionKit.drawJaggedLowerThird(
+                canvas = canvas,
+                width = width,
+                height = height,
+                label = scene.sourceCitation,
+                elapsedMs = elapsed,
+                unit = unit,
+                accentHex = theme.accentHex,
+                customTypeface = customTypeface
             )
-            canvas.drawText(safeCite, marginX, cy, citePaint)
         }
 
         // 8. Word-synced captions (4 viral styles + custom vertical position)
@@ -656,6 +676,9 @@ class VoxFramePainter(
         )
 
         canvas.restoreToCount(cameraSaved)
+
+        ProPaperMotionKit.drawAgslLensBeatPass(canvas, width, height, RetentionMotionKit.beatPulse(timeMs, beatGrid))
+        ProPaperMotionKit.drawViewfinderHud(canvas, width, height, timeMs, max(totalVideoDurationMs, scene.endMs), unit)
 
         // v9.6 Scene Cut Transitions, Global Cinema Color Grade & 2.35:1 Anamorphic Letterbox Bars
         CinemaPolishAndTransitionsRenderer.drawSceneTransition(
