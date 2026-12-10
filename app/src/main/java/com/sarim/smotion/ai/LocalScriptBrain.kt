@@ -553,18 +553,38 @@ class LocalScriptBrain(private val context: Context) {
         )
     }
 
+    /**
+     * v10.20 Natural whole-word headline extractor:
+     * Preserves real English phrasing (never deletes grammar words like "if/an/was" or chops words mid-letter).
+     */
     private fun extractHeadline(sentence: String): String {
-        val stopWords = setOf(
-            "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of",
-            "with", "by", "from", "is", "are", "was", "were", "be", "this", "that",
-            "it", "every", "your", "our", "their", "you", "we", "they", "into", "about"
-        )
-        val words = sentence
-            .replace(Regex("[^A-Za-z0-9\\s]"), "")
-            .split(Regex("\\s+"))
-            .filter { it.length > 2 && it.lowercase() !in stopWords }
-        val picked = if (words.size >= 2) words.take(3) else sentence.split(Regex("\\s+")).take(3)
-        return picked.joinToString(" ").uppercase().take(28)
+        val trimmed = sentence.trim().trimEnd('.', '!', '?')
+        if (trimmed.isEmpty()) return "KEY MOMENT"
+
+        val colonIdx = trimmed.indexOf(':')
+        if (colonIdx > 0 && colonIdx < trimmed.lastIndex) {
+            val after = trimmed.substring(colonIdx + 1).trim().split(Regex("\\s+")).take(3).joinToString(" ")
+            val beforeWords = trimmed.substring(0, colonIdx).trim().split(Regex("\\s+")).take(3).joinToString(" ")
+            val combined = "$beforeWords: $after".uppercase()
+            if (combined.length <= 36) return combined
+        }
+
+        val firstClause = trimmed.split(Regex("[,;—–]")).firstOrNull()?.trim().orEmpty()
+        val clauseWords = firstClause.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val candidateWords = if (clauseWords.size in 2..6) clauseWords else trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
+
+        val out = StringBuilder()
+        var count = 0
+        for (w in candidateWords) {
+            val cleanW = w.trim(',', ';', '"', '\'')
+            if (cleanW.isEmpty()) continue
+            val nextLen = if (out.isEmpty()) cleanW.length else out.length + 1 + cleanW.length
+            if (count >= 2 && (nextLen > 34 || count >= 5)) break
+            if (out.isNotEmpty()) out.append(' ')
+            out.append(cleanW)
+            count++
+        }
+        return out.toString().uppercase().ifBlank { "KEY MOMENT" }
     }
 
     private fun closeEngineInternal() {

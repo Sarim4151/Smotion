@@ -211,6 +211,7 @@ class VoxFramePainter(
         }
 
         val collageLook = if (collageKitEnabled) CollageMotionKit.lookFor(scene, sceneIndex) else null
+        val visualTemplate = DynamicSceneTemplatesRenderer.templateForScene(sceneIndex, scene)
         // 1. Tactile Paper-Cutout Collage World OR imported background photo/video/GIF
         val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
         val bgBitmap = bgLayer?.frameAt(elapsed)
@@ -254,6 +255,21 @@ class VoxFramePainter(
         } else {
             drawBackgroundTo(canvas)
         }
+
+        // v10.20 Rich multi-template ambient documentary atmosphere (watermark typography, dust motes, detective string, compass rose)
+        DynamicSceneTemplatesRenderer.drawSceneAtmosphere(
+            canvas = canvas,
+            width = width,
+            height = height,
+            theme = theme,
+            scene = scene,
+            sceneIndex = sceneIndex,
+            template = visualTemplate,
+            elapsedMs = elapsed,
+            progress = progress,
+            unit = unit,
+            customTypeface = customTypeface
+        )
 
         // v9.2 Procedural Particle System layer (ambient behind foreground cutouts & overlays)
         ViralParticlesAndVfxRenderer.drawParticles(
@@ -444,21 +460,18 @@ class VoxFramePainter(
                 canvas.translate(cx + tx + bx, cy + ty + by)
                 canvas.rotate(rot + br + scene.style.subjectRotationDeg)
                 canvas.scale(scale * (1f + squash), scale * (1f - squash))
-                if (retentionMotion) {
-                    // Directional cast shadow opposite the scene's key light.
-                    val (sdx, sdy) = ProPaperMotionKit.castShadowOffset(sceneIndex, unit)
-                    canvas.drawBitmap(mainBmp, -mainBmp.width / 2f + sdx / scale, -mainBmp.height / 2f + sdy / scale, liftShadowPaint)
-                }
-                if (!useCutout) {
-                    ProPaperMotionKit.drawPolaroidFrame(
-                        canvas, mainBmp.width.toFloat(), mainBmp.height.toFloat(),
-                        scene.headline.ifBlank { scene.sourceCitation }, unit, elapsed, customTypeface
-                    )
-                }
-                ProPaperMotionKit.drawFocusRackBitmap(canvas, mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, elapsed, bitmapPaint)
-                if (scene.animation == MotionPreset.SLIDE_TAPE || scene.animation == MotionPreset.POP_IN || !useCutout) {
-                    CinemaEditorialKit.drawMaskingTapeCornerStrips(canvas, mainBmp.width.toFloat(), mainBmp.height.toFloat(), unit, elapsed)
-                }
+                DynamicSceneTemplatesRenderer.drawFramedHero(
+                    canvas = canvas,
+                    bmp = mainBmp,
+                    template = visualTemplate,
+                    sceneIndex = sceneIndex,
+                    elapsedMs = elapsed,
+                    progress = progress,
+                    accentHex = theme.accentHex,
+                    unit = unit,
+                    basePaint = bitmapPaint,
+                    shadowPaint = liftShadowPaint
+                )
                 canvas.restore()
             } else if (titleSheetHero) {
                 CollageMotionKit.drawTitleSheet(canvas, heroRect, scene.headline.ifBlank { scene.line.take(40) }, elapsed, progress, unit, customTypeface)

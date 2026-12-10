@@ -163,34 +163,31 @@ object ProPaperMotionKit {
         accentHex: Int,
         customTypeface: Typeface?
     ) {
-        val clean = text.trim().uppercase().take(34)
-        if (clean.isEmpty()) return
+        // v10.20: Whole-word fit + fast crisp word-by-word entrance (never looks misspelled or truncated mid-word)
+        val rawWords = text.trim().uppercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (rawWords.isEmpty()) return
+        val clean = rawWords.joinToString(" ")
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             typeface = customTypeface ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             setShadowLayer(8f * unit, 0f, 3f * unit, 0xCC000000.toInt())
         }
         FrameLayoutEngine.fitTextSize(paint, clean, maxWidth, 40f * unit, 18f * unit)
+        val spaceW = paint.measureText(" ")
         val totalW = paint.measureText(clean)
         var cursorX = centerX - totalW / 2f
 
-        for (i in clean.indices) {
-            val ch = clean[i].toString()
-            val cw = paint.measureText(ch)
-            val localT = ((elapsedMs - i * 26L) / 210f).coerceIn(0f, 1f)
+        rawWords.forEachIndexed { idx, word ->
+            val ww = paint.measureText(word)
+            val localT = ((elapsedMs - idx * 55L) / 200f).coerceIn(0f, 1f)
             if (localT > 0.01f) {
                 val ease = 1f - (1f - localT) * (1f - localT) * (1f - localT)
-                val dropY = (1f - ease) * -28f * unit
-                val squash = sin(localT * PI).toFloat() * 0.14f
+                val dropY = (1f - ease) * -22f * unit
                 paint.alpha = (255f * ease).toInt().coerceIn(0, 255)
-                paint.color = if (i < 4 && localT < 0.75f) accentHex else Color.WHITE
-                canvas.save()
-                canvas.translate(cursorX + cw * 0.5f, baselineY + dropY)
-                canvas.scale(1f + squash * 0.5f, 1f - squash)
-                canvas.drawText(ch, -cw * 0.5f, 0f, paint)
-                canvas.restore()
+                paint.color = if (idx == rawWords.lastIndex) accentHex else Color.WHITE
+                canvas.drawText(word, cursorX, baselineY + dropY, paint)
             }
-            cursorX += cw
+            cursorX += ww + spaceW
         }
     }
 
