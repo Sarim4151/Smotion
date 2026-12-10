@@ -19,6 +19,7 @@ namespace smotion {
 namespace {
 
 constexpr uint32_t GGUF_MAGIC = 0x46554747; // "GGUF"
+constexpr int QK_K = 256;
 
 struct BufReader {
     const uint8_t* base;
@@ -52,10 +53,10 @@ struct BufReader {
 
 bool skipGgufValue(BufReader& r, uint32_t vtype) {
     switch (vtype) {
-        case 0: case 1: case 7: return r.skip(1);   // U8, I8, BOOL
-        case 2: case 3:         return r.skip(2);   // U16, I16
-        case 4: case 5: case 6: return r.skip(4);   // U32, I32, F32
-        case 10: case 11: case 12: return r.skip(8);// U64, I64, F64
+        case 0: case 1: case 7: return r.skip(1);
+        case 2: case 3:         return r.skip(2);
+        case 4: case 5: case 6: return r.skip(4);
+        case 10: case 11: case 12: return r.skip(8);
         case 8: { std::string s; return r.readString(s); }
         case 9: {
             uint32_t elemType = 0;
@@ -85,7 +86,7 @@ bool readGgufInt(BufReader& r, uint32_t vtype, int64_t& out) {
 }
 
 bool readGgufFloat(BufReader& r, uint32_t vtype, float& out) {
-    if (vtype == 6) { return r.read(out); }
+    if (vtype == 6) return r.read(out);
     if (vtype == 12) { double d; if (!r.read(d)) return false; out = static_cast<float>(d); return true; }
     return skipGgufValue(r, vtype);
 }
@@ -94,9 +95,21 @@ size_t bytesForTensor(GgmlType type, uint64_t nElems) {
     switch (type) {
         case GgmlType::F32:  return static_cast<size_t>(nElems) * 4;
         case GgmlType::F16:  return static_cast<size_t>(nElems) * 2;
-        case GgmlType::Q4_0: return static_cast<size_t>((nElems / 32) * 18); // 2B f16 scale + 16B nibbles
-        case GgmlType::Q8_0: return static_cast<size_t>((nElems / 32) * 34); // 2B f16 scale + 32B int8
+        case GgmlType::Q4_0: return static_cast<size_t>((nElems / 32) * 18);
+        case GgmlType::Q8_0: return static_cast<size_t>((nElems / 32) * 34);
+        case GgmlType::Q4_K: return static_cast<size_t>((nElems / QK_K) * 144); // 2+2+12+128
+        case GgmlType::Q6_K: return static_cast<size_t>((nElems / QK_K) * 210); // 128+64+16+2
         default: return 0;
+    }
+}
+
+static inline void getScaleMinK4(int j, const uint8_t* q, uint8_t& d, uint8_t& m) {
+    if (j < 4) {
+        d = q[j] & 63;
+        m = q[j + 4] & 63;
+    } else {
+        d = (q[j + 4] & 0x0F) | ((q[j - 4] >> 6) << 4);
+        m = (q[j + 4] >> 4)   | ((q[j]     >> 6) << 4);
     }
 }
 
@@ -105,8 +118,7 @@ static inline float dotQ4_0(const uint8_t* rowPtr, const float* x, int cols) {
     float sum = 0.0f;
     for (int b = 0; b < nb; ++b) {
         const uint8_t* blk = rowPtr + b * 18;
-        uint16_t d16;
-        std::memcpy(&d16, blk, 2);
+        uint16_t d16; std::memcpy(&d16, blk, 2);
         const float d = SmotionGgufEngine::fp16ToFp32(d16);
         const uint8_t* qs = blk + 2;
         const float* xb = x + b * 32;
@@ -124,14 +136,12 @@ static inline float dotQ4_0(const uint8_t* rowPtr, const float* x, int cols) {
             acc0 = vmlaq_f32(acc0, vld1q_f32(lo), vld1q_f32(xb + j));
             acc1 = vmlaq_f32(acc1, vld1q_f32(hi), vld1q_f32(xb + 16 + j));
         }
-        float32x4_t tot = vaddq_f32(acc0, acc1);
-        bsum = vaddvq_f32(tot);
+        bsum = vaddvq_f32(vaddq_f32(acc0, acc1));
 #else
         for (int j = 0; j < 16; ++j) {
             const uint8_t byte = qs[j];
-            const int v0 = static_cast<int>(byte & 0x0F) - 8;
-            const int v1 = static_cast<int>(byte >> 4) - 8;
-            bsum += static_cast<float>(v0) * xb[j] + static_cast<float>(v1) * xb[j + 16];
+            bsum += static_cast<float>((byte & 0x0F) - 8) * xb[j] +
+                    static_cast<float>((byte >> 4) - 8) * xb[j + 16];
         }
 #endif
         sum += d * bsum;
@@ -144,16 +154,84 @@ static inline float dotQ8_0(const uint8_t* rowPtr, const float* x, int cols) {
     float sum = 0.0f;
     for (int b = 0; b < nb; ++b) {
         const uint8_t* blk = rowPtr + b * 34;
-        uint16_t d16;
-        std::memcpy(&d16, blk, 2);
+        uint16_t d16; std::memcpy(&d16, blk, 2);
         const float d = SmotionGgufEngine::fp16ToFp32(d16);
         const int8_t* qs = reinterpret_cast<const int8_t*>(blk + 2);
         const float* xb = x + b * 32;
         float bsum = 0.0f;
-        for (int j = 0; j < 32; ++j) {
-            bsum += static_cast<float>(qs[j]) * xb[j];
-        }
+        for (int j = 0; j < 32; ++j) bsum += static_cast<float>(qs[j]) * xb[j];
         sum += d * bsum;
+    }
+    return sum;
+}
+
+static inline float dotQ4_K(const uint8_t* rowPtr, const float* x, int cols) {
+    const int nb = cols / QK_K;
+    float sum = 0.0f;
+    for (int b = 0; b < nb; ++b) {
+        const uint8_t* blk = rowPtr + b * 144;
+        uint16_t d16, dmin16;
+        std::memcpy(&d16, blk, 2);
+        std::memcpy(&dmin16, blk + 2, 2);
+        const float d = SmotionGgufEngine::fp16ToFp32(d16);
+        const float minv = SmotionGgufEngine::fp16ToFp32(dmin16);
+        const uint8_t* scales = blk + 4;
+        const uint8_t* qs = blk + 16;
+        const float* xb = x + b * QK_K;
+
+        int is = 0;
+        for (int j = 0; j < QK_K; j += 64) {
+            uint8_t sc1, m1, sc2, m2;
+            getScaleMinK4(is,     scales, sc1, m1);
+            getScaleMinK4(is + 1, scales, sc2, m2);
+            const float d1 = d * sc1, mn1 = minv * m1;
+            const float d2 = d * sc2, mn2 = minv * m2;
+            const uint8_t* q = qs + (j / 2);
+            float s1 = 0.0f, sx1 = 0.0f, s2 = 0.0f, sx2 = 0.0f;
+            for (int l = 0; l < 32; ++l) {
+                const float x0 = xb[j + l];
+                const float x1 = xb[j + 32 + l];
+                s1  += static_cast<float>(q[l] & 0x0F) * x0;
+                sx1 += x0;
+                s2  += static_cast<float>(q[l] >> 4)   * x1;
+                sx2 += x1;
+            }
+            sum += d1 * s1 - mn1 * sx1 + d2 * s2 - mn2 * sx2;
+            is += 2;
+        }
+    }
+    return sum;
+}
+
+static inline float dotQ6_K(const uint8_t* rowPtr, const float* x, int cols) {
+    const int nb = cols / QK_K;
+    float sum = 0.0f;
+    for (int b = 0; b < nb; ++b) {
+        const uint8_t* blk = rowPtr + b * 210;
+        const uint8_t* ql = blk;
+        const uint8_t* qh = blk + 128;
+        const int8_t* sc  = reinterpret_cast<const int8_t*>(blk + 192);
+        uint16_t d16; std::memcpy(&d16, blk + 208, 2);
+        const float d = SmotionGgufEngine::fp16ToFp32(d16);
+        const float* xb = x + b * QK_K;
+
+        for (int n = 0; n < QK_K; n += 128) {
+            const uint8_t* qlp = ql + (n / 2);
+            const uint8_t* qhp = qh + (n / 4);
+            const int8_t* scp  = sc + (n / 16);
+            const float* xp    = xb + n;
+            for (int l = 0; l < 32; ++l) {
+                const int is = l / 16;
+                const int8_t q1 = static_cast<int8_t>(((qlp[l]      & 0xF) | (((qhp[l] >> 0) & 3) << 4)) - 32);
+                const int8_t q2 = static_cast<int8_t>(((qlp[l + 32] & 0xF) | (((qhp[l] >> 2) & 3) << 4)) - 32);
+                const int8_t q3 = static_cast<int8_t>(((qlp[l]      >> 4)  | (((qhp[l] >> 4) & 3) << 4)) - 32);
+                const int8_t q4 = static_cast<int8_t>(((qlp[l + 32] >> 4)  | (((qhp[l] >> 6) & 3) << 4)) - 32);
+                sum += d * static_cast<float>(scp[is + 0]) * static_cast<float>(q1) * xp[l + 0];
+                sum += d * static_cast<float>(scp[is + 2]) * static_cast<float>(q2) * xp[l + 32];
+                sum += d * static_cast<float>(scp[is + 4]) * static_cast<float>(q3) * xp[l + 64];
+                sum += d * static_cast<float>(scp[is + 6]) * static_cast<float>(q4) * xp[l + 96];
+            }
+        }
     }
     return sum;
 }
@@ -161,9 +239,7 @@ static inline float dotQ8_0(const uint8_t* rowPtr, const float* x, int cols) {
 static inline float dotF16(const uint8_t* rowPtr, const float* x, int cols) {
     const uint16_t* w = reinterpret_cast<const uint16_t*>(rowPtr);
     float sum = 0.0f;
-    for (int j = 0; j < cols; ++j) {
-        sum += SmotionGgufEngine::fp16ToFp32(w[j]) * x[j];
-    }
+    for (int j = 0; j < cols; ++j) sum += SmotionGgufEngine::fp16ToFp32(w[j]) * x[j];
     return sum;
 }
 
@@ -173,9 +249,7 @@ static inline float dotF32(const uint8_t* rowPtr, const float* x, int cols) {
 #if defined(__ARM_NEON)
     float32x4_t acc = vdupq_n_f32(0.0f);
     int j = 0;
-    for (; j + 4 <= cols; j += 4) {
-        acc = vmlaq_f32(acc, vld1q_f32(w + j), vld1q_f32(x + j));
-    }
+    for (; j + 4 <= cols; j += 4) acc = vmlaq_f32(acc, vld1q_f32(w + j), vld1q_f32(x + j));
     sum = vaddvq_f32(acc);
     for (; j < cols; ++j) sum += w[j] * x[j];
 #else
@@ -185,14 +259,14 @@ static inline float dotF32(const uint8_t* rowPtr, const float* x, int cols) {
 }
 
 void dequantRow(float* out, const TensorView& W, int row, int cols) {
+    const size_t rowBytes = bytesForTensor(W.type, static_cast<uint64_t>(cols));
+    const uint8_t* rp = W.data + static_cast<size_t>(row) * rowBytes;
     if (W.type == GgmlType::F32) {
-        std::memcpy(out, W.data + static_cast<size_t>(row) * cols * 4, static_cast<size_t>(cols) * 4);
+        std::memcpy(out, rp, static_cast<size_t>(cols) * 4);
     } else if (W.type == GgmlType::F16) {
-        const uint16_t* p = reinterpret_cast<const uint16_t*>(W.data + static_cast<size_t>(row) * cols * 2);
+        const uint16_t* p = reinterpret_cast<const uint16_t*>(rp);
         for (int j = 0; j < cols; ++j) out[j] = SmotionGgufEngine::fp16ToFp32(p[j]);
     } else if (W.type == GgmlType::Q4_0) {
-        const size_t rowBytes = static_cast<size_t>(cols / 32) * 18;
-        const uint8_t* rp = W.data + static_cast<size_t>(row) * rowBytes;
         for (int b = 0; b < cols / 32; ++b) {
             const uint8_t* blk = rp + b * 18;
             uint16_t d16; std::memcpy(&d16, blk, 2);
@@ -204,14 +278,64 @@ void dequantRow(float* out, const TensorView& W, int row, int cols) {
             }
         }
     } else if (W.type == GgmlType::Q8_0) {
-        const size_t rowBytes = static_cast<size_t>(cols / 32) * 34;
-        const uint8_t* rp = W.data + static_cast<size_t>(row) * rowBytes;
         for (int b = 0; b < cols / 32; ++b) {
             const uint8_t* blk = rp + b * 34;
             uint16_t d16; std::memcpy(&d16, blk, 2);
             const float d = SmotionGgufEngine::fp16ToFp32(d16);
             const int8_t* qs = reinterpret_cast<const int8_t*>(blk + 2);
             for (int j = 0; j < 32; ++j) out[b * 32 + j] = d * static_cast<float>(qs[j]);
+        }
+    } else if (W.type == GgmlType::Q4_K) {
+        for (int b = 0; b < cols / QK_K; ++b) {
+            const uint8_t* blk = rp + b * 144;
+            uint16_t d16, dmin16;
+            std::memcpy(&d16, blk, 2);
+            std::memcpy(&dmin16, blk + 2, 2);
+            const float d = SmotionGgufEngine::fp16ToFp32(d16);
+            const float minv = SmotionGgufEngine::fp16ToFp32(dmin16);
+            const uint8_t* scales = blk + 4;
+            const uint8_t* qs = blk + 16;
+            float* dst = out + b * QK_K;
+            int is = 0;
+            for (int j = 0; j < QK_K; j += 64) {
+                uint8_t sc1, m1, sc2, m2;
+                getScaleMinK4(is,     scales, sc1, m1);
+                getScaleMinK4(is + 1, scales, sc2, m2);
+                const float d1 = d * sc1, mn1 = minv * m1;
+                const float d2 = d * sc2, mn2 = minv * m2;
+                const uint8_t* q = qs + (j / 2);
+                for (int l = 0; l < 32; ++l) {
+                    dst[j + l]      = d1 * static_cast<float>(q[l] & 0x0F) - mn1;
+                    dst[j + 32 + l] = d2 * static_cast<float>(q[l] >> 4)   - mn2;
+                }
+                is += 2;
+            }
+        }
+    } else if (W.type == GgmlType::Q6_K) {
+        for (int b = 0; b < cols / QK_K; ++b) {
+            const uint8_t* blk = rp + b * 210;
+            const uint8_t* ql = blk;
+            const uint8_t* qh = blk + 128;
+            const int8_t* sc  = reinterpret_cast<const int8_t*>(blk + 192);
+            uint16_t d16; std::memcpy(&d16, blk + 208, 2);
+            const float d = SmotionGgufEngine::fp16ToFp32(d16);
+            float* dst = out + b * QK_K;
+            for (int n = 0; n < QK_K; n += 128) {
+                const uint8_t* qlp = ql + (n / 2);
+                const uint8_t* qhp = qh + (n / 4);
+                const int8_t* scp  = sc + (n / 16);
+                for (int l = 0; l < 32; ++l) {
+                    const int is = l / 16;
+                    const int8_t q1 = static_cast<int8_t>(((qlp[l]      & 0xF) | (((qhp[l] >> 0) & 3) << 4)) - 32);
+                    const int8_t q2 = static_cast<int8_t>(((qlp[l + 32] & 0xF) | (((qhp[l] >> 2) & 3) << 4)) - 32);
+                    const int8_t q3 = static_cast<int8_t>(((qlp[l]      >> 4)  | (((qhp[l] >> 4) & 3) << 4)) - 32);
+                    const int8_t q4 = static_cast<int8_t>(((qlp[l + 32] >> 4)  | (((qhp[l] >> 6) & 3) << 4)) - 32);
+                    dst[n + l + 0]  = d * static_cast<float>(scp[is + 0]) * static_cast<float>(q1);
+                    dst[n + l + 32] = d * static_cast<float>(scp[is + 2]) * static_cast<float>(q2);
+                    dst[n + l + 64] = d * static_cast<float>(scp[is + 4]) * static_cast<float>(q3);
+                    dst[n + l + 96] = d * static_cast<float>(scp[is + 6]) * static_cast<float>(q4);
+                }
+            }
         }
     }
 }
@@ -243,10 +367,7 @@ float SmotionGgufEngine::fp16ToFp32(uint16_t h) {
             f = sign;
         } else {
             exp = 1;
-            while ((mant & 0x0400u) == 0) {
-                mant <<= 1;
-                exp--;
-            }
+            while ((mant & 0x0400u) == 0) { mant <<= 1; exp--; }
             mant &= 0x03FFu;
             f = sign | ((exp + 112u) << 23) | (mant << 13);
         }
@@ -258,6 +379,17 @@ float SmotionGgufEngine::fp16ToFp32(uint16_t h) {
     float out;
     std::memcpy(&out, &f, 4);
     return out;
+}
+
+uint16_t SmotionGgufEngine::fp32ToFp16(float f) {
+    uint32_t bits;
+    std::memcpy(&bits, &f, 4);
+    const uint32_t sign = (bits >> 16) & 0x8000u;
+    int32_t exp = static_cast<int32_t>((bits >> 23) & 0xFFu) - 127 + 15;
+    uint32_t mant = bits & 0x007FFFFFu;
+    if (exp <= 0) return static_cast<uint16_t>(sign);
+    if (exp >= 31) return static_cast<uint16_t>(sign | 0x7C00u);
+    return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) | (mant >> 13));
 }
 
 void SmotionGgufEngine::rmsNorm(float* out, const float* x, const TensorView& w, int n, float eps) {
@@ -283,6 +415,8 @@ void SmotionGgufEngine::matVec(float* out, const TensorView& W, const float* x, 
             switch (W.type) {
                 case GgmlType::Q4_0: out[r] = dotQ4_0(rp, x, cols); break;
                 case GgmlType::Q8_0: out[r] = dotQ8_0(rp, x, cols); break;
+                case GgmlType::Q4_K: out[r] = dotQ4_K(rp, x, cols); break;
+                case GgmlType::Q6_K: out[r] = dotQ6_K(rp, x, cols); break;
                 case GgmlType::F16:  out[r] = dotF16(rp, x, cols);  break;
                 case GgmlType::F32:  out[r] = dotF32(rp, x, cols);  break;
             }
@@ -307,11 +441,10 @@ void SmotionGgufEngine::matVec(float* out, const TensorView& W, const float* x, 
 
 void SmotionGgufEngine::unload() {
     if (mapped_ && mapped_ != MAP_FAILED) {
+        madvise(mapped_, mappedSize_, MADV_DONTNEED);
         munmap(mapped_, mappedSize_);
     }
-    if (fd_ >= 0) {
-        close(fd_);
-    }
+    if (fd_ >= 0) close(fd_);
     mapped_ = nullptr;
     mappedSize_ = 0;
     fd_ = -1;
@@ -320,15 +453,37 @@ void SmotionGgufEngine::unload() {
     layers_.clear();
     vocab_.clear();
     tokenToId_.clear();
-    keyCache_.clear();
-    valueCache_.clear();
+    ropeCos_.clear();
+    ropeSin_.clear();
+    x_.clear(); xb_.clear(); xb2_.clear(); hb_.clear(); hb2_.clear();
+    q_.clear(); k_.clear(); v_.clear(); attnOut_.clear(); att_.clear(); logits_.clear();
+    keyCache_.clear(); keyCache_.shrink_to_fit();
+    valueCache_.clear(); valueCache_.shrink_to_fit();
+}
+
+void SmotionGgufEngine::precomputeRope() {
+    const int half = hp_.head_dim / 2;
+    ropeCos_.resize(static_cast<size_t>(hp_.max_seq_len) * half);
+    ropeSin_.resize(static_cast<size_t>(hp_.max_seq_len) * half);
+    std::vector<float> invFreq(static_cast<size_t>(half));
+    for (int i = 0; i < half; ++i) {
+        invFreq[static_cast<size_t>(i)] = 1.0f / std::pow(hp_.rope_freq_base, static_cast<float>(2 * i) / static_cast<float>(hp_.head_dim));
+    }
+    for (int pos = 0; pos < hp_.max_seq_len; ++pos) {
+        const size_t base = static_cast<size_t>(pos) * half;
+        for (int i = 0; i < half; ++i) {
+            const float ang = static_cast<float>(pos) * invFreq[static_cast<size_t>(i)];
+            ropeCos_[base + i] = std::cos(ang);
+            ropeSin_[base + i] = std::sin(ang);
+        }
+    }
 }
 
 bool SmotionGgufEngine::loadModel(const std::string& path, int maxCtxLen, int numThreads, std::string& errOut) {
     unload();
     numThreads_ = std::max(1, std::min(numThreads, 8));
     hp_ = ModelHyperParams{};
-    hp_.max_seq_len = std::max(256, std::min(maxCtxLen, 4096));
+    hp_.max_seq_len = std::max(256, std::min(maxCtxLen, 2048));
 
     fd_ = open(path.c_str(), O_RDONLY);
     if (fd_ < 0) {
@@ -348,24 +503,30 @@ bool SmotionGgufEngine::loadModel(const std::string& path, int maxCtxLen, int nu
         unload();
         return false;
     }
+    madvise(mapped_, mappedSize_, MADV_SEQUENTIAL);
+
     if (!parseGguf(errOut)) {
         unload();
         return false;
     }
 
+    precomputeRope();
+
+    const int qDim = hp_.n_head * hp_.head_dim;
     const int kvDim = hp_.n_head_kv * hp_.head_dim;
     x_.assign(static_cast<size_t>(hp_.n_embd), 0.0f);
     xb_.assign(static_cast<size_t>(hp_.n_embd), 0.0f);
     xb2_.assign(static_cast<size_t>(hp_.n_embd), 0.0f);
     hb_.assign(static_cast<size_t>(hp_.n_ff), 0.0f);
     hb2_.assign(static_cast<size_t>(hp_.n_ff), 0.0f);
-    q_.assign(static_cast<size_t>(hp_.n_head * hp_.head_dim), 0.0f);
+    q_.assign(static_cast<size_t>(qDim), 0.0f);
     k_.assign(static_cast<size_t>(kvDim), 0.0f);
     v_.assign(static_cast<size_t>(kvDim), 0.0f);
+    attnOut_.assign(static_cast<size_t>(qDim), 0.0f);
     att_.assign(static_cast<size_t>(hp_.n_head) * static_cast<size_t>(hp_.max_seq_len), 0.0f);
     logits_.assign(static_cast<size_t>(hp_.n_vocab), 0.0f);
-    keyCache_.assign(static_cast<size_t>(hp_.n_layer) * hp_.max_seq_len * kvDim, 0.0f);
-    valueCache_.assign(static_cast<size_t>(hp_.n_layer) * hp_.max_seq_len * kvDim, 0.0f);
+    keyCache_.assign(static_cast<size_t>(hp_.n_layer) * hp_.max_seq_len * kvDim, 0);
+    valueCache_.assign(static_cast<size_t>(hp_.n_layer) * hp_.max_seq_len * kvDim, 0);
 
     loaded_ = true;
     return true;
@@ -479,7 +640,7 @@ bool SmotionGgufEngine::parseGguf(std::string& errOut) {
         const size_t nbytes = bytesForTensor(ti.type, elems);
         const size_t absOff = dataStart + static_cast<size_t>(ti.relOffset);
         if (nbytes == 0 || absOff + nbytes > mappedSize_) {
-            errOut = "Unsupported tensor quantization or out-of-bounds tensor: " + ti.name + " (use Q4_0, Q8_0, F16, or F32 GGUF)";
+            errOut = "Unsupported tensor quant or OOB: " + ti.name + " (use Q4_0, Q4_K_M, Q6_K, Q8_0, F16, or F32 GGUF)";
             return false;
         }
         TensorView tv;
@@ -499,7 +660,7 @@ bool SmotionGgufEngine::parseGguf(std::string& errOut) {
     tok_embd_ = findT("token_embd.weight");
     output_norm_ = findT("output_norm.weight");
     output_weight_ = findT("output.weight");
-    if (!output_weight_.valid()) output_weight_ = tok_embd_; // Tied embeddings (Qwen3-1.7B, Llama 3.2, SmolLM2)
+    if (!output_weight_.valid()) output_weight_ = tok_embd_;
     if (!tok_embd_.valid() || !output_norm_.valid()) {
         errOut = "GGUF missing token_embd.weight or output_norm.weight.";
         return false;
@@ -529,7 +690,6 @@ bool SmotionGgufEngine::parseGguf(std::string& errOut) {
         }
     }
 
-    // Detect <|im_end|> or <|eot_id|> stop tokens
     auto itImEnd = tokenToId_.find("<|im_end|>");
     if (itImEnd != tokenToId_.end()) hp_.eot_token_id = itImEnd->second;
     else {
@@ -543,21 +703,20 @@ bool SmotionGgufEngine::parseGguf(std::string& errOut) {
 std::string SmotionGgufEngine::getSummary() const {
     if (!loaded_) return "Not loaded";
     std::ostringstream oss;
+    const size_t kvMb = (keyCache_.size() + valueCache_.size()) * 2 / (1024 * 1024);
     oss << hp_.arch << " (" << hp_.n_layer << "L, d=" << hp_.n_embd
-        << ", H=" << hp_.n_head << "/" << hp_.n_head_kv
-        << ", vocab=" << hp_.n_vocab << ", " << numThreads_ << "T ARM64 NEON)";
+        << ", FP16-KV=" << kvMb << "MB, " << numThreads_ << "T ARM64 NEON)";
     return oss.str();
 }
 
 void SmotionGgufEngine::resetKvCache() {
-    std::fill(keyCache_.begin(), keyCache_.end(), 0.0f);
-    std::fill(valueCache_.begin(), valueCache_.end(), 0.0f);
+    std::fill(keyCache_.begin(), keyCache_.end(), 0);
+    std::fill(valueCache_.begin(), valueCache_.end(), 0);
 }
 
 std::vector<int> SmotionGgufEngine::encodeText(const std::string& text) const {
     std::vector<int> out;
     if (text.empty()) return out;
-    // Normalize space/newline for GPT-2/Qwen BPE vocabularies if Ġ exists
     const bool usesGMarker = tokenToId_.find("\xC4\xA0the") != tokenToId_.end() || tokenToId_.find("\xC4\xA0") != tokenToId_.end();
     const bool usesSpMarker = !usesGMarker && (tokenToId_.find("\xE2\x96\x81the") != tokenToId_.end());
 
@@ -588,7 +747,6 @@ std::vector<int> SmotionGgufEngine::encodeText(const std::string& text) const {
             out.push_back(bestId);
             pos += bestLen;
         } else {
-            // Byte fallback
             pos += 1;
         }
     }
@@ -597,8 +755,7 @@ std::vector<int> SmotionGgufEngine::encodeText(const std::string& text) const {
 
 std::string SmotionGgufEngine::decodeToken(int id) const {
     if (id < 0 || id >= static_cast<int>(vocab_.size())) return "";
-    std::string s = vocab_[static_cast<size_t>(id)];
-    // Convert GPT-2 Ġ -> space, Ċ -> newline, SentencePiece ▁ -> space
+    const std::string& s = vocab_[static_cast<size_t>(id)];
     std::string out;
     out.reserve(s.size());
     for (size_t i = 0; i < s.size();) {
@@ -618,9 +775,12 @@ std::string SmotionGgufEngine::decodeToken(int id) const {
 void SmotionGgufEngine::forwardToken(int token, int pos) {
     const int d = hp_.n_embd;
     const int hd = hp_.head_dim;
+    const int half = hd / 2;
     const int qDim = hp_.n_head * hd;
     const int kvDim = hp_.n_head_kv * hd;
     const int kvMul = hp_.n_head / hp_.n_head_kv;
+    const float* cosP = ropeCos_.data() + static_cast<size_t>(pos) * half;
+    const float* sinP = ropeSin_.data() + static_cast<size_t>(pos) * half;
 
     dequantRow(x_.data(), tok_embd_, token, d);
 
@@ -635,26 +795,20 @@ void SmotionGgufEngine::forwardToken(int token, int pos) {
         addBiasIfPresent(k_.data(), lw.bk, kvDim);
         addBiasIfPresent(v_.data(), lw.bv, kvDim);
 
-        // Optional QK-Norm (Qwen3-1.7B)
         if (lw.q_norm.valid()) {
-            for (int h = 0; h < hp_.n_head; ++h) {
+            for (int h = 0; h < hp_.n_head; ++h)
                 rmsNorm(q_.data() + h * hd, q_.data() + h * hd, lw.q_norm, hd, hp_.rms_eps);
-            }
         }
         if (lw.k_norm.valid()) {
-            for (int h = 0; h < hp_.n_head_kv; ++h) {
+            for (int h = 0; h < hp_.n_head_kv; ++h)
                 rmsNorm(k_.data() + h * hd, k_.data() + h * hd, lw.k_norm, hd, hp_.rms_eps);
-            }
         }
 
-        // NeoX half-split RoPE (Qwen3 / Qwen2.5 / Llama 3.2 / SmolLM2)
-        const int half = hd / 2;
+        // Precomputed NeoX half-split RoPE
         for (int h = 0; h < hp_.n_head; ++h) {
             float* qh = q_.data() + h * hd;
             for (int i = 0; i < half; ++i) {
-                const float freq = 1.0f / std::pow(hp_.rope_freq_base, static_cast<float>(2 * i) / static_cast<float>(hd));
-                const float ang = static_cast<float>(pos) * freq;
-                const float ca = std::cos(ang), sa = std::sin(ang);
+                const float ca = cosP[i], sa = sinP[i];
                 const float q0 = qh[i], q1 = qh[i + half];
                 qh[i]        = q0 * ca - q1 * sa;
                 qh[i + half] = q0 * sa + q1 * ca;
@@ -663,32 +817,34 @@ void SmotionGgufEngine::forwardToken(int token, int pos) {
         for (int h = 0; h < hp_.n_head_kv; ++h) {
             float* kh = k_.data() + h * hd;
             for (int i = 0; i < half; ++i) {
-                const float freq = 1.0f / std::pow(hp_.rope_freq_base, static_cast<float>(2 * i) / static_cast<float>(hd));
-                const float ang = static_cast<float>(pos) * freq;
-                const float ca = std::cos(ang), sa = std::sin(ang);
+                const float ca = cosP[i], sa = sinP[i];
                 const float k0 = kh[i], k1 = kh[i + half];
                 kh[i]        = k0 * ca - k1 * sa;
                 kh[i + half] = k0 * sa + k1 * ca;
             }
         }
 
-        // Store K/V into cache
+        // Store K/V into compact FP16 cache
         const size_t layerOff = static_cast<size_t>(l) * hp_.max_seq_len * kvDim;
-        std::memcpy(keyCache_.data() + layerOff + static_cast<size_t>(pos) * kvDim, k_.data(), static_cast<size_t>(kvDim) * sizeof(float));
-        std::memcpy(valueCache_.data() + layerOff + static_cast<size_t>(pos) * kvDim, v_.data(), static_cast<size_t>(kvDim) * sizeof(float));
+        uint16_t* kDst = keyCache_.data() + layerOff + static_cast<size_t>(pos) * kvDim;
+        uint16_t* vDst = valueCache_.data() + layerOff + static_cast<size_t>(pos) * kvDim;
+        for (int i = 0; i < kvDim; ++i) {
+            kDst[i] = fp32ToFp16(k_[static_cast<size_t>(i)]);
+            vDst[i] = fp32ToFp16(v_[static_cast<size_t>(i)]);
+        }
 
-        // Grouped-Query Attention
+        // Grouped-Query Attention (zero heap allocations)
         const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
-        std::vector<float> attnOut(static_cast<size_t>(qDim), 0.0f);
+        std::fill(attnOut_.begin(), attnOut_.end(), 0.0f);
         for (int h = 0; h < hp_.n_head; ++h) {
             const float* qh = q_.data() + h * hd;
             float* attH = att_.data() + static_cast<size_t>(h) * hp_.max_seq_len;
             const int kvh = h / kvMul;
             float maxScore = -1e30f;
             for (int t = 0; t <= pos; ++t) {
-                const float* kt = keyCache_.data() + layerOff + static_cast<size_t>(t) * kvDim + kvh * hd;
+                const uint16_t* kt = keyCache_.data() + layerOff + static_cast<size_t>(t) * kvDim + kvh * hd;
                 float sc = 0.0f;
-                for (int i = 0; i < hd; ++i) sc += qh[i] * kt[i];
+                for (int i = 0; i < hd; ++i) sc += qh[i] * fp16ToFp32(kt[i]);
                 sc *= scale;
                 attH[t] = sc;
                 if (sc > maxScore) maxScore = sc;
@@ -699,15 +855,15 @@ void SmotionGgufEngine::forwardToken(int token, int pos) {
                 sumExp += attH[t];
             }
             const float invSum = 1.0f / sumExp;
-            float* outH = attnOut.data() + h * hd;
+            float* outH = attnOut_.data() + h * hd;
             for (int t = 0; t <= pos; ++t) {
                 const float a = attH[t] * invSum;
-                const float* vt = valueCache_.data() + layerOff + static_cast<size_t>(t) * kvDim + kvh * hd;
-                for (int i = 0; i < hd; ++i) outH[i] += a * vt[i];
+                const uint16_t* vt = valueCache_.data() + layerOff + static_cast<size_t>(t) * kvDim + kvh * hd;
+                for (int i = 0; i < hd; ++i) outH[i] += a * fp16ToFp32(vt[i]);
             }
         }
 
-        matVec(xb2_.data(), lw.wo, attnOut.data(), d, qDim, numThreads_);
+        matVec(xb2_.data(), lw.wo, attnOut_.data(), d, qDim, numThreads_);
         for (int i = 0; i < d; ++i) x_[i] += xb2_[i];
 
         // SwiGLU FFN
@@ -730,7 +886,6 @@ int SmotionGgufEngine::sampleNextToken(float temperature, uint64_t& rngState) co
     if (temperature <= 0.05f) {
         return static_cast<int>(std::max_element(logits_.begin(), logits_.end()) - logits_.begin());
     }
-    // Top-k (k=32) temperature sampling for deterministic-leaning creative JSON
     constexpr int K = 32;
     std::vector<std::pair<float, int>> top;
     top.reserve(static_cast<size_t>(hp_.n_vocab));
@@ -766,9 +921,9 @@ std::string SmotionGgufEngine::generateJson(
     if (!loaded_) return "";
     resetKvCache();
 
-    // ChatML format (native to Qwen3, Qwen2.5, SmolLM2) + prefill '{' to guarantee valid JSON start
+    // /no_think disables Qwen3 thinking-tag overhead so JSON starts immediately
     const std::string fullPrompt =
-        "<|im_start|>system\n" + systemPrompt + "<|im_end|>\n"
+        "<|im_start|>system\n" + systemPrompt + "\n/no_think<|im_end|>\n"
         "<|im_start|>user\n" + userPrompt + "<|im_end|>\n"
         "<|im_start|>assistant\n{";
 
@@ -807,6 +962,11 @@ std::string SmotionGgufEngine::generateJson(
         }
         if (braceDepth <= 0) break;
         forwardToken(nextTok, pos++);
+    }
+
+    // Immediately advise OS that weight pages can be reclaimed so switching apps never triggers LMK!
+    if (mapped_ && mapped_ != MAP_FAILED) {
+        madvise(mapped_, mappedSize_, MADV_DONTNEED);
     }
     return result;
 }

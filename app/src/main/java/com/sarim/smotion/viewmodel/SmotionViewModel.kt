@@ -4381,6 +4381,28 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * v10.26.1 6 GB RAM Background Guard:
+     * Auto-saves project state and unloads heavy LLM + Neural TTS engines (+ clears preview bitmap on low memory)
+     * whenever you switch out of Smotion to download assets so Android LMK never kills the app.
+     */
+    fun onAppBackgrounded(lowMemory: Boolean) {
+        autoSave()
+        brain.releaseBackgroundMemory()
+        LocalNeuralVoiceEngine.release()
+        if (lowMemory) {
+            _ui.update { it.copy(previewBitmap = null) }
+            System.gc()
+        }
+        SmotionLogStore.i("MemoryGuard", "Background RAM guard freed AI/TTS engines (lowMemory=$lowMemory).")
+    }
+
+    fun onAppForegrounded() {
+        if (_ui.value.scenes.isNotEmpty() && _ui.value.previewBitmap == null) {
+            refreshLivePreview()
+        }
+    }
+
     override fun onCleared() {
         previewAudioPlayer.stop()
         super.onCleared()

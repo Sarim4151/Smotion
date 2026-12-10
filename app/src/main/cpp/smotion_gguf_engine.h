@@ -13,6 +13,8 @@ enum class GgmlType : uint32_t {
     F16  = 1,
     Q4_0 = 2,
     Q8_0 = 8,
+    Q4_K = 12,
+    Q6_K = 14,
 };
 
 struct TensorView {
@@ -35,7 +37,7 @@ struct ModelHyperParams {
     int n_head_kv = 0;
     int n_ff = 0;
     int head_dim = 0;
-    int max_seq_len = 2048;
+    int max_seq_len = 1536;
     float rms_eps = 1e-6f;
     float rope_freq_base = 1000000.0f;
     int bos_token_id = 151643;
@@ -68,6 +70,7 @@ public:
     /**
      * Generates a JSON object response for Smotion's director prompt.
      * Stops automatically once the root JSON object closes or EOS is reached.
+     * Advises OS via MADV_DONTNEED after generation to keep 6 GB RAM phones crash-free.
      */
     std::string generateJson(const std::string& systemPrompt,
                              const std::string& userPrompt,
@@ -76,11 +79,13 @@ public:
 
     // Public helpers exposed for unit testing on host VM
     static float fp16ToFp32(uint16_t h);
+    static uint16_t fp32ToFp16(float f);
     static void rmsNorm(float* out, const float* x, const TensorView& w, int n, float eps);
     static void matVec(float* out, const TensorView& W, const float* x, int rows, int cols, int numThreads);
 
 private:
     bool parseGguf(std::string& errOut);
+    void precomputeRope();
     std::vector<int> encodeText(const std::string& text) const;
     std::string decodeToken(int id) const;
     void forwardToken(int token, int pos);
@@ -105,11 +110,17 @@ private:
     std::unordered_map<std::string, int> tokenToId_;
     int maxTokenLen_ = 1;
 
-    // Runtime scratch buffers & KV cache
+    // Precomputed RoPE tables [max_seq_len * (head_dim / 2)]
+    std::vector<float> ropeCos_;
+    std::vector<float> ropeSin_;
+
+    // Runtime scratch buffers (zero per-token heap allocations)
     std::vector<float> x_, xb_, xb2_, hb_, hb2_;
-    std::vector<float> q_, k_, v_, att_, logits_;
-    std::vector<float> keyCache_;   // [n_layer, max_seq, kv_dim]
-    std::vector<float> valueCache_; // [n_layer, max_seq, kv_dim]
+    std::vector<float> q_, k_, v_, attnOut_, att_, logits_;
+
+    // Compact FP16 KV-cache (50% less RAM than FP32 for 6 GB Android devices!)
+    std::vector<uint16_t> keyCache_;   // [n_layer, max_seq, kv_dim]
+    std::vector<uint16_t> valueCache_; // [n_layer, max_seq, kv_dim]
 };
 
 } // namespace smotion

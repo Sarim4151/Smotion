@@ -113,12 +113,14 @@ class LocalScriptBrain(private val context: Context) {
             }
         }
 
-        // v10.26 Custom Bare-Metal C++17 ARM64 NEON GGUF Engine (libsmotion_llm.so) — tuned for Qwen3-1.7B / SmolLM2-1.7B Q4_0 GGUF
+        // v10.26.1 Custom Bare-Metal C++17 ARM64 NEON GGUF Engine (Q4_0 / Q4_K_M / Q6_K / Q8_0)
+        // Auto-unloads immediately in finally{} so 0 MB stays pinned while you browse/download assets!
         if (SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
             try {
                 com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
                 val ggufPlan = runNativeGgufPlan(cleaned, modelFilePath!!, lessons, wholeScriptProfile)
                 if (ggufPlan != null && ggufPlan.scenes.isNotEmpty()) {
+                    val summaryLabel = SmotionNativeLlmEngine.summary()
                     val guarded = enforceSceneBySceneAndAssets(cleaned, ggufPlan, sourceLabel = "SmotionNativeGGUF")
                     val polished = guarded.copy(
                         scenes = VoxDirectorPlaybook.applyCraftPolish(
@@ -131,11 +133,13 @@ class LocalScriptBrain(private val context: Context) {
                     return@withContext PlanResult(
                         plan = polished,
                         usedLocalLlm = true,
-                        note = "Directed ${polished.scenes.size} scenes via Smotion Bare-Metal ARM64 Engine (${SmotionNativeLlmEngine.summary()})."
+                        note = "Directed ${polished.scenes.size} scenes via Smotion Bare-Metal ARM64 Engine ($summaryLabel)."
                     )
                 }
             } catch (t: Throwable) {
                 SmotionLogStore.e(TAG, "Smotion Native GGUF planning failed; falling back to Offline Semantic Director", t)
+            } finally {
+                SmotionNativeLlmEngine.unload()
             }
         }
 
@@ -200,6 +204,8 @@ class LocalScriptBrain(private val context: Context) {
                 }
             } catch (t: Throwable) {
                 SmotionLogStore.w(TAG, "Native GGUF scene fix failed; trying fallback", t)
+            } finally {
+                SmotionNativeLlmEngine.unload()
             }
         }
 
@@ -717,9 +723,14 @@ class LocalScriptBrain(private val context: Context) {
         return normalizeScene(scene.id, json.decodeFromString<LlmScenePayload>(jsonText))
     }
 
-    fun release() {
+    /** Called when Smotion goes into the background so Android LMK never kills the app while downloading assets. */
+    fun releaseBackgroundMemory() {
         closeEngineInternal()
         SmotionNativeLlmEngine.unload()
+    }
+
+    fun release() {
+        releaseBackgroundMemory()
         aiDispatcher.close()
     }
 
