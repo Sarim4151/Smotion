@@ -2131,16 +2131,20 @@ private fun SceneDirectorStage(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                ui.previewBitmap?.let { bmp ->
+                val previewBmp = ui.previewBitmap?.takeIf { !it.isRecycled }
+                if (previewBmp != null) {
+                    val imgBmp = remember(previewBmp) { previewBmp.asImageBitmap() }
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = imgBmp,
                         contentDescription = "Live Vox Preview (Drag/Pinch to Adjust Subject)",
                         modifier = Modifier
                             .aspectRatio(if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 9f / 16f else 16f / 9f)
                             .fillMaxSize(),
                         contentScale = ContentScale.Fit
                     )
-                } ?: Text("Rendering preview...")
+                } else {
+                    Text("Rendering preview...")
+                }
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     if (ui.showSafeZones && kotlin.math.abs(scene.style.subjectOffsetX) < 0.03f && kotlin.math.abs(scene.style.subjectOffsetY) < 0.03f) {

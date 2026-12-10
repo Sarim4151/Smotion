@@ -38,6 +38,7 @@ import kotlin.math.sin
  */
 object ProPaperMotionKit {
 
+    private val blurLock = Any()
     private var halftoneTile: Bitmap? = null
     private val tileMatrix = Matrix()
     private var softBlurBmp: Bitmap? = null
@@ -70,6 +71,7 @@ object ProPaperMotionKit {
         elapsedMs: Long,
         basePaint: Paint
     ) {
+        if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return
         val focusT = (elapsedMs / 320f).coerceIn(0f, 1f)
         if (focusT >= 0.99f || bmp.width < 24 || bmp.height < 24) {
             canvas.drawBitmap(bmp, dstLeft, dstTop, basePaint)
@@ -78,20 +80,21 @@ object ProPaperMotionKit {
         val blurAlpha = ((1f - focusT) * (1f - focusT) * 210f).toInt().coerceIn(0, 210)
         val bw = max(8, bmp.width / 6)
         val bh = max(8, bmp.height / 6)
-        val soft = softBlurBmp?.takeIf { it.width == bw && it.height == bh && !it.isRecycled }
-            ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also {
-                softBlurBmp?.recycle()
-                softBlurBmp = it
-                softBlurCanvas = Canvas(it)
-            }
-        val sc = softBlurCanvas ?: Canvas(soft).also { softBlurCanvas = it }
-        soft.eraseColor(Color.TRANSPARENT)
-        sc.drawBitmap(bmp, null, RectF(0f, 0f, bw.toFloat(), bh.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-
         val sharpPaint = Paint(basePaint).apply { alpha = (255 - blurAlpha / 2).coerceIn(90, 255) }
         canvas.drawBitmap(bmp, dstLeft, dstTop, sharpPaint)
-        val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = blurAlpha }
-        canvas.drawBitmap(soft, null, RectF(dstLeft, dstTop, dstLeft + bmp.width, dstTop + bmp.height), blurPaint)
+        synchronized(blurLock) {
+            val soft = softBlurBmp?.takeIf { it.width == bw && it.height == bh && !it.isRecycled }
+                ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also {
+                    softBlurBmp?.recycle()
+                    softBlurBmp = it
+                    softBlurCanvas = Canvas(it)
+                }
+            val sc = softBlurCanvas ?: Canvas(soft).also { softBlurCanvas = it }
+            soft.eraseColor(Color.TRANSPARENT)
+            sc.drawBitmap(bmp, null, RectF(0f, 0f, bw.toFloat(), bh.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+            val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = blurAlpha }
+            canvas.drawBitmap(soft, null, RectF(dstLeft, dstTop, dstLeft + bmp.width, dstTop + bmp.height), blurPaint)
+        }
     }
 
     // ---------------------------------------------------------------- 2. Polaroid / Archival Photo Frame
@@ -499,6 +502,7 @@ object ProPaperMotionKit {
 
     fun drawAgslLensBeatPass(canvas: Canvas, width: Int, height: Int, beatStrength: Float) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (!canvas.isHardwareAccelerated) return
         if (beatStrength <= 0.05f) return
         runCatching {
             val shader = (cachedLensShader as? RuntimeShader) ?: RuntimeShader(AGSL_LENS_SHADER).also { cachedLensShader = it }

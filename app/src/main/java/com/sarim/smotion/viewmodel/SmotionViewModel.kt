@@ -86,7 +86,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.atomic.AtomicInteger
+import android.graphics.Typeface
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -247,6 +250,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     private var previewPlayJob: Job? = null
     private val previewAudioPlayer = SceneAudioPreviewPlayer()
+    private val previewTrigger = Channel<Unit>(Channel.CONFLATED)
+    private val previewMutex = Mutex()
+    private var autoSaveJob: Job? = null
+    private var lastContinuousUndoMs: Long = 0L
+    private var cachedLayerKey: String? = null
+    private var cachedPreviewLayers: List<MediaLayerDecoder.MediaLayer> = emptyList()
+    private var cachedTypeface: Typeface? = null
+    private var cachedTypefaceLoaded: Boolean = false
+    private var cachedLogoBmp: Bitmap? = null
+    private var cachedLogoLoaded: Boolean = false
     private val prefs = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE)
 
     private val undoStack = ArrayDeque<List<SceneBeat>>()
@@ -276,6 +289,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         SmotionLogStore.init(application)
+        viewModelScope.launch(Dispatchers.Default) {
+            for (ignored in previewTrigger) {
+                renderSingleLivePreviewFrame()
+            }
+        }
         // Beat sync: re-analyze the BGM tempo whenever the track changes.
         viewModelScope.launch(Dispatchers.Default) {
             _ui.map { it.bgmUri }.distinctUntilChanged().collect { uri ->
@@ -429,7 +447,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             subjectScale = (scene.style.subjectScale * scaleFactor).coerceIn(0.35f, 2.2f),
             subjectRotationDeg = (scene.style.subjectRotationDeg + rotationDeltaDeg).coerceIn(-45f, 45f)
         )
-        updateSceneAt(st.activeSceneIndex, scene.copy(style = updatedStyle))
+        updateSceneAt(st.activeSceneIndex, scene.copy(style = updatedStyle), continuousEdit = true)
     }
 
     fun trimActiveSceneTiming(deltaStartMs: Long, deltaEndMs: Long) {
@@ -1271,6 +1289,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
             val bmp = CustomLogoManager.importLogo(ctx, uri)
+            cachedLogoLoaded = false
             _ui.update {
                 it.copy(
                     hasChannelLogo = bmp != null,
@@ -1284,6 +1303,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun clearChannelLogo() {
         val ctx = getApplication<Application>()
         CustomLogoManager.clearLogo(ctx)
+        cachedLogoLoaded = false
+        cachedLogoBmp = null
         _ui.update { it.copy(hasChannelLogo = false, plannerStatus = "Removed custom channel logo.") }
         refreshLivePreview()
     }
@@ -3353,7 +3374,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 subjectOffsetY = subjectOffsetY ?: scene.style.subjectOffsetY
             )
         )
-        updateSceneAt(sIdx, updated)
+        val isSliderOnly = headline == null && line == null && animation == null &&
+            graphicOverlay == null && graphicCalloutText == null && sourceCitation == null &&
+            sfxCue == null && durationDeltaMs == null &&
+            (bgDim != null || subjectScale != null || subjectOffsetY != null)
+        updateSceneAt(sIdx, updated, continuousEdit = isSliderOnly)
     }
 
     fun askAiToFixActiveScene(feedback: String, saveAsLesson: Boolean) {
@@ -3478,57 +3503,32 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             bgmGain = state.bgmGain
         )
         previewPlayJob = viewModelScope.launch(Dispatchers.Default) {
-            val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 540 else 960
-            val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 960 else 540
-            val layers = scene.assets.mapNotNull { req ->
-                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 14, applyTornPaperToVideoGif = state.applyTornPaperToVideoGif, grainIntensity = state.mediaGrainIntensity)
-            }
-            val painter = VoxFramePainter(
-                theme = state.theme,
-                posterize12Fps = state.posterize12Fps,
-                filmGrainVignette = state.filmGrainVignette,
-                channelWatermark = state.channelWatermark,
-                showChannelWatermark = state.showChannelWatermark,
-                customTypeface = CustomFontManager.loadSavedTypeface(ctx),
-                hostPersona = state.hostPersona,
-                speechEnvelope = state.speechEnvelope,
-                envelopeBinMs = state.envelopeBinMs,
-                channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
-                showRetentionBar = state.showRetentionBar,
-                enablePaperTearHook = state.enablePaperTearHook,
-                showSubscribeStamp = state.showSubscribeStamp,
-                totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L,
-                autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
-                enableEndScreenOutro = state.enableEndScreenOutro,
-                colorGrade = state.colorGrade,
-                captionStyle = state.captionStyle,
-                captionVerticalPos = state.captionVerticalPos,
-                letterbox235 = state.letterbox235,
-                enableBoardPaperTear = state.enableBoardPaperTear,
-                collageKitEnabled = state.collageKitEnabled,
-                retentionMotion = state.retentionMotionEnabled,
-                beatGrid = state.beatGrid
-            )
+            val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 405 else 640
+            val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 360
             val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
             var tMs = 0L
             try {
                 while (isActive && _ui.value.isPlayingPreview) {
-                    val bmp = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(bmp)
-                    painter.drawFrame(
-                        canvas = canvas,
-                        width = prevW,
-                        height = prevH,
-                        timeMs = scene.startMs + tMs,
-                        scene = scene,
-                        sceneIndex = state.activeSceneIndex,
-                        totalScenes = state.scenes.size,
-                        layers = layers
-                    )
+                    val bmp = previewMutex.withLock {
+                        val layers = getOrLoadPreviewLayersLocked(ctx, scene, state)
+                        val painter = buildPreviewPainter(ctx, state)
+                        val out = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
+                        painter.drawFrame(
+                            canvas = Canvas(out),
+                            width = prevW,
+                            height = prevH,
+                            timeMs = scene.startMs + tMs,
+                            scene = scene,
+                            sceneIndex = state.activeSceneIndex,
+                            totalScenes = state.scenes.size,
+                            layers = layers
+                        )
+                        out
+                    }
                     val pct = (tMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
                     _ui.update { it.copy(previewBitmap = bmp, previewProgress = pct) }
-                    delay(66L) // ~15 fps live preview
-                    val nextT = tMs + 66L
+                    delay(50L) // ~20 fps smooth live preview
+                    val nextT = tMs + 50L
                     if (nextT >= durMs) {
                         tMs = 0L
                         previewAudioPlayer.seekTo(scene.startMs)
@@ -3536,8 +3536,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         tMs = nextT
                     }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                SmotionLogStore.e("Preview", "Preview playback failed", t)
             } finally {
-                layers.forEach { it.recycle() }
                 _ui.update { it.copy(isPlayingPreview = false) }
             }
         }
@@ -3662,9 +3665,18 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         redoStack.clear()
     }
 
-    private fun updateSceneAt(index: Int, scene: SceneBeat, newSlotIndex: Int? = null) {
-        stopPreviewPlayback()
-        pushUndoSnapshot(_ui.value.scenes)
+    private fun updateSceneAt(
+        index: Int,
+        scene: SceneBeat,
+        newSlotIndex: Int? = null,
+        continuousEdit: Boolean = false
+    ) {
+        if (_ui.value.isPlayingPreview) stopPreviewPlayback()
+        val now = System.currentTimeMillis()
+        if (!continuousEdit || now - lastContinuousUndoMs > 700L) {
+            pushUndoSnapshot(_ui.value.scenes)
+            lastContinuousUndoMs = now
+        }
         val list = _ui.value.scenes.toMutableList()
         if (index !in list.indices) return
         list[index] = scene
@@ -3683,109 +3695,168 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private fun autoSave() {
         val s = _ui.value
         if (s.scenes.isEmpty() && s.scriptText.isBlank()) return
-        storage.save(
-            SavedProjectDto(
-                title = s.projectTitle,
-                scriptText = s.scriptText,
-                voiceoverUri = s.voiceoverUri?.toString(),
-                voiceoverName = s.voiceoverName,
-                voiceoverDurationMs = s.voiceoverDurationMs,
-                bgmUri = s.bgmUri?.toString(),
-                bgmName = s.bgmName,
-                enableAutoSfx = s.enableAutoSfx,
-                aspectName = s.aspectFormat.name,
-                themeName = s.theme.name,
-                stylePresetName = s.stylePreset.name,
-                posterize12Fps = s.posterize12Fps,
-                filmGrainVignette = s.filmGrainVignette,
-                channelWatermark = s.channelWatermark,
-                showChannelWatermark = s.showChannelWatermark,
-                voiceEnhancerEnabled = s.voiceEnhancerEnabled,
-                activeSceneIndex = s.activeSceneIndex,
-                colorGradeName = s.colorGrade.name,
-                captionStyleName = s.captionStyle.name,
-                captionVerticalPos = s.captionVerticalPos,
-                letterbox235 = s.letterbox235,
-                exportProfileName = s.exportProfile.name,
-                voiceGain = s.voiceGain,
-                bgmGain = s.bgmGain,
-                sfxGain = s.sfxGain,
-                enableBoardPaperTear = s.enableBoardPaperTear,
-                collageKitEnabled = s.collageKitEnabled,
-                retentionMotionEnabled = s.retentionMotionEnabled,
-                smartPaperFoleyEnabled = s.smartPaperFoleyEnabled,
-                autoVfxDirectorEnabled = s.autoVfxDirectorEnabled,
-                showRetentionBar = s.showRetentionBar,
-                enablePaperTearHook = s.enablePaperTearHook,
-                showSubscribeStamp = s.showSubscribeStamp,
-                enableEndScreenOutro = s.enableEndScreenOutro,
-                hostPersonaName = s.hostPersona.name,
-                fullAutoPilotEnabled = s.fullAutoPilotEnabled,
-                voiceSpeed = s.voiceSpeed,
-                voicePitch = s.voicePitch,
-                sentencePauseMs = s.sentencePauseMs,
-                voiceEmotionMode = s.voiceEmotionMode.key,
-                voiceExpressiveness = s.voiceExpressiveness,
-                scenes = s.scenes.map { storage.toDto(it) }
-            )
+        val dto = SavedProjectDto(
+            title = s.projectTitle,
+            scriptText = s.scriptText,
+            voiceoverUri = s.voiceoverUri?.toString(),
+            voiceoverName = s.voiceoverName,
+            voiceoverDurationMs = s.voiceoverDurationMs,
+            bgmUri = s.bgmUri?.toString(),
+            bgmName = s.bgmName,
+            enableAutoSfx = s.enableAutoSfx,
+            aspectName = s.aspectFormat.name,
+            themeName = s.theme.name,
+            stylePresetName = s.stylePreset.name,
+            posterize12Fps = s.posterize12Fps,
+            filmGrainVignette = s.filmGrainVignette,
+            channelWatermark = s.channelWatermark,
+            showChannelWatermark = s.showChannelWatermark,
+            voiceEnhancerEnabled = s.voiceEnhancerEnabled,
+            activeSceneIndex = s.activeSceneIndex,
+            colorGradeName = s.colorGrade.name,
+            captionStyleName = s.captionStyle.name,
+            captionVerticalPos = s.captionVerticalPos,
+            letterbox235 = s.letterbox235,
+            exportProfileName = s.exportProfile.name,
+            voiceGain = s.voiceGain,
+            bgmGain = s.bgmGain,
+            sfxGain = s.sfxGain,
+            enableBoardPaperTear = s.enableBoardPaperTear,
+            collageKitEnabled = s.collageKitEnabled,
+            retentionMotionEnabled = s.retentionMotionEnabled,
+            smartPaperFoleyEnabled = s.smartPaperFoleyEnabled,
+            autoVfxDirectorEnabled = s.autoVfxDirectorEnabled,
+            showRetentionBar = s.showRetentionBar,
+            enablePaperTearHook = s.enablePaperTearHook,
+            showSubscribeStamp = s.showSubscribeStamp,
+            enableEndScreenOutro = s.enableEndScreenOutro,
+            hostPersonaName = s.hostPersona.name,
+            fullAutoPilotEnabled = s.fullAutoPilotEnabled,
+            voiceSpeed = s.voiceSpeed,
+            voicePitch = s.voicePitch,
+            sentencePauseMs = s.sentencePauseMs,
+            voiceEmotionMode = s.voiceEmotionMode.key,
+            voiceExpressiveness = s.voiceExpressiveness,
+            scenes = s.scenes.map { storage.toDto(it) }
         )
         _ui.update { it.copy(hasSavedProject = true) }
+        autoSaveJob?.cancel()
+        autoSaveJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(350L)
+            runCatching { storage.save(dto) }
+                .onFailure { SmotionLogStore.w("Storage", "Background autoSave failed", it) }
+        }
+    }
+
+    private fun buildPreviewPainter(ctx: Context, state: SmotionUiState): VoxFramePainter {
+        if (!cachedTypefaceLoaded) {
+            cachedTypeface = runCatching { CustomFontManager.loadSavedTypeface(ctx) }.getOrNull()
+            cachedTypefaceLoaded = true
+        }
+        if (!cachedLogoLoaded) {
+            cachedLogoBmp = runCatching { CustomLogoManager.loadLogo(ctx) }.getOrNull()
+            cachedLogoLoaded = true
+        }
+        return VoxFramePainter(
+            theme = state.theme,
+            posterize12Fps = state.posterize12Fps,
+            filmGrainVignette = state.filmGrainVignette,
+            channelWatermark = state.channelWatermark,
+            showChannelWatermark = state.showChannelWatermark,
+            customTypeface = cachedTypeface,
+            hostPersona = state.hostPersona,
+            speechEnvelope = state.speechEnvelope,
+            envelopeBinMs = state.envelopeBinMs,
+            channelLogoBitmap = cachedLogoBmp,
+            showRetentionBar = state.showRetentionBar,
+            enablePaperTearHook = state.enablePaperTearHook,
+            showSubscribeStamp = state.showSubscribeStamp,
+            totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L,
+            autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
+            enableEndScreenOutro = state.enableEndScreenOutro,
+            colorGrade = state.colorGrade,
+            captionStyle = state.captionStyle,
+            captionVerticalPos = state.captionVerticalPos,
+            letterbox235 = state.letterbox235,
+            enableBoardPaperTear = state.enableBoardPaperTear,
+            collageKitEnabled = state.collageKitEnabled,
+            retentionMotion = state.retentionMotionEnabled,
+            beatGrid = state.beatGrid
+        )
+    }
+
+    private fun getOrLoadPreviewLayersLocked(
+        ctx: Context,
+        scene: SceneBeat,
+        state: SmotionUiState
+    ): List<MediaLayerDecoder.MediaLayer> {
+        val key = buildString {
+            append(scene.id).append('|')
+            append(state.applyTornPaperToVideoGif).append('|')
+            append((state.mediaGrainIntensity * 100).toInt()).append('|')
+            scene.assets.forEach { a ->
+                append(a.assetId).append(':')
+                append(a.importedUri?.toString() ?: "none").append(':')
+                append(a.mediaKind.name).append(':')
+                append(a.skipped).append(';')
+            }
+        }
+        if (key == cachedLayerKey && cachedPreviewLayers.none { layer -> layer.frames.any { it.isRecycled } }) {
+            return cachedPreviewLayers
+        }
+        cachedPreviewLayers.forEach { runCatching { it.recycle() } }
+        cachedPreviewLayers = emptyList()
+        cachedLayerKey = key
+        cachedPreviewLayers = scene.assets.mapNotNull { req ->
+            runCatching {
+                MediaLayerDecoder.loadLayer(
+                    ctx,
+                    req,
+                    maxDim = 360,
+                    maxFrames = 8,
+                    applyTornPaperToVideoGif = state.applyTornPaperToVideoGif,
+                    grainIntensity = state.mediaGrainIntensity
+                )
+            }.onFailure { SmotionLogStore.w("Preview", "Layer decode failed for ${req.role.key}", it) }.getOrNull()
+        }
+        return cachedPreviewLayers
     }
 
     private fun refreshLivePreview() {
+        previewTrigger.trySend(Unit)
+    }
+
+    private suspend fun renderSingleLivePreviewFrame() {
         val state = _ui.value
         val scene = state.scenes.getOrNull(state.activeSceneIndex) ?: return
         val ctx = getApplication<Application>()
-        viewModelScope.launch(Dispatchers.Default) {
-            val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 1280
-            val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 1280 else 720
-            val layers = scene.assets.mapNotNull { req ->
-                MediaLayerDecoder.loadLayer(ctx, req, maxDim = 420, maxFrames = 8, applyTornPaperToVideoGif = state.applyTornPaperToVideoGif, grainIntensity = state.mediaGrainIntensity)
-            }
-            try {
-                val bmp = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                val painter = VoxFramePainter(
-                theme = state.theme,
-                posterize12Fps = state.posterize12Fps,
-                filmGrainVignette = state.filmGrainVignette,
-                channelWatermark = state.channelWatermark,
-                showChannelWatermark = state.showChannelWatermark,
-                customTypeface = CustomFontManager.loadSavedTypeface(ctx),
-                hostPersona = state.hostPersona,
-                speechEnvelope = state.speechEnvelope,
-                envelopeBinMs = state.envelopeBinMs,
-                channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
-                showRetentionBar = state.showRetentionBar,
-                enablePaperTearHook = state.enablePaperTearHook,
-                showSubscribeStamp = state.showSubscribeStamp,
-                totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L,
-                autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
-                enableEndScreenOutro = state.enableEndScreenOutro,
-                colorGrade = state.colorGrade,
-                captionStyle = state.captionStyle,
-                captionVerticalPos = state.captionVerticalPos,
-                letterbox235 = state.letterbox235,
-                enableBoardPaperTear = state.enableBoardPaperTear,
-                collageKitEnabled = state.collageKitEnabled,
-                retentionMotion = state.retentionMotionEnabled,
-                beatGrid = state.beatGrid
-            )
-                val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
+        try {
+            val bmp = previewMutex.withLock {
+                val latestState = _ui.value
+                val latestScene = latestState.scenes.getOrNull(latestState.activeSceneIndex) ?: return@withLock null
+                val prevW = if (latestState.aspectFormat == AspectFormat.VERTICAL_9_16) 405 else 640
+                val prevH = if (latestState.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 360
+                val layers = getOrLoadPreviewLayersLocked(ctx, latestScene, latestState)
+                val painter = buildPreviewPainter(ctx, latestState)
+                val out = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
+                val sampleTime = latestScene.startMs + ((latestScene.endMs - latestScene.startMs) * latestState.previewProgress).toLong()
                 painter.drawFrame(
-                    canvas = canvas,
+                    canvas = Canvas(out),
                     width = prevW,
                     height = prevH,
                     timeMs = sampleTime,
-                    scene = scene,
-                    sceneIndex = state.activeSceneIndex,
-                    totalScenes = state.scenes.size,
+                    scene = latestScene,
+                    sceneIndex = latestState.activeSceneIndex,
+                    totalScenes = latestState.scenes.size,
                     layers = layers
                 )
-                _ui.update { it.copy(previewBitmap = bmp) }
-            } finally {
-                layers.forEach { it.recycle() }
-            }
+                out
+            } ?: return
+            _ui.update { it.copy(previewBitmap = bmp) }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            SmotionLogStore.e("Preview", "Live preview frame failed", t)
         }
     }
 
@@ -3805,6 +3876,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         previewAudioPlayer.stop()
         super.onCleared()
         stopPreviewPlayback()
+        autoSaveJob?.cancel()
+        previewTrigger.close()
+        cachedPreviewLayers.forEach { runCatching { it.recycle() } }
+        cachedPreviewLayers = emptyList()
         brain.release()
         LocalNeuralVoiceEngine.release()
     }
