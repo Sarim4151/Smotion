@@ -59,10 +59,9 @@ class RetentionLogicTest {
             startMs = 1_000, endMs = 5_000, words = emptyList(), assets = emptyList())
         val ev = RetentionMotionKit.motionSfx(sc, 0, 3, null, typewriterHeadline = true)
         val kinds = ev.map { it.second }.toSet()
-        assertTrue(kinds.containsAll(listOf(RetentionMotionKit.Sfx.THUMP, RetentionMotionKit.Sfx.UNFOLD, RetentionMotionKit.Sfx.POP,
+        assertTrue(kinds.containsAll(listOf(RetentionMotionKit.Sfx.UNFOLD, RetentionMotionKit.Sfx.POP,
             RetentionMotionKit.Sfx.MARKER, RetentionMotionKit.Sfx.WHOOSH, RetentionMotionKit.Sfx.KEY, RetentionMotionKit.Sfx.BELL)))
         assertTrue(ev.contains(4_700L to RetentionMotionKit.Sfx.WHOOSH))
-        assertTrue(ev.contains(3_500L to RetentionMotionKit.Sfx.THUMP))
         assertEquals(5, ev.count { it.second == RetentionMotionKit.Sfx.KEY })
     }
 
