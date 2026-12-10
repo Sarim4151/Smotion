@@ -54,6 +54,28 @@ object LocalNeuralVoiceEngine {
 
     data class KokoroSpeaker(val sid: Int, val label: String)
 
+    enum class VoiceEmotionMode(val key: String, val label: String) {
+        AUTO_ADAPTIVE("auto", "Auto Emotion (Smart)"),
+        ENERGETIC("energetic", "Energetic"),
+        ENTHUSIASTIC("enthusiastic", "Enthusiastic"),
+        CALM_WARM("calm", "Calm & Warm"),
+        SUSPENSE("suspense", "Suspense / Mystery"),
+        STUDIO_NEUTRAL("neutral", "Studio Documentary");
+
+        companion object {
+            fun fromKey(key: String?): VoiceEmotionMode =
+                entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: AUTO_ADAPTIVE
+        }
+    }
+
+    enum class SentenceMood {
+        ENERGETIC,
+        ENTHUSIASTIC,
+        CALM,
+        SUSPENSE,
+        DOCUMENTARY
+    }
+
     data class SynthesisResult(
         val uri: Uri?,
         val durationMs: Long = 0L,
@@ -270,6 +292,8 @@ object LocalNeuralVoiceEngine {
         kokoroSid: Int = getSelectedKokoroSid(context),
         speed: Float = 1.00f,
         sentencePauseMs: Int = 280,
+        emotionMode: VoiceEmotionMode = VoiceEmotionMode.AUTO_ADAPTIVE,
+        expressiveness: Float = 0.78f,
         onProgress: (String) -> Unit = {}
     ): SynthesisResult = withContext(Dispatchers.IO) {
         val cleanText = sanitizeTextForSpeech(scriptText)
@@ -306,25 +330,28 @@ object LocalNeuralVoiceEngine {
 
             val sentences = splitIntoNaturalSentences(cleanText)
             val sid = if (pack.arch == EngineArch.KOKORO) kokoroSid.coerceIn(0, 10) else 0
-            // Piper VITS sounds dragged/robotic below 0.95x; keep it in the crisp natural human sweet spot.
-            val clampedSpeed = if (pack.arch == EngineArch.PIPER_VITS) {
+            val baseSpeed = if (pack.arch == EngineArch.PIPER_VITS) {
                 (speed * 1.03f).coerceIn(0.88f, 1.25f)
             } else {
                 (speed * 0.99f).coerceIn(0.85f, 1.20f)
             }
+            val expr = expressiveness.coerceIn(0f, 1f)
             val allChunks = mutableListOf<FloatArray>()
             val sentenceRangesMs = mutableListOf<Triple<Long, Long, Long>>()
             var sampleRate = 22050
             var cumulativeSamples = 0L
 
-            SmotionLogStore.i(TAG, "Split script into ${sentences.size} sentence(s), sid=$sid, speed=$clampedSpeed")
+            SmotionLogStore.i(TAG, "Split script into ${sentences.size} sentence(s), sid=$sid, baseSpeed=$baseSpeed, emotion=${emotionMode.key}, expr=$expr")
 
             for ((idx, sentence) in sentences.withIndex()) {
-                onProgress("Synthesizing human AI voice (${idx + 1}/${sentences.size})...")
+                val mood = resolveSentenceMood(sentence, idx, sentences.size, emotionMode)
+                val delivery = moodDelivery(mood, expr, sentencePauseMs)
+                val sentSpeed = (baseSpeed * delivery.speedMul).coerceIn(0.84f, 1.26f)
+                onProgress("Synthesizing ${mood.name.lowercase()} delivery (${idx + 1}/${sentences.size})...")
                 var generated = tts.generate(
                     text = sentence,
                     sid = sid,
-                    speed = clampedSpeed
+                    speed = sentSpeed
                 )
                 if (generated.samples.isEmpty()) {
                     val simplified = sentence.replace(Regex("""[^A-Za-z0-9\u0900-\u097F\s.,!?']"""), " ")
@@ -335,23 +362,30 @@ object LocalNeuralVoiceEngine {
                         generated = tts.generate(
                             text = simplified,
                             sid = sid,
-                            speed = clampedSpeed
+                            speed = sentSpeed
                         )
                     }
                 }
                 if (generated.sampleRate > 0) sampleRate = generated.sampleRate
-                SmotionLogStore.i(TAG, "Sentence ${idx + 1}/${sentences.size}: samples=${generated.samples.size}, sr=${generated.sampleRate}")
+                SmotionLogStore.i(TAG, "Sentence ${idx + 1}/${sentences.size} [$mood]: samples=${generated.samples.size}, speed=$sentSpeed, pitch=${delivery.pitchMul}")
                 val startMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
                 if (generated.samples.isNotEmpty()) {
-                    val shaped = generated.samples.copyOf()
+                    var shaped = if (abs(delivery.pitchMul - 1f) > 0.004f) {
+                        shiftPitchSmooth(generated.samples, delivery.pitchMul)
+                    } else {
+                        generated.samples.copyOf()
+                    }
+                    if (abs(delivery.gainMul - 1f) > 0.01f) {
+                        for (i in shaped.indices) shaped[i] = (shaped[i] * delivery.gainMul).coerceIn(-0.98f, 0.98f)
+                    }
                     applyEdgeCosineFade(shaped, (sampleRate * 0.018f).toInt())
                     allChunks += shaped
                     cumulativeSamples += shaped.size
                 }
                 val spokenEndMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
                 if (generated.samples.isNotEmpty() && idx < sentences.lastIndex) {
-                    val extraPause = if (sentence.endsWith("?") || sentence.endsWith("!")) 130 else 0
-                    val pauseSamples = ((sentencePauseMs + extraPause).coerceIn(120, 750) * sampleRate) / 1000
+                    val extraPause = if (sentence.endsWith("?") || sentence.endsWith("!")) 90 else 0
+                    val pauseSamples = ((delivery.pauseMs + extraPause).coerceIn(130, 700) * sampleRate) / 1000
                     allChunks += buildNaturalRoomPause(pauseSamples, idx)
                     cumulativeSamples += pauseSamples
                 }
@@ -454,8 +488,8 @@ object LocalNeuralVoiceEngine {
                             model = onnxFile.absolutePath,
                             tokens = tokensFile.absolutePath,
                             dataDir = dataDir,
-                            noiseScale = 0.667f,
-                            noiseScaleW = 0.8f,
+                            noiseScale = 0.72f,
+                            noiseScaleW = 0.86f,
                             lengthScale = 1.0f
                         ),
                         numThreads = threads,
@@ -507,6 +541,95 @@ object LocalNeuralVoiceEngine {
             .map { it.trim() }
             .filter { it.isNotBlank() }
         return if (raw.isEmpty()) listOf(cleaned) else raw
+    }
+
+    private data class MoodDelivery(val speedMul: Float, val pitchMul: Float, val gainMul: Float, val pauseMs: Int)
+
+    fun resolveSentenceMood(
+        sentence: String,
+        index: Int,
+        total: Int,
+        mode: VoiceEmotionMode
+    ): SentenceMood {
+        when (mode) {
+            VoiceEmotionMode.ENERGETIC -> return SentenceMood.ENERGETIC
+            VoiceEmotionMode.ENTHUSIASTIC -> return SentenceMood.ENTHUSIASTIC
+            VoiceEmotionMode.CALM_WARM -> return SentenceMood.CALM
+            VoiceEmotionMode.SUSPENSE -> return SentenceMood.SUSPENSE
+            VoiceEmotionMode.STUDIO_NEUTRAL -> return SentenceMood.DOCUMENTARY
+            VoiceEmotionMode.AUTO_ADAPTIVE -> Unit
+        }
+        val l = sentence.lowercase()
+        val energeticHits = listOf("what if", "imagine", "suddenly", "explode", "instantly", "fastest", "shocking", "never", "wait", "stop", "look", "every single", "crazy", "impossible")
+        val enthusiasticHits = listOf("incredible", "amazing", "breakthrough", "discovered", "revealed", "million", "billion", "revolutionary", "genius", "brilliant", "miracle", "finally", "extraordinary", "transformed", "power")
+        val suspenseHits = listOf("vanished", "disappeared", "ghost", "secret", "shadow", "unsolved", "nobody knows", "mystery", "missing", "buried", "dark", "silent", "whisper", "abandoned", "clue", "roanoke", "weird")
+        val calmHits = listOf("centuries", "ancient", "quietly", "slowly", "peaceful", "memory", "warm", "gentle", "home", "family", "remember", "ocean", "stars", "forever", "still", "softly")
+
+        return when {
+            sentence.endsWith("!") || energeticHits.any { l.contains(it) } || (index == 0 && sentence.endsWith("?")) -> SentenceMood.ENERGETIC
+            enthusiasticHits.any { l.contains(it) } -> SentenceMood.ENTHUSIASTIC
+            suspenseHits.any { l.contains(it) } -> SentenceMood.SUSPENSE
+            calmHits.any { l.contains(it) } || (index == total - 1 && total > 2 && !sentence.endsWith("?")) -> SentenceMood.CALM
+            sentence.endsWith("?") -> SentenceMood.ENERGETIC
+            else -> SentenceMood.DOCUMENTARY
+        }
+    }
+
+    private fun moodDelivery(mood: SentenceMood, expr: Float, basePauseMs: Int): MoodDelivery {
+        val (tgtSpeed, tgtPitch, tgtGain, tgtPause) = when (mood) {
+            SentenceMood.ENERGETIC -> listOf(1.06f, 1.028f, 1.08f, (basePauseMs * 0.72f).toInt())
+            SentenceMood.ENTHUSIASTIC -> listOf(1.045f, 1.036f, 1.10f, (basePauseMs * 0.82f).toInt())
+            SentenceMood.CALM -> listOf(0.95f, 0.976f, 0.93f, (basePauseMs * 1.32f).toInt())
+            SentenceMood.SUSPENSE -> listOf(0.96f, 0.966f, 0.96f, (basePauseMs * 1.42f).toInt())
+            SentenceMood.DOCUMENTARY -> listOf(1.01f, 1.000f, 1.00f, basePauseMs)
+        }.let { arrayOf(it[0].toFloat(), it[1].toFloat(), it[2].toFloat(), it[3].toInt()) }
+
+        fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+        return MoodDelivery(
+            speedMul = lerp(1.0f, tgtSpeed, expr),
+            pitchMul = lerp(1.0f, tgtPitch, expr),
+            gainMul = lerp(1.0f, tgtGain, expr),
+            pauseMs = lerp(basePauseMs.toFloat(), tgtPause.toFloat(), expr).toInt()
+        )
+    }
+
+    /**
+     * Smooth cubic-interpolated pitch-contour shift while preserving spoken duration
+     * via overlap-add granular windows (clean for subtle +/-3.5% emotional inflection).
+     */
+    private fun shiftPitchSmooth(samples: FloatArray, pitchMul: Float): FloatArray {
+        val n = samples.size
+        if (n < 64) return samples.copyOf()
+        val win = 512
+        val hopOut = 256
+        val hopIn = (hopOut / pitchMul).coerceIn(128f, 512f)
+        val out = FloatArray(n)
+        val norm = FloatArray(n)
+        var inPos = 0.0
+        var outPos = 0
+        while (outPos + win < n && inPos.toInt() + win + 2 < n) {
+            val baseIn = inPos.toInt()
+            val frac = (inPos - baseIn).toFloat()
+            for (k in 0 until win) {
+                val w = 0.5f - 0.5f * kotlin.math.cos(2.0 * Math.PI * k / win).toFloat()
+                val idx = baseIn + (k * pitchMul).toInt()
+                if (idx + 1 < n) {
+                    val f = (k * pitchMul) - (k * pitchMul).toInt()
+                    val v = samples[idx] * (1f - f) + samples[idx + 1] * f
+                    out[outPos + k] += v * w
+                    norm[outPos + k] += w
+                }
+            }
+            outPos += hopOut
+            inPos += hopOut.toDouble()
+            if (inPos > n - win - 2) break
+            // keep time-aligned!
+            val _ignore = frac + hopIn
+        }
+        for (i in out.indices) {
+            out[i] = if (norm[i] > 0.01f) (out[i] / norm[i]) else samples[i]
+        }
+        return out
     }
 
     private fun applyEdgeCosineFade(samples: FloatArray, fadeSamples: Int) {

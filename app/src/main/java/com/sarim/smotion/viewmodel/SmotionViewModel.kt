@@ -216,6 +216,8 @@ data class SmotionUiState(
     val voiceSpeed: Float = 1.00f,
     val voicePitch: Float = 0.98f,
     val sentencePauseMs: Int = 280,
+    val voiceEmotionMode: LocalNeuralVoiceEngine.VoiceEmotionMode = LocalNeuralVoiceEngine.VoiceEmotionMode.AUTO_ADAPTIVE,
+    val voiceExpressiveness: Float = 0.78f,
     val isPlanning: Boolean = false,
     val isFixingScene: Boolean = false,
     val plannerStatus: String? = null,
@@ -764,7 +766,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateSentencePauseMs(pauseMs: Int) {
-        _ui.update { it.copy(sentencePauseMs = pauseMs.coerceIn(220, 1000)) }
+        _ui.update { it.copy(sentencePauseMs = pauseMs.coerceIn(180, 900)) }
+    }
+
+    fun selectVoiceEmotionMode(mode: LocalNeuralVoiceEngine.VoiceEmotionMode) {
+        _ui.update { it.copy(voiceEmotionMode = mode) }
+        autoSave()
+    }
+
+    fun updateVoiceExpressiveness(value: Float) {
+        _ui.update { it.copy(voiceExpressiveness = value.coerceIn(0f, 1f)) }
+        autoSave()
     }
 
     fun generateElevenLabsVoiceover() {
@@ -953,8 +965,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 scriptText = st.scriptText,
                 packId = st.selectedNeuralVoicePackId,
                 kokoroSid = st.selectedKokoroSpeakerId,
-                speed = st.voiceSpeed.coerceIn(0.70f, 1.25f),
+                speed = st.voiceSpeed.coerceIn(0.75f, 1.25f),
                 sentencePauseMs = st.sentencePauseMs,
+                emotionMode = st.voiceEmotionMode,
+                expressiveness = st.voiceExpressiveness,
                 onProgress = { msg -> _ui.update { it.copy(neuralVoiceStatus = msg) } }
             )
             if (res.uri != null) {
@@ -2810,6 +2824,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 enableEndScreenOutro = dto.enableEndScreenOutro,
                 hostPersona = HostPuppetPersona.entries.firstOrNull { h -> h.name == dto.hostPersonaName } ?: HostPuppetPersona.NONE,
                 fullAutoPilotEnabled = dto.fullAutoPilotEnabled,
+                voiceSpeed = if (dto.voiceSpeed == 0.84f && dto.sentencePauseMs == 520) 1.00f else dto.voiceSpeed,
+                sentencePauseMs = if (dto.voiceSpeed == 0.84f && dto.sentencePauseMs == 520) 280 else dto.sentencePauseMs,
+                voiceEmotionMode = LocalNeuralVoiceEngine.VoiceEmotionMode.fromKey(dto.voiceEmotionMode),
+                voiceExpressiveness = dto.voiceExpressiveness,
                 scenes = restoredScenes,
                 activeSceneIndex = dto.activeSceneIndex.coerceIn(0, (restoredScenes.size - 1).coerceAtLeast(0)),
                 stage = if (restoredScenes.isNotEmpty()) WorkflowStage.SCENE_DIRECTOR else WorkflowStage.SETUP,
@@ -2852,8 +2870,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             scriptText = state.scriptText,
                             packId = installedNeural.id,
                             kokoroSid = state.selectedKokoroSpeakerId,
-                            speed = state.voiceSpeed.coerceIn(0.70f, 1.25f),
+                            speed = state.voiceSpeed.coerceIn(0.75f, 1.25f),
                             sentencePauseMs = state.sentencePauseMs,
+                            emotionMode = state.voiceEmotionMode,
+                            expressiveness = state.voiceExpressiveness,
                             onProgress = { msg -> _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: $msg") } }
                         )
                         if (neuralRes.uri != null) {
@@ -3665,6 +3685,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 enableEndScreenOutro = s.enableEndScreenOutro,
                 hostPersonaName = s.hostPersona.name,
                 fullAutoPilotEnabled = s.fullAutoPilotEnabled,
+                voiceSpeed = s.voiceSpeed,
+                voicePitch = s.voicePitch,
+                sentencePauseMs = s.sentencePauseMs,
+                voiceEmotionMode = s.voiceEmotionMode.key,
+                voiceExpressiveness = s.voiceExpressiveness,
                 scenes = s.scenes.map { storage.toDto(it) }
             )
         )

@@ -115,6 +115,11 @@ data class SavedProjectDto(
     val enableEndScreenOutro: Boolean = true,
     val hostPersonaName: String = "NONE",
     val fullAutoPilotEnabled: Boolean = true,
+    val voiceSpeed: Float = 1.00f,
+    val voicePitch: Float = 0.98f,
+    val sentencePauseMs: Int = 280,
+    val voiceEmotionMode: String = "auto",
+    val voiceExpressiveness: Float = 0.78f,
     val scenes: List<SavedSceneDto> = emptyList()
 )
 

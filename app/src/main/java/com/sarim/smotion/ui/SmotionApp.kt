@@ -253,7 +253,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "v10.10",
+                                        text = "v10.11",
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
@@ -523,6 +523,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onDownloadNeuralVoicePack = viewModel::downloadNeuralVoicePack,
                     onDeleteNeuralVoicePack = viewModel::deleteNeuralVoicePack,
                     onGenerateBuiltInNeuralVoice = viewModel::generateBuiltInNeuralVoiceover,
+                    onSelectVoiceEmotionMode = viewModel::selectVoiceEmotionMode,
+                    onVoiceExpressivenessChange = viewModel::updateVoiceExpressiveness,
                     onToggleFullAutoPilot = viewModel::toggleFullAutoPilot,
                     onToggleCollageKit = viewModel::toggleCollageKit,
                     onToggleRetentionMotion = viewModel::toggleRetentionMotion,
@@ -1350,6 +1352,8 @@ private fun SetupStage(
     onDownloadNeuralVoicePack: (String) -> Unit,
     onDeleteNeuralVoicePack: (String) -> Unit,
     onGenerateBuiltInNeuralVoice: () -> Unit,
+    onSelectVoiceEmotionMode: (LocalNeuralVoiceEngine.VoiceEmotionMode) -> Unit,
+    onVoiceExpressivenessChange: (Float) -> Unit,
     onToggleFullAutoPilot: (Boolean) -> Unit,
     onToggleCollageKit: (Boolean) -> Unit,
     onToggleRetentionMotion: (Boolean) -> Unit,
@@ -1539,29 +1543,29 @@ private fun SetupStage(
             SmotionSlider(
                 label = "Voice Speed",
                 value = ui.voiceSpeed,
-                range = 0.70f..1.15f,
-                default = 0.84f,
+                range = 0.75f..1.20f,
+                default = 1.00f,
                 valueText = "${String.format("%.2f", ui.voiceSpeed)}× · ${changeVsNormal(ui.voiceSpeed, "faster", "slower")}",
                 onChange = onVoiceSpeedChange,
-                hint = "Reset = 0.84× (calm documentary pace). 1.00× = normal talking speed."
+                hint = "Reset = 1.00× (natural human pace). Emotional pacing auto-adapts per sentence."
             )
             SmotionSlider(
-                label = "Voice Pitch",
+                label = "Voice Pitch (Offline Fallback)",
                 value = ui.voicePitch,
                 range = 0.75f..1.20f,
-                default = 0.92f,
+                default = 0.98f,
                 valueText = "${String.format("%.2f", ui.voicePitch)}× · ${changeVsNormal(ui.voicePitch, "higher", "lower")} · ${semitones(ui.voicePitch)}",
                 onChange = onVoicePitchChange,
-                hint = "Lower = deeper baritone. Reset = 0.92×. 1.00× = the voice's natural pitch."
+                hint = "Reset = 0.98×. Neural TTS auto-inflects pitch per sentence emotion."
             )
             SmotionSlider(
                 label = "Pause Between Sentences",
                 value = ui.sentencePauseMs.toFloat(),
-                range = 250f..900f,
-                default = 520f,
-                valueText = "${ui.sentencePauseMs} ms (${if (ui.sentencePauseMs >= 520) "+" else "−"}${kotlin.math.abs(ui.sentencePauseMs - 520)} ms)",
+                range = 180f..800f,
+                default = 280f,
+                valueText = "${ui.sentencePauseMs} ms (${if (ui.sentencePauseMs >= 280) "+" else "−"}${kotlin.math.abs(ui.sentencePauseMs - 280)} ms)",
                 onChange = { onSentencePauseChange(it.toInt()) },
-                hint = "Reset = 520 ms."
+                hint = "Reset = 280 ms natural breath pause."
             )
             if (ui.localTtsEngines.isNotEmpty()) {
                 Text("On-Device Voice Engine (Supports Sherpa-ONNX Kokoro/Piper APK)", style = MaterialTheme.typography.labelMedium)
@@ -1741,6 +1745,29 @@ private fun SetupStage(
                     }
                 }
             }
+
+            Text("Human Emotion & Delivery", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LocalNeuralVoiceEngine.VoiceEmotionMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = ui.voiceEmotionMode == mode,
+                        onClick = { onSelectVoiceEmotionMode(mode) },
+                        label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+            SmotionSlider(
+                label = "Human Expressiveness",
+                value = ui.voiceExpressiveness,
+                range = 0f..1f,
+                default = 0.78f,
+                valueText = "${(ui.voiceExpressiveness * 100).toInt()}%",
+                onChange = onVoiceExpressivenessChange,
+                hint = "Controls energetic/enthusiastic/calm/suspense pitch, speed & breath variation."
+            )
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
