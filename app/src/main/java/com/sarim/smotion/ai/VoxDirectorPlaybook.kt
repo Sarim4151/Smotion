@@ -205,7 +205,32 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         } else raw
     }
 
-    fun inferCameraMotion(line: String, index: Int, lastMotion: String): String {
+    private val staticLockOverlays = setOf(
+        VoxGraphicOverlay.WORLD_MAP_ROUTE.key,
+        VoxGraphicOverlay.GEO_FLIGHT_PATH.key,
+        VoxGraphicOverlay.TIMELINE_ERAS.key,
+        VoxGraphicOverlay.STAT_COUNTER.key,
+        VoxGraphicOverlay.CINEMA_DASH_BULLETS.key,
+        VoxGraphicOverlay.CINEMA_THEORY_CARDS.key,
+        VoxGraphicOverlay.BAR_CHART.key,
+        VoxGraphicOverlay.DATA_LINE_CHART.key,
+        VoxGraphicOverlay.DATA_DONUT_CHART.key,
+        VoxGraphicOverlay.FORMULA_BLACKBOARD.key,
+        VoxGraphicOverlay.HIGHLIGHT_CIRCLE.key,
+        VoxGraphicOverlay.CALLOUT_ARROW.key
+    )
+
+    fun inferCameraMotion(
+        line: String,
+        index: Int,
+        lastMotion: String,
+        overlay: String = "none",
+        boardSurface: String = "none",
+        scienceDiagram: String = "none"
+    ): String {
+        if (boardSurface != "none" || scienceDiagram != "none" || overlay in staticLockOverlays) {
+            return CameraMotionPreset.STATIC_LOCK.key
+        }
         val l = line.lowercase()
         val raw = when {
             l.contains("zoom out") || l.contains("reveal") || l.contains("entire") || l.contains("universe") -> CameraMotionPreset.ZOOM_OUT.key
@@ -213,13 +238,18 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             l.contains("return") || l.contains("back") || l.contains("rewind") -> CameraMotionPreset.PAN_RIGHT_LEFT.key
             l.contains("formula") || l.contains("equation") || l.contains("chart") -> CameraMotionPreset.STATIC_LOCK.key
             else -> listOf(
-                CameraMotionPreset.ZOOM_IN.key,
+                CameraMotionPreset.STATIC_LOCK.key,
                 CameraMotionPreset.PAN_LEFT_RIGHT.key,
-                CameraMotionPreset.ZOOM_OUT.key,
-                CameraMotionPreset.PAN_RIGHT_LEFT.key
-            )[index % 4]
+                CameraMotionPreset.ZOOM_IN.key,
+                CameraMotionPreset.PAN_RIGHT_LEFT.key,
+                CameraMotionPreset.STATIC_LOCK.key,
+                CameraMotionPreset.ZOOM_OUT.key
+            )[index % 6]
         }
-        return if (raw == lastMotion) CameraMotionPreset.ZOOM_IN.key else raw
+        return if (raw == lastMotion) {
+            if (lastMotion == CameraMotionPreset.STATIC_LOCK.key) CameraMotionPreset.PAN_LEFT_RIGHT.key
+            else CameraMotionPreset.STATIC_LOCK.key
+        } else raw
     }
 
     fun pickBestAnimationForLine(line: String, index: Int): String {
@@ -427,7 +457,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             lastTransition = transition
 
             val camMotion = if (s.cameraMotion.isBlank() || s.cameraMotion == "zoom_in") {
-                inferCameraMotion(s.line, idx, lastCam)
+                inferCameraMotion(s.line, idx, lastCam, overlay, boardSurface, diagram)
             } else s.cameraMotion
             lastCam = camMotion
 

@@ -213,9 +213,9 @@ data class SmotionUiState(
     val lastSrtExportPath: String? = null,
     val autoPngErasedPoints: List<Pair<Float, Float>> = emptyList(),
     val selectedLocalVoiceName: String? = null,
-    val voiceSpeed: Float = 0.84f,
-    val voicePitch: Float = 0.92f,
-    val sentencePauseMs: Int = 520,
+    val voiceSpeed: Float = 1.00f,
+    val voicePitch: Float = 0.98f,
+    val sentencePauseMs: Int = 280,
     val isPlanning: Boolean = false,
     val isFixingScene: Boolean = false,
     val plannerStatus: String? = null,
@@ -483,12 +483,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             _ui.update { it.copy(isDownloadingAudioPack = true) }
             val uri = AudioPackManager.downloadOrGenerateTrack(ctx, track)
             val refreshed = AudioPackManager.getCatalog(ctx)
+            val grid = runCatching { withContext(Dispatchers.IO) { BeatGrid.analyse(ctx, uri) } }.getOrNull()
             _ui.update {
                 it.copy(
                     isDownloadingAudioPack = false,
                     bgmCatalog = refreshed,
                     bgmUri = uri,
                     bgmName = "${track.title} (Cached Offline)",
+                    beatGrid = grid,
                     plannerStatus = "Loaded BGM: ${track.title}"
                 )
             }
@@ -3007,6 +3009,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         }
                         .onFailure { SmotionLogStore.w("AutoPilot", "Auto BGM failed", it) }
                 }
+                val autoBeatGrid = activeBgmUri?.let { uri ->
+                    runCatching { withContext(Dispatchers.IO) { BeatGrid.analyse(ctx, uri) } }.getOrNull()
+                } ?: state.beatGrid
                 val autoRetentionReport = AutoVfxDirector.auditRetentionPacing(finalScenes)
 
                 _ui.update {
@@ -3018,6 +3023,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         voiceoverDurationMs = activeVoiceDur,
                         bgmUri = activeBgmUri,
                         bgmName = activeBgmName,
+                        beatGrid = autoBeatGrid,
                         vaultAssets = vault,
                         vaultAutoMatchedCount = autoMatched,
                         retentionAuditReport = autoRetentionReport,

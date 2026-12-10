@@ -164,9 +164,15 @@ object LocalNeuralVoiceEngine {
 
     fun bestInstalledPack(context: Context): NeuralVoicePack? {
         val selectedId = getSelectedPackId(context)
+        // Prefer Kokoro-82M or Ryan HD over default Ryan Medium if installed and user hasn't picked another voice.
+        if (selectedId == "piper_ryan_medium") {
+            CATALOG.firstOrNull { it.id == "kokoro_en_v0_19" && isPackInstalled(context, it.id) }?.let { return it }
+            CATALOG.firstOrNull { it.id == "piper_ryan_high" && isPackInstalled(context, it.id) }?.let { return it }
+        }
         val selected = CATALOG.firstOrNull { it.id == selectedId }
         if (selected != null && isPackInstalled(context, selected.id)) return selected
-        return CATALOG.firstOrNull { isPackInstalled(context, it.id) }
+        val priority = listOf("kokoro_en_v0_19", "piper_ryan_high", "piper_lessac_medium", "piper_ryan_medium", "piper_hi_pratham")
+        return priority.firstNotNullOfOrNull { id -> CATALOG.firstOrNull { it.id == id && isPackInstalled(context, it.id) } }
     }
 
     fun deletePack(context: Context, packId: String): Boolean {
@@ -262,8 +268,8 @@ object LocalNeuralVoiceEngine {
         scriptText: String,
         packId: String? = null,
         kokoroSid: Int = getSelectedKokoroSid(context),
-        speed: Float = 0.94f,
-        sentencePauseMs: Int = 380,
+        speed: Float = 1.00f,
+        sentencePauseMs: Int = 280,
         onProgress: (String) -> Unit = {}
     ): SynthesisResult = withContext(Dispatchers.IO) {
         val cleanText = sanitizeTextForSpeech(scriptText)
@@ -300,7 +306,12 @@ object LocalNeuralVoiceEngine {
 
             val sentences = splitIntoNaturalSentences(cleanText)
             val sid = if (pack.arch == EngineArch.KOKORO) kokoroSid.coerceIn(0, 10) else 0
-            val clampedSpeed = speed.coerceIn(0.65f, 1.35f)
+            // Piper VITS sounds dragged/robotic below 0.95x; keep it in the crisp natural human sweet spot.
+            val clampedSpeed = if (pack.arch == EngineArch.PIPER_VITS) {
+                (speed * 1.03f).coerceIn(0.88f, 1.25f)
+            } else {
+                (speed * 0.99f).coerceIn(0.85f, 1.20f)
+            }
             val allChunks = mutableListOf<FloatArray>()
             val sentenceRangesMs = mutableListOf<Triple<Long, Long, Long>>()
             var sampleRate = 22050
@@ -332,14 +343,16 @@ object LocalNeuralVoiceEngine {
                 SmotionLogStore.i(TAG, "Sentence ${idx + 1}/${sentences.size}: samples=${generated.samples.size}, sr=${generated.sampleRate}")
                 val startMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
                 if (generated.samples.isNotEmpty()) {
-                    allChunks += generated.samples
-                    cumulativeSamples += generated.samples.size
+                    val shaped = generated.samples.copyOf()
+                    applyEdgeCosineFade(shaped, (sampleRate * 0.018f).toInt())
+                    allChunks += shaped
+                    cumulativeSamples += shaped.size
                 }
                 val spokenEndMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
                 if (generated.samples.isNotEmpty() && idx < sentences.lastIndex) {
-                    val extraPause = if (sentence.endsWith("?") || sentence.endsWith("!")) 160 else 0
-                    val pauseSamples = ((sentencePauseMs + extraPause).coerceIn(120, 1200) * sampleRate) / 1000
-                    allChunks += FloatArray(pauseSamples)
+                    val extraPause = if (sentence.endsWith("?") || sentence.endsWith("!")) 130 else 0
+                    val pauseSamples = ((sentencePauseMs + extraPause).coerceIn(120, 750) * sampleRate) / 1000
+                    allChunks += buildNaturalRoomPause(pauseSamples, idx)
                     cumulativeSamples += pauseSamples
                 }
                 val slotEndMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
@@ -362,7 +375,7 @@ object LocalNeuralVoiceEngine {
                 cursor += chunk.size
             }
 
-            applyBroadcastMastering(merged)
+            applyBroadcastMastering(merged, sampleRate)
 
             val outDir = File(context.filesDir, OUTPUT_DIR).apply { mkdirs() }
             val outFile = File(outDir, "neural_voice_${pack.id}_${System.currentTimeMillis()}.wav")
@@ -476,6 +489,13 @@ object LocalNeuralVoiceEngine {
             .replace("”", "\"")
             .replace("‘", "'")
             .replace("’", "'")
+            .replace(Regex("""(\d+(?:\.\d+)?)%"""), "$1 percent")
+            .replace("&", " and ")
+            .replace(Regex("""\bvs\.?\b""", RegexOption.IGNORE_CASE), "versus")
+            .replace(Regex("""\bkm/h\b""", RegexOption.IGNORE_CASE), "kilometers per hour")
+            .replace(Regex("""\bmph\b""", RegexOption.IGNORE_CASE), "miles per hour")
+            .replace(Regex("""\be\.g\.\b""", RegexOption.IGNORE_CASE), "for example")
+            .replace(Regex("""\bi\.e\.\b""", RegexOption.IGNORE_CASE), "that is")
             .replace(Regex("""[*_`#\[\]]"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
@@ -489,16 +509,66 @@ object LocalNeuralVoiceEngine {
         return if (raw.isEmpty()) listOf(cleaned) else raw
     }
 
-    private fun applyBroadcastMastering(samples: FloatArray) {
+    private fun applyEdgeCosineFade(samples: FloatArray, fadeSamples: Int) {
+        val n = min(fadeSamples, samples.size / 4)
+        if (n <= 1) return
+        for (i in 0 until n) {
+            val g = 0.5f - 0.5f * kotlin.math.cos(Math.PI * i / n).toFloat()
+            samples[i] *= g
+            samples[samples.size - 1 - i] *= g
+        }
+    }
+
+    private fun buildNaturalRoomPause(pauseSamples: Int, seed: Int): FloatArray {
+        val out = FloatArray(pauseSamples)
+        var x = (seed + 17) * 1103515245 + 12345
+        for (i in 0 until pauseSamples) {
+            x = x * 1664525 + 1013904223
+            val n = ((x ushr 16) and 0xFFFF) / 32768f - 1f
+            out[i] = n * 0.00055f // -65 dB natural studio room floor instead of dead digital zero
+        }
+        return out
+    }
+
+    /**
+     * Studio documentary vocal chain:
+     * 1) DC-offset + 65 Hz high-pass rumble cut
+     * 2) 7.5 kHz de-metallic / sibilance smoothing (eliminates Piper VITS robotic buzz)
+     * 3) Gentle 200 Hz warm chest presence + soft-knee dynamics + -1 dBFS normalization
+     */
+    private fun applyBroadcastMastering(samples: FloatArray, sampleRate: Int) {
+        if (samples.isEmpty()) return
+        val dt = 1.0f / max(8000, sampleRate)
+        val hpRc = 1.0f / (2.0f * Math.PI.toFloat() * 65.0f)
+        val hpAlpha = hpRc / (hpRc + dt)
+        val lpRc = 1.0f / (2.0f * Math.PI.toFloat() * 7600.0f)
+        val lpAlpha = dt / (lpRc + dt)
+        val warmRc = 1.0f / (2.0f * Math.PI.toFloat() * 210.0f)
+        val warmAlpha = dt / (warmRc + dt)
+
+        var prevIn = 0f
+        var hpOut = 0f
+        var lpOut = 0f
+        var warmOut = 0f
+
+        for (i in samples.indices) {
+            val x = samples[i]
+            hpOut = hpAlpha * (hpOut + x - prevIn)
+            prevIn = x
+            lpOut += lpAlpha * (hpOut - lpOut)
+            warmOut += warmAlpha * (lpOut - warmOut)
+            samples[i] = lpOut + warmOut * 0.18f
+        }
+
         var peak = 0.001f
         for (s in samples) {
             val a = abs(s)
             if (a > peak) peak = a
         }
-        val gain = min(2.2f, 0.90f / peak)
+        val gain = min(2.4f, 0.89f / peak)
         for (i in samples.indices) {
             val boosted = samples[i] * gain
-            samples[i] = tanh(boosted * 1.12f).coerceIn(-0.98f, 0.98f)
+            samples[i] = tanh(boosted * 1.06f).coerceIn(-0.96f, 0.96f)
         }
     }
 

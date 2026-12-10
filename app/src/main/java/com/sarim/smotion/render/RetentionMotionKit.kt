@@ -33,14 +33,8 @@ object RetentionMotionKit {
 
     // ---------------------------------------------------------------- camera
 
-    /** Pacing guard: a scene longer than 3 s gets a small punch-in every ~2.5 s (snapped to the beat). */
-    fun pacingPunchScale(sceneStartMs: Long, elapsedMs: Long, sceneDurMs: Long, grid: BeatGrid.Grid?): Float {
-        var scale = 1f
-        for (mark in punchMarks(sceneStartMs, sceneDurMs, grid)) {
-            scale += 0.045f * easeOutBack(((elapsedMs - mark) / 220f).coerceIn(0f, 1f))
-        }
-        return scale
-    }
+    /** v10.10: Disabled repetitive 2.5s jump-zooms; camera motion stays smooth and intentional. */
+    fun pacingPunchScale(sceneStartMs: Long, elapsedMs: Long, sceneDurMs: Long, grid: BeatGrid.Grid?): Float = 1f
 
     /** Punch-in times relative to scene start (max 3, only in scenes longer than 3 s). */
     fun punchMarks(sceneStartMs: Long, sceneDurMs: Long, grid: BeatGrid.Grid?): List<Long> {
@@ -81,7 +75,6 @@ object RetentionMotionKit {
         val start = scene.startMs
         val dur = max(1L, scene.endMs - scene.startMs)
         val out = ArrayList<Pair<Long, Sfx>>()
-        punchMarks(start, dur, grid).forEach { out.add(start + it to Sfx.THUMP) }
         if (autoMapPlace(scene) != null) out.add(start + 60L to Sfx.UNFOLD)
         if (autoStat(scene) != null) out.add(start + onBeat(start, STAT_AT_MS, grid) to Sfx.POP)
         if (wantsPointer(scene.line)) out.add(start + onBeat(start, POINTER_AT_MS, grid) to Sfx.MARKER)
@@ -149,11 +142,11 @@ object RetentionMotionKit {
         canvas.drawLine(x1 + 2f * unit, 0f, x1 - width * 0.04f + 2f * unit, height.toFloat(), dark)
     }
 
-    /** Hook boost: the first scene slams in from 118 % to 100 %. */
+    /** v10.10: Gentle documentary opener settle (103.5% -> 100%) instead of aggressive 118% slam. */
     fun hookSlamScale(sceneIndex: Int, elapsedMs: Long): Float {
         if (sceneIndex != 0) return 1f
-        val t = (elapsedMs / 650f).coerceIn(0f, 1f)
-        return 1f + 0.18f * (1f - t) * (1f - t) * (1f - t)
+        val t = (elapsedMs / 420f).coerceIn(0f, 1f)
+        return 1f + 0.035f * (1f - t) * (1f - t) * (1f - t)
     }
 
     /** 0..1 flash right after each music beat (decays in ~120 ms). */

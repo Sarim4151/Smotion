@@ -367,8 +367,9 @@ class VoxFramePainter(
                         rot = -3.2f + wiggleDeg
                     }
                     MotionPreset.KEN_BURNS -> {
-                        scale = baseScale * (0.94f + 0.12f * progress)
-                        tx = (progress - 0.5f) * 32f * unit
+                        val ease = progress * progress * (3f - 2f * progress)
+                        scale = baseScale * (0.985f + 0.035f * ease)
+                        tx = (ease - 0.5f) * 14f * unit
                     }
                     MotionPreset.SLIDE_TAPE -> {
                         val slide = easeOutCubic((elapsed / 460f).coerceIn(0f, 1f))
@@ -399,7 +400,6 @@ class VoxFramePainter(
                 val cy = (heroRect.centerY() + scene.style.subjectOffsetY * layout.stageRect.height() * 0.25f)
                     .coerceIn(layout.stageRect.top + 40f * unit, layout.stageRect.bottom - 40f * unit)
 
-                if (retentionMotion) scale *= 1f + 0.03f * RetentionMotionKit.beatPulse(timeMs, beatGrid)
                 val halfW = mainBmp.width * scale / 2f
                 val halfH = mainBmp.height * scale / 2f
                 heroDrawn = RectF(cx + tx - halfW, cy + ty - halfH, cx + tx + halfW, cy + ty + halfH)
@@ -1065,7 +1065,8 @@ class VoxFramePainter(
     }
 
     private fun drawCoverParallax(canvas: Canvas, bmp: Bitmap, width: Int, height: Int, progress: Float) {
-        val zoom = 1.06f + 0.06f * progress
+        val ease = progress * progress * (3f - 2f * progress)
+        val zoom = 1.02f + 0.02f * ease
         val scale = max(width.toFloat() / bmp.width, height.toFloat() / bmp.height) * zoom
         val drawW = bmp.width * scale
         val drawH = bmp.height * scale
