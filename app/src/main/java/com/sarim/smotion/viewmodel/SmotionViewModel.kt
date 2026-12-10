@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sarim.smotion.ai.AutoTemplatePresetEngine
 import com.sarim.smotion.ai.AutoVfxDirector
 import com.sarim.smotion.ai.DirectorMemoryStore
 import com.sarim.smotion.ai.LocalScriptBrain
@@ -218,6 +219,7 @@ data class SmotionUiState(
     val sentencePauseMs: Int = 280,
     val voiceEmotionMode: LocalNeuralVoiceEngine.VoiceEmotionMode = LocalNeuralVoiceEngine.VoiceEmotionMode.AUTO_ADAPTIVE,
     val voiceExpressiveness: Float = 0.78f,
+    val activeAutoTemplateName: String? = null,
     val isPlanning: Boolean = false,
     val isFixingScene: Boolean = false,
     val plannerStatus: String? = null,
@@ -346,6 +348,22 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 theme = preset.theme,
                 posterize12Fps = preset.posterize12Fps,
                 filmGrainVignette = preset.filmGrain
+            )
+        }
+        refreshLivePreview()
+        autoSave()
+    }
+
+    fun applyDocumentaryTemplate(template: AutoTemplatePresetEngine.DocumentaryTemplate) {
+        _ui.update {
+            it.copy(
+                theme = template.theme,
+                colorGrade = template.colorGrade,
+                captionStyle = template.captionStyle,
+                posterize12Fps = template.posterize12Fps,
+                filmGrainVignette = template.filmGrain,
+                activeAutoTemplateName = template.label,
+                plannerStatus = "Applied template: ${template.label} (${template.badge})"
             )
         }
         refreshLivePreview()
@@ -2855,6 +2873,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             try {
+                val autoTpl = if (state.fullAutoPilotEnabled) {
+                    AutoTemplatePresetEngine.detectBestTemplate(
+                        scriptText = state.scriptText,
+                        isShorts = state.aspectFormat == AspectFormat.SHORTS_9_16
+                    ).also { tpl ->
+                        SmotionLogStore.i("AutoPilot", "Auto-selected script template: ${tpl.label} (${tpl.theme.label} / ${tpl.colorGrade.label})")
+                    }
+                } else null
                 val keys = ApiKeysStore.load(ctx)
                 var activeVoiceUri = state.voiceoverUri
                 var activeVoiceName = state.voiceoverName
@@ -3038,6 +3064,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     it.copy(
                         isPlanning = false,
                         projectTitle = result.plan.title,
+                        theme = autoTpl?.theme ?: it.theme,
+                        colorGrade = autoTpl?.colorGrade ?: it.colorGrade,
+                        captionStyle = autoTpl?.captionStyle ?: it.captionStyle,
+                        posterize12Fps = autoTpl?.posterize12Fps ?: it.posterize12Fps,
+                        filmGrainVignette = autoTpl?.filmGrain ?: it.filmGrainVignette,
+                        activeAutoTemplateName = autoTpl?.label ?: it.activeAutoTemplateName,
                         voiceoverUri = activeVoiceUri,
                         voiceoverName = activeVoiceName,
                         voiceoverDurationMs = activeVoiceDur,

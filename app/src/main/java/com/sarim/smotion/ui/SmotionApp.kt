@@ -131,6 +131,7 @@ import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.VoxGraphicOverlay
+import com.sarim.smotion.ai.AutoTemplatePresetEngine
 import com.sarim.smotion.model.CreatorStylePreset
 import com.sarim.smotion.ai.AutoVfxDirector
 import com.sarim.smotion.model.SceneBeat
@@ -253,7 +254,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "v10.13",
+                                        text = "v10.14",
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
@@ -493,6 +494,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onClearBgm = viewModel::clearBgm,
                     onToggleAutoSfx = viewModel::toggleAutoSfx,
                     onSelectStylePreset = viewModel::selectStylePreset,
+                    onApplyDocumentaryTemplate = viewModel::applyDocumentaryTemplate,
                     onSelectFormat = viewModel::selectFormat,
                     onSelectTheme = viewModel::selectTheme,
                     onTogglePosterize12Fps = viewModel::togglePosterize12Fps,
@@ -1322,6 +1324,7 @@ private fun SetupStage(
     onClearBgm: () -> Unit,
     onToggleAutoSfx: (Boolean) -> Unit,
     onSelectStylePreset: (CreatorStylePreset) -> Unit,
+    onApplyDocumentaryTemplate: (AutoTemplatePresetEngine.DocumentaryTemplate) -> Unit,
     onSelectFormat: (AspectFormat) -> Unit,
     onSelectTheme: (VoxTheme) -> Unit,
     onTogglePosterize12Fps: (Boolean) -> Unit,
@@ -1485,6 +1488,21 @@ private fun SetupStage(
                         selected = ui.stylePreset == preset,
                         onClick = { onSelectStylePreset(preset) },
                         label = { Text(preset.label) }
+                    )
+                }
+            }
+            Text(
+                ui.activeAutoTemplateName?.let { "Smart Script Templates (Auto-Selected: $it)" }
+                    ?: "Smart Script Templates (14 Documentary Looks — Auto-Selected in Auto-Pilot)",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AutoTemplatePresetEngine.TEMPLATES.forEach { tpl ->
+                    FilterChip(
+                        selected = ui.activeAutoTemplateName == tpl.label,
+                        onClick = { onApplyDocumentaryTemplate(tpl) },
+                        label = { Text(tpl.label, style = MaterialTheme.typography.labelSmall) }
                     )
                 }
             }
