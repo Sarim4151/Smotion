@@ -277,7 +277,8 @@ object PaperCollageSceneryRenderer {
         headline: String,
         elapsedMs: Long,
         unit: Float,
-        customTypeface: Typeface?
+        customTypeface: Typeface?,
+        typewriter: Boolean = false
     ): Float {
         val w = width.toFloat()
         val stripW = w * 0.86f
@@ -330,7 +331,11 @@ object PaperCollageSceneryRenderer {
         val safeHl = FrameLayoutEngine.ellipsizeToFit(hlPaint, cleanHl, maxW)
         val fm = hlPaint.fontMetrics
         val baseline = topY + stripH * 0.56f - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(safeHl, w / 2f, baseline, hlPaint)
+        if (typewriter) {
+            CollageMotionKit.drawTypewriterLine(canvas, safeHl, w / 2f, baseline, hlPaint, elapsedMs, RetentionMotionKit.TYPE_START_MS, RetentionMotionKit.TYPE_CHAR_MS)
+        } else {
+            CollageMotionKit.drawKineticLine(canvas, safeHl, w / 2f, baseline, hlPaint, elapsedMs, startMs = 300L)
+        }
 
         canvas.restore()
         return bottom + 12f * unit

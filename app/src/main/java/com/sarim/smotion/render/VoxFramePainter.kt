@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Rect
@@ -12,6 +14,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.sarim.smotion.ai.AutoVfxDirector
+import com.sarim.smotion.audio.BeatGrid
 import com.sarim.smotion.audio.VoiceoverWaveformExtractor
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.CaptionStylePreset
@@ -23,6 +26,7 @@ import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.ScienceDiagramType
 import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.VoxTheme
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -58,7 +62,11 @@ class VoxFramePainter(
     private val captionStyle: CaptionStylePreset = CaptionStylePreset.VOX_CLASSIC_BAR,
     private val captionVerticalPos: Float = 0.0f,
     private val letterbox235: Boolean = false,
-    private val enableBoardPaperTear: Boolean = true
+    private val enableBoardPaperTear: Boolean = true,
+    private val collageKitEnabled: Boolean = true,
+    /** Pacing punch-ins, hook slam, exits, auto map/stat/pointer, key-word captions. */
+    private val retentionMotion: Boolean = true,
+    private val beatGrid: BeatGrid.Grid? = null
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -119,6 +127,12 @@ class VoxFramePainter(
     private val captionActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+
+    private var blurBmp: Bitmap? = null
+    private var blurCanvas: Canvas? = null
+    private val liftShadowPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = PorterDuffColorFilter(0x47000000, PorterDuff.Mode.SRC_IN)
     }
 
     init {
@@ -203,7 +217,7 @@ class VoxFramePainter(
         )
         val (shakeDx, shakeDy) = ViralParticlesAndVfxRenderer.computeImpactShakeOffset(
             elapsedMs = elapsed,
-            enabled = resolvedVfx.impactShake,
+            enabled = resolvedVfx.impactShake || (retentionMotion && sceneIndex == 0),
             unit = unit
         )
         val (parallaxDx, parallaxDy) = if (resolvedVfx.parallax3D) {
@@ -220,20 +234,29 @@ class VoxFramePainter(
                 canvas.translate(shakeDx + parallaxDx * 0.35f, shakeDy + parallaxDy * 0.35f)
             }
         }
+        if (retentionMotion) {
+            val punch = RetentionMotionKit.hookSlamScale(sceneIndex, elapsed) *
+                RetentionMotionKit.pacingPunchScale(scene.startMs, elapsed, sceneDur.toLong(), beatGrid)
+            if (punch != 1f) canvas.scale(punch, punch, width / 2f, height / 2f)
+        }
 
+        val collageLook = if (collageKitEnabled) CollageMotionKit.lookFor(scene, sceneIndex) else null
         // 1. Tactile Paper-Cutout Collage World OR imported background photo/video/GIF
         val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
         val bgBitmap = bgLayer?.frameAt(elapsed)
+        fun drawBackgroundTo(target: Canvas) {
         if (bgBitmap != null) {
-            canvas.drawColor(theme.bgHex)
-            drawCoverParallax(canvas, bgBitmap, width, height, progress)
+            target.drawColor(theme.bgHex)
+            drawCoverParallax(target, bgBitmap, width, height, progress)
             if (scene.style.backgroundDim > 0.01f) {
                 dimPaint.alpha = (scene.style.backgroundDim.coerceIn(0f, 0.85f) * 255).toInt()
-                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
+                target.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
             }
+        } else if (collageLook != null) {
+            CollageMotionKit.drawBackground(target, width, height, theme, scene, sceneIndex, collageLook, progress, posterStep, elapsed, unit)
         } else {
             PaperCollageSceneryRenderer.drawPaperCollageWorld(
-                canvas = canvas,
+                canvas = target,
                 width = width,
                 height = height,
                 theme = theme,
@@ -243,6 +266,22 @@ class VoxFramePainter(
                 posterStep = posterStep,
                 unit = unit
             )
+        }
+        }
+        if (retentionMotion && collageLook == CollageMotionKit.Look.DIORAMA) {
+            // Miniature-set depth of field: background drawn at 1/4 size and scaled up (soft blur), cutouts stay sharp.
+            val bw = max(1, width / 4)
+            val bh = max(1, height / 4)
+            val bmp = blurBmp?.takeIf { it.width == bw && it.height == bh && !it.isRecycled }
+                ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { blurBmp?.recycle(); blurBmp = it; blurCanvas = Canvas(it) }
+            val bc = blurCanvas ?: Canvas(bmp).also { blurCanvas = it }
+            bc.save()
+            bc.scale(bw / width.toFloat(), bh / height.toFloat())
+            drawBackgroundTo(bc)
+            bc.restore()
+            canvas.drawBitmap(bmp, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), bitmapPaint)
+        } else {
+            drawBackgroundTo(canvas)
         }
 
         // v9.2 Procedural Particle System layer (ambient behind foreground cutouts & overlays)
@@ -273,7 +312,9 @@ class VoxFramePainter(
         } else {
             scene.graphicOverlay
         }
-        val hasOverlay = effectiveOverlay != VoxGraphicOverlay.NONE
+        // Auto paper-map zoom when the line names a place and nothing else claims the overlay slot.
+        val autoMapPlace = if (retentionMotion) RetentionMotionKit.autoMapPlace(scene) else null
+        val hasOverlay = effectiveOverlay != VoxGraphicOverlay.NONE || autoMapPlace != null
         val showProceduralProp = mainBmp == null && !hasBoard && !hasDiagram
         val hasHero = mainBmp != null || showProceduralProp
 
@@ -296,7 +337,10 @@ class VoxFramePainter(
         val marginX = layout.marginX
 
         // 2 & 3. Vintage Torn-Newspaper Masthead Headline + Top-Right Circular Channel Seal (NO debug "SCENE X/Y"!)
-        if (scene.style.showHeadline) {
+        val titleSheetHero = collageLook == CollageMotionKit.Look.TITLE_CARD && mainBmp == null && showProceduralProp
+        if (scene.style.showHeadline && collageLook == CollageMotionKit.Look.RIBBON) {
+            CollageMotionKit.drawRibbonBanner(canvas, width, layout.headerTop, scene.headline.ifBlank { channelWatermark }, elapsed, unit, customTypeface, typewriter = retentionMotion && RetentionMotionKit.wantsTypewriter(scene))
+        } else if (scene.style.showHeadline && !titleSheetHero) {
             PaperCollageSceneryRenderer.drawTornNewspaperMasthead(
                 canvas = canvas,
                 width = width,
@@ -304,7 +348,8 @@ class VoxFramePainter(
                 headline = scene.headline.ifBlank { channelWatermark },
                 elapsedMs = elapsed,
                 unit = unit,
-                customTypeface = customTypeface
+                customTypeface = customTypeface,
+                typewriter = retentionMotion && RetentionMotionKit.wantsTypewriter(scene)
             )
         }
         if (showChannelWatermark && channelWatermark.isNotBlank()) {
@@ -322,6 +367,16 @@ class VoxFramePainter(
 
         // 4. Hero Slot: Main Subject OR Fallback Typography Card (strictly inside heroRect)
         val heroRect = layout.slots[FrameLayoutEngine.SlotType.HERO]
+        // Exit move: hero, layers, props, stat card and pen marks leave together before the cut.
+        val exitPose = if (retentionMotion) RetentionMotionKit.exitPose(elapsed, sceneDur.toLong(), sceneIndex, totalScenes, width, height) else null
+        val exitSaved = canvas.save()
+        if (exitPose != null) {
+            val sc = layout.stageRect
+            canvas.translate(exitPose.dx, exitPose.dy)
+            canvas.rotate(exitPose.rotDeg, sc.centerX(), sc.centerY())
+            canvas.scale(exitPose.scale, exitPose.scale, sc.centerX(), sc.centerY())
+        }
+        var heroDrawn: RectF? = null
         if (heroRect != null) {
             if (mainBmp != null) {
                 val maxW = heroRect.width() * 0.92f * scene.style.subjectScale
@@ -329,14 +384,18 @@ class VoxFramePainter(
                 val baseScale = min(maxW / mainBmp.width, maxH / mainBmp.height)
 
                 var scale = baseScale
+                var squash = 0f // squash & stretch: +x wider/shorter, -x taller/thinner
                 var tx = 0f
                 var ty = 0f
                 var rot = wiggleDeg
 
-                when (scene.animation) {
+                val anim = if (retentionMotion && sceneIndex == 0) MotionPreset.COLLAGE_BURST else scene.animation
+                when (anim) {
                     MotionPreset.POP_IN -> {
-                        val spring = springOvershoot((elapsed / 500f).coerceIn(0f, 1f))
+                        val t = (elapsed / 500f).coerceIn(0f, 1f)
+                        val spring = springOvershoot(t)
                         scale = baseScale * (0.2f + 0.8f * spring)
+                        squash = sin(t * PI).toFloat() * 0.10f
                         rot = -3.2f + wiggleDeg
                     }
                     MotionPreset.KEN_BURNS -> {
@@ -359,8 +418,10 @@ class VoxFramePainter(
                         rot = (1f - slide) * -10f + wiggleDeg
                     }
                     MotionPreset.COLLAGE_BURST -> {
-                        val spring = springOvershoot((elapsed / 360f).coerceIn(0f, 1f))
+                        val t = (elapsed / 360f).coerceIn(0f, 1f)
+                        val spring = springOvershoot(t)
                         scale = baseScale * (0.1f + 0.92f * spring)
+                        squash = sin(t * PI).toFloat() * 0.12f
                         rot = sin(posterStep * 2.4).toFloat() * 3.2f
                     }
                 }
@@ -370,14 +431,26 @@ class VoxFramePainter(
                 val cy = (heroRect.centerY() + scene.style.subjectOffsetY * layout.stageRect.height() * 0.25f)
                     .coerceIn(layout.stageRect.top + 40f * unit, layout.stageRect.bottom - 40f * unit)
 
+                if (retentionMotion) scale *= 1f + 0.03f * RetentionMotionKit.beatPulse(timeMs, beatGrid)
+                val halfW = mainBmp.width * scale / 2f
+                val halfH = mainBmp.height * scale / 2f
+                heroDrawn = RectF(cx + tx - halfW, cy + ty - halfH, cx + tx + halfW, cy + ty + halfH)
+                val (bx, by, br) = if (retentionMotion) RetentionMotionKit.boil(posterStep, scene.id, unit) else Triple(0f, 0f, 0f)
                 canvas.save()
                 canvas.clipRect(layout.stageRect)
-                canvas.translate(cx + tx, cy + ty)
-                canvas.rotate(rot + scene.style.subjectRotationDeg)
-                canvas.scale(scale, scale)
+                canvas.translate(cx + tx + bx, cy + ty + by)
+                canvas.rotate(rot + br + scene.style.subjectRotationDeg)
+                canvas.scale(scale * (1f + squash), scale * (1f - squash))
+                if (retentionMotion) {
+                    // Lift shadow: the cutout floats above the paper set.
+                    canvas.drawBitmap(mainBmp, -mainBmp.width / 2f + 12f * unit / scale, -mainBmp.height / 2f + 16f * unit / scale, liftShadowPaint)
+                }
                 canvas.drawBitmap(mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, bitmapPaint)
                 canvas.restore()
+            } else if (titleSheetHero) {
+                CollageMotionKit.drawTitleSheet(canvas, heroRect, scene.headline.ifBlank { scene.line.take(40) }, elapsed, progress, unit, customTypeface)
             } else if (showProceduralProp) {
+                heroDrawn = RectF(heroRect).apply { inset(heroRect.width() * 0.18f, heroRect.height() * 0.18f) }
                 val propKind = PaperCutoutPropLibrary.resolvePropForScene(scene, theme)
                 PaperCutoutPropLibrary.drawPropCutout(
                     canvas = canvas,
@@ -389,6 +462,45 @@ class VoxFramePainter(
                     accentHex = theme.accentHex
                 )
             }
+        }
+
+        // 4B. Layer stack: every extra MAIN_SUBJECT layer (slot order = z-order) lands in front of the hero,
+        // staggered, with its own depth parallax and bob — e.g. "Zeus vs Poseidon" or person + object.
+        if (heroRect != null && mainBmp != null) {
+            val extras = layers.filter { it.role == AssetRole.MAIN_SUBJECT }.drop(1).take(MAX_SUBJECT_LAYERS - 1)
+            val spots = listOf(0.20f to 0.66f, 0.80f to 0.66f, 0.50f to 0.30f)
+            extras.forEachIndexed { i, layer ->
+                val raw = layer.frameAt(elapsed) ?: return@forEachIndexed
+                val bmp = if (useCutout) StickerCutoutProcessor.makeVoxSticker(raw, seed = scene.id * 31 + i) else raw
+                val enterAt = if (retentionMotion) RetentionMotionKit.onBeat(scene.startMs, 260L * (i + 1), beatGrid) else 260L * (i + 1)
+                val t = ((elapsed - enterAt) / 420f).coerceIn(0f, 1f)
+                if (t <= 0f) return@forEachIndexed
+                val spring = springOvershoot(t)
+                val squash = sin(t * PI).toFloat() * 0.10f
+                val target = min(heroRect.width(), heroRect.height()) * 0.52f
+                val sc = min(target / bmp.width, target / bmp.height) * spring
+                val (fx, fy) = spots[i]
+                val depth = (progress - 0.5f) * (26f + 18f * i) * unit
+                val bob = sin(posterStep * 0.5 + i).toFloat() * 3f * unit
+                val (bx, by, br) = if (retentionMotion) RetentionMotionKit.boil(posterStep, scene.id * 7 + i + 1, unit) else Triple(0f, 0f, 0f)
+                canvas.save()
+                canvas.clipRect(layout.stageRect)
+                canvas.translate(heroRect.left + heroRect.width() * fx + depth + bx, heroRect.top + heroRect.height() * fy + bob + by)
+                canvas.rotate((if (i % 2 == 0) -5f else 5f) + wiggleDeg + br)
+                canvas.scale(sc * (1f + squash), sc * (1f - squash))
+                if (retentionMotion) {
+                    canvas.drawBitmap(bmp, -bmp.width / 2f + 10f * unit / sc, -bmp.height / 2f + 14f * unit / sc, liftShadowPaint)
+                }
+                canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, bitmapPaint)
+                canvas.restore()
+            }
+        }
+
+        if (collageLook == CollageMotionKit.Look.NEWSPRINT_POSTER && heroRect != null && !titleSheetHero) {
+            CollageMotionKit.drawPropScatter(canvas, heroRect, scene, theme, elapsed, posterStep, unit)
+        }
+        if (collageLook != null) {
+            CollageMotionKit.drawForeground(canvas, width, height, scene, collageLook, elapsed, posterStep, unit)
         }
 
         // 5. Supporting Prop / Motion GIF Overlays (anchored neatly inside stage corners, never covering headline/captions)
@@ -408,14 +520,40 @@ class VoxFramePainter(
             val anchorY = if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f
             val pRot = (if (idx % 2 == 0) 6f else -7f) + wiggleDeg * 1.2f
 
+            val (bx, by, br) = if (retentionMotion) RetentionMotionKit.boil(posterStep, scene.id * 13 + idx + 5, unit) else Triple(0f, 0f, 0f)
             canvas.save()
             canvas.clipRect(layout.stageRect)
-            canvas.translate(anchorX, anchorY)
-            canvas.rotate(pRot)
+            canvas.translate(anchorX + bx, anchorY + by)
+            canvas.rotate(pRot + br)
             canvas.scale(pScale, pScale)
             canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, bitmapPaint)
             canvas.restore()
         }
+
+        // 5B. Auto stat counter card + draw-on arrow/circle (retention pack)
+        if (retentionMotion) {
+            RetentionMotionKit.autoStat(scene)?.let { stat ->
+                val (bx, by, br) = RetentionMotionKit.boil(posterStep, scene.id * 17 + 3, unit)
+                val box = heroRect ?: layout.stageRect
+                canvas.save()
+                canvas.translate(bx, by)
+                canvas.rotate(br, box.centerX(), box.centerY())
+                RetentionMotionKit.drawStatCard(
+                    canvas, box, stat, elapsed,
+                    RetentionMotionKit.onBeat(scene.startMs, RetentionMotionKit.STAT_AT_MS, beatGrid), unit, theme.accentHex, customTypeface,
+                    onLeft = sceneIndex % 2 == 0
+                )
+                canvas.restore()
+            }
+            val target = heroDrawn
+            if (target != null && !titleSheetHero && RetentionMotionKit.wantsPointer(scene.line)) {
+                RetentionMotionKit.drawPointerMarks(
+                    canvas, target, layout.stageRect, elapsed,
+                    RetentionMotionKit.onBeat(scene.startMs, RetentionMotionKit.POINTER_AT_MS, beatGrid), unit, scene.id
+                )
+            }
+        }
+        canvas.restoreToCount(exitSaved)
 
         // 6A. Built-In Animated Science Diagram / Manim Primitive (strictly inside diagramRect)
         layout.slots[FrameLayoutEngine.SlotType.DIAGRAM]?.let { diagRect ->
@@ -448,8 +586,15 @@ class VoxFramePainter(
 
         // 6C. Signature Vox Motion Graphics Overlay (strictly inside overlayRect)
         layout.slots[FrameLayoutEngine.SlotType.OVERLAY]?.let { overlayRect ->
-            drawVoxGraphicOverlay(canvas, overlayRect, elapsed, scene, effectiveOverlay, wiggleDeg, unit)
+            if (autoMapPlace != null) {
+                OfflineGeoMapRenderer.drawPaperCountryZoom(canvas, overlayRect, autoMapPlace, elapsed, progress, unit, theme.accentHex, customTypeface)
+            } else {
+                drawVoxGraphicOverlay(canvas, overlayRect, elapsed, scene, effectiveOverlay, wiggleDeg, unit)
+            }
         }
+
+        // 6D. Scanned-paper finish (fibre grain + fold creases) over the whole set, under text.
+        if (retentionMotion) RetentionMotionKit.drawPaperFinish(canvas, width, height, unit)
 
         // 7. Documentary Source Citation bar (cleanly above captions, never colliding)
         if (scene.sourceCitation.isNotBlank()) {
@@ -1109,12 +1254,19 @@ class VoxFramePainter(
         val wordWidths = chunk.map { normalFill.measureText(it.word) }
         val totalW = wordWidths.sum() + spaceW * max(0, chunk.size - 1)
 
+        val keyFill = Paint(normalFill).apply { color = 0xFFFFD43B.toInt() }
         var x = (width - totalW) / 2f
         chunk.forEachIndexed { idx, cw ->
             val isCurrent = (chunkStart + idx) == activeIdx
+            val isKey = retentionMotion && RetentionMotionKit.isKeyWord(cw.word, chunkStart + idx)
             val w = wordWidths[idx]
+            // Key words (numbers, names) pop 18 % when spoken and stay yellow.
+            val pop = if (isKey && isCurrent) 1f + 0.18f * (1f - ((timeMs - cw.startMs) / 240f).coerceIn(0f, 1f)) else 1f
+            canvas.save()
+            if (pop != 1f) canvas.scale(pop, pop, x + w / 2f, bottomY)
             canvas.drawText(cw.word, x, bottomY, outlinePaint)
-            canvas.drawText(cw.word, x, bottomY, if (isCurrent) activeFill else normalFill)
+            canvas.drawText(cw.word, x, bottomY, if (isCurrent) activeFill else if (isKey) keyFill else normalFill)
+            canvas.restore()
             x += w + spaceW
         }
     }

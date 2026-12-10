@@ -92,6 +92,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -523,6 +524,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onDeleteNeuralVoicePack = viewModel::deleteNeuralVoicePack,
                     onGenerateBuiltInNeuralVoice = viewModel::generateBuiltInNeuralVoiceover,
                     onToggleFullAutoPilot = viewModel::toggleFullAutoPilot,
+                    onToggleCollageKit = viewModel::toggleCollageKit,
+                    onToggleRetentionMotion = viewModel::toggleRetentionMotion,
+                    onDownloadStarterPack = viewModel::downloadStarterPaperPack,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -535,6 +539,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleCutout = viewModel::toggleSlotCutout,
                     onToggleBgRemoval = viewModel::toggleSlotBgRemoval,
                     onAddManualProp = viewModel::addManualPropSlot,
+                    onAddSubjectLayer = viewModel::addSubjectLayerSlot,
+                    onMoveLayer = viewModel::moveActiveSlot,
+                    onSetSceneLook = viewModel::setActiveSceneLook,
                     onRemoveSlot = viewModel::removeAssetSlot,
                     onScrubPreview = viewModel::updatePreviewScrub,
                     onScrubTimeline = viewModel::scrubTimelineByFraction,
@@ -551,7 +558,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSmartReframe = viewModel::smartReframeAspect,
                     onToggleSafeZones = viewModel::toggleSafeZones,
                     onOpenVault = { showVaultDialog = true },
-                    onSearchFreeMedia = viewModel::searchFreeMediaForActiveSlot,
+                    onSearchFreeMedia = { viewModel.searchFreeMediaForActiveSlot() },
+                    onSearchActiveSlotWithQuery = { q -> viewModel.searchFreeMediaForActiveSlot(q) },
+                    onSkipAllMissingAssets = viewModel::skipAllMissingAssets,
                     onToggleAutoConvertPng = viewModel::toggleAutoConvertImportsToTornPng,
                     onToggleTornPaperVideoGif = viewModel::toggleTornPaperVideoGif,
                     onUpdateMediaGrain = viewModel::updateMediaGrainIntensity,
@@ -983,11 +992,14 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         )
                     }
                     if (ui.autoPngRemoveBg) {
-                        Text("Cutout Sensitivity: ${ui.autoPngSensitivity}", style = MaterialTheme.typography.labelSmall)
-                        Slider(
+                        SmotionSlider(
+                            label = "Cutout Sensitivity",
                             value = ui.autoPngSensitivity.toFloat(),
-                            onValueChange = { viewModel.updateAutoPngConfig(ui.autoPngRemoveBg, it.toInt(), ui.autoPngTornPaper) },
-                            valueRange = 20f..110f
+                            range = 20f..110f,
+                            default = 54f,
+                            valueText = "${ui.autoPngSensitivity}",
+                            onChange = { viewModel.updateAutoPngConfig(ui.autoPngRemoveBg, it.toInt(), ui.autoPngTornPaper) },
+                            hint = "Higher removes more background."
                         )
                     }
                     OutlinedTextField(
@@ -1137,7 +1149,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     if (showVaultDialog) {
         var vaultFilterRole by remember { mutableStateOf<AssetRole?>(null) }
         var vaultSearch by remember { mutableStateOf("") }
+        var starterOnly by remember { mutableStateOf(false) }
         val filteredVault = ui.vaultAssets.filter { asset ->
+            (!starterOnly || asset.label.startsWith(com.sarim.smotion.media.StarterPaperPack.LABEL_PREFIX)) &&
             (vaultFilterRole == null || asset.role == vaultFilterRole) &&
                 (vaultSearch.isBlank() || asset.label.contains(vaultSearch, true) || asset.tags.any { it.contains(vaultSearch, true) })
         }
@@ -1173,12 +1187,27 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                             onClick = { vaultFilterRole = null },
                             label = { Text("All") }
                         )
+                        FilterChip(
+                            selected = starterOnly,
+                            onClick = { starterOnly = !starterOnly },
+                            label = { Text("Starter Pack review") }
+                        )
                         AssetRole.entries.forEach { r ->
                             FilterChip(
                                 selected = vaultFilterRole == r,
                                 onClick = { vaultFilterRole = r },
                                 label = { Text(r.label.substringBefore(" ")) }
                             )
+                        }
+                    }
+                    if (starterOnly) {
+                        Text(
+                            "Check each cutout. Bad picture? Tap Swap for the next public-domain match, or delete it.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (ui.isBatchAutoFilling && !ui.generalToolStatus.isNullOrBlank()) {
+                            Text(ui.generalToolStatus.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     if (filteredVault.isEmpty()) {
@@ -1200,6 +1229,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
+                                    if (asset.mediaKind == MediaKind.IMAGE) {
+                                        VaultThumb(asset.uriString)
+                                        Spacer(Modifier.width(8.dp))
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(asset.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                         Text(
@@ -1213,6 +1246,12 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                             viewModel.applyVaultAssetToActiveSlot(asset)
                                             showVaultDialog = false
                                         }) { Text("Use") }
+                                    }
+                                    if (asset.label.startsWith(com.sarim.smotion.media.StarterPaperPack.LABEL_PREFIX)) {
+                                        TextButton(
+                                            onClick = { viewModel.swapStarterAsset(asset) },
+                                            enabled = !ui.isBatchAutoFilling
+                                        ) { Text("Swap") }
                                     }
                                     IconButton(onClick = { viewModel.deleteVaultAsset(asset.id) }) {
                                         Icon(
@@ -1312,6 +1351,9 @@ private fun SetupStage(
     onDeleteNeuralVoicePack: (String) -> Unit,
     onGenerateBuiltInNeuralVoice: () -> Unit,
     onToggleFullAutoPilot: (Boolean) -> Unit,
+    onToggleCollageKit: (Boolean) -> Unit,
+    onToggleRetentionMotion: (Boolean) -> Unit,
+    onDownloadStarterPack: () -> Unit,
     onStart: () -> Unit
 ) {
     Card(
@@ -1494,27 +1536,32 @@ private fun SetupStage(
             }
             // AI Narrator Studio: Local Human-Like Neural Voice + Built-In ElevenLabs
             Text("AI Narrator Studio (No Mic Needed)", fontWeight = FontWeight.Bold)
-            Text(
-                "Pace: ${String.format("%.2f", ui.voiceSpeed)}x  •  Pitch: ${String.format("%.2f", ui.voicePitch)}x  •  Pause: ${ui.sentencePauseMs}ms",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Slider(
+            SmotionSlider(
+                label = "Voice Speed",
                 value = ui.voiceSpeed,
-                onValueChange = onVoiceSpeedChange,
-                valueRange = 0.70f..1.15f
+                range = 0.70f..1.15f,
+                default = 0.84f,
+                valueText = "${String.format("%.2f", ui.voiceSpeed)}× · ${changeVsNormal(ui.voiceSpeed, "faster", "slower")}",
+                onChange = onVoiceSpeedChange,
+                hint = "Reset = 0.84× (calm documentary pace). 1.00× = normal talking speed."
             )
-            Text("Voice Pitch (Lower = Deep Documentary Baritone)", style = MaterialTheme.typography.labelSmall)
-            Slider(
+            SmotionSlider(
+                label = "Voice Pitch",
                 value = ui.voicePitch,
-                onValueChange = onVoicePitchChange,
-                valueRange = 0.75f..1.20f
+                range = 0.75f..1.20f,
+                default = 0.92f,
+                valueText = "${String.format("%.2f", ui.voicePitch)}× · ${changeVsNormal(ui.voicePitch, "higher", "lower")} · ${semitones(ui.voicePitch)}",
+                onChange = onVoicePitchChange,
+                hint = "Lower = deeper baritone. Reset = 0.92×. 1.00× = the voice's natural pitch."
             )
-            Text("Breath Pause Between Sentences (${ui.sentencePauseMs} ms)", style = MaterialTheme.typography.labelSmall)
-            Slider(
+            SmotionSlider(
+                label = "Pause Between Sentences",
                 value = ui.sentencePauseMs.toFloat(),
-                onValueChange = { onSentencePauseChange(it.toInt()) },
-                valueRange = 250f..900f
+                range = 250f..900f,
+                default = 520f,
+                valueText = "${ui.sentencePauseMs} ms (${if (ui.sentencePauseMs >= 520) "+" else "−"}${kotlin.math.abs(ui.sentencePauseMs - 520)} ms)",
+                onChange = { onSentencePauseChange(it.toInt()) },
+                hint = "Reset = 520 ms."
             )
             if (ui.localTtsEngines.isNotEmpty()) {
                 Text("On-Device Voice Engine (Supports Sherpa-ONNX Kokoro/Piper APK)", style = MaterialTheme.typography.labelMedium)
@@ -1841,6 +1888,44 @@ private fun SetupStage(
         }
     }
 
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Paper Collage Studio Look", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Auto per scene: Paper Diorama • Newsprint Poster • Torn Title Card • Ribbon Banner. Backgrounds stay paper; only subjects are fetched.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = ui.collageKitEnabled, onCheckedChange = onToggleCollageKit)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Retention Motion Pack", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Punch-in every ~2.5 s • hook slam • exit moves • paper map zoom on places • stat counter cards • draw-on arrows • yellow key words • beat sync" +
+                            (ui.beatGrid?.let { " (BGM ${it.bpm} BPM)" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = ui.retentionMotionEnabled, onCheckedChange = onToggleRetentionMotion)
+            }
+            OutlinedButton(
+                onClick = onDownloadStarterPack,
+                enabled = !ui.isBatchAutoFilling,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (ui.isBatchAutoFilling) "Downloading paper cutouts..." else "Download Starter Paper Pack (${com.sarim.smotion.media.StarterPaperPack.ITEMS.size} named vintage cutouts)")
+            }
+            if (ui.isBatchAutoFilling && !ui.generalToolStatus.isNullOrBlank()) {
+                Text(ui.generalToolStatus.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+
     Button(
         onClick = onStart,
         modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -1877,6 +1962,9 @@ private fun SceneDirectorStage(
     onToggleCutout: (Int, Boolean) -> Unit,
     onToggleBgRemoval: (Int, Boolean) -> Unit,
     onAddManualProp: () -> Unit,
+    onAddSubjectLayer: () -> Unit,
+    onMoveLayer: (Int) -> Unit,
+    onSetSceneLook: (String) -> Unit,
     onRemoveSlot: (Int) -> Unit,
     onScrubPreview: (Float) -> Unit,
     onScrubTimeline: (Float) -> Unit,
@@ -1892,6 +1980,8 @@ private fun SceneDirectorStage(
     onToggleSafeZones: (Boolean) -> Unit,
     onOpenVault: () -> Unit,
     onSearchFreeMedia: () -> Unit,
+    onSearchActiveSlotWithQuery: (String) -> Unit,
+    onSkipAllMissingAssets: () -> Unit,
     onToggleAutoConvertPng: (Boolean) -> Unit,
     onToggleTornPaperVideoGif: (Boolean) -> Unit,
     onUpdateMediaGrain: (Float) -> Unit,
@@ -1954,6 +2044,19 @@ private fun SceneDirectorStage(
             )
         }
     }
+
+    MissingAssetsRequestCard(
+        ui = ui,
+        onFocusSlot = { sIdx, aIdx ->
+            onSelectScene(sIdx)
+            onSelectAssetSlot(aIdx)
+        },
+        onPickMedia = onPickMedia,
+        onSearchWithQuery = onSearchActiveSlotWithQuery,
+        onSkipSlot = onSkipSlot,
+        onRetryAutoFill = onBatchAutoFillEmptyScenes,
+        onSkipAll = onSkipAllMissingAssets
+    )
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2096,10 +2199,20 @@ private fun SceneDirectorStage(
                     FilterChip(
                         selected = idx == ui.activeAssetSlotIndex,
                         onClick = { onSelectAssetSlot(idx) },
-                        label = { Text("${req.role.label.substringBefore(" ")} ($status)") }
+                        label = { Text("${idx + 1}. ${req.role.label.substringBefore(" ")} ($status)") }
                     )
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onAddSubjectLayer) { Text("+ Subject Layer") }
+                OutlinedButton(onClick = { onMoveLayer(-1) }, enabled = ui.activeAssetSlotIndex > 0) { Text("◀ Back") }
+                OutlinedButton(onClick = { onMoveLayer(1) }, enabled = ui.activeAssetSlotIndex < scene.assets.lastIndex) { Text("Front ▶") }
+            }
+            Text(
+                "Layer order = stack order. First Main Subject is the hero; later subject layers land in front, one by one, with depth parallax.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             activeSlot?.let { slot ->
                 Text(slot.role.label.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -2189,17 +2302,13 @@ private fun SceneDirectorStage(
                     )
                 }
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Archival Film Grain Look", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
-                        Text("${(ui.mediaGrainIntensity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    }
-                    Slider(
+                    SmotionSlider(
+                        label = "Archival Film Grain",
                         value = ui.mediaGrainIntensity,
-                        onValueChange = onUpdateMediaGrain,
-                        valueRange = 0f..1f
+                        range = 0f..1f,
+                        default = 0.55f,
+                        valueText = "${(ui.mediaGrainIntensity * 100).toInt()}%",
+                        onChange = onUpdateMediaGrain
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2295,7 +2404,21 @@ private fun SceneDirectorStage(
     if (showManualEditor) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Manual Scene Editor", fontWeight = FontWeight.Bold)
+                Text("Scene ${scene.id} Editor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                var editorTab by remember { mutableStateOf(0) }
+                // Tabs keep the editor short on a phone screen: one topic at a time.
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val tabs = listOf("✏️ Text", "🎬 Look & Motion", "📐 Layout", "🧩 Extras", "⏱ Timing")
+                    items(tabs.size) { i ->
+                        FilterChip(
+                            selected = editorTab == i,
+                            onClick = { editorTab = i },
+                            label = { Text(tabs[i]) }
+                        )
+                    }
+                }
+                HorizontalDivider()
+                if (editorTab == 0) {
                 OutlinedTextField(
                     value = scene.headline,
                     onValueChange = { onManualEdit(it, null, null, null, null, null, null, null, null) },
@@ -2308,6 +2431,8 @@ private fun SceneDirectorStage(
                     label = { Text("Spoken Line / Captions") },
                     modifier = Modifier.fillMaxWidth()
                 )
+                }
+                if (editorTab == 1) {
                 Text("Motion Technique", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MotionPreset.entries.forEach { preset ->
@@ -2316,6 +2441,18 @@ private fun SceneDirectorStage(
                             onClick = { onManualEdit(null, null, preset, null, null, null, null, null, null) },
                             label = { Text(preset.label) }
                         )
+                    }
+                }
+                if (ui.collageKitEnabled) {
+                    Text("Scene Look (Paper Collage)", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("AUTO" to "Auto", "DIORAMA" to "Diorama", "NEWSPRINT_POSTER" to "Red Poster", "TITLE_CARD" to "Title Card", "RIBBON" to "Ribbon").forEach { (key, label) ->
+                            FilterChip(
+                                selected = scene.style.collageLook == key,
+                                onClick = { onSetSceneLook(key) },
+                                label = { Text(label) }
+                            )
+                        }
                     }
                 }
                 Text("Vox Graphic Overlay", style = MaterialTheme.typography.labelMedium)
@@ -2336,24 +2473,38 @@ private fun SceneDirectorStage(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Text("Background Dim: ${(scene.style.backgroundDim * 100).toInt()}%")
-                Slider(
+                }
+                if (editorTab == 2) {
+                SmotionSlider(
+                    label = "Background Dim",
                     value = scene.style.backgroundDim,
-                    onValueChange = { onManualEdit(null, null, null, null, null, it, null, null, null) },
-                    valueRange = 0f..0.75f
+                    range = 0f..0.75f,
+                    default = 0.25f,
+                    valueText = "${(scene.style.backgroundDim * 100).toInt()}%",
+                    onChange = { onManualEdit(null, null, null, null, null, it, null, null, null) }
                 )
-                Text("Main Subject Scale: ${String.format("%.2f", scene.style.subjectScale)}x")
-                Slider(
+                SmotionSlider(
+                    label = "Main Subject Size",
                     value = scene.style.subjectScale,
-                    onValueChange = { onManualEdit(null, null, null, null, null, null, it, null, null) },
-                    valueRange = 0.5f..1.6f
+                    range = 0.5f..1.6f,
+                    default = 1f,
+                    valueText = "${String.format("%.2f", scene.style.subjectScale)}× · ${changeVsNormal(scene.style.subjectScale, "bigger", "smaller")}",
+                    onChange = { onManualEdit(null, null, null, null, null, null, it, null, null) }
                 )
-                Text("Subject Vertical Position")
-                Slider(
+                SmotionSlider(
+                    label = "Subject Up / Down",
                     value = scene.style.subjectOffsetY,
-                    onValueChange = { onManualEdit(null, null, null, null, null, null, null, it, null) },
-                    valueRange = -0.5f..0.5f
+                    range = -0.5f..0.5f,
+                    default = 0f,
+                    valueText = when {
+                        scene.style.subjectOffsetY > 0.005f -> "${(scene.style.subjectOffsetY * 100).toInt()}% down"
+                        scene.style.subjectOffsetY < -0.005f -> "${(-scene.style.subjectOffsetY * 100).toInt()}% up"
+                        else -> "centered"
+                    },
+                    onChange = { onManualEdit(null, null, null, null, null, null, null, it, null) }
                 )
+                }
+                if (editorTab == 3) {
                 Text("Live Blackboard / Whiteboard Writer", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BoardSurface.entries.forEach { surf ->
@@ -2416,6 +2567,8 @@ private fun SceneDirectorStage(
                         )
                     }
                 }
+                }
+                if (editorTab == 4) {
                 Text(
                     "Scene Timing: ${String.format("%.1f", scene.startMs / 1000f)}s → ${String.format("%.1f", scene.endMs / 1000f)}s",
                     style = MaterialTheme.typography.labelMedium
@@ -2435,6 +2588,7 @@ private fun SceneDirectorStage(
                     OutlinedButton(onClick = { onTrimTiming(0L, 500L) }, modifier = Modifier.weight(1f)) {
                         Text("End +0.5s")
                     }
+                }
                 }
             }
         }
@@ -2583,10 +2737,13 @@ private fun SceneDirectorStage(
                     )
                 }
             }
-            Slider(
+            SmotionSlider(
+                label = "Caption Position",
                 value = ui.captionVerticalPos,
-                onValueChange = onCaptionVerticalPosChange,
-                valueRange = 0f..1f
+                range = 0f..1f,
+                default = 0f,
+                valueText = if (ui.captionVerticalPos < 0.005f) "auto (bottom)" else "${(ui.captionVerticalPos * 100).toInt()}% from top",
+                onChange = onCaptionVerticalPosChange
             )
             Text("Scene ${scene.id} Cut Transition", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2975,6 +3132,95 @@ private fun SceneDirectorStage(
     }
 }
 
+/**
+ * Human-in-the-loop ONLY where online auto-fill failed: lists each scene/slot that still has no
+ * background or main-subject visual, with 1-tap Gallery / custom-keyword Search / Skip-to-paper-prop.
+ */
+@Composable
+private fun MissingAssetsRequestCard(
+    ui: SmotionUiState,
+    onFocusSlot: (Int, Int) -> Unit,
+    onPickMedia: () -> Unit,
+    onSearchWithQuery: (String) -> Unit,
+    onSkipSlot: () -> Unit,
+    onRetryAutoFill: () -> Unit,
+    onSkipAll: () -> Unit
+) {
+    val missing = remember(ui.scenes) {
+        ui.scenes.flatMapIndexed { sIdx, sc ->
+            sc.assets.mapIndexedNotNull { aIdx, a ->
+                if (!a.isResolved && a.role != AssetRole.PROP_OVERLAY) Triple(sIdx, aIdx, a) else null
+            }
+        }
+    }
+    if (missing.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    val shown = if (expanded) missing else missing.take(4)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "${missing.size} visual(s) not found online — your pick needed",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Text(
+                "Everything else was auto-filled. Supply only these, or skip them to built-in paper props.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            shown.forEach { (sIdx, aIdx, slot) ->
+                val sceneId = ui.scenes.getOrNull(sIdx)?.id ?: (sIdx + 1)
+                var query by remember(slot.assetId) { mutableStateOf(slot.promptToUser.take(48)) }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Scene $sceneId • ${slot.role.label}", fontWeight = FontWeight.SemiBold)
+                        Text("Needs: ${slot.promptToUser}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            label = { Text("Search keyword") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(onClick = { onFocusSlot(sIdx, aIdx); onPickMedia() }, modifier = Modifier.weight(1f)) {
+                                Text("Gallery")
+                            }
+                            OutlinedButton(
+                                onClick = { onFocusSlot(sIdx, aIdx); onSearchWithQuery(query) },
+                                enabled = !ui.isSearchingFreeMedia && query.isNotBlank(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (ui.isSearchingFreeMedia) "Searching..." else "Search")
+                            }
+                            TextButton(onClick = { onFocusSlot(sIdx, aIdx); onSkipSlot() }) {
+                                Text("Skip")
+                            }
+                        }
+                    }
+                }
+            }
+            if (missing.size > 4) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Show fewer" else "Show all ${missing.size}")
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onRetryAutoFill, enabled = !ui.isBatchAutoFilling, modifier = Modifier.weight(1f)) {
+                    Text(if (ui.isBatchAutoFilling) "Retrying..." else "Retry Online Auto-Fill")
+                }
+                TextButton(onClick = onSkipAll) {
+                    Text("Skip All → Paper Props")
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun FinalExportStage(
     ui: SmotionUiState,
@@ -3022,23 +3268,29 @@ private fun FinalExportStage(
                 color = MaterialTheme.colorScheme.primary
             )
             Text("Independent Audio Mix Sliders", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            Text("Voiceover Volume: ${(ui.voiceGain * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
-            Slider(
+            SmotionSlider(
+                label = "Voiceover Volume",
                 value = ui.voiceGain,
-                onValueChange = { onAudioMixChange(it, ui.bgmGain, ui.sfxGain) },
-                valueRange = 0f..2f
+                range = 0f..2f,
+                default = 1f,
+                valueText = "${(ui.voiceGain * 100).toInt()}% · ${changeVsNormal(ui.voiceGain, "louder", "quieter")}",
+                onChange = { onAudioMixChange(it, ui.bgmGain, ui.sfxGain) }
             )
-            Text("BGM Volume: ${(ui.bgmGain * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
-            Slider(
+            SmotionSlider(
+                label = "BGM Volume",
                 value = ui.bgmGain,
-                onValueChange = { onAudioMixChange(ui.voiceGain, it, ui.sfxGain) },
-                valueRange = 0f..2f
+                range = 0f..2f,
+                default = 1f,
+                valueText = "${(ui.bgmGain * 100).toInt()}% · ${changeVsNormal(ui.bgmGain, "louder", "quieter")}",
+                onChange = { onAudioMixChange(ui.voiceGain, it, ui.sfxGain) }
             )
-            Text("SFX Volume: ${(ui.sfxGain * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
-            Slider(
+            SmotionSlider(
+                label = "SFX Volume",
                 value = ui.sfxGain,
-                onValueChange = { onAudioMixChange(ui.voiceGain, ui.bgmGain, it) },
-                valueRange = 0f..2f
+                range = 0f..2f,
+                default = 1f,
+                valueText = "${(ui.sfxGain * 100).toInt()}% · ${changeVsNormal(ui.sfxGain, "louder", "quieter")}",
+                onChange = { onAudioMixChange(ui.voiceGain, ui.bgmGain, it) }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = onSaveBrandKit, modifier = Modifier.weight(1f)) {
@@ -3634,4 +3886,74 @@ private fun ApiKeyLinkInputField(
             modifier = Modifier.fillMaxWidth()
         )
     }
+}
+
+
+/** Small vault thumbnail, decoded off the main thread at 160 px (cheap on 6 GB RAM). */
+@Composable
+private fun VaultThumb(uriString: String) {
+    val ctx = LocalContext.current
+    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, uriString) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.sarim.smotion.render.MediaLayerDecoder.decodeScaledBitmap(ctx, android.net.Uri.parse(uriString), 160) }.getOrNull()
+        }
+    }
+    Box(
+        Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        bmp?.let {
+            Image(bitmap = it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+
+/** Slider with a live value readout and a one-tap Reset back to the app default. */
+@Composable
+private fun SmotionSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    default: Float,
+    valueText: String,
+    onChange: (Float) -> Unit,
+    hint: String? = null
+) {
+    val moved = kotlin.math.abs(value - default) > (range.endInclusive - range.start) * 0.004f
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text(valueText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            TextButton(
+                onClick = { onChange(default) },
+                enabled = moved,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+            ) { Text("↺ Reset", style = MaterialTheme.typography.labelMedium) }
+        }
+        Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = onChange, valueRange = range)
+        if (hint != null) {
+            Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** "12% faster" / "8% slower" / "normal" relative to 1.0. */
+private fun changeVsNormal(v: Float, up: String, down: String): String {
+    val pct = kotlin.math.round((v - 1f) * 100f).toInt()
+    return when {
+        pct > 0 -> "$pct% $up"
+        pct < 0 -> "${-pct}% $down"
+        else -> "normal"
+    }
+}
+
+/** Pitch ratio as musical semitones, e.g. 0.92× = "−1.4 semitones". */
+private fun semitones(ratio: Float): String {
+    val st = 12.0 * kotlin.math.ln(ratio.toDouble()) / kotlin.math.ln(2.0)
+    return if (kotlin.math.abs(st) < 0.05) "0 semitones" else String.format("%+.1f semitones", st).replace("-", "−")
 }

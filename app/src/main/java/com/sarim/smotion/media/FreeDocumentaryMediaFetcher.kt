@@ -3,6 +3,7 @@ package com.sarim.smotion.media
 import android.content.Context
 import android.net.Uri
 import com.sarim.smotion.model.FreeMediaCandidate
+import com.sarim.smotion.storage.SmotionLogStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -97,22 +98,54 @@ object FreeDocumentaryMediaFetcher {
                 setRequestProperty("User-Agent", "SmotionDocumentaryApp/7.5 (Android)")
             }
             if (conn.responseCode in 200..299) {
+                // Write to a temp file and rename, so an interrupted download is never cached as a corrupt image.
+                val tmp = File(dir, target.name + ".part" + Thread.currentThread().id)
                 conn.inputStream.use { inp ->
-                    FileOutputStream(target).use { out -> inp.copyTo(out) }
+                    FileOutputStream(tmp).use { out -> inp.copyTo(out) }
                 }
                 conn.disconnect()
-                if (target.length() > 2048L) Uri.fromFile(target) else null
+                if (tmp.length() > 2048L && tmp.renameTo(target)) Uri.fromFile(target) else { tmp.delete(); null }
             } else {
+                SmotionLogStore.w("MediaFetch", "HTTP ${conn.responseCode} downloading ${candidate.sourceName}: ${candidate.downloadUrl.take(80)}")
                 conn.disconnect()
                 null
             }
-        }.getOrNull()
+        }.onFailure { SmotionLogStore.w("MediaFetch", "Download failed (${candidate.sourceName}): ${it.message}") }
+            .getOrNull()
+    }
+
+    /**
+     * CC0 / Public-Domain-Mark only Openverse search (used by the Starter Paper Pack).
+     * rawpixel's public-domain vintage engravings are tried first (already sized ~1024 px).
+     */
+    suspend fun searchOpenversePublicDomain(query: String): List<FreeMediaCandidate> = withContext(Dispatchers.IO) {
+        fun run(extra: String): List<FreeMediaCandidate> = runCatching {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val body = httpGetText("https://api.openverse.org/v1/images/?q=$enc&license=cc0,pdm&mature=false&page_size=6$extra")
+                ?: return@runCatching emptyList()
+            val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
+            (0 until arr.length()).mapNotNull { i ->
+                val r = arr.optJSONObject(i) ?: return@mapNotNull null
+                val isRawpixel = r.optString("source") == "rawpixel"
+                // Non-rawpixel originals can be huge (and Wikimedia rate-limits originals): use the sized thumbnail.
+                val img = if (isRawpixel) r.optString("url") else r.optString("thumbnail").ifBlank { r.optString("url") }
+                if (!img.startsWith("https")) return@mapNotNull null
+                FreeMediaCandidate(
+                    id = "ovpd_${r.optString("id").take(18)}",
+                    title = r.optString("title", query).take(54),
+                    sourceName = "Openverse (${r.optString("source")})",
+                    licenseLabel = r.optString("license", "cc0").uppercase(),
+                    downloadUrl = img
+                )
+            }
+        }.onFailure { SmotionLogStore.w("MediaFetch", "Openverse PD search failed: ${it.message}") }.getOrDefault(emptyList())
+        run("&source=rawpixel").ifEmpty { run("") }
     }
 
     private fun searchMetMuseum(query: String): List<FreeMediaCandidate> {
         return runCatching {
             val enc = URLEncoder.encode(query, "UTF-8")
-            val searchUrl = "https://collectionapi.metmuseum.org/public/collection/v1.1/search?hasImages=true&limit=6&q=$enc"
+            val searchUrl = "https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&q=$enc"
             val body = httpGetText(searchUrl) ?: return@runCatching emptyList()
             val ids = JSONObject(body).optJSONArray("objectIDs") ?: return@runCatching emptyList()
             val out = mutableListOf<FreeMediaCandidate>()

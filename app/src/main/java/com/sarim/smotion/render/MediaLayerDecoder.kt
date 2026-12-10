@@ -103,7 +103,12 @@ object MediaLayerDecoder {
                 wrapped
             } else {
                 if (graded !== frame && !frame.isRecycled) frame.recycle()
-                graded
+                if (req.role == AssetRole.BACKGROUND && graded.config != Bitmap.Config.RGB_565) {
+                    // Backgrounds are fully opaque: RGB_565 halves their memory (6 GB RAM guard).
+                    graded.copy(Bitmap.Config.RGB_565, false)?.also { graded.recycle() } ?: graded
+                } else {
+                    graded
+                }
             }
         }
 
@@ -192,7 +197,8 @@ object MediaLayerDecoder {
         }
     }
 
-    private fun decodeScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+    /** Bounded-memory decode (inSampleSize + scale) — use for every user/online photo on 6 GB phones. */
+    fun decodeScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }

@@ -16,6 +16,7 @@ import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.storage.SmotionLogStore
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
@@ -180,33 +181,65 @@ class LocalScriptBrain(private val context: Context) {
         val activeEngine = ensureEngine(modelPath) ?: return null
         val lessonsBlock = formatLessonsBlock(lessons)
         val sentences = splitScriptIntoSentences(script)
-        val numberedScript = sentences.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
 
-        // Compact, high-reliability prompt designed for 1B-4B on-device .litertlm models:
-        // Forces 1 scene per numbered sentence + explicit visual asset prompts + clean paper-collage defaults.
+        // Compact prompt for 1B-4B on-device .litertlm models. The script is sent in small
+        // chunks so output stays short (no truncated JSON, no context overflow on 6 GB RAM).
         val systemPrompt = """
             You are a Vox paper-collage motion graphics director for YouTube Shorts and documentaries.
+            $APP_CAPABILITIES
             STRICT RULES:
-            1. Create EXACTLY ONE scene object for EACH numbered line below (NEVER merge lines into 1 scene).
-            2. Every scene MUST include 2 visual asset requests in "assets": one "background" and one "main_subject" with concrete, searchable descriptions.
-            3. Keep "particlePreset":"none" and "vfxPreset":"none" for clean paper-collage graphics (only use space_starfield, storm_rain_lightning, fire_embers, snow_mist, tartarus_ash_fog, or kirby_krackle_energy when the line literally depicts space/storm/fire/snow/underworld/comic energy).
+            1. Create EXACTLY ONE scene object for EACH numbered line (NEVER merge or skip lines). Copy the line text exactly into "line".
+            2. Every scene MUST include 2 assets: one "background" and one "main_subject". "promptToUser" is a stock-photo SEARCH QUERY: 2-5 concrete nouns (e.g. "Zeus marble statue", "Mars surface"), no style words.
+            3. Keep "particlePreset":"none" and "vfxPreset":"none" (only use space_starfield, storm_rain_lightning, fire_embers, snow_mist, tartarus_ash_fog, or kirby_krackle_energy when the line literally depicts space/storm/fire/snow/underworld/comic energy).
             4. Vary "animation" across scenes: pop_in, ken_burns, slide_tape, tilt_wiggle, paper_wipe, collage_burst.
             $lessonsBlock
             Return ONLY valid JSON:
-            {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken sentence","headline":"2-4 WORD HEADLINE","surroundings":"clean paper-collage environment","animation":"pop_in","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight|vs_split_screen|verdict_stamp_card|myth_family_tree|comic_sfx_onomatopoeia","graphicCalloutText":"short stat or empty","sourceCitation":"Source: NASA or empty","sfxCue":"auto","particlePreset":"none","vfxPreset":"none","assets":[{"role":"background","promptToUser":"clean descriptive background photo/clip","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"specific hero subject cutout","mediaHint":"photo or PNG cutout"}]}]}
+            {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken sentence","headline":"2-4 WORD HEADLINE","surroundings":"clean paper-collage environment","animation":"pop_in","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight|vs_split_screen|verdict_stamp_card|myth_family_tree|comic_sfx_onomatopoeia","graphicCalloutText":"short stat or empty","sourceCitation":"Source: NASA or empty","sfxCue":"auto","particlePreset":"none","vfxPreset":"none","assets":[{"role":"background","promptToUser":"concrete search query","mediaHint":"photo"},{"role":"main_subject","promptToUser":"concrete search query","mediaHint":"photo or PNG cutout"}]}]}
         """.trimIndent()
 
-        val userPrompt = "Numbered Script (${sentences.size} scenes required — return ${sentences.size} objects in scenes[]):\n$numberedScript\n\nReturn ONLY valid JSON:"
-        val raw = runPrompt(activeEngine, systemPrompt, userPrompt)
-        SmotionLogStore.i(TAG, "LiteRT-LM raw output: ${raw.length} chars (preview: ${raw.take(140)})")
-        val jsonText = extractJsonObject(raw)
-        if (jsonText == null) {
-            SmotionLogStore.w(TAG, "LiteRT-LM output did not contain a parseable JSON object.")
-            return null
+        val deadline = System.currentTimeMillis() + LOCAL_TOTAL_BUDGET_MS
+        val chunks = sentences.chunked(LOCAL_CHUNK_SENTENCES)
+        val allScenes = mutableListOf<LlmScenePayload>()
+        var title = ""
+        for ((ci, chunk) in chunks.withIndex()) {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining < 15_000L) {
+                SmotionLogStore.w(TAG, "LiteRT-LM time budget used up at chunk ${ci + 1}/${chunks.size}; Offline Playbook directs the rest.")
+                break
+            }
+            val numbered = chunk.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
+            val userPrompt = "Numbered Script (${chunk.size} lines -> return exactly ${chunk.size} objects in scenes[]):\n$numbered\n\nReturn ONLY valid JSON:"
+            val started = System.currentTimeMillis()
+            val raw = withTimeoutOrNull(minOf(LOCAL_CHUNK_TIMEOUT_MS, remaining)) {
+                runPrompt(activeEngine, systemPrompt, userPrompt)
+            }
+            if (raw == null) {
+                SmotionLogStore.w(TAG, "LiteRT-LM chunk ${ci + 1}/${chunks.size} timed out; Offline Playbook directs the rest.")
+                break
+            }
+            SmotionLogStore.i(TAG, "LiteRT-LM chunk ${ci + 1}/${chunks.size}: ${raw.length} chars in ${(System.currentTimeMillis() - started) / 1000}s (preview: ${raw.take(100)})")
+            val parsed = parsePlanLenient(raw)
+            if (parsed == null) {
+                SmotionLogStore.w(TAG, "LiteRT-LM chunk ${ci + 1} had no parseable JSON; Offline Playbook covers those lines.")
+                continue
+            }
+            if (title.isBlank() && ci == 0) title = parsed.title
+            // When counts match, pin the exact sentence so the guard aligns scenes across chunks.
+            allScenes += if (parsed.scenes.size == chunk.size) parsed.scenes.mapIndexed { i, sc -> sc.copy(line = chunk[i]) } else parsed.scenes
         }
-        val parsed = json.decodeFromString<LlmPlanPayload>(jsonText)
-        SmotionLogStore.i(TAG, "LiteRT-LM parsed ${parsed.scenes.size} raw scene(s) vs ${sentences.size} script sentence(s).")
-        return parsed
+        SmotionLogStore.i(TAG, "LiteRT-LM produced ${allScenes.size} raw scene(s) for ${sentences.size} sentence(s).")
+        return if (allScenes.isEmpty()) null else LlmPlanPayload(title = title, scenes = allScenes)
+    }
+
+    /** Parses the whole JSON plan, or salvages every complete scene object from truncated output. */
+    private fun parsePlanLenient(raw: String): LlmPlanPayload? {
+        extractJsonObject(raw)?.let { text ->
+            runCatching { json.decodeFromString<LlmPlanPayload>(text) }.getOrNull()?.let { if (it.scenes.isNotEmpty()) return it }
+        }
+        val scenes = salvageJsonObjectsInArray(raw.replace(Regex("<think>[\\s\\S]*?</think>"), ""), "\"scenes\"")
+            .mapNotNull { runCatching { json.decodeFromString<LlmScenePayload>(it) }.getOrNull() }
+        if (scenes.isNotEmpty()) SmotionLogStore.w(TAG, "Salvaged ${scenes.size} complete scene(s) from malformed/truncated JSON.")
+        return if (scenes.isEmpty()) null else LlmPlanPayload(title = "", scenes = scenes)
     }
 
     private suspend fun runLiteRtSceneFix(
@@ -281,44 +314,31 @@ class LocalScriptBrain(private val context: Context) {
         llmPlan: LlmPlanPayload,
         sourceLabel: String
     ): LlmPlanPayload {
-        val expectedSentences = splitScriptIntoSentences(originalScript)
+        val sentences = splitScriptIntoSentences(originalScript)
         val rawScenes = llmPlan.scenes.filter { it.line.isNotBlank() || it.headline.isNotBlank() }
-
-        val minAcceptableScenes = if (expectedSentences.size >= 2) max(2, expectedSentences.size - 1) else 1
-
-        val structuredScenes: List<LlmScenePayload> = if (rawScenes.size < minAcceptableScenes && expectedSentences.size >= 2) {
-            SmotionLogStore.w(
-                TAG,
-                "$sourceLabel returned only ${rawScenes.size} scene(s) for ${expectedSentences.size} sentences — applying Scene-by-Scene Guard."
-            )
-            val fallbackPlan = buildTrainedOfflinePlan(originalScript)
-            expectedSentences.mapIndexed { idx, sentence ->
-                val base = fallbackPlan.scenes.getOrNull(idx) ?: LlmScenePayload(id = idx + 1, line = sentence)
-                val matchingLlm = rawScenes.firstOrNull { candidate ->
-                    val cLine = candidate.line.lowercase()
-                    val sPrefix = sentence.lowercase().take(24)
-                    sPrefix.length >= 8 && cLine.contains(sPrefix)
-                } ?: rawScenes.getOrNull(idx)
-
-                val merged = if (matchingLlm != null && rawScenes.size > 1) {
-                    base.copy(
-                        headline = matchingLlm.headline.trim().ifEmpty { base.headline },
-                        surroundings = matchingLlm.surroundings.trim().ifEmpty { base.surroundings },
-                        animation = matchingLlm.animation.trim().ifEmpty { base.animation },
-                        graphicOverlay = matchingLlm.graphicOverlay.trim().ifEmpty { base.graphicOverlay },
-                        graphicCalloutText = matchingLlm.graphicCalloutText.trim().ifEmpty { base.graphicCalloutText },
-                        sourceCitation = matchingLlm.sourceCitation.trim().ifEmpty { base.sourceCitation },
-                        assets = matchingLlm.assets.filter { it.promptToUser.isNotBlank() }
-                    )
-                } else {
-                    base
-                }
-                normalizeScene(idx + 1, merged.copy(line = sentence))
-            }
-        } else {
-            rawScenes.mapIndexed { idx, s -> normalizeScene(idx + 1, s) }
+        val indexAligned = rawScenes.size == sentences.size
+        if (!indexAligned) {
+            SmotionLogStore.w(TAG, "$sourceLabel returned ${rawScenes.size} scene(s) for ${sentences.size} sentences — re-mapping strictly 1 scene per sentence.")
         }
-
+        val fallbackPlan by lazy { buildTrainedOfflinePlan(originalScript) }
+        val used = mutableSetOf<Int>()
+        var llmHits = 0
+        // Always exactly one scene per sentence with the exact spoken line (keeps captions + voice sync correct).
+        val structuredScenes = sentences.mapIndexed { idx, sentence ->
+            val matchIdx = rawScenes.indices.firstOrNull { it !in used && lineMatchesSentence(rawScenes[it].line, sentence) }
+                ?: idx.takeIf { indexAligned && it !in used }
+            val base = if (matchIdx != null) {
+                used += matchIdx
+                llmHits++
+                rawScenes[matchIdx]
+            } else {
+                fallbackPlan.scenes.getOrNull(idx) ?: LlmScenePayload(id = idx + 1, line = sentence)
+            }
+            normalizeScene(idx + 1, base.copy(line = sentence))
+        }
+        if (llmHits < sentences.size) {
+            SmotionLogStore.i(TAG, "$sourceLabel directed $llmHits/${sentences.size} scenes; Offline Playbook filled the other ${sentences.size - llmHits}.")
+        }
         val cleanTitle = llmPlan.title.trim().ifEmpty {
             structuredScenes.firstOrNull()?.headline ?: "Smotion Video"
         }
@@ -570,7 +590,9 @@ class LocalScriptBrain(private val context: Context) {
         val prompt = """
             You are an expert Vox paper-collage motion graphics director for YouTube documentaries, science, mythology, and comics.
             ${VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT}
-            IMPORTANT: Create EXACTLY ONE scene per numbered sentence (${sentences.size} scenes total). Keep particlePreset="none" and vfxPreset="none" for clean paper-collage graphics unless space/storm/fire/snow/underworld/comic energy explicitly applies. Every scene MUST include background + main_subject in assets[].
+            $APP_CAPABILITIES
+            Asset "promptToUser" values are stock-photo SEARCH QUERIES: 2-5 concrete nouns (e.g. "Zeus marble statue"), no style words.
+            IMPORTANT: Create EXACTLY ONE scene per numbered sentence (${sentences.size} scenes total), copying each sentence exactly into "line". Keep particlePreset="none" and vfxPreset="none" for clean paper-collage graphics unless space/storm/fire/snow/underworld/comic energy explicitly applies. Every scene MUST include background + main_subject in assets[].
             $lessonsBlock
             Return ONLY valid JSON:
             {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken line","headline":"2-4 WORD HEADLINE","surroundings":"environment description","techniqueNote":"why you chose this motion + overlay","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight|vs_split_screen|comic_panel_pan|red_string_board|redaction_censor|geo_flight_path|academic_paper_highlight|data_line_chart|data_donut_chart|scale_magnitude_ruler|magnifier_loupe|verdict_stamp_card|scientist_bio_dossier|year_scrubber_ruler|anatomy_callout_pointers|claim_vs_evidence_matrix|archival_quote_waveform|myth_family_tree|deity_lore_codex|prophecy_scroll_reveal|myth_realms_map|myth_artifact_compare|ancient_odyssey_map|myth_constellation_sky|ancient_script_morph|parallel_myth_compare|comic_speech_bubble|comic_sfx_onomatopoeia|comic_issue_cover_card|comic_guided_panel_pan|comic_vs_movie_card|comic_arc_timeline|comic_page_layout_preview","graphicCalloutText":"short stat or callout","sourceCitation":"Source: NASA or empty","sfxCue":"auto|paper_tear_board|paper_pop_sticker|paper_slide_card|paper_crumple_snap|paper_tape_zip|paper_unfold_map|dramatic_boom|ancient_war_horn|temple_gong|thunderbolt_crack|underworld_drone|comic_punch_impact|laser_repulsor_blast|energy_powerup_charge|comic_page_snap","boardSurface":"none|green_blackboard|lab_whiteboard|blueprint_grid|archival_notebook","boardLines":[],"scienceDiagram":"none|orbit_gravity|atom_electrons|dna_helix|wave_frequency|function_graph_2d|equation_morph|vector_field|cause_flowchart","particlePreset":"none|auto|space_starfield|fire_embers|snow_mist|storm_rain_lightning|tartarus_ash_fog|kirby_krackle_energy|comic_speedlines","vfxPreset":"none|auto|comic_halftone_dots|impact_camera_shake|spotlight_dimmer|blood_moon_eclipse|comic_ink_slash_wipe|manga_screentone_fx","transitionType":"paper_wipe|crossfade|dip_to_black|flash_white|whip_pan|hard_cut","cameraMotion":"zoom_in|zoom_out|pan_lr|pan_rl|static_lock","chapterTitle":"","chartDataSpec":"","guidedComicPanelPan":false,"assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"},{"role":"prop_overlay","promptToUser":"...","mediaHint":"motion GIF or sticker"}]}]}
@@ -604,7 +626,16 @@ class LocalScriptBrain(private val context: Context) {
     }
 
     private fun callGeminiJson(prompt: String, apiKey: String): String? {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${URLEncoder.encode(apiKey, "UTF-8")}"
+        // gemini-2.0-flash is retired; the -latest alias tracks the current Flash model.
+        for (model in listOf("gemini-flash-latest", "gemini-2.5-flash")) {
+            val res = callGeminiModel(model, prompt, apiKey)
+            if (res != null) return res
+        }
+        return null
+    }
+
+    private fun callGeminiModel(model: String, prompt: String, apiKey: String): String? {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${URLEncoder.encode(apiKey, "UTF-8")}"
         val payload = JSONObject().apply {
             put("contents", JSONArray().put(
                 JSONObject().put("parts", JSONArray().put(
@@ -620,12 +651,12 @@ class LocalScriptBrain(private val context: Context) {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 10000
-            readTimeout = 25000
+            readTimeout = 90000
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
         }
         conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
         if (conn.responseCode !in 200..299) {
-            SmotionLogStore.w(TAG, "Gemini API returned HTTP ${conn.responseCode}")
+            SmotionLogStore.w(TAG, "Gemini $model returned HTTP ${conn.responseCode}")
             conn.disconnect()
             return null
         }
@@ -641,5 +672,57 @@ class LocalScriptBrain(private val context: Context) {
 
     companion object {
         private const val TAG = "LocalAI"
+        private const val LOCAL_CHUNK_SENTENCES = 6
+        private const val LOCAL_CHUNK_TIMEOUT_MS = 150_000L
+        private const val LOCAL_TOTAL_BUDGET_MS = 420_000L
+
+        /** What Smotion can actually render, so the director only asks for things the app can do. */
+        const val APP_CAPABILITIES = "Smotion renders each scene as: a paper-textured background photo, a torn-paper PNG cutout of the main subject, optional editorial overlay (chart, map route, stat counter, stamp, quote card), chalk/whiteboard writing, science diagrams, captions and paper foley SFX. Visual assets are auto-searched on Wikimedia/NASA/museums/Pexels using the asset prompt."
+
+        private fun normalizeForMatch(text: String): String =
+            text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+        internal fun lineMatchesSentence(line: String, sentence: String): Boolean {
+            val l = normalizeForMatch(line)
+            val s = normalizeForMatch(sentence)
+            if (l.isEmpty() || s.isEmpty()) return false
+            if (l == s) return true
+            val prefix = s.take(24)
+            return prefix.length >= 8 && l.startsWith(prefix)
+        }
+
+        /** Returns the raw text of every complete {...} object inside the JSON array that follows [key]. */
+        internal fun salvageJsonObjectsInArray(body: String, key: String): List<String> {
+            val keyPos = body.indexOf(key)
+            if (keyPos < 0) return emptyList()
+            val arrStart = body.indexOf('[', keyPos)
+            if (arrStart < 0) return emptyList()
+            val out = mutableListOf<String>()
+            var depth = 0
+            var inStr = false
+            var esc = false
+            var objStart = -1
+            for (i in arrStart + 1 until body.length) {
+                val c = body[i]
+                if (inStr) {
+                    when {
+                        esc -> esc = false
+                        c == '\\' -> esc = true
+                        c == '"' -> inStr = false
+                    }
+                    continue
+                }
+                when (c) {
+                    '"' -> inStr = true
+                    '{' -> { if (depth == 0) objStart = i; depth++ }
+                    '}' -> {
+                        depth--
+                        if (depth == 0 && objStart >= 0) { out += body.substring(objStart, i + 1); objStart = -1 }
+                    }
+                    ']' -> if (depth == 0) return out
+                }
+            }
+            return out
+        }
     }
 }

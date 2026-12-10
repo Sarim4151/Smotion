@@ -34,7 +34,8 @@ object AutoVfxDirector {
         sceneIndex: Int,
         autoEnabled: Boolean = true
     ): ResolvedSceneVfx {
-        val text = "${scene.headline} ${scene.line} ${scene.surroundings}".lowercase()
+        // Only what the narration literally says (surroundings are auto-written and would over-trigger particles).
+        val text = "${scene.headline} ${scene.line}".lowercase()
 
         val autoDecision = detectFromScript(text, scene, sceneIndex)
         val finalParticle = when {
@@ -97,7 +98,7 @@ object AutoVfxDirector {
                 )
 
             // 4. Explicit Fire / Volcano / Lava / Explosion
-            hasAny("volcano", "lava", "wildfire", "inferno", "explosion", "nuclear blast") ->
+            hasAny("volcano", "lava", "wildfire", "inferno", "nuclear blast") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.FIRE_EMBERS,
                     vfx = SceneVfxPreset.NONE,

@@ -35,7 +35,7 @@ object AudioPackManager {
                 mood = "Space / Astrophysics / Quantum",
                 remoteUrl = "https://upload.wikimedia.org/wikipedia/commons/4/45/Kevin_MacLeod_-_Deep_Space.ogg",
                 fileName = "bgm_cosmic_space.wav",
-                isCached = File(dir, "bgm_cosmic_space.wav").exists()
+                isCached = File(dir, "bgm_cosmic_space.wav").exists() || File(dir, "cosmic_space_remote.ogg").exists()
             ),
             BgmMoodTrack(
                 id = "curious_science",
@@ -43,7 +43,7 @@ object AudioPackManager {
                 mood = "Vox Explainer / Psychology / Biology",
                 remoteUrl = "https://upload.wikimedia.org/wikipedia/commons/e/e5/Kevin_MacLeod_-_Cipher.ogg",
                 fileName = "bgm_curious_science.wav",
-                isCached = File(dir, "bgm_curious_science.wav").exists()
+                isCached = File(dir, "bgm_curious_science.wav").exists() || File(dir, "curious_science_remote.ogg").exists()
             ),
             BgmMoodTrack(
                 id = "mystery_pulse",
@@ -51,7 +51,7 @@ object AudioPackManager {
                 mood = "What If? / Secrets / Deep Dive",
                 remoteUrl = "https://upload.wikimedia.org/wikipedia/commons/b/b7/Kevin_MacLeod_-_Crypto.ogg",
                 fileName = "bgm_mystery_pulse.wav",
-                isCached = File(dir, "bgm_mystery_pulse.wav").exists()
+                isCached = File(dir, "bgm_mystery_pulse.wav").exists() || File(dir, "mystery_pulse_remote.ogg").exists()
             ),
             BgmMoodTrack(
                 id = "historical_strings",
@@ -59,7 +59,7 @@ object AudioPackManager {
                 mood = "History / Evolution / Biography",
                 remoteUrl = "https://upload.wikimedia.org/wikipedia/commons/3/3c/Kevin_MacLeod_-_Fluidscape.ogg",
                 fileName = "bgm_historical_strings.wav",
-                isCached = File(dir, "bgm_historical_strings.wav").exists()
+                isCached = File(dir, "bgm_historical_strings.wav").exists() || File(dir, "historical_strings_remote.ogg").exists()
             )
         )
     }
@@ -79,6 +79,10 @@ object AudioPackManager {
         val target = File(dir, track.fileName)
         if (target.exists() && target.length() > 40_000L) {
             return@withContext Uri.fromFile(target)
+        }
+        val cachedRemote = File(dir, track.id + "_remote.ogg")
+        if (cachedRemote.exists() && cachedRemote.length() > 60_000L) {
+            return@withContext Uri.fromFile(cachedRemote)
         }
 
         // 1. Try optional online fetch for CC0/Wikimedia audio if online (short 4s timeout)

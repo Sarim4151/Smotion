@@ -411,7 +411,9 @@ data class SceneStyleConfig(
     val propScale: Float = 0.42f,
     val showHeadline: Boolean = true,
     val showCaptions: Boolean = true,
-    val paperWipeTransition: Boolean = true
+    val paperWipeTransition: Boolean = true,
+    /** "AUTO" or a CollageMotionKit.Look name (DIORAMA, NEWSPRINT_POSTER, TITLE_CARD, RIBBON). */
+    val collageLook: String = "AUTO"
 )
 
 data class SceneBeat(

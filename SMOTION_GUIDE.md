@@ -1,13 +1,88 @@
-# Smotion v10.4 — Complete Studio Guide & AI Agent Specification (v10.4.0)
+# Smotion v10.8 — Complete Studio Guide & AI Agent Specification (v10.8.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `10.4.0` (`versionCode = 30`)  
+> **Current Version:** `10.8.0` (`versionCode = 34`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.8 (Script-Driven Props + Easier Editing)
+
+- **One look, every video**: the paper-collage style and colours from the reference clips stay the same for every script. Script-specific things only appear when the script asks for them:
+  - **Typewriter headline** (letters type in + key clicks + bell) only when the line/headline mentions typewriter, typed, wrote, letter, telegram, document, report, journal, diary, newspaper, article, memo, dossier, classified or headline. Works on the torn-newspaper masthead and the Ribbon banner.
+  - Already script-driven: paper map (place names), stat card (numbers), arrow + circle (look / meet / this is…), steam (coffee / tea / cooking), Starter Pack cutouts (named objects).
+- **Scene editor tabs**: ✏️ Text • 🎬 Look & Motion • 📐 Layout • 🧩 Extras • ⏱ Timing — one topic at a time, less scrolling.
+- **Every slider shows its value and has ↺ Reset** (button lights up only when moved):
+  - Voice Speed: `0.84× · 16% slower` (reset 0.84×; 1.00× = normal talking).
+  - Voice Pitch: `0.92× · 8% lower · −1.4 semitones` (reset 0.92×; 1.00× = natural pitch).
+  - Pause Between Sentences: `600 ms (+80 ms)` (reset 520 ms).
+  - Voice / BGM / SFX volume: `120% · 20% louder` (reset 100%).
+  - Background Dim, Subject Size, Subject Up/Down, Caption Position, Film Grain, Cutout Sensitivity.
+
+## What's New in v10.7 (Real Paper Feel + Sound for Every Move)
+
+Same **Retention Motion Pack** switch controls all of this (ON by default).
+
+| Feature | What it does |
+|---|---|
+| **Sound for every move** | Export mix adds: soft thump on each punch-in, paper pop on stat cards, marker squeak on arrows, whoosh on exit moves, map-unfold rustle on the paper map, typewriter key clicks + bell on Ribbon headlines. Timings come from the same code the painter uses, so sound and picture match (and land on the beat). Uses the SFX volume slider; off when Auto SFX is off. |
+| **Diorama blur** | Diorama-look scenes draw the background at 1/4 size and scale it up = soft miniature-set blur; cutouts stay sharp. ~0.5 MB extra. |
+| **Real paper finish** | A fibre-grain paper tile (made once, 256 KB) plus two soft fold creases over the whole set, under captions. |
+| **Lift shadows** | Hero and stacked layers get a second offset shadow, so they float above the paper set. |
+| **Stop-motion boil** | Hero, extra layers, props and stat cards shift 1–2 px / <1° every 2 poster frames, like hand-moved paper. |
+| **Typewriter headlines** | Ribbon-look headlines type in letter by letter (45 ms each) with a blinking block cursor; the mixer adds clicks and a bell. Pick **Ribbon** in Scene Look to use it on any scene. |
+| **Starter Pack review** | Vault → **Starter Pack review** chip: thumbnails of every downloaded cutout. **Swap** fetches the next public-domain match for that name; delete removes it. |
+
+## What's New in v10.6 (Retention Motion Pack + Beat Sync)
+
+All of it is drawn in code (no extra pictures), so it is safe on a 6 GB RAM phone. One switch turns it all on/off: **Stage 1 → Retention Motion Pack** (ON by default, saved per project).
+
+| Feature | What it does | When it fires (automatic) |
+|---|---|---|
+| **Pacing punch-in** | Camera punches in ~4.5 % every ~2.5 s (max 3 per scene) | Any scene longer than 3 s; snapped to the music beat |
+| **Hook slam** | Scene 1 slams in from 118 % → 100 % with an impact shake, and the hero uses Collage Burst | First scene only |
+| **Exit moves** | Hero + layers + props + cards fly left, fly right or tear away upward in the last 300 ms | Every scene except the last (alternates) |
+| **Paper map zoom** | Circle-mask reveal of a cream paper atlas, zoom onto the named country, the country lifts as an accent cutout, red pin + tape label | Line names a place (e.g. Ethiopia, Japan, Brazil) and no board/diagram/other overlay is set |
+| **Stat counter card** | Taped newsprint card pops in and counts the number up (3 MILLION, 70%, $1,500) | Line has a number with a unit, or ≥ 100; bare years are skipped |
+| **Draw-on arrow + circle** | Red marker loop draws around the subject, then an arrow draws on toward it | Line says look / see / meet / notice / watch / here / "this is…" |
+| **Key-word captions** | Numbers and Names stay yellow and pop 18 % when spoken | Classic caption style |
+| **Beat sync** | BGM tempo is detected on the phone (70–165 BPM). Layer pops, stat cards and arrows start on a beat; on export every cut within 150 ms of a beat moves onto it | Any BGM with a steady pulse (BPM shows on the switch) |
+| **Per-scene look picker** | Stage 2 → **Scene Look**: Auto / Diorama / Red Poster / Title Card / Ribbon | Manual override; Auto keeps the old rules |
+| **Lighter backgrounds** | Background photos/videos are stored as RGB_565 (half the memory) | Always |
+
+Limits: the custom caption styles (not Classic) do not get key-word colors yet. Beat-snapped cuts are export-only (the live preview keeps the voice timing). The paper map knows about 20 regions/countries (the same ones as the route map).
+
+## What's New in v10.5 (Paper Collage Studio Look + Starter Paper Pack)
+- **Paper Collage Studio Look (Stage 1 toggle, ON by default, `render/CollageMotionKit.kt`)**: Every scene automatically gets one of four reference-style looks:
+  | Look | When it is picked | What moves |
+  |---|---|---|
+  | **Torn Title Card** | Scene 1 (the hook) | Orange-red paper, headline printed huge on a torn cream sheet that pops in and slowly pushes in, paper confetti falling and spinning |
+  | **Paper Diorama** | Lines about places / nature / history (`forest`, `mountain`, `river`, `village`, `ancient`, `coffee`, `discovered`...) | Mustard paper, layered paper mountains with snow caps, paper-cut pine + leafy trees swaying on both sides with parallax, drifting paper clouds & confetti shapes |
+  | **Newsprint Poster** | Every 3rd scene (2, 5, 8...) | Bold red poster, torn newspaper strips top & bottom with halftone dots, masking tape & mustard chevrons, 5 small sticker copies of the scene's paper prop drifting/rotating around the hero |
+  | **Ribbon Banner** | Every 3rd scene (3, 6, 9...) | Cream paper with stars & dots, headline on a red notched ribbon sliding in from the left, two paper gears spinning |
+  - Lines mentioning `coffee`, `tea`, `steam`, `smoke`, `cook`, `brew`... also get rising **paper steam wisps**.
+  - With the look ON, Auto-Pilot keeps **backgrounds as paper** (background slots are auto-resolved) and only fetches **main-subject cutouts** — exactly like the reference videos. Turn it OFF for classic photo backgrounds. A manually imported background photo is always respected.
+- **Starter Paper Pack (`media/StarterPaperPack.kt`)**: 70 named vintage cutouts (people, gods & monsters, anatomy, science instruments, planets, machines, plants, animals, landmarks) fetched from Openverse with a **CC0 / Public-Domain-only** filter (rawpixel's public-domain engravings first), auto-converted to torn-paper PNGs and saved in the Vault as `Starter • <name>`.
+  - **Script-aware**: during Auto-Pilot, the pack items your script mentions (by name or synonym, e.g. `ethiopian` → `coffee`, `pharaoh`/`egypt` → `pharaoh`) are installed automatically (max 10 new per run) and attached to the matching scenes before any online search.
+  - **One tap** in Stage 1: **Download Starter Paper Pack** installs every item for offline use.
+  - Asset priority per scene: your Vault match → Starter Pack cutout → online auto-fill (Museums/NASA/Pexels/Pixabay/Unsplash/Wikimedia/Openverse) → Missing-Asset card in Stage 2.
+- **Motion-design principles built in** (stagger, overshoot, squash & stretch, 12 fps stop-motion): headlines on the torn masthead, ribbon banner and title card now type in **word-by-word** (each word pops in 70–90 ms after the previous one with overshoot), and **Sticker Pop-In** / **Collage Burst** subjects squash & stretch as they land.
+- **Layer Stack (Stage 2 → Scene Layers)**: stack several pictures in one scene. Slot order = stack order (chips are numbered); the first Main Subject is the hero, every extra **Subject Layer** lands in front of it one by one (260 ms stagger, overshoot + squash) with its own depth parallax and gentle bob. Use **+ Subject Layer**, **◀ Back** / **Front ▶** to build and reorder the stack (undo works).
+- **Phone-safe layer cap (6 GB RAM)**: max **3 subject layers per scene** (1 hero + 2 extras). Only the hero may be a GIF/video; extra layers render as small still pictures (560 px, 1 frame, about 1.3 MB each), so a stacked scene stays near 60 MB of pictures instead of 160 MB+. The **+ Subject Layer** button refuses a 4th layer.
+  - **Automatic**: when a line names more than one Starter Pack subject (e.g. "Zeus fought Poseidon", "a farmer found coffee"), Auto-Pilot adds up to 2 extra subject layers for that scene by itself.
+- **Honest limit**: the reference clips' talking mouths / moving hands are generative AI video. Smotion animates paper layers, props, text and camera offline; it does not generate new character motion.
+
+### Smart Auto-Fill + Ask Only When Missing
+- **Every Scene, Every Slot Auto-Filled**: Full Auto-Pilot now searches online for BOTH the `background` and `main_subject` of every scene (previously only the first empty slot per scene), up to 3 scenes in parallel. It tries the slot's visual prompt, then headline + prompt, then proper nouns from the spoken line, then the headline; ranks hits by title relevance; avoids reusing the same image across scenes; and falls through up to 3 candidates if a download fails.
+- **Missing-Asset Request Card (Stage 2)**: Only slots that still have no match online appear in a red card at the top of Stage 2: `Scene N • Role`, what visual is needed, an editable search keyword, and 1-tap **Gallery**, **Search**, **Skip**, plus **Retry Online Auto-Fill** and **Skip All → Paper Props**. Prop overlay slots are left to the procedural paper-prop library and never nag you.
+- **Local AI (`.litertlm`) Reliability**: The script is sent to on-device models in chunks of 6 sentences with a 150 s per-chunk timeout and a 7 min total budget; truncated/malformed JSON is salvaged scene-by-scene; the director is told exactly what Smotion can render and that asset prompts are stock-photo search queries. The guard now ALWAYS returns exactly one scene per sentence with the exact spoken line (keeps captions + voice sync correct); any line the model missed is directed by the offline playbook.
+- **Gemini Fix**: Moved off the retired `gemini-2.0-flash` to `gemini-flash-latest` (fallback `gemini-2.5-flash`), 90 s timeout.
+- **Clean Paper-Collage Fix**: Particles are decided only from the spoken line + headline (auto-written surroundings no longer trigger starfields); surroundings use whole-word matching ("started" ≠ star, "research" ≠ sea); "explosion" no longer triggers fire embers.
+- **Mood BGM Fix**: Auto-Pilot always attaches the script's mood-matched BGM (downloaded CC track or offline-synth fallback); downloaded `.ogg` tracks are now detected as cached.
+- **Reliability**: Met Museum search fixed (`v1` API path), downloads are written atomically (no corrupt cached images), all photo decodes for cutouts are downsampled to 1600 px (prevents OOM on 6 GB RAM), cutout failures fall back to the raw photo instead of crashing, and Auto-Fill / Auto-Pilot / media download failures are logged to **Logs**.
 
 ## What's New in v10.4 (Neural TTS Fix, Live Logs, Local AI Scene Guard & Clean Paper-Collage)
 - **Fixed Built-In Neural TTS Zero-Audio Bug**: Pinned GitHub Actions Sherpa-ONNX Android AAR to `sherpa-onnx-1.12.21.aar` (which retains full native `espeak-ng` + `piper-phonemize` support removed in upstream v2.0.x), added Unicode punctuation sanitization (`—`/`“”`/markdown) + empty-sentence retry + `espeak-ng-data` verification so Ryan, Lessac, Kokoro-82M, and Pratham Hindi synthesize crisp human audio offline.

@@ -46,7 +46,7 @@ object OfflineGeoMapRenderer {
             79.8f to 9.6f, 81.2f to 8.5f, 81.8f to 6.8f, 80.5f to 5.9f, 79.7f to 7.4f, 79.8f to 9.6f
         )),
         // Continental Europe (Iberia, France, Italy boot, Balkans, Germany, Poland)
-        GeoPoly("Europe", listOf("europe", "paris", "france", "germany", "italy", "spain", "rome", "berlin"), listOf(
+        GeoPoly("Europe", listOf("europe", "paris", "france", "germany", "italy", "spain", "rome", "berlin", "greece", "athens", "poland", "portugal", "netherlands", "venice"), listOf(
             -9.2f to 37.0f, -9.4f to 39.5f, -8.8f to 42.9f, -4.5f to 43.4f, -1.6f to 43.4f,
             -1.4f to 46.2f, -4.6f to 48.3f, -1.6f to 49.6f, 2.2f to 51.0f, 4.8f to 52.9f,
             8.6f to 54.0f, 8.2f to 57.0f, 10.6f to 57.7f, 10.4f to 54.4f, 14.2f to 53.9f,
@@ -71,14 +71,14 @@ object OfflineGeoMapRenderer {
             8.0f to 58.1f, 5.2f to 59.0f
         )),
         // Middle East / Arabian Peninsula / Turkey
-        GeoPoly("Middle East", listOf("middle east", "arabia", "dubai", "iran", "turkey", "egypt"), listOf(
+        GeoPoly("Middle East", listOf("middle east", "arabia", "dubai", "iran", "turkey", "egypt", "yemen", "iraq", "saudi arabia", "israel", "mecca"), listOf(
             26.5f to 39.8f, 36.0f to 41.6f, 44.0f to 40.0f, 49.0f to 38.2f, 54.0f to 37.0f,
             61.2f to 35.5f, 61.5f to 25.2f, 56.4f to 26.2f, 59.8f to 22.5f, 53.0f to 16.5f,
             45.0f to 12.8f, 43.3f to 12.7f, 41.0f to 18.5f, 38.2f to 23.0f, 34.8f to 29.5f,
             35.5f to 33.5f, 36.0f to 36.8f, 30.0f to 36.4f, 26.8f to 38.4f, 26.5f to 39.8f
         )),
         // High-detail Africa
-        GeoPoly("Africa", listOf("africa", "sahara", "cairo", "kenya", "nile", "south africa"), listOf(
+        GeoPoly("Africa", listOf("africa", "sahara", "cairo", "kenya", "nile", "south africa", "ethiopia", "nigeria", "morocco", "ghana", "sudan", "congo", "tanzania"), listOf(
             -17.4f to 14.7f, -16.5f to 20.8f, -13.2f to 27.6f, -9.8f to 31.8f, -5.8f to 35.8f,
             3.0f to 36.8f, 10.8f to 37.1f, 11.5f to 33.0f, 20.2f to 32.5f, 25.2f to 31.6f,
             32.5f to 31.3f, 34.8f to 27.0f, 37.5f to 20.0f, 41.5f to 14.0f, 43.4f to 11.8f,
@@ -108,7 +108,7 @@ object OfflineGeoMapRenderer {
             78.5f to 35.5f, 75.0f to 39.5f
         )),
         // Southeast Asia
-        GeoPoly("SE Asia", listOf("southeast asia", "thailand", "vietnam", "asia"), listOf(
+        GeoPoly("SE Asia", listOf("southeast asia", "thailand", "vietnam", "indonesia", "philippines", "malaysia", "asia"), listOf(
             97.5f to 24.5f, 102.0f to 21.5f, 108.5f to 21.5f, 109.3f to 13.0f, 105.0f to 8.8f,
             101.0f to 13.2f, 103.8f to 1.4f, 100.2f to 5.5f, 98.5f to 14.5f, 94.5f to 16.5f, 97.5f to 24.5f
         )),
@@ -151,7 +151,7 @@ object OfflineGeoMapRenderer {
             -41.0f to -2.8f, -34.8f to -7.0f, -38.5f to -13.0f, -40.5f to -21.5f, -48.0f to -25.8f,
             -53.4f to -33.6f, -57.6f to -30.0f, -58.0f to -20.0f, -65.0f to -11.8f, -73.0f to -7.2f
         )),
-        GeoPoly("South America", listOf("argentina", "chile", "peru", "andes", "south america"), listOf(
+        GeoPoly("South America", listOf("argentina", "chile", "peru", "andes", "colombia", "south america"), listOf(
             -78.0f to 9.5f, -71.5f to 11.8f, -61.0f to 10.2f, -60.5f to 4.8f, -73.0f to -7.2f,
             -65.0f to -11.8f, -58.0f to -20.0f, -53.4f to -33.6f, -58.0f to -38.5f, -65.0f to -43.5f,
             -68.0f to -54.8f, -73.5f to -52.0f, -74.0f to -42.0f, -71.5f to -30.0f, -70.5f to -18.5f,
@@ -462,6 +462,121 @@ object OfflineGeoMapRenderer {
         val rightMaxW = boxW * 0.44f - 18f * u
         FrameLayoutEngine.fitTextSize(coordP, coordText, rightMaxW, 17f * u, 11f * u)
         canvas.drawText(FrameLayoutEngine.ellipsizeToFit(coordP, coordText, rightMaxW), left + boxW - 14f * u, top + boxH - 14f * u, coordP)
+    }
+
+    // ---------------------------------------------------------------- paper country zoom (auto when a place is named)
+
+    // Too vague (or a brand) to zoom on by themselves.
+    private val genericAliases = setOf("asia", "pacific", "eurasia", "oceania", "americas", "america", "arctic", "amazon", "europe")
+
+    /** Name of the place the line mentions (longest whole-word alias wins), or null. */
+    fun namedPlace(text: String): String? {
+        val l = " " + text.lowercase().replace(Regex("[^a-z ]"), " ") + " "
+        var best: GeoPoly? = null
+        var bestLen = 0
+        for (poly in polygons) for (a in poly.aliases) {
+            if (a in genericAliases || a.length <= bestLen) continue
+            if (l.contains(" $a ")) { best = poly; bestLen = a.length }
+        }
+        return best?.name
+    }
+
+    /**
+     * Johnny-Harris-style paper map: a circle mask grows to reveal a cream paper world map,
+     * the camera zooms onto [placeName], the country lifts as an accent paper cutout and a pin + tape label lands.
+     */
+    fun drawPaperCountryZoom(
+        canvas: Canvas,
+        bounds: RectF,
+        placeName: String,
+        elapsedMs: Long,
+        progress: Float,
+        unit: Float,
+        accentHex: Int,
+        customTypeface: Typeface? = null
+    ) {
+        val target = polygons.firstOrNull { it.name == placeName } ?: return
+        val u = unit * FrameLayoutEngine.slotScale(bounds, unit)
+        val reveal = (elapsedMs / 550f).coerceIn(0f, 1f)
+        if (reveal <= 0f) return
+        val easeR = 1f - (1f - reveal) * (1f - reveal) * (1f - reveal)
+
+        val shadowP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x44000000 }
+        canvas.drawRoundRect(RectF(bounds.left + 6f * u, bounds.top + 8f * u, bounds.right + 6f * u, bounds.bottom + 8f * u), 14f * u, 14f * u, shadowP)
+
+        canvas.save()
+        val clip = Path().apply {
+            addCircle(bounds.centerX(), bounds.centerY(), easeR * kotlin.math.hypot(bounds.width(), bounds.height()) / 2f, Path.Direction.CW)
+        }
+        canvas.clipPath(clip)
+        canvas.clipRect(bounds)
+        canvas.drawRect(bounds, Paint().apply { color = 0xFFF2E6CB.toInt() })
+        // Ocean hatching like an old printed atlas.
+        val hatch = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2A3B5B7A; strokeWidth = 1.4f * u }
+        var hy = bounds.top
+        while (hy < bounds.bottom) { canvas.drawLine(bounds.left, hy, bounds.right, hy, hatch); hy += 9f * u }
+
+        // Zoom world -> country bbox.
+        val minLon = target.coords.minOf { it.first }; val maxLon = target.coords.maxOf { it.first }
+        val minLat = target.coords.minOf { it.second }; val maxLat = target.coords.maxOf { it.second }
+        val aspect = bounds.width() / max(1f, bounds.height())
+        var tLonSpan = (maxLon - minLon) * 2.2f + 8f
+        var tLatSpan = (maxLat - minLat) * 2.2f + 6f
+        if (tLonSpan / tLatSpan < aspect) tLonSpan = tLatSpan * aspect else tLatSpan = tLonSpan / aspect
+        val wLonSpan = 340f
+        val wLatSpan = wLonSpan / aspect
+        val zt = ((progress - 0.12f) / 0.45f).coerceIn(0f, 1f)
+        val z = zt * zt * (3f - 2f * zt)
+        val cLon = 15f + ((minLon + maxLon) / 2f - 15f) * z
+        val cLat = 18f + ((minLat + maxLat) / 2f - 18f) * z
+        val lonSpan = wLonSpan + (tLonSpan - wLonSpan) * z
+        val latSpan = wLatSpan + (tLatSpan - wLatSpan) * z
+        val projX = { lon: Float -> bounds.left + ((lon - (cLon - lonSpan / 2f)) / lonSpan) * bounds.width() }
+        val projY = { lat: Float -> bounds.top + (((cLat + latSpan / 2f) - lat) / latSpan) * bounds.height() }
+
+        val land = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD8C291.toInt() }
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF4A3A28.toInt(); style = Paint.Style.STROKE; strokeWidth = 2f * u; strokeJoin = Paint.Join.ROUND
+        }
+        for (poly in polygons) {
+            if (poly === target) continue
+            val path = buildSmoothGeoPath(poly.coords, projX, projY)
+            canvas.drawPath(path, land)
+            canvas.drawPath(path, ink)
+        }
+        // Target country lifts off the page as a paper cutout.
+        val lift = (6f * u) * z
+        val tPath = buildSmoothGeoPath(target.coords, projX, projY)
+        canvas.save(); canvas.translate(lift * 0.6f, lift); canvas.drawPath(tPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55000000 }); canvas.restore()
+        canvas.save(); canvas.translate(-lift * 0.3f, -lift * 0.5f)
+        canvas.drawPath(tPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentHex })
+        canvas.drawPath(tPath, Paint(ink).apply { color = Color.WHITE; strokeWidth = 3.2f * u })
+        canvas.restore()
+
+        // Pin + tape label once the zoom lands.
+        val pinT = ((progress - 0.55f) / 0.12f).coerceIn(0f, 1f)
+        if (pinT > 0f) {
+            val px = projX((minLon + maxLon) / 2f)
+            val py = projY((minLat + maxLat) / 2f)
+            val drop = (1f - pinT) * 40f * u
+            canvas.drawCircle(px, py - drop, 9f * u, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD7261E.toInt() })
+            canvas.drawCircle(px, py - drop, 3.5f * u, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+            val lbl = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFF1B1B1B.toInt(); textAlign = Paint.Align.CENTER
+                typeface = customTypeface ?: Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            }
+            val text = placeName.uppercase()
+            FrameLayoutEngine.fitTextSize(lbl, text, bounds.width() * 0.6f, 30f * u, 14f * u)
+            val tw = lbl.measureText(text) + 26f * u
+            val ty = (py - drop - 26f * u).coerceAtLeast(bounds.top + 30f * u)
+            canvas.save()
+            canvas.rotate(-3f, px, ty)
+            canvas.drawRect(RectF(px - tw / 2f, ty - lbl.textSize, px + tw / 2f, ty + 10f * u), Paint().apply { color = 0xE6F7E27A.toInt() })
+            canvas.drawText(text, px, ty, lbl)
+            canvas.restore()
+        }
+        canvas.restore()
+        canvas.drawRoundRect(bounds, 14f * u, 14f * u, Paint(ink).apply { color = 0xFF2B2117.toInt(); strokeWidth = 4f * u })
     }
 
     private fun buildSmoothGeoPath(
