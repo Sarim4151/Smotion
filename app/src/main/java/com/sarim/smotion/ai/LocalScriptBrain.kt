@@ -113,7 +113,33 @@ class LocalScriptBrain(private val context: Context) {
             }
         }
 
-        if (!modelFilePath.isNullOrBlank() && File(modelFilePath).exists()) {
+        // v10.26 Custom Bare-Metal C++17 ARM64 NEON GGUF Engine (libsmotion_llm.so) — tuned for Qwen3-1.7B / SmolLM2-1.7B Q4_0 GGUF
+        if (SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
+            try {
+                com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
+                val ggufPlan = runNativeGgufPlan(cleaned, modelFilePath!!, lessons, wholeScriptProfile)
+                if (ggufPlan != null && ggufPlan.scenes.isNotEmpty()) {
+                    val guarded = enforceSceneBySceneAndAssets(cleaned, ggufPlan, sourceLabel = "SmotionNativeGGUF")
+                    val polished = guarded.copy(
+                        scenes = VoxDirectorPlaybook.applyCraftPolish(
+                            guarded.scenes,
+                            allowsScienceDiagrams = wholeScriptProfile.allowsScienceDiagrams
+                        )
+                    )
+                    val totalAssets = polished.scenes.sumOf { it.assets.size }
+                    SmotionLogStore.i(TAG, "Smotion Native C++ GGUF plan ready: ${polished.scenes.size} scenes, $totalAssets asset slots.")
+                    return@withContext PlanResult(
+                        plan = polished,
+                        usedLocalLlm = true,
+                        note = "Directed ${polished.scenes.size} scenes via Smotion Bare-Metal ARM64 Engine (${SmotionNativeLlmEngine.summary()})."
+                    )
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.e(TAG, "Smotion Native GGUF planning failed; falling back to Offline Semantic Director", t)
+            }
+        }
+
+        if (!modelFilePath.isNullOrBlank() && File(modelFilePath).exists() && !modelFilePath.lowercase().endsWith(".gguf")) {
             try {
                 // Free Neural TTS ONNX memory before loading LiteRT-LM on 6 GB RAM phones
                 com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
@@ -160,7 +186,24 @@ class LocalScriptBrain(private val context: Context) {
         val feedback = userFeedback.trim()
         val learnedRule = feedback.take(140)
 
-        if (!modelFilePath.isNullOrBlank() && File(modelFilePath).exists()) {
+        if (SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
+            try {
+                val fixed = runNativeGgufSceneFix(scene, feedback, modelFilePath!!, lessons)
+                if (fixed != null) {
+                    SmotionLogStore.i(TAG, "Fixed Scene ${scene.id} using Smotion Native C++ GGUF Engine.")
+                    return@withContext SceneFixResult(
+                        updatedScene = fixed.copy(id = scene.id),
+                        usedLocalLlm = true,
+                        learnedRule = learnedRule,
+                        note = "Fixed Scene ${scene.id} via Smotion Bare-Metal GGUF Engine & saved lesson."
+                    )
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.w(TAG, "Native GGUF scene fix failed; trying fallback", t)
+            }
+        }
+
+        if (!modelFilePath.isNullOrBlank() && File(modelFilePath).exists() && !modelFilePath.lowercase().endsWith(".gguf")) {
             try {
                 val fixed = runLiteRtSceneFix(scene, feedback, modelFilePath, lessons)
                 if (fixed != null) {
@@ -629,8 +672,54 @@ class LocalScriptBrain(private val context: Context) {
         }
     }
 
+    private fun runNativeGgufPlan(
+        script: String,
+        modelPath: String,
+        lessons: List<DirectorLesson>,
+        semanticProfile: ScriptSemanticDirector.ScriptContextProfile
+    ): LlmPlanPayload? {
+        val sentences = splitScriptIntoSentences(script)
+        val lessonsBlock = formatLessonsBlock(lessons)
+        val numberedScript = sentences.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
+        val sysPrompt = """
+            ${semanticProfile.briefForLlm}
+            You are Smotion's documentary motion-graphics director. Output ONLY valid JSON.
+            Create EXACTLY ONE scene per numbered line (${sentences.size} total), copying each line verbatim into "line".
+            Never inject science diagrams unless ScienceDiagramsAllowed=true.
+            $lessonsBlock
+        """.trimIndent()
+        val userPrompt = """
+            Return JSON: {"title":"Short Title","scenes":[{"id":1,"line":"exact line","headline":"2-5 WORD HEADLINE","animation":"pop_in|ken_burns|slide_tape|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|highlight_circle|cinema_theory_cards|world_map_route|timeline_eras","graphicCalloutText":"","scienceDiagram":"none","transitionType":"paper_wipe|crossfade|dip_to_black","cameraMotion":"zoom_in|zoom_out|pan_lr|pan_rl","assets":[{"role":"background","promptToUser":"2-5 concrete nouns","mediaHint":"photo"},{"role":"main_subject","promptToUser":"2-5 concrete nouns","mediaHint":"illustration"}]}]}
+            Script:
+            $numberedScript
+        """.trimIndent()
+        val raw = SmotionNativeLlmEngine.generateJson(
+            path = modelPath,
+            systemPrompt = sysPrompt,
+            userPrompt = userPrompt,
+            maxNewTokens = (sentences.size * 110).coerceIn(256, 1024),
+            temperature = 0.15f
+        ) ?: return null
+        val jsonText = extractJsonObject(raw) ?: return null
+        return json.decodeFromString<LlmPlanPayload>(jsonText)
+    }
+
+    private fun runNativeGgufSceneFix(
+        scene: SceneBeat,
+        feedback: String,
+        modelPath: String,
+        lessons: List<DirectorLesson>
+    ): LlmScenePayload? {
+        val sysPrompt = "Revise ONLY Scene ${scene.id} of a documentary video. Return ONLY one valid JSON object matching LlmScenePayload. ${formatLessonsBlock(lessons)}"
+        val usrPrompt = "Scene ${scene.id}: line="${scene.line}", headline="${scene.headline}". Feedback: "$feedback"."
+        val raw = SmotionNativeLlmEngine.generateJson(modelPath, sysPrompt, usrPrompt, maxNewTokens = 260, temperature = 0.15f) ?: return null
+        val jsonText = extractJsonObject(raw) ?: return null
+        return normalizeScene(scene.id, json.decodeFromString<LlmScenePayload>(jsonText))
+    }
+
     fun release() {
         closeEngineInternal()
+        SmotionNativeLlmEngine.unload()
         aiDispatcher.close()
     }
 

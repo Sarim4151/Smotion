@@ -683,7 +683,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Inspect Neural TTS (espeak-ng/samples), Local AI (.litertlm), Auto-Pilot, Media Auto-Fill, and Video Render events.",
+                        "Inspect Neural TTS (espeak-ng/samples), Local AI (.gguf Bare-Metal ARM64 / .litertlm), Auto-Pilot, Media Auto-Fill, and Video Render events.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

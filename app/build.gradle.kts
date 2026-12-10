@@ -13,8 +13,8 @@ android {
         applicationId = "com.sarim.smotion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 54
-        versionName = "10.25.1"
+        versionCode = 55
+        versionName = "10.26.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -51,6 +51,12 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
     }
 
     packaging {
