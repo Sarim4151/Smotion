@@ -314,12 +314,12 @@ class VoxFramePainter(
             if (sceneIndex == 0 && elapsed <= 300L) {
                 ProPaperMotionKit.drawMatchCutTextFlash(canvas, width, height, hText, elapsed, unit, theme.accentHex, customTypeface)
             }
-            when (scene.animation.lowercase()) {
-                "tilt_wiggle" -> ProPaperMotionKit.drawCutLetterPaperTitle(
+            when (scene.animation) {
+                MotionPreset.TILT_WIGGLE -> ProPaperMotionKit.drawCutLetterPaperTitle(
                     canvas, hText, width * 0.5f, layout.headerTop + 34f * unit, width - marginX * 2f,
                     elapsed, unit, theme.accentHex, customTypeface
                 )
-                "pop_in", "collage_burst" -> ProPaperMotionKit.drawKineticLetterHeadline(
+                MotionPreset.POP_IN, MotionPreset.COLLAGE_BURST -> ProPaperMotionKit.drawKineticLetterHeadline(
                     canvas, hText, width * 0.5f, layout.headerTop + 44f * unit, width - marginX * 2f,
                     elapsed, unit, theme.accentHex, customTypeface
                 )
@@ -435,7 +435,7 @@ class VoxFramePainter(
                     )
                 }
                 ProPaperMotionKit.drawFocusRackBitmap(canvas, mainBmp, -mainBmp.width / 2f, -mainBmp.height / 2f, elapsed, bitmapPaint)
-                if (motion == MotionPreset.SLIDE_TAPE || motion == MotionPreset.POP_IN || !useCutout) {
+                if (scene.animation == MotionPreset.SLIDE_TAPE || scene.animation == MotionPreset.POP_IN || !useCutout) {
                     CinemaEditorialKit.drawMaskingTapeCornerStrips(canvas, mainBmp.width.toFloat(), mainBmp.height.toFloat(), unit, elapsed)
                 }
                 canvas.restore()

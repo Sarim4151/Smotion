@@ -254,7 +254,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "v10.14",
+                                        text = "v10.15",
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,

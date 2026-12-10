@@ -63,7 +63,7 @@ object RetentionMotionKit {
         val o = scene.graphicOverlay
         val free = o == VoxGraphicOverlay.NONE ||
             (o == VoxGraphicOverlay.WORLD_MAP_ROUTE && !scene.graphicCalloutText.contains("->") && !scene.graphicCalloutText.contains("→"))
-        return if (free) OfflineGeoMapRenderer.namedPlace("${scene.headline} ${scene.line}") else null
+        return if (free) OfflineGeoMapRenderer.detectNamedPlace("${scene.headline} ${scene.line}") else null
     }
 
     fun autoStat(scene: SceneBeat): Stat? = if (scene.graphicOverlay in statOverlays) null else statFor(scene.line)

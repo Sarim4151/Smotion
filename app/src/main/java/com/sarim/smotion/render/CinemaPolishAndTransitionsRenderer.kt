@@ -71,7 +71,7 @@ object CinemaPolishAndTransitionsRenderer {
         if (elapsedMs < 0L || elapsedMs > 380L) return
         val w = width.toFloat()
         val h = height.toFloat()
-        if (elapsedMs <= 130L && (transition == SceneTransitionType.WHIP_PAN || transition == SceneTransitionType.PAPER_WIPE || transition == SceneTransitionType.HARD_CUT)) {
+        if (elapsedMs <= 130L && (transition == SceneTransitionType.WHIP_PAN_SLIDE || transition == SceneTransitionType.PAPER_WIPE || transition == SceneTransitionType.HARD_CUT)) {
             val blurFrac = (1f - elapsedMs / 130f).coerceIn(0f, 1f)
             val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb((44 * blurFrac).toInt(), 245, 240, 228)

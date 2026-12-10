@@ -614,20 +614,19 @@ object LocalNeuralVoiceEngine {
     }
 
     private fun moodDelivery(mood: SentenceMood, expr: Float, basePauseMs: Int): MoodDelivery {
-        val (tgtSpeed, tgtPitch, tgtGain, tgtPause) = when (mood) {
-            SentenceMood.ENERGETIC -> listOf(1.06f, 1.028f, 1.08f, (basePauseMs * 0.72f).toInt())
-            SentenceMood.ENTHUSIASTIC -> listOf(1.045f, 1.036f, 1.10f, (basePauseMs * 0.82f).toInt())
-            SentenceMood.CALM -> listOf(0.95f, 0.976f, 0.93f, (basePauseMs * 1.32f).toInt())
-            SentenceMood.SUSPENSE -> listOf(0.96f, 0.966f, 0.96f, (basePauseMs * 1.42f).toInt())
-            SentenceMood.DOCUMENTARY -> listOf(1.01f, 1.000f, 1.00f, basePauseMs)
-        }.let { arrayOf(it[0].toFloat(), it[1].toFloat(), it[2].toFloat(), it[3].toInt()) }
-
+        val target = when (mood) {
+            SentenceMood.ENERGETIC -> MoodDelivery(1.06f, 1.028f, 1.08f, (basePauseMs * 0.72f).toInt())
+            SentenceMood.ENTHUSIASTIC -> MoodDelivery(1.045f, 1.036f, 1.10f, (basePauseMs * 0.82f).toInt())
+            SentenceMood.CALM -> MoodDelivery(0.95f, 0.976f, 0.93f, (basePauseMs * 1.32f).toInt())
+            SentenceMood.SUSPENSE -> MoodDelivery(0.96f, 0.966f, 0.96f, (basePauseMs * 1.42f).toInt())
+            SentenceMood.DOCUMENTARY -> MoodDelivery(1.01f, 1.000f, 1.00f, basePauseMs)
+        }
         fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
         return MoodDelivery(
-            speedMul = lerp(1.0f, tgtSpeed, expr),
-            pitchMul = lerp(1.0f, tgtPitch, expr),
-            gainMul = lerp(1.0f, tgtGain, expr),
-            pauseMs = lerp(basePauseMs.toFloat(), tgtPause.toFloat(), expr).toInt()
+            speedMul = lerp(1.0f, target.speedMul, expr),
+            pitchMul = lerp(1.0f, target.pitchMul, expr),
+            gainMul = lerp(1.0f, target.gainMul, expr),
+            pauseMs = lerp(basePauseMs.toFloat(), target.pauseMs.toFloat(), expr).toInt()
         )
     }
 

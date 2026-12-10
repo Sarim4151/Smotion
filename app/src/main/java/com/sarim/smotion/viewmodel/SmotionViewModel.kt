@@ -503,7 +503,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             _ui.update { it.copy(isDownloadingAudioPack = true) }
             val uri = AudioPackManager.downloadOrGenerateTrack(ctx, track)
             val refreshed = AudioPackManager.getCatalog(ctx)
-            val grid = runCatching { withContext(Dispatchers.IO) { BeatGrid.analyse(ctx, uri) } }.getOrNull()
+            val grid = runCatching { withContext(Dispatchers.IO) { BeatGrid.analyze(ctx, uri) } }.getOrNull()
             _ui.update {
                 it.copy(
                     isDownloadingAudioPack = false,
@@ -2876,7 +2876,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val autoTpl = if (state.fullAutoPilotEnabled) {
                     AutoTemplatePresetEngine.detectBestTemplate(
                         scriptText = state.scriptText,
-                        isShorts = state.aspectFormat == AspectFormat.SHORTS_9_16
+                        isShorts = state.aspectFormat == AspectFormat.VERTICAL_9_16
                     ).also { tpl ->
                         SmotionLogStore.i("AutoPilot", "Auto-selected script template: ${tpl.label} (${tpl.theme.label} / ${tpl.colorGrade.label})")
                     }
@@ -3056,7 +3056,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         .onFailure { SmotionLogStore.w("AutoPilot", "Auto BGM failed", it) }
                 }
                 val autoBeatGrid = activeBgmUri?.let { uri ->
-                    runCatching { withContext(Dispatchers.IO) { BeatGrid.analyse(ctx, uri) } }.getOrNull()
+                    runCatching { withContext(Dispatchers.IO) { BeatGrid.analyze(ctx, uri) } }.getOrNull()
                 } ?: state.beatGrid
                 val autoRetentionReport = AutoVfxDirector.auditRetentionPacing(finalScenes)
 
