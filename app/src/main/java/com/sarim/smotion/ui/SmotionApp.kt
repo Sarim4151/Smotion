@@ -1145,7 +1145,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     if (showVaultDialog) {
         var vaultFilterRole by remember { mutableStateOf<AssetRole?>(null) }
         var vaultSearch by remember { mutableStateOf("") }
+        var starterOnly by remember { mutableStateOf(false) }
         val filteredVault = ui.vaultAssets.filter { asset ->
+            (!starterOnly || asset.label.startsWith(com.sarim.smotion.media.StarterPaperPack.LABEL_PREFIX)) &&
             (vaultFilterRole == null || asset.role == vaultFilterRole) &&
                 (vaultSearch.isBlank() || asset.label.contains(vaultSearch, true) || asset.tags.any { it.contains(vaultSearch, true) })
         }
@@ -1181,12 +1183,27 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                             onClick = { vaultFilterRole = null },
                             label = { Text("All") }
                         )
+                        FilterChip(
+                            selected = starterOnly,
+                            onClick = { starterOnly = !starterOnly },
+                            label = { Text("Starter Pack review") }
+                        )
                         AssetRole.entries.forEach { r ->
                             FilterChip(
                                 selected = vaultFilterRole == r,
                                 onClick = { vaultFilterRole = r },
                                 label = { Text(r.label.substringBefore(" ")) }
                             )
+                        }
+                    }
+                    if (starterOnly) {
+                        Text(
+                            "Check each cutout. Bad picture? Tap Swap for the next public-domain match, or delete it.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (ui.isBatchAutoFilling && !ui.generalToolStatus.isNullOrBlank()) {
+                            Text(ui.generalToolStatus.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     if (filteredVault.isEmpty()) {
@@ -1208,6 +1225,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
+                                    if (asset.mediaKind == MediaKind.IMAGE) {
+                                        VaultThumb(asset.uriString)
+                                        Spacer(Modifier.width(8.dp))
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(asset.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                         Text(
@@ -1221,6 +1242,12 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                             viewModel.applyVaultAssetToActiveSlot(asset)
                                             showVaultDialog = false
                                         }) { Text("Use") }
+                                    }
+                                    if (asset.label.startsWith(com.sarim.smotion.media.StarterPaperPack.LABEL_PREFIX)) {
+                                        TextButton(
+                                            onClick = { viewModel.swapStarterAsset(asset) },
+                                            enabled = !ui.isBatchAutoFilling
+                                        ) { Text("Swap") }
                                     }
                                     IconButton(onClick = { viewModel.deleteVaultAsset(asset.id) }) {
                                         Icon(
@@ -3811,5 +3838,27 @@ private fun ApiKeyLinkInputField(
             visualTransformation = visualTransformation,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+
+/** Small vault thumbnail, decoded off the main thread at 160 px (cheap on 6 GB RAM). */
+@Composable
+private fun VaultThumb(uriString: String) {
+    val ctx = LocalContext.current
+    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, uriString) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.sarim.smotion.render.MediaLayerDecoder.decodeScaledBitmap(ctx, android.net.Uri.parse(uriString), 160) }.getOrNull()
+        }
+    }
+    Box(
+        Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        bmp?.let {
+            Image(bitmap = it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
     }
 }

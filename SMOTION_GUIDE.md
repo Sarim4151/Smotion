@@ -1,13 +1,27 @@
-# Smotion v10.6 — Complete Studio Guide & AI Agent Specification (v10.6.0)
+# Smotion v10.7 — Complete Studio Guide & AI Agent Specification (v10.7.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `10.6.0` (`versionCode = 32`)  
+> **Current Version:** `10.7.0` (`versionCode = 33`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.7 (Real Paper Feel + Sound for Every Move)
+
+Same **Retention Motion Pack** switch controls all of this (ON by default).
+
+| Feature | What it does |
+|---|---|
+| **Sound for every move** | Export mix adds: soft thump on each punch-in, paper pop on stat cards, marker squeak on arrows, whoosh on exit moves, map-unfold rustle on the paper map, typewriter key clicks + bell on Ribbon headlines. Timings come from the same code the painter uses, so sound and picture match (and land on the beat). Uses the SFX volume slider; off when Auto SFX is off. |
+| **Diorama blur** | Diorama-look scenes draw the background at 1/4 size and scale it up = soft miniature-set blur; cutouts stay sharp. ~0.5 MB extra. |
+| **Real paper finish** | A fibre-grain paper tile (made once, 256 KB) plus two soft fold creases over the whole set, under captions. |
+| **Lift shadows** | Hero and stacked layers get a second offset shadow, so they float above the paper set. |
+| **Stop-motion boil** | Hero, extra layers, props and stat cards shift 1–2 px / <1° every 2 poster frames, like hand-moved paper. |
+| **Typewriter headlines** | Ribbon-look headlines type in letter by letter (45 ms each) with a blinking block cursor; the mixer adds clicks and a bell. Pick **Ribbon** in Scene Look to use it on any scene. |
+| **Starter Pack review** | Vault → **Starter Pack review** chip: thumbnails of every downloaded cutout. **Swap** fetches the next public-domain match for that name; delete removes it. |
 
 ## What's New in v10.6 (Retention Motion Pack + Beat Sync)
 

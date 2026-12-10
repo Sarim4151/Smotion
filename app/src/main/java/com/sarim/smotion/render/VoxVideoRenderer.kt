@@ -111,7 +111,10 @@ object VoxVideoRenderer {
             voiceGain = voiceGain,
             bgmGainMultiplier = bgmGain,
             sfxGainMultiplier = sfxGain,
-            smartPaperFoleyEnabled = smartPaperFoleyEnabled
+            smartPaperFoleyEnabled = smartPaperFoleyEnabled,
+            retentionMotion = retentionMotion,
+            collageKitEnabled = collageKitEnabled,
+            beatGrid = beatGrid
         )
 
         val videoFormat = MediaFormat.createVideoFormat(

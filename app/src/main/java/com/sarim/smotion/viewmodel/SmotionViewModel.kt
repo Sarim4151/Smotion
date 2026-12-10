@@ -2084,6 +2084,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun installStarterItems(
         ctx: Application,
         items: List<StarterPaperPack.Item>,
+        candidateIndex: Int = 0,
         onProgress: (String) -> Unit
     ): Int {
         val st = _ui.value
@@ -2091,7 +2092,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         items.forEachIndexed { i, item ->
             onProgress("Starter Paper Pack ${i + 1}/${items.size}: ${item.name}...")
             val ok = runCatching {
-                val best = FreeDocumentaryMediaFetcher.searchOpenversePublicDomain(item.query).firstOrNull()
+                val best = FreeDocumentaryMediaFetcher.searchOpenversePublicDomain(item.query).getOrNull(candidateIndex)
                     ?: return@runCatching false
                 val raw = FreeDocumentaryMediaFetcher.downloadToLocalCache(ctx, best) ?: return@runCatching false
                 val bmp = withContext(Dispatchers.IO) { MediaLayerDecoder.decodeScaledBitmap(ctx, raw, 1600) } ?: return@runCatching false
@@ -2112,6 +2113,31 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             if (ok) installed++ else SmotionLogStore.w("StarterPack", "No public-domain match for \"${item.name}\"")
         }
         return installed
+    }
+
+    private val starterSwapCount = mutableMapOf<String, Int>()
+
+    /** Vault review: replace a bad Starter Pack cutout with the next public-domain search hit. */
+    fun swapStarterAsset(asset: VaultAsset) {
+        if (_ui.value.isBatchAutoFilling) return
+        val ctx = getApplication<Application>()
+        val name = asset.label.removePrefix(StarterPaperPack.LABEL_PREFIX)
+        val item = StarterPaperPack.ITEMS.firstOrNull { it.name == name } ?: return
+        val next = (starterSwapCount[name] ?: 0) + 1
+        starterSwapCount[name] = next
+        viewModelScope.launch {
+            _ui.update { it.copy(isBatchAutoFilling = true, generalToolStatus = "Finding another \"$name\" (option ${next + 1})...") }
+            val n = installStarterItems(ctx, listOf(item), candidateIndex = next) { msg -> _ui.update { it.copy(generalToolStatus = msg) } }
+            if (n > 0) AssetVaultStore.removeAsset(ctx, asset.id)
+            _ui.update {
+                it.copy(
+                    isBatchAutoFilling = false,
+                    vaultAssets = AssetVaultStore.loadVault(ctx),
+                    vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
+                    generalToolStatus = if (n > 0) "Swapped \"$name\" for search option ${next + 1}." else "No more public-domain options for \"$name\" — delete it or add your own from Gallery."
+                )
+            }
+        }
     }
 
     /** Stage 1 button: install every not-yet-installed Starter Paper Pack item. */

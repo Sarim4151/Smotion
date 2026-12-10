@@ -7,7 +7,14 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Shader
 import com.sarim.smotion.audio.BeatGrid
+import com.sarim.smotion.model.BoardSurface
+import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.ScienceDiagramType
+import com.sarim.smotion.model.VoxGraphicOverlay
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -28,18 +35,118 @@ object RetentionMotionKit {
 
     /** Pacing guard: a scene longer than 3 s gets a small punch-in every ~2.5 s (snapped to the beat). */
     fun pacingPunchScale(sceneStartMs: Long, elapsedMs: Long, sceneDurMs: Long, grid: BeatGrid.Grid?): Float {
-        if (sceneDurMs <= 3_000L) return 1f
         var scale = 1f
-        var k = 1
-        while (k <= 3) {
+        for (mark in punchMarks(sceneStartMs, sceneDurMs, grid)) {
+            scale += 0.045f * easeOutBack(((elapsedMs - mark) / 220f).coerceIn(0f, 1f))
+        }
+        return scale
+    }
+
+    /** Punch-in times relative to scene start (max 3, only in scenes longer than 3 s). */
+    fun punchMarks(sceneStartMs: Long, sceneDurMs: Long, grid: BeatGrid.Grid?): List<Long> {
+        if (sceneDurMs <= 3_000L) return emptyList()
+        val out = ArrayList<Long>(3)
+        for (k in 1..3) {
             val raw = sceneStartMs + PUNCH_EVERY_MS * k
             val mark = (grid?.nearestBeat(raw) ?: raw) - sceneStartMs
             if (mark >= sceneDurMs - EXIT_MS - 200L) break
-            val t = ((elapsedMs - mark) / 220f).coerceIn(0f, 1f)
-            scale += 0.045f * easeOutBack(t)
-            k++
+            out.add(mark)
         }
-        return scale
+        return out
+    }
+
+    // ---------------------------------------------------------------- auto triggers shared by painter + SFX mixer
+
+    const val STAT_AT_MS = 450L
+    const val POINTER_AT_MS = 700L
+    const val TYPE_START_MS = 380L
+    const val TYPE_CHAR_MS = 45L
+    private val statOverlays = setOf(VoxGraphicOverlay.STAT_COUNTER, VoxGraphicOverlay.BAR_CHART, VoxGraphicOverlay.DATA_LINE_CHART, VoxGraphicOverlay.DATA_DONUT_CHART)
+
+    /** Place for the auto paper-map zoom, when the line names one and nothing else claims the overlay slot. */
+    fun autoMapPlace(scene: SceneBeat): String? {
+        if (scene.boardSurface != BoardSurface.NONE || scene.scienceDiagram != ScienceDiagramType.NONE) return null
+        val o = scene.graphicOverlay
+        val free = o == VoxGraphicOverlay.NONE ||
+            (o == VoxGraphicOverlay.WORLD_MAP_ROUTE && !scene.graphicCalloutText.contains("->") && !scene.graphicCalloutText.contains("→"))
+        return if (free) OfflineGeoMapRenderer.namedPlace("${scene.headline} ${scene.line}") else null
+    }
+
+    fun autoStat(scene: SceneBeat): Stat? = if (scene.graphicOverlay in statOverlays) null else statFor(scene.line)
+
+    enum class Sfx { THUMP, POP, MARKER, WHOOSH, UNFOLD, KEY, BELL }
+
+    /** Every sound the motion pack needs, in absolute video ms, timed exactly like the painter draws it. */
+    fun motionSfx(scene: SceneBeat, sceneIndex: Int, totalScenes: Int, grid: BeatGrid.Grid?, typewriterHeadline: Boolean): List<Pair<Long, Sfx>> {
+        val start = scene.startMs
+        val dur = max(1L, scene.endMs - scene.startMs)
+        val out = ArrayList<Pair<Long, Sfx>>()
+        punchMarks(start, dur, grid).forEach { out.add(start + it to Sfx.THUMP) }
+        if (autoMapPlace(scene) != null) out.add(start + 60L to Sfx.UNFOLD)
+        if (autoStat(scene) != null) out.add(start + onBeat(start, STAT_AT_MS, grid) to Sfx.POP)
+        if (wantsPointer(scene.line)) out.add(start + onBeat(start, POINTER_AT_MS, grid) to Sfx.MARKER)
+        if (sceneIndex < totalScenes - 1 && dur >= 1_200L) out.add(scene.endMs - EXIT_MS to Sfx.WHOOSH)
+        if (typewriterHeadline) {
+            val text = scene.headline.ifBlank { "WHAT IF AND WHY" }.take(36)
+            text.forEachIndexed { i, c -> if (c != ' ') out.add(start + TYPE_START_MS + i * TYPE_CHAR_MS to Sfx.KEY) }
+            out.add(start + TYPE_START_MS + text.length * TYPE_CHAR_MS + 60L to Sfx.BELL)
+        }
+        return out
+    }
+
+    // ---------------------------------------------------------------- stop-motion boil + paper finish
+
+    /** Hand-moved paper jitter: new tiny offset every 2 poster steps (~6 fps). Returns dx, dy, rotDeg. */
+    fun boil(posterStep: Int, seed: Int, unit: Float): Triple<Float, Float, Float> {
+        val k = posterStep / 2
+        var h = k * 73_856_093 xor (seed * 19_349_663)
+        h = h xor (h ushr 13); h *= 0x5bd1e995; h = h xor (h ushr 15)
+        val a = ((h and 0xFF) / 255f) * 2f - 1f
+        val b = (((h ushr 8) and 0xFF) / 255f) * 2f - 1f
+        val c = (((h ushr 16) and 0xFF) / 255f) * 2f - 1f
+        return Triple(a * 1.6f * unit, b * 1.6f * unit, c * 0.8f)
+    }
+
+    private var grainTile: Bitmap? = null
+
+    private fun paperGrainTile(): Bitmap {
+        grainTile?.let { if (!it.isRecycled) return it }
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888) // 256 KB, made once
+        val c = Canvas(bmp)
+        val rnd = java.util.Random(7)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        repeat(1_100) {
+            p.color = if (rnd.nextBoolean()) Color.argb(14 + rnd.nextInt(16), 60, 45, 25) else Color.argb(18 + rnd.nextInt(18), 255, 252, 240)
+            c.drawCircle(rnd.nextFloat() * size, rnd.nextFloat() * size, 0.6f + rnd.nextFloat() * 1.1f, p)
+        }
+        p.strokeWidth = 0.9f
+        p.style = Paint.Style.STROKE
+        repeat(150) {
+            p.color = Color.argb(16 + rnd.nextInt(18), 90, 70, 40)
+            val x = rnd.nextFloat() * size
+            val y = rnd.nextFloat() * size
+            val a = rnd.nextFloat() * Math.PI.toFloat()
+            val l = 4f + rnd.nextFloat() * 10f
+            c.drawLine(x, y, x + cos(a) * l, y + sin(a) * l, p)
+        }
+        grainTile = bmp
+        return bmp
+    }
+
+    /** Scanned-paper feel over the whole frame: fibre grain tile + two soft fold creases. */
+    fun drawPaperFinish(canvas: Canvas, width: Int, height: Int, unit: Float) {
+        val tile = paperGrainTile()
+        val p = Paint().apply { shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+        val light = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x24FFFFFF; strokeWidth = 2.2f * unit }
+        val dark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1A000000; strokeWidth = 1.6f * unit }
+        val y1 = height * 0.38f
+        canvas.drawLine(0f, y1, width.toFloat(), y1 + height * 0.03f, light)
+        canvas.drawLine(0f, y1 + 2f * unit, width.toFloat(), y1 + height * 0.03f + 2f * unit, dark)
+        val x1 = width * 0.63f
+        canvas.drawLine(x1, 0f, x1 - width * 0.04f, height.toFloat(), light)
+        canvas.drawLine(x1 + 2f * unit, 0f, x1 - width * 0.04f + 2f * unit, height.toFloat(), dark)
     }
 
     /** Hook boost: the first scene slams in from 118 % to 100 %. */

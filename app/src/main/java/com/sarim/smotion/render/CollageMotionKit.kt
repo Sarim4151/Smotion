@@ -113,7 +113,7 @@ object CollageMotionKit {
     }
 
     /** Red ribbon banner with notched ends sliding in from the left (replaces the masthead). */
-    fun drawRibbonBanner(canvas: Canvas, width: Int, topY: Float, headline: String, elapsedMs: Long, unit: Float, typeface: Typeface?) {
+    fun drawRibbonBanner(canvas: Canvas, width: Int, topY: Float, headline: String, elapsedMs: Long, unit: Float, typeface: Typeface?, typewriter: Boolean = false) {
         val slide = easeOutCubic((elapsedMs / 450f).coerceIn(0f, 1f))
         val bw = width * 0.86f
         val bh = 92f * unit
@@ -137,7 +137,13 @@ object CollageMotionKit {
             this.typeface = typeface ?: Typeface.create("sans-serif-condensed", Typeface.BOLD)
         }
         FrameLayoutEngine.fitTextSize(p, headline.uppercase(), bw * 0.9f, 62f * unit, 24f * unit)
-        drawKineticLine(canvas, FrameLayoutEngine.ellipsizeToFit(p, headline.uppercase(), bw * 0.9f), left + bw / 2f, topY + bh / 2f - (p.ascent() + p.descent()) / 2f, p, elapsedMs, startMs = 380L)
+        val text = FrameLayoutEngine.ellipsizeToFit(p, headline.uppercase(), bw * 0.9f)
+        val baseline = topY + bh / 2f - (p.ascent() + p.descent()) / 2f
+        if (typewriter) {
+            drawTypewriterLine(canvas, text, left + bw / 2f, baseline, p, elapsedMs, RetentionMotionKit.TYPE_START_MS, RetentionMotionKit.TYPE_CHAR_MS)
+        } else {
+            drawKineticLine(canvas, text, left + bw / 2f, baseline, p, elapsedMs, startMs = 380L)
+        }
         canvas.restore()
     }
 
@@ -350,6 +356,24 @@ object CollageMotionKit {
                 canvas.restore()
             }
             x += widths[i] + space
+        }
+        paint.textAlign = align
+    }
+
+    /** Typewriter reveal: letters appear one by one (text never shifts), block cursor blinks a few times. */
+    fun drawTypewriterLine(canvas: Canvas, text: String, cx: Float, baseline: Float, paint: Paint, elapsedMs: Long, startMs: Long, charMs: Long) {
+        if (elapsedMs < startMs) return
+        val n = (((elapsedMs - startMs) / charMs) + 1).toInt().coerceAtMost(text.length)
+        val align = paint.textAlign
+        paint.textAlign = Paint.Align.LEFT
+        val x0 = cx - paint.measureText(text) / 2f
+        val shown = text.substring(0, n)
+        canvas.drawText(shown, x0, baseline, paint)
+        val doneAt = startMs + text.length * charMs
+        val blinkOn = (elapsedMs / 220L) % 2L == 0L
+        if (elapsedMs < doneAt + 1_300L && (elapsedMs < doneAt || blinkOn)) {
+            val cxCursor = x0 + paint.measureText(shown) + paint.textSize * 0.08f
+            canvas.drawRect(cxCursor, baseline + paint.ascent() * 0.85f, cxCursor + paint.textSize * 0.42f, baseline + paint.descent() * 0.4f, paint)
         }
         paint.textAlign = align
     }

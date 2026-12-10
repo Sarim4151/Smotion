@@ -1,5 +1,7 @@
 package com.sarim.smotion.audio
 
+import com.sarim.smotion.render.CollageMotionKit
+import com.sarim.smotion.render.RetentionMotionKit
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -53,7 +55,10 @@ object AudioMixerTranscoder {
         voiceGain: Float = 1.0f,
         bgmGainMultiplier: Float = 1.0f,
         sfxGainMultiplier: Float = 1.0f,
-        smartPaperFoleyEnabled: Boolean = true
+        smartPaperFoleyEnabled: Boolean = true,
+        retentionMotion: Boolean = false,
+        collageKitEnabled: Boolean = true,
+        beatGrid: BeatGrid.Grid? = null
     ): EncodedAacTrack? {
         if (voiceoverUri == null && bgmUri == null && !enableAutoSfx) return null
 
@@ -195,6 +200,26 @@ object AudioMixerTranscoder {
                     SceneSfxCue.AUTO -> Unit
                 }
             }
+
+            // Retention Motion Pack: a sound for every move the painter makes (same timings).
+            if (retentionMotion) {
+                scenes.forEachIndexed { idx, scene ->
+                    val typewriter = collageKitEnabled && scene.style.showHeadline &&
+                        CollageMotionKit.lookFor(scene, idx) == CollageMotionKit.Look.RIBBON
+                    RetentionMotionKit.motionSfx(scene, idx, scenes.size, beatGrid, typewriter).forEach { (ms, kind) ->
+                        val at = ((ms * SAMPLE_RATE) / 1000L).toInt()
+                        when (kind) {
+                            RetentionMotionKit.Sfx.THUMP -> addSoftThump(mix, at, gain = 0.20f * sfxMult)
+                            RetentionMotionKit.Sfx.POP -> addStickerPop(mix, at, gain = 0.22f * sfxMult)
+                            RetentionMotionKit.Sfx.MARKER -> addMarkerSqueak(mix, at, gain = 0.16f * sfxMult)
+                            RetentionMotionKit.Sfx.WHOOSH -> addFastWhoosh(mix, at, gain = 0.18f * sfxMult)
+                            RetentionMotionKit.Sfx.UNFOLD -> PaperFoleySfxEngine.addPaperUnfoldMap(mix, at, gain = 0.20f * sfxMult, seed = scene.id * 41 + 7)
+                            RetentionMotionKit.Sfx.KEY -> addTypeKeyClick(mix, at, gain = 0.10f * sfxMult, seed = at)
+                            RetentionMotionKit.Sfx.BELL -> addTypewriterDing(mix, at, gain = 0.16f * sfxMult)
+                        }
+                    }
+                }
+            }
         }
 
         val pcm16 = ShortArray(totalSamples) { i ->
@@ -330,6 +355,30 @@ object AudioMixerTranscoder {
             lp = lp * 0.65f + noise * 0.35f
             val hp = noise - lp
             mix[pos] += hp * env * gain
+        }
+    }
+
+    /** Low soft body thump for camera punch-ins (~90 ms). */
+    private fun addSoftThump(mix: FloatArray, startIdx: Int, gain: Float) {
+        val len = (SAMPLE_RATE * 0.09f).toInt()
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val t = i.toFloat() / SAMPLE_RATE
+            val freq = 62f + 40f * exp(-40.0 * t).toFloat()
+            mix[pos] += sin(2.0 * PI * freq * t).toFloat() * exp(-30.0 * t).toFloat() * gain
+        }
+    }
+
+    /** One typewriter key strike (~18 ms noise click). */
+    private fun addTypeKeyClick(mix: FloatArray, startIdx: Int, gain: Float, seed: Int) {
+        val len = (SAMPLE_RATE * 0.018f).toInt()
+        val rng = Random(seed)
+        for (i in 0 until len) {
+            val pos = startIdx + i
+            if (pos !in mix.indices) break
+            val t = i.toFloat() / len
+            mix[pos] += (rng.nextFloat() * 2f - 1f) * exp(-9.0 * t).toFloat() * gain
         }
     }
 

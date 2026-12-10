@@ -53,4 +53,24 @@ class RetentionLogicTest {
         assertTrue(RetentionMotionKit.wantsPointer("Look at this goat"))
         assertFalse(RetentionMotionKit.wantsPointer("Coffee spread across the world"))
     }
+
+    @Test fun motionSoundsMatchMoves() {
+        val sc = SceneBeat(1, "Look at this goat in Ethiopia, about 3 million of them", "GOATS", "", animation = MotionPreset.POP_IN,
+            startMs = 1_000, endMs = 5_000, words = emptyList(), assets = emptyList())
+        val ev = RetentionMotionKit.motionSfx(sc, 0, 3, null, typewriterHeadline = true)
+        val kinds = ev.map { it.second }.toSet()
+        assertTrue(kinds.containsAll(listOf(RetentionMotionKit.Sfx.THUMP, RetentionMotionKit.Sfx.UNFOLD, RetentionMotionKit.Sfx.POP,
+            RetentionMotionKit.Sfx.MARKER, RetentionMotionKit.Sfx.WHOOSH, RetentionMotionKit.Sfx.KEY, RetentionMotionKit.Sfx.BELL)))
+        assertTrue(ev.contains(4_700L to RetentionMotionKit.Sfx.WHOOSH))
+        assertTrue(ev.contains(3_500L to RetentionMotionKit.Sfx.THUMP))
+        assertEquals(5, ev.count { it.second == RetentionMotionKit.Sfx.KEY })
+    }
+
+    @Test fun boilStaysTiny() {
+        for (step in 0..200) {
+            val (dx, dy, r) = RetentionMotionKit.boil(step, 42, 1f)
+            assertTrue(kotlin.math.abs(dx) <= 1.6f && kotlin.math.abs(dy) <= 1.6f && kotlin.math.abs(r) <= 0.8f)
+        }
+        assertEquals(RetentionMotionKit.boil(4, 9, 1f), RetentionMotionKit.boil(5, 9, 1f)) // holds 2 frames
+    }
 }
