@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.sarim.smotion.ai.AutoVfxDirector
+import com.sarim.smotion.audio.BeatGrid
 import com.sarim.smotion.audio.VoiceoverWaveformExtractor
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.CaptionStylePreset
@@ -60,7 +61,10 @@ class VoxFramePainter(
     private val captionVerticalPos: Float = 0.0f,
     private val letterbox235: Boolean = false,
     private val enableBoardPaperTear: Boolean = true,
-    private val collageKitEnabled: Boolean = true
+    private val collageKitEnabled: Boolean = true,
+    /** Pacing punch-ins, hook slam, exits, auto map/stat/pointer, key-word captions. */
+    private val retentionMotion: Boolean = true,
+    private val beatGrid: BeatGrid.Grid? = null
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -205,7 +209,7 @@ class VoxFramePainter(
         )
         val (shakeDx, shakeDy) = ViralParticlesAndVfxRenderer.computeImpactShakeOffset(
             elapsedMs = elapsed,
-            enabled = resolvedVfx.impactShake,
+            enabled = resolvedVfx.impactShake || (retentionMotion && sceneIndex == 0),
             unit = unit
         )
         val (parallaxDx, parallaxDy) = if (resolvedVfx.parallax3D) {
@@ -221,6 +225,11 @@ class VoxFramePainter(
             if (shakeDx != 0f || shakeDy != 0f || parallaxDx != 0f || parallaxDy != 0f) {
                 canvas.translate(shakeDx + parallaxDx * 0.35f, shakeDy + parallaxDy * 0.35f)
             }
+        }
+        if (retentionMotion) {
+            val punch = RetentionMotionKit.hookSlamScale(sceneIndex, elapsed) *
+                RetentionMotionKit.pacingPunchScale(scene.startMs, elapsed, sceneDur.toLong(), beatGrid)
+            if (punch != 1f) canvas.scale(punch, punch, width / 2f, height / 2f)
         }
 
         val collageLook = if (collageKitEnabled) CollageMotionKit.lookFor(scene, sceneIndex) else null
@@ -278,7 +287,12 @@ class VoxFramePainter(
         } else {
             scene.graphicOverlay
         }
-        val hasOverlay = effectiveOverlay != VoxGraphicOverlay.NONE
+        // Auto paper-map zoom when the line names a place and nothing else claims the overlay slot.
+        val autoMapPlace = if (retentionMotion && !hasBoard && !hasDiagram &&
+            (effectiveOverlay == VoxGraphicOverlay.NONE ||
+                (effectiveOverlay == VoxGraphicOverlay.WORLD_MAP_ROUTE && !scene.graphicCalloutText.contains("->") && !scene.graphicCalloutText.contains("→")))
+        ) OfflineGeoMapRenderer.namedPlace("${scene.headline} ${scene.line}") else null
+        val hasOverlay = effectiveOverlay != VoxGraphicOverlay.NONE || autoMapPlace != null
         val showProceduralProp = mainBmp == null && !hasBoard && !hasDiagram
         val hasHero = mainBmp != null || showProceduralProp
 
@@ -330,6 +344,16 @@ class VoxFramePainter(
 
         // 4. Hero Slot: Main Subject OR Fallback Typography Card (strictly inside heroRect)
         val heroRect = layout.slots[FrameLayoutEngine.SlotType.HERO]
+        // Exit move: hero, layers, props, stat card and pen marks leave together before the cut.
+        val exitPose = if (retentionMotion) RetentionMotionKit.exitPose(elapsed, sceneDur.toLong(), sceneIndex, totalScenes, width, height) else null
+        val exitSaved = canvas.save()
+        if (exitPose != null) {
+            val sc = layout.stageRect
+            canvas.translate(exitPose.dx, exitPose.dy)
+            canvas.rotate(exitPose.rotDeg, sc.centerX(), sc.centerY())
+            canvas.scale(exitPose.scale, exitPose.scale, sc.centerX(), sc.centerY())
+        }
+        var heroDrawn: RectF? = null
         if (heroRect != null) {
             if (mainBmp != null) {
                 val maxW = heroRect.width() * 0.92f * scene.style.subjectScale
@@ -342,7 +366,8 @@ class VoxFramePainter(
                 var ty = 0f
                 var rot = wiggleDeg
 
-                when (scene.animation) {
+                val anim = if (retentionMotion && sceneIndex == 0) MotionPreset.COLLAGE_BURST else scene.animation
+                when (anim) {
                     MotionPreset.POP_IN -> {
                         val t = (elapsed / 500f).coerceIn(0f, 1f)
                         val spring = springOvershoot(t)
@@ -383,6 +408,10 @@ class VoxFramePainter(
                 val cy = (heroRect.centerY() + scene.style.subjectOffsetY * layout.stageRect.height() * 0.25f)
                     .coerceIn(layout.stageRect.top + 40f * unit, layout.stageRect.bottom - 40f * unit)
 
+                if (retentionMotion) scale *= 1f + 0.03f * RetentionMotionKit.beatPulse(timeMs, beatGrid)
+                val halfW = mainBmp.width * scale / 2f
+                val halfH = mainBmp.height * scale / 2f
+                heroDrawn = RectF(cx + tx - halfW, cy + ty - halfH, cx + tx + halfW, cy + ty + halfH)
                 canvas.save()
                 canvas.clipRect(layout.stageRect)
                 canvas.translate(cx + tx, cy + ty)
@@ -393,6 +422,7 @@ class VoxFramePainter(
             } else if (titleSheetHero) {
                 CollageMotionKit.drawTitleSheet(canvas, heroRect, scene.headline.ifBlank { scene.line.take(40) }, elapsed, progress, unit, customTypeface)
             } else if (showProceduralProp) {
+                heroDrawn = RectF(heroRect).apply { inset(heroRect.width() * 0.18f, heroRect.height() * 0.18f) }
                 val propKind = PaperCutoutPropLibrary.resolvePropForScene(scene, theme)
                 PaperCutoutPropLibrary.drawPropCutout(
                     canvas = canvas,
@@ -414,7 +444,8 @@ class VoxFramePainter(
             extras.forEachIndexed { i, layer ->
                 val raw = layer.frameAt(elapsed) ?: return@forEachIndexed
                 val bmp = if (useCutout) StickerCutoutProcessor.makeVoxSticker(raw, seed = scene.id * 31 + i) else raw
-                val t = ((elapsed - 260L * (i + 1)) / 420f).coerceIn(0f, 1f)
+                val enterAt = if (retentionMotion) RetentionMotionKit.onBeat(scene.startMs, 260L * (i + 1), beatGrid) else 260L * (i + 1)
+                val t = ((elapsed - enterAt) / 420f).coerceIn(0f, 1f)
                 if (t <= 0f) return@forEachIndexed
                 val spring = springOvershoot(t)
                 val squash = sin(t * PI).toFloat() * 0.10f
@@ -466,6 +497,28 @@ class VoxFramePainter(
             canvas.restore()
         }
 
+        // 5B. Auto stat counter card + draw-on arrow/circle (retention pack)
+        if (retentionMotion) {
+            val statOverlays = setOf(VoxGraphicOverlay.STAT_COUNTER, VoxGraphicOverlay.BAR_CHART, VoxGraphicOverlay.DATA_LINE_CHART, VoxGraphicOverlay.DATA_DONUT_CHART)
+            if (effectiveOverlay !in statOverlays) {
+                RetentionMotionKit.statFor(scene.line)?.let { stat ->
+                    RetentionMotionKit.drawStatCard(
+                        canvas, heroRect ?: layout.stageRect, stat, elapsed,
+                        RetentionMotionKit.onBeat(scene.startMs, 450L, beatGrid), unit, theme.accentHex, customTypeface,
+                        onLeft = sceneIndex % 2 == 0
+                    )
+                }
+            }
+            val target = heroDrawn
+            if (target != null && !titleSheetHero && RetentionMotionKit.wantsPointer(scene.line)) {
+                RetentionMotionKit.drawPointerMarks(
+                    canvas, target, layout.stageRect, elapsed,
+                    RetentionMotionKit.onBeat(scene.startMs, 700L, beatGrid), unit, scene.id
+                )
+            }
+        }
+        canvas.restoreToCount(exitSaved)
+
         // 6A. Built-In Animated Science Diagram / Manim Primitive (strictly inside diagramRect)
         layout.slots[FrameLayoutEngine.SlotType.DIAGRAM]?.let { diagRect ->
             ScienceDiagramRenderer.drawScienceDiagram(
@@ -497,7 +550,11 @@ class VoxFramePainter(
 
         // 6C. Signature Vox Motion Graphics Overlay (strictly inside overlayRect)
         layout.slots[FrameLayoutEngine.SlotType.OVERLAY]?.let { overlayRect ->
-            drawVoxGraphicOverlay(canvas, overlayRect, elapsed, scene, effectiveOverlay, wiggleDeg, unit)
+            if (autoMapPlace != null) {
+                OfflineGeoMapRenderer.drawPaperCountryZoom(canvas, overlayRect, autoMapPlace, elapsed, progress, unit, theme.accentHex, customTypeface)
+            } else {
+                drawVoxGraphicOverlay(canvas, overlayRect, elapsed, scene, effectiveOverlay, wiggleDeg, unit)
+            }
         }
 
         // 7. Documentary Source Citation bar (cleanly above captions, never colliding)
@@ -1158,12 +1215,19 @@ class VoxFramePainter(
         val wordWidths = chunk.map { normalFill.measureText(it.word) }
         val totalW = wordWidths.sum() + spaceW * max(0, chunk.size - 1)
 
+        val keyFill = Paint(normalFill).apply { color = 0xFFFFD43B.toInt() }
         var x = (width - totalW) / 2f
         chunk.forEachIndexed { idx, cw ->
             val isCurrent = (chunkStart + idx) == activeIdx
+            val isKey = retentionMotion && RetentionMotionKit.isKeyWord(cw.word, chunkStart + idx)
             val w = wordWidths[idx]
+            // Key words (numbers, names) pop 18 % when spoken and stay yellow.
+            val pop = if (isKey && isCurrent) 1f + 0.18f * (1f - ((timeMs - cw.startMs) / 240f).coerceIn(0f, 1f)) else 1f
+            canvas.save()
+            if (pop != 1f) canvas.scale(pop, pop, x + w / 2f, bottomY)
             canvas.drawText(cw.word, x, bottomY, outlinePaint)
-            canvas.drawText(cw.word, x, bottomY, if (isCurrent) activeFill else normalFill)
+            canvas.drawText(cw.word, x, bottomY, if (isCurrent) activeFill else if (isKey) keyFill else normalFill)
+            canvas.restore()
             x += w + spaceW
         }
     }

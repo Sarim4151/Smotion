@@ -1,13 +1,32 @@
-# Smotion v10.5 — Complete Studio Guide & AI Agent Specification (v10.5.0)
+# Smotion v10.6 — Complete Studio Guide & AI Agent Specification (v10.6.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `10.5.0` (`versionCode = 31`)  
+> **Current Version:** `10.6.0` (`versionCode = 32`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.6 (Retention Motion Pack + Beat Sync)
+
+All of it is drawn in code (no extra pictures), so it is safe on a 6 GB RAM phone. One switch turns it all on/off: **Stage 1 → Retention Motion Pack** (ON by default, saved per project).
+
+| Feature | What it does | When it fires (automatic) |
+|---|---|---|
+| **Pacing punch-in** | Camera punches in ~4.5 % every ~2.5 s (max 3 per scene) | Any scene longer than 3 s; snapped to the music beat |
+| **Hook slam** | Scene 1 slams in from 118 % → 100 % with an impact shake, and the hero uses Collage Burst | First scene only |
+| **Exit moves** | Hero + layers + props + cards fly left, fly right or tear away upward in the last 300 ms | Every scene except the last (alternates) |
+| **Paper map zoom** | Circle-mask reveal of a cream paper atlas, zoom onto the named country, the country lifts as an accent cutout, red pin + tape label | Line names a place (e.g. Ethiopia, Japan, Brazil) and no board/diagram/other overlay is set |
+| **Stat counter card** | Taped newsprint card pops in and counts the number up (3 MILLION, 70%, $1,500) | Line has a number with a unit, or ≥ 100; bare years are skipped |
+| **Draw-on arrow + circle** | Red marker loop draws around the subject, then an arrow draws on toward it | Line says look / see / meet / notice / watch / here / "this is…" |
+| **Key-word captions** | Numbers and Names stay yellow and pop 18 % when spoken | Classic caption style |
+| **Beat sync** | BGM tempo is detected on the phone (70–165 BPM). Layer pops, stat cards and arrows start on a beat; on export every cut within 150 ms of a beat moves onto it | Any BGM with a steady pulse (BPM shows on the switch) |
+| **Per-scene look picker** | Stage 2 → **Scene Look**: Auto / Diorama / Red Poster / Title Card / Ribbon | Manual override; Auto keeps the old rules |
+| **Lighter backgrounds** | Background photos/videos are stored as RGB_565 (half the memory) | Always |
+
+Limits: the custom caption styles (not Classic) do not get key-word colors yet. Beat-snapped cuts are export-only (the live preview keeps the voice timing). The paper map knows about 20 regions/countries (the same ones as the route map).
 
 ## What's New in v10.5 (Paper Collage Studio Look + Starter Paper Pack)
 - **Paper Collage Studio Look (Stage 1 toggle, ON by default, `render/CollageMotionKit.kt`)**: Every scene automatically gets one of four reference-style looks:

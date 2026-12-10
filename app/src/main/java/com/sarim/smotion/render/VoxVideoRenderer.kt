@@ -83,6 +83,8 @@ object VoxVideoRenderer {
         sfxGain: Float = 1.0f,
         enableBoardPaperTear: Boolean = true,
         collageKitEnabled: Boolean = true,
+        retentionMotion: Boolean = true,
+        beatGrid: com.sarim.smotion.audio.BeatGrid.Grid? = null,
         smartPaperFoleyEnabled: Boolean = true,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
@@ -157,7 +159,9 @@ object VoxVideoRenderer {
             captionVerticalPos = captionVerticalPos,
             letterbox235 = letterbox235,
             enableBoardPaperTear = enableBoardPaperTear,
-            collageKitEnabled = collageKitEnabled
+            collageKitEnabled = collageKitEnabled,
+            retentionMotion = retentionMotion,
+            beatGrid = beatGrid
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()

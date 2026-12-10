@@ -31,6 +31,7 @@ object CollageMotionKit {
     private val steamKeys = listOf("coffee", "tea", "steam", "smoke", "cook", "boil", "hot ", "brew", "kettle", "soup")
 
     fun lookFor(scene: SceneBeat, sceneIndex: Int): Look {
+        Look.entries.firstOrNull { it.name == scene.style.collageLook }?.let { return it }
         val t = "${scene.headline} ${scene.line}".lowercase()
         return when {
             sceneIndex == 0 -> Look.TITLE_CARD

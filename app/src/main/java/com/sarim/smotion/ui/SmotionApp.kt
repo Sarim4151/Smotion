@@ -524,6 +524,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onGenerateBuiltInNeuralVoice = viewModel::generateBuiltInNeuralVoiceover,
                     onToggleFullAutoPilot = viewModel::toggleFullAutoPilot,
                     onToggleCollageKit = viewModel::toggleCollageKit,
+                    onToggleRetentionMotion = viewModel::toggleRetentionMotion,
                     onDownloadStarterPack = viewModel::downloadStarterPaperPack,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
@@ -539,6 +540,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onAddManualProp = viewModel::addManualPropSlot,
                     onAddSubjectLayer = viewModel::addSubjectLayerSlot,
                     onMoveLayer = viewModel::moveActiveSlot,
+                    onSetSceneLook = viewModel::setActiveSceneLook,
                     onRemoveSlot = viewModel::removeAssetSlot,
                     onScrubPreview = viewModel::updatePreviewScrub,
                     onScrubTimeline = viewModel::scrubTimelineByFraction,
@@ -1319,6 +1321,7 @@ private fun SetupStage(
     onGenerateBuiltInNeuralVoice: () -> Unit,
     onToggleFullAutoPilot: (Boolean) -> Unit,
     onToggleCollageKit: (Boolean) -> Unit,
+    onToggleRetentionMotion: (Boolean) -> Unit,
     onDownloadStarterPack: () -> Unit,
     onStart: () -> Unit
 ) {
@@ -1862,6 +1865,18 @@ private fun SetupStage(
                 }
                 Switch(checked = ui.collageKitEnabled, onCheckedChange = onToggleCollageKit)
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Retention Motion Pack", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Punch-in every ~2.5 s • hook slam • exit moves • paper map zoom on places • stat counter cards • draw-on arrows • yellow key words • beat sync" +
+                            (ui.beatGrid?.let { " (BGM ${it.bpm} BPM)" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = ui.retentionMotionEnabled, onCheckedChange = onToggleRetentionMotion)
+            }
             OutlinedButton(
                 onClick = onDownloadStarterPack,
                 enabled = !ui.isBatchAutoFilling,
@@ -1913,6 +1928,7 @@ private fun SceneDirectorStage(
     onAddManualProp: () -> Unit,
     onAddSubjectLayer: () -> Unit,
     onMoveLayer: (Int) -> Unit,
+    onSetSceneLook: (String) -> Unit,
     onRemoveSlot: (Int) -> Unit,
     onScrubPreview: (Float) -> Unit,
     onScrubTimeline: (Float) -> Unit,
@@ -2377,6 +2393,18 @@ private fun SceneDirectorStage(
                             onClick = { onManualEdit(null, null, preset, null, null, null, null, null, null) },
                             label = { Text(preset.label) }
                         )
+                    }
+                }
+                if (ui.collageKitEnabled) {
+                    Text("Scene Look (Paper Collage)", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("AUTO" to "Auto", "DIORAMA" to "Diorama", "NEWSPRINT_POSTER" to "Red Poster", "TITLE_CARD" to "Title Card", "RIBBON" to "Ribbon").forEach { (key, label) ->
+                            FilterChip(
+                                selected = scene.style.collageLook == key,
+                                onClick = { onSetSceneLook(key) },
+                                label = { Text(label) }
+                            )
+                        }
                     }
                 }
                 Text("Vox Graphic Overlay", style = MaterialTheme.typography.labelMedium)

@@ -106,6 +106,7 @@ data class SavedProjectDto(
     val sfxGain: Float = 1.0f,
     val enableBoardPaperTear: Boolean = true,
     val collageKitEnabled: Boolean = true,
+    val retentionMotionEnabled: Boolean = true,
     val smartPaperFoleyEnabled: Boolean = true,
     val autoVfxDirectorEnabled: Boolean = true,
     val showRetentionBar: Boolean = true,

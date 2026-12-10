@@ -103,7 +103,12 @@ object MediaLayerDecoder {
                 wrapped
             } else {
                 if (graded !== frame && !frame.isRecycled) frame.recycle()
-                graded
+                if (req.role == AssetRole.BACKGROUND && graded.config != Bitmap.Config.RGB_565) {
+                    // Backgrounds are fully opaque: RGB_565 halves their memory (6 GB RAM guard).
+                    graded.copy(Bitmap.Config.RGB_565, false)?.also { graded.recycle() } ?: graded
+                } else {
+                    graded
+                }
             }
         }
 

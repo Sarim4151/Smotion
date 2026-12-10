@@ -14,6 +14,7 @@ import com.sarim.smotion.ai.DirectorMemoryStore
 import com.sarim.smotion.ai.LocalScriptBrain
 import android.content.Context
 import com.sarim.smotion.audio.AudioPackManager
+import com.sarim.smotion.audio.BeatGrid
 import com.sarim.smotion.audio.ElevenLabsVoiceClient
 import com.sarim.smotion.audio.LocalTtsEngineOption
 import com.sarim.smotion.audio.LocalVoiceOption
@@ -89,6 +90,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -191,6 +194,9 @@ data class SmotionUiState(
     val generalToolStatus: String? = null,
     val enableBoardPaperTear: Boolean = true,
     val collageKitEnabled: Boolean = true,
+    val retentionMotionEnabled: Boolean = true,
+    /** Beat grid of the current BGM (null = no BGM or no steady beat). */
+    val beatGrid: BeatGrid.Grid? = null,
     val smartPaperFoleyEnabled: Boolean = true,
     val fullAutoPilotEnabled: Boolean = true,
     val installedNeuralVoiceIds: Set<String> = emptySet(),
@@ -265,6 +271,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         SmotionLogStore.init(application)
+        // Beat sync: re-analyze the BGM tempo whenever the track changes.
+        viewModelScope.launch(Dispatchers.Default) {
+            _ui.map { it.bgmUri }.distinctUntilChanged().collect { uri ->
+                val grid = runCatching { BeatGrid.analyze(application, uri) }.getOrNull()
+                _ui.update { it.copy(beatGrid = grid) }
+            }
+        }
         BrandKitAndBackupStore.loadBrandKit(application)?.let { kit ->
             val savedTheme = VoxTheme.entries.firstOrNull { it.name == kit.themeName } ?: VoxTheme.EDITORIAL_DARK
             val savedGrade = CinemaColorGrade.entries.firstOrNull { it.name == kit.colorGradeName } ?: CinemaColorGrade.ORIGINAL
@@ -1837,6 +1850,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         refreshLivePreview()
     }
 
+    fun toggleRetentionMotion(enabled: Boolean) {
+        _ui.update {
+            it.copy(
+                retentionMotionEnabled = enabled,
+                generalToolStatus = if (enabled) "Retention Motion ON (punch-ins, hook slam, exit moves, auto map / stat / arrow, key-word captions, beat sync)" else "Retention Motion OFF"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
     fun toggleBoardPaperTear(enabled: Boolean) {
         _ui.update {
             it.copy(
@@ -2746,6 +2770,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 sfxGain = dto.sfxGain.coerceIn(0f, 2f),
                 enableBoardPaperTear = dto.enableBoardPaperTear,
                 collageKitEnabled = dto.collageKitEnabled,
+                retentionMotionEnabled = dto.retentionMotionEnabled,
                 smartPaperFoleyEnabled = dto.smartPaperFoleyEnabled,
                 autoVfxDirectorEnabled = dto.autoVfxDirectorEnabled,
                 showRetentionBar = dto.showRetentionBar,
@@ -3164,6 +3189,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** Adds another main-subject layer to stack on top of the hero (e.g. a second character). */
+    /** Per-scene look picker: "AUTO" or a CollageMotionKit.Look name. */
+    fun setActiveSceneLook(look: String) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        updateSceneAt(sIdx, scene.copy(style = scene.style.copy(collageLook = look)))
+    }
+
     fun addSubjectLayerSlot() {
         val sIdx = _ui.value.activeSceneIndex
         val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
@@ -3385,7 +3417,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 captionVerticalPos = state.captionVerticalPos,
                 letterbox235 = state.letterbox235,
                 enableBoardPaperTear = state.enableBoardPaperTear,
-                collageKitEnabled = state.collageKitEnabled
+                collageKitEnabled = state.collageKitEnabled,
+                retentionMotion = state.retentionMotionEnabled,
+                beatGrid = state.beatGrid
             )
             val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
             var tMs = 0L
@@ -3469,7 +3503,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val res = VoxVideoRenderer.renderVideo(
                     context = ctx,
                     title = state.projectTitle,
-                    scenes = state.scenes,
+                    // Beat sync: cuts within 150 ms of a music beat move onto it.
+                    scenes = if (state.retentionMotionEnabled) BeatGrid.snapCuts(state.scenes, state.beatGrid) else state.scenes,
                     format = state.aspectFormat,
                     theme = state.theme,
                     voiceoverUri = state.voiceoverUri,
@@ -3502,6 +3537,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     sfxGain = state.sfxGain,
                     enableBoardPaperTear = state.enableBoardPaperTear,
                     collageKitEnabled = state.collageKitEnabled,
+                    retentionMotion = state.retentionMotionEnabled,
+                    beatGrid = state.beatGrid,
                     smartPaperFoleyEnabled = state.smartPaperFoleyEnabled,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
@@ -3583,6 +3620,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 sfxGain = s.sfxGain,
                 enableBoardPaperTear = s.enableBoardPaperTear,
                 collageKitEnabled = s.collageKitEnabled,
+                retentionMotionEnabled = s.retentionMotionEnabled,
                 smartPaperFoleyEnabled = s.smartPaperFoleyEnabled,
                 autoVfxDirectorEnabled = s.autoVfxDirectorEnabled,
                 showRetentionBar = s.showRetentionBar,
@@ -3632,7 +3670,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 captionVerticalPos = state.captionVerticalPos,
                 letterbox235 = state.letterbox235,
                 enableBoardPaperTear = state.enableBoardPaperTear,
-                collageKitEnabled = state.collageKitEnabled
+                collageKitEnabled = state.collageKitEnabled,
+                retentionMotion = state.retentionMotionEnabled,
+                beatGrid = state.beatGrid
             )
                 val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * state.previewProgress).toLong()
                 painter.drawFrame(
