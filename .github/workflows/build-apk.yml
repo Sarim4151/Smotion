@@ -30,41 +30,50 @@ jobs:
       - name: Download Official Sherpa-ONNX Android AAR (v1.12.21 with espeak-ng + piper-phonemize)
         run: |
           mkdir -p app/libs
-          curl -fSL -o app/libs/sherpa-onnx.aar "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.21/sherpa-onnx-1.12.21.aar"
+          curl -fSL --retry 3 -o app/libs/sherpa-onnx.aar "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.21/sherpa-onnx-1.12.21.aar"
           ls -lh app/libs/sherpa-onnx.aar
 
       - name: Bundle Pro Documentary Fonts & Offline Neural TTS Voices (CI-Only, Zero Repo Bloat)
         run: |
+          set -euo pipefail
           mkdir -p app/src/main/assets/fonts app/src/main/assets/bundled_voices
-          curl -fsSL -o app/src/main/assets/fonts/PlayfairDisplay-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf" || true
-          curl -fsSL -o app/src/main/assets/fonts/Oswald-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/oswald/Oswald%5Bwght%5D.ttf" || true
-          curl -fsSL -o app/src/main/assets/fonts/Cinzel-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/cinzel/Cinzel%5Bwght%5D.ttf" || true
-          curl -fsSL -o app/src/main/assets/fonts/CourierPrime-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/courierprime/CourierPrime-Bold.ttf" || true
-          curl -fsSL -o app/src/main/assets/fonts/Merriweather-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/merriweather/Merriweather%5Bopsz%2Cwdth%2Cwght%5D.ttf" || true
-          curl -fsSL -o app/src/main/assets/fonts/Bangers-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/bangers/Bangers-Regular.ttf" || true
-          # Remove any tiny HTML error files if a font URL ever redirected
-          find app/src/main/assets/fonts -type f -size -10k -delete || true
-          ls -lh app/src/main/assets/fonts || true
+          curl -fsSL --retry 3 -o app/src/main/assets/fonts/PlayfairDisplay-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf"
+          curl -fsSL --retry 3 -o app/src/main/assets/fonts/Oswald-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/oswald/Oswald%5Bwght%5D.ttf"
+          curl -fsSL --retry 3 -o app/src/main/assets/fonts/Cinzel-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/cinzel/Cinzel%5Bwght%5D.ttf"
+          curl -fsSL --retry 3 -o app/src/main/assets/fonts/CourierPrime-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/courierprime/CourierPrime-Bold.ttf"
+          curl -fsSL --retry 3 -o app/src/main/assets/fonts/Merriweather-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/merriweather/Merriweather%5Bopsz%2Cwdth%2Cwght%5D.ttf"
+          curl -fsSL --retry 3 -o app/src/main/assets/fonts/Bangers-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/bangers/Bangers-Regular.ttf"
+          # Verify all 6 fonts are valid (>10KB)
+          for f in PlayfairDisplay-Bold.ttf Oswald-Bold.ttf Cinzel-Bold.ttf CourierPrime-Bold.ttf Merriweather-Bold.ttf Bangers-Regular.ttf; do
+            test -s "app/src/main/assets/fonts/$f"
+            test "$(wc -c < "app/src/main/assets/fonts/$f")" -gt 10240
+          done
+          ls -lh app/src/main/assets/fonts
 
-          # Pre-bundle 2 Official Sherpa-ONNX Documentary Neural Voices (~120 MB total, 0 KB in Git repo)
+          # Pre-bundle 2 Official Sherpa-ONNX Documentary Neural Voices (~158 MB total, 0 KB in Git repo)
           TMP_V=/tmp/smotion_voices
           mkdir -p "$TMP_V"
-          if curl -fsSL -o "$TMP_V/ryan.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ryan-medium.tar.bz2"; then
-            mkdir -p app/src/main/assets/bundled_voices/piper_ryan_medium
-            tar -xjf "$TMP_V/ryan.tar.bz2" -C app/src/main/assets/bundled_voices/piper_ryan_medium --strip-components=1 || true
-          fi
-          if curl -fsSL -o "$TMP_V/lessac.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2"; then
-            mkdir -p app/src/main/assets/bundled_voices/piper_lessac_medium
-            tar -xjf "$TMP_V/lessac.tar.bz2" -C app/src/main/assets/bundled_voices/piper_lessac_medium --strip-components=1 || true
-          fi
-          find app/src/main/assets/bundled_voices -type l -delete || true
-          find app/src/main/assets/bundled_voices -type d -empty -delete || true
-          du -sh app/src/main/assets/bundled_voices || true
+          curl -fsSL --retry 3 -o "$TMP_V/ryan.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ryan-medium.tar.bz2"
+          mkdir -p app/src/main/assets/bundled_voices/piper_ryan_medium
+          tar -xjf "$TMP_V/ryan.tar.bz2" -C app/src/main/assets/bundled_voices/piper_ryan_medium --strip-components=1
+
+          curl -fsSL --retry 3 -o "$TMP_V/lessac.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2"
+          mkdir -p app/src/main/assets/bundled_voices/piper_lessac_medium
+          tar -xjf "$TMP_V/lessac.tar.bz2" -C app/src/main/assets/bundled_voices/piper_lessac_medium --strip-components=1
+
+          find app/src/main/assets/bundled_voices -type l -delete
+          find app/src/main/assets/bundled_voices -type d -empty -delete
+          test -n "$(find app/src/main/assets/bundled_voices/piper_ryan_medium -name '*.onnx')"
+          test -n "$(find app/src/main/assets/bundled_voices/piper_lessac_medium -name '*.onnx')"
+          du -sh app/src/main/assets/bundled_voices
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.4'
+
+      - name: Run Unit Tests
+        run: gradle testDebugUnitTest --stacktrace
 
       - name: Build Signed Updateable APK
         env:

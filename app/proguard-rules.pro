@@ -1,2 +1,4 @@
 -keep class com.sarim.smotion.model.** { *; }
 -keep class com.google.ai.edge.litertlm.** { *; }
+-keep class com.sarim.smotion.ai.SmotionNativeLlmEngine { *; }
+-keep class com.sarim.smotion.ai.LocalScriptBrain$* { *; }

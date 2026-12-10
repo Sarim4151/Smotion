@@ -165,6 +165,8 @@ class LocalScriptBrain(private val context: Context) {
                 }
             } catch (t: Throwable) {
                 SmotionLogStore.e(TAG, "LiteRT-LM planning failed; falling back to Offline Playbook", t)
+            } finally {
+                closeEngineInternal()
             }
         }
 
@@ -685,29 +687,51 @@ class LocalScriptBrain(private val context: Context) {
         semanticProfile: ScriptSemanticDirector.ScriptContextProfile
     ): LlmPlanPayload? {
         val sentences = splitScriptIntoSentences(script)
+        if (sentences.isEmpty()) return null
         val lessonsBlock = formatLessonsBlock(lessons)
-        val numberedScript = sentences.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
-        val sysPrompt = """
-            ${semanticProfile.briefForLlm}
-            You are Smotion's documentary motion-graphics director. Output ONLY valid JSON.
-            Create EXACTLY ONE scene per numbered line (${sentences.size} total), copying each line verbatim into "line".
-            Never inject science diagrams unless ScienceDiagramsAllowed=true.
-            $lessonsBlock
-        """.trimIndent()
-        val userPrompt = """
-            Return JSON: {"title":"Short Title","scenes":[{"id":1,"line":"exact line","headline":"2-5 WORD HEADLINE","animation":"pop_in|ken_burns|slide_tape|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|highlight_circle|cinema_theory_cards|world_map_route|timeline_eras","graphicCalloutText":"","scienceDiagram":"none","transitionType":"paper_wipe|crossfade|dip_to_black","cameraMotion":"zoom_in|zoom_out|pan_lr|pan_rl","assets":[{"role":"background","promptToUser":"2-5 concrete nouns","mediaHint":"photo"},{"role":"main_subject","promptToUser":"2-5 concrete nouns","mediaHint":"illustration"}]}]}
-            Script:
-            $numberedScript
-        """.trimIndent()
-        val raw = SmotionNativeLlmEngine.generateJson(
-            path = modelPath,
-            systemPrompt = sysPrompt,
-            userPrompt = userPrompt,
-            maxNewTokens = (sentences.size * 110).coerceIn(256, 1024),
-            temperature = 0.15f
-        ) ?: return null
-        val jsonText = extractJsonObject(raw) ?: return null
-        return json.decodeFromString<LlmPlanPayload>(jsonText)
+        val chunkSize = 6
+        val allScenes = mutableListOf<LlmScenePayload>()
+        var resolvedTitle = ""
+
+        var startIdx = 0
+        while (startIdx < sentences.size) {
+            val endIdx = (startIdx + chunkSize).coerceAtMost(sentences.size)
+            val batch = sentences.subList(startIdx, endIdx)
+            val numberedBatch = batch.mapIndexed { offset, s -> "${startIdx + offset + 1}. $s" }.joinToString("\n")
+            val sysPrompt = """
+                ${semanticProfile.briefForLlm}
+                You are Smotion's documentary motion-graphics director. Output ONLY valid JSON.
+                Create EXACTLY ONE scene per numbered line (${batch.size} total, ids ${startIdx + 1}..$endIdx), copying each line verbatim into "line".
+                Never inject science diagrams unless ScienceDiagramsAllowed=true.
+                $lessonsBlock
+            """.trimIndent()
+            val userPrompt = """
+                Return JSON: {"title":"Short Title","scenes":[{"id":${startIdx + 1},"line":"exact line","headline":"2-5 WORD HEADLINE","animation":"pop_in|ken_burns|slide_tape|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|highlight_circle|cinema_theory_cards|world_map_route|timeline_eras","graphicCalloutText":"","scienceDiagram":"none","transitionType":"paper_wipe|crossfade|dip_to_black","cameraMotion":"zoom_in|zoom_out|pan_lr|pan_rl","assets":[{"role":"background","promptToUser":"2-5 concrete nouns","mediaHint":"photo"},{"role":"main_subject","promptToUser":"2-5 concrete nouns","mediaHint":"illustration"}]}]}
+                Script lines ${startIdx + 1}-$endIdx of ${sentences.size}:
+                $numberedBatch
+            """.trimIndent()
+            val raw = SmotionNativeLlmEngine.generateJson(
+                path = modelPath,
+                systemPrompt = sysPrompt,
+                userPrompt = userPrompt,
+                maxNewTokens = (batch.size * 125).coerceIn(256, 860),
+                temperature = 0.15f
+            )
+            val jsonText = raw?.let { extractJsonObject(it) }
+            val parsed = jsonText?.let { runCatching { json.decodeFromString<LlmPlanPayload>(it) }.getOrNull() }
+            if (parsed != null && parsed.scenes.isNotEmpty()) {
+                if (resolvedTitle.isBlank() && parsed.title.isNotBlank()) resolvedTitle = parsed.title
+                allScenes.addAll(parsed.scenes)
+            } else if (startIdx == 0) {
+                return null
+            }
+            startIdx = endIdx
+        }
+        if (allScenes.isEmpty()) return null
+        return LlmPlanPayload(
+            title = resolvedTitle.ifBlank { "Documentary Episode" },
+            scenes = allScenes
+        )
     }
 
     private fun runNativeGgufSceneFix(

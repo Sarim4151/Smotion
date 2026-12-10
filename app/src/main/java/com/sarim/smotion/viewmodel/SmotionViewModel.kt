@@ -334,11 +334,37 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            val prefs = application.getSharedPreferences("smotion_automation_prefs", Context.MODE_PRIVATE)
+            var savedModelPath = prefs.getString("local_model_path", null)
+            var savedModelName = prefs.getString("local_model_name", null)
+            if (savedModelPath.isNullOrBlank() || !File(savedModelPath).exists()) {
+                val modelsDir = File(application.filesDir, "models")
+                val discovered = modelsDir.listFiles()
+                    ?.filter { it.isFile && (it.name.endsWith(".gguf", true) || it.name.endsWith(".litertlm", true)) }
+                    ?.maxByOrNull { it.lastModified() }
+                savedModelPath = discovered?.absolutePath
+                savedModelName = discovered?.name
+            }
             val engines = OfflineNarratorDraft.listInstalledTtsEngines(application)
-            val sherpaPkg = engines.firstOrNull { it.isSherpaOrNeural }?.packageName
-            val voices = OfflineNarratorDraft.listLocalHumanVoices(application, sherpaPkg)
-            _ui.update { it.copy(localTtsEngines = engines, selectedTtsEnginePkg = sherpaPkg, localVoices = voices) }
+            val savedTtsPkg = prefs.getString("selected_tts_engine_pkg", null)
+            val resolvedPkg = when {
+                savedTtsPkg != null && engines.any { it.packageName == savedTtsPkg } -> savedTtsPkg
+                else -> engines.firstOrNull { it.isNekoSpeak || it.isSherpaOrNeural }?.packageName
+            }
+            val voices = OfflineNarratorDraft.listLocalHumanVoices(application, resolvedPkg)
+            val savedVoiceName = prefs.getString("selected_local_voice_name", null)
+                ?.takeIf { v -> voices.any { it.name == v } }
+            _ui.update {
+                it.copy(
+                    localModelPath = savedModelPath,
+                    localModelName = savedModelName ?: "",
+                    localTtsEngines = engines,
+                    selectedTtsEnginePkg = resolvedPkg,
+                    localVoices = voices,
+                    selectedLocalVoiceName = savedVoiceName
+                )
+            }
         }
     }
 
@@ -666,6 +692,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectLocalTtsEngine(packageName: String?) {
         val ctx = getApplication<Application>()
+        ctx.getSharedPreferences("smotion_automation_prefs", Context.MODE_PRIVATE).edit()
+            .putString("selected_tts_engine_pkg", packageName)
+            .remove("selected_local_voice_name")
+            .apply()
         _ui.update { it.copy(selectedTtsEnginePkg = packageName, selectedLocalVoiceName = null) }
         viewModelScope.launch {
             val voices = OfflineNarratorDraft.listLocalHumanVoices(ctx, packageName)
@@ -814,6 +844,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectLocalVoice(voiceName: String?) {
+        val ctx = getApplication<Application>()
+        ctx.getSharedPreferences("smotion_automation_prefs", Context.MODE_PRIVATE).edit()
+            .putString("selected_local_voice_name", voiceName)
+            .apply()
         _ui.update { it.copy(selectedLocalVoiceName = voiceName) }
     }
 
@@ -910,6 +944,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 sentencePauseMs = st.sentencePauseMs
             )
             if (wavUri != null) {
+                lastNeuralSentenceRangesMs = emptyList()
                 val dur = VoiceoverAligner.readAudioDurationMs(ctx, wavUri)
                 _ui.update {
                     it.copy(
@@ -2807,13 +2842,22 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _ui.update { it.copy(isCopyingModel = true, errorMessage = null) }
             try {
-                val fileName = queryDisplayName(uri) ?: "local-model.litertlm"
-                val dest = File(ctx.filesDir, "models/$fileName")
+                val fileName = queryDisplayName(uri) ?: "local-model.gguf"
+                val modelsDir = File(ctx.filesDir, "models")
+                val dest = File(modelsDir, fileName)
                 withContext(Dispatchers.IO) {
-                    dest.parentFile?.mkdirs()
+                    modelsDir.mkdirs()
+                    // Remove older imported local models so 1+ GB files don't accumulate on 6 GB RAM phones
+                    modelsDir.listFiles()?.forEach { old ->
+                        if (old.isFile && old.name != fileName) old.delete()
+                    }
                     ctx.contentResolver.openInputStream(uri)?.use { input ->
                         dest.outputStream().use { output -> input.copyTo(output) }
                     }
+                    ctx.getSharedPreferences("smotion_automation_prefs", Context.MODE_PRIVATE).edit()
+                        .putString("local_model_path", dest.absolutePath)
+                        .putString("local_model_name", fileName)
+                        .apply()
                 }
                 _ui.update {
                     it.copy(
@@ -2951,30 +2995,33 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 var autoVoiceTag = ""
 
                 if (state.fullAutoPilotEnabled && activeVoiceUri == null) {
-                    val installedNeural = LocalNeuralVoiceEngine.bestInstalledPack(ctx)
-                    if (installedNeural != null) {
-                        _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating 100% offline human AI voice (${installedNeural.displayName})...") }
-                        val neuralRes = LocalNeuralVoiceEngine.synthesizeScriptToWav(
+                    lastNeuralSentenceRangesMs = emptyList()
+                    val selectedExtEngine = state.localTtsEngines.firstOrNull { it.packageName == state.selectedTtsEnginePkg }
+                    val preferNekoOrExt = selectedExtEngine != null && (selectedExtEngine.isNekoSpeak || selectedExtEngine.isSherpaOrNeural)
+
+                    // Priority 1: If user explicitly selected NekoSpeak / external neural TTS, honor it first
+                    if (preferNekoOrExt) {
+                        _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating voiceover via ${selectedExtEngine!!.label}...") }
+                        val extWav = OfflineNarratorDraft.synthesizeDraftWav(
                             context = ctx,
                             scriptText = state.scriptText,
-                            packId = installedNeural.id,
-                            kokoroSid = state.selectedKokoroSpeakerId,
-                            speed = state.voiceSpeed.coerceIn(0.75f, 1.25f),
-                            sentencePauseMs = state.sentencePauseMs,
-                            emotionMode = state.voiceEmotionMode,
-                            expressiveness = state.voiceExpressiveness,
-                            onProgress = { msg -> _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: $msg") } }
+                            enginePackageName = state.selectedTtsEnginePkg,
+                            voiceName = state.selectedLocalVoiceName,
+                            speechRate = state.voiceSpeed,
+                            pitch = state.voicePitch,
+                            sentencePauseMs = state.sentencePauseMs
                         )
-                        if (neuralRes.uri != null) {
-                            lastNeuralSentenceRangesMs = neuralRes.sentenceRangesMs
-                            activeVoiceUri = neuralRes.uri
-                            activeVoiceName = "Auto Human AI: ${neuralRes.usedPackName}"
-                            activeVoiceDur = if (neuralRes.durationMs > 0L) neuralRes.durationMs else VoiceoverAligner.readAudioDurationMs(ctx, neuralRes.uri)
-                            autoVoiceTag = " • Auto Human AI Voice"
+                        if (extWav != null) {
+                            activeVoiceUri = extWav
+                            activeVoiceName = "Auto ${selectedExtEngine!!.label}"
+                            activeVoiceDur = VoiceoverAligner.readAudioDurationMs(ctx, extWav)
+                            autoVoiceTag = " • Auto ${selectedExtEngine.label}"
                         } else {
-                            SmotionLogStore.w("AutoPilot", "Neural TTS failed (${neuralRes.error}); falling back to next voice engine.")
+                            SmotionLogStore.w("AutoPilot", "${selectedExtEngine!!.label} synthesis failed; falling back to built-in neural voice.")
                         }
                     }
+
+                    // Priority 2: ElevenLabs studio voice if API key is configured
                     if (activeVoiceUri == null && keys.elevenLabsApiKey.isNotBlank()) {
                         _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating studio voiceover via ElevenLabs...") }
                         val elRes = ElevenLabsVoiceClient.synthesizeSpeech(
@@ -2991,7 +3038,37 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             autoVoiceTag = " • Auto Voiceover (ElevenLabs)"
                         }
                     }
+
+                    // Priority 3: Built-in 100% offline Sherpa-ONNX Neural Voice (Piper / Kokoro)
                     if (activeVoiceUri == null) {
+                        val installedNeural = LocalNeuralVoiceEngine.bestInstalledPack(ctx)
+                        if (installedNeural != null) {
+                            _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating 100% offline human AI voice (${installedNeural.displayName})...") }
+                            val neuralRes = LocalNeuralVoiceEngine.synthesizeScriptToWav(
+                                context = ctx,
+                                scriptText = state.scriptText,
+                                packId = installedNeural.id,
+                                kokoroSid = state.selectedKokoroSpeakerId,
+                                speed = state.voiceSpeed.coerceIn(0.75f, 1.25f),
+                                sentencePauseMs = state.sentencePauseMs,
+                                emotionMode = state.voiceEmotionMode,
+                                expressiveness = state.voiceExpressiveness,
+                                onProgress = { msg -> _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: $msg") } }
+                            )
+                            if (neuralRes.uri != null) {
+                                lastNeuralSentenceRangesMs = neuralRes.sentenceRangesMs
+                                activeVoiceUri = neuralRes.uri
+                                activeVoiceName = "Auto Human AI: ${neuralRes.usedPackName}"
+                                activeVoiceDur = if (neuralRes.durationMs > 0L) neuralRes.durationMs else VoiceoverAligner.readAudioDurationMs(ctx, neuralRes.uri)
+                                autoVoiceTag = " • Auto Human AI Voice"
+                            } else {
+                                SmotionLogStore.w("AutoPilot", "Neural TTS failed (${neuralRes.error}); falling back to Android TTS.")
+                            }
+                        }
+                    }
+
+                    // Priority 4: System Android TTS fallback
+                    if (activeVoiceUri == null && !preferNekoOrExt) {
                         _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating 100% offline draft voiceover...") }
                         val wavUri = OfflineNarratorDraft.synthesizeDraftWav(
                             context = ctx,
@@ -3010,6 +3087,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             autoVoiceTag = " • Auto Voiceover (Offline)"
                         }
                     }
+                } else if (activeVoiceUri != null && activeVoiceName?.startsWith("Auto Human AI:") != true) {
+                    // Prevent stale Piper sentence ranges from misaligning an imported/NekoSpeak voiceover
+                    lastNeuralSentenceRangesMs = emptyList()
                 }
 
                 _ui.update { it.copy(plannerStatus = if (state.fullAutoPilotEnabled) "Auto-Pilot 2/4: Directing scenes, overlays, boards & paper foley..." else "Directing scenes with Vox Motion Playbook...") }
@@ -3044,13 +3124,23 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             )
                         )
                     } else sc.customAnnotations
+                    val domainOverlayPack = when (semanticProfile.domain) {
+                        ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE -> "ARCHIVAL_GRID_BLUEPRINT"
+                        ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE -> "PAPER_GRAIN_VIGNETTE"
+                        ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO -> "HALFTONE_PRESS"
+                        ScriptSemanticDirector.ScriptDomain.HISTORICAL_MYSTERY,
+                        ScriptSemanticDirector.ScriptDomain.TRUE_CRIME -> "FILM_35MM_DUST"
+                        ScriptSemanticDirector.ScriptDomain.GEOPOLITICS_ECONOMICS -> "INK_BLEED_BORDER"
+                        else -> "AUTO"
+                    }
                     sc.copy(
                         style = sc.style.copy(
                             visualTemplate = if (sc.style.visualTemplate == "AUTO") dir.visualTemplate else sc.style.visualTemplate,
                             emphasizedWords = sc.style.emphasizedWords.ifBlank { dir.emphasizedWords },
                             mapRouteSpec = sc.style.mapRouteSpec.ifBlank { dir.mapRouteSpec },
                             timelineSpec = sc.style.timelineSpec.ifBlank { dir.timelineSpec },
-                            dataChartSpec = sc.style.dataChartSpec.ifBlank { dir.dataChartSpec }
+                            dataChartSpec = sc.style.dataChartSpec.ifBlank { dir.dataChartSpec },
+                            offlineOverlayPack = if (sc.style.offlineOverlayPack == "AUTO") domainOverlayPack else sc.style.offlineOverlayPack
                         ),
                         customAnnotations = autoAnns
                     )

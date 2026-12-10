@@ -921,17 +921,37 @@ std::string SmotionGgufEngine::generateJson(
     if (!loaded_) return "";
     resetKvCache();
 
-    // /no_think disables Qwen3 thinking-tag overhead so JSON starts immediately
-    const std::string fullPrompt =
-        "<|im_start|>system\n" + systemPrompt + "\n/no_think<|im_end|>\n"
-        "<|im_start|>user\n" + userPrompt + "<|im_end|>\n"
-        "<|im_start|>assistant\n{";
+    const bool isLlama3 = (tokenToId_.find("<|start_header_id|>") != tokenToId_.end()) &&
+                          (tokenToId_.find("<|im_start|>") == tokenToId_.end());
 
-    std::vector<int> promptTokens = encodeText(fullPrompt);
-    if (promptTokens.empty()) return "";
-    if (static_cast<int>(promptTokens.size()) >= hp_.max_seq_len - 32) {
-        promptTokens.resize(static_cast<size_t>(hp_.max_seq_len - 32));
+    std::string promptBody;
+    std::string assistantSuffix;
+    if (isLlama3) {
+        promptBody =
+            "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n" + systemPrompt + "<|eot_id|>"
+            "<|start_header_id|>user<|end_header_id|>\n\n" + userPrompt + "<|eot_id|>";
+        assistantSuffix = "<|start_header_id|>assistant<|end_header_id|>\n\n{";
+    } else {
+        // /no_think disables Qwen3 thinking-tag overhead so JSON starts immediately
+        promptBody =
+            "<|im_start|>system\n" + systemPrompt + "\n/no_think<|im_end|>\n"
+            "<|im_start|>user\n" + userPrompt + "<|im_end|>\n";
+        assistantSuffix = "<|im_start|>assistant\n{";
     }
+
+    std::vector<int> bodyTokens = encodeText(promptBody);
+    std::vector<int> suffixTokens = encodeText(assistantSuffix);
+    if (bodyTokens.empty() || suffixTokens.empty()) return "";
+
+    // Reserve at least 128 tokens for JSON generation and NEVER truncate assistantSuffix
+    const int maxBodyTokens = std::max(32, hp_.max_seq_len - 128 - static_cast<int>(suffixTokens.size()));
+    if (static_cast<int>(bodyTokens.size()) > maxBodyTokens) {
+        bodyTokens.resize(static_cast<size_t>(maxBodyTokens));
+    }
+    std::vector<int> promptTokens;
+    promptTokens.reserve(bodyTokens.size() + suffixTokens.size());
+    promptTokens.insert(promptTokens.end(), bodyTokens.begin(), bodyTokens.end());
+    promptTokens.insert(promptTokens.end(), suffixTokens.begin(), suffixTokens.end());
 
     int pos = 0;
     for (size_t i = 0; i < promptTokens.size(); ++i) {

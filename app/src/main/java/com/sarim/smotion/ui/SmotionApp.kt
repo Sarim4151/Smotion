@@ -1520,7 +1520,7 @@ private fun SetupStage(
             ) {
                 Icon(Icons.Default.Memory, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (ui.localModelPath != null) "Local AI: ${ui.localModelName}" else "Import Local .litertlm Model (Optional)")
+                Text(if (ui.localModelPath != null) "Local AI: ${ui.localModelName}" else "Import Local AI (.gguf / .litertlm)")
             }
             if (ui.isCopyingModel) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
