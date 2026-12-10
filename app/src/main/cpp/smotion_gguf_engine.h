@@ -5,6 +5,10 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <thread>
+#include <mutex>
+#include <condition_variable>
+#include <atomic>
 
 namespace smotion {
 
@@ -37,7 +41,7 @@ struct ModelHyperParams {
     int n_head_kv = 0;
     int n_ff = 0;
     int head_dim = 0;
-    int max_seq_len = 1536;
+    int max_seq_len = 1024;
     float rms_eps = 1e-6f;
     float rope_freq_base = 1000000.0f;
     int bos_token_id = 151643;
@@ -88,7 +92,10 @@ private:
     void precomputeRope();
     std::vector<int> encodeText(const std::string& text) const;
     std::string decodeToken(int id) const;
-    void forwardToken(int token, int pos);
+    void forwardToken(int token, int pos, bool computeLogits);
+    void initThreadPool();
+    void destroyThreadPool();
+    void matVecPool(float* out, const TensorView& W, const float* x, int rows, int cols);
     int sampleNextToken(float temperature, uint64_t& rngState) const;
     void resetKvCache();
 
@@ -121,6 +128,25 @@ private:
     // Compact FP16 KV-cache (50% less RAM than FP32 for 6 GB Android devices!)
     std::vector<uint16_t> keyCache_;   // [n_layer, max_seq, kv_dim]
     std::vector<uint16_t> valueCache_; // [n_layer, max_seq, kv_dim]
+
+    // Persistent worker thread pool (zero per-token pthread_create overhead!)
+    struct PoolJob {
+        float* out = nullptr;
+        const TensorView* W = nullptr;
+        const float* x = nullptr;
+        int rows = 0;
+        int cols = 0;
+        size_t rowBytes = 0;
+        int activeThreads = 1;
+    };
+    std::vector<std::thread> workers_;
+    std::mutex poolMutex_;
+    std::condition_variable poolCv_;
+    std::condition_variable poolDoneCv_;
+    PoolJob currentJob_{};
+    uint64_t jobGen_ = 0;
+    int workersRemaining_ = 0;
+    bool poolStop_ = false;
 };
 
 } // namespace smotion

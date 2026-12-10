@@ -34,7 +34,7 @@ object SmotionNativeLlmEngine {
         !path.isNullOrBlank() && path.lowercase().endsWith(".gguf") && File(path).exists()
 
     @Synchronized
-    fun ensureLoaded(path: String, maxCtxLen: Int = 1536, numThreads: Int = 4): Boolean {
+    fun ensureLoaded(path: String, maxCtxLen: Int = 1024, numThreads: Int = 4): Boolean {
         if (!isNativeAvailable || !isGgufFile(path)) return false
         if (loadedPath == path) return true
         val ok = runCatching { nativeLoadModel(path, maxCtxLen, numThreads) }.getOrDefault(false)

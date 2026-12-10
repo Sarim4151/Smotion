@@ -69,6 +69,36 @@ class LocalScriptBrain(private val context: Context) {
         val wholeScriptProfile = ScriptSemanticDirector.analyzeWholeScript(cleaned)
         SmotionLogStore.i(TAG, "Planning script (${cleaned.length} chars, $sentenceCount sentences, Domain=${wholeScriptProfile.domain.label}, ScienceDiagrams=${wholeScriptProfile.allowsScienceDiagrams}). LocalModel=${modelFilePath?.substringAfterLast('/') ?: "none"}, GeminiKey=${if (geminiApiKey.isNotBlank()) "set" else "none"}")
 
+        // v10.26.1 Custom Bare-Metal C++17 ARM64 NEON GGUF Engine (Q4_0 / Q4_K_M / Q6_K / Q8_0)
+        // Auto-unloads immediately in finally{} so 0 MB stays pinned while you browse/download assets!
+        if (SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
+            try {
+                com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
+                val ggufPlan = runNativeGgufPlan(cleaned, modelFilePath!!, lessons, wholeScriptProfile)
+                if (ggufPlan != null && ggufPlan.scenes.isNotEmpty()) {
+                    val summaryLabel = SmotionNativeLlmEngine.summary()
+                    val guarded = enforceSceneBySceneAndAssets(cleaned, ggufPlan, sourceLabel = "SmotionNativeGGUF")
+                    val polished = guarded.copy(
+                        scenes = VoxDirectorPlaybook.applyCraftPolish(
+                            guarded.scenes,
+                            allowsScienceDiagrams = wholeScriptProfile.allowsScienceDiagrams
+                        )
+                    )
+                    val totalAssets = polished.scenes.sumOf { it.assets.size }
+                    SmotionLogStore.i(TAG, "Smotion Native C++ GGUF plan ready: ${polished.scenes.size} scenes, $totalAssets asset slots.")
+                    return@withContext PlanResult(
+                        plan = polished,
+                        usedLocalLlm = true,
+                        note = "Directed ${polished.scenes.size} scenes via Smotion Bare-Metal ARM64 Engine ($summaryLabel)."
+                    )
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.e(TAG, "Smotion Native GGUF planning failed; falling back to Offline Semantic Director", t)
+            } finally {
+                SmotionNativeLlmEngine.unload()
+            }
+        }
+
         // v10.22: Prefer OpenRouter API when configured, then fast Gemini API, then Local LiteRT-LM, then Playbook
         if (openRouterApiKey.isNotBlank()) {
             try {
@@ -110,36 +140,6 @@ class LocalScriptBrain(private val context: Context) {
                 }
             } catch (t: Throwable) {
                 SmotionLogStore.e(TAG, "Gemini API planning failed; falling back to Local AI / Playbook", t)
-            }
-        }
-
-        // v10.26.1 Custom Bare-Metal C++17 ARM64 NEON GGUF Engine (Q4_0 / Q4_K_M / Q6_K / Q8_0)
-        // Auto-unloads immediately in finally{} so 0 MB stays pinned while you browse/download assets!
-        if (SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
-            try {
-                com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
-                val ggufPlan = runNativeGgufPlan(cleaned, modelFilePath!!, lessons, wholeScriptProfile)
-                if (ggufPlan != null && ggufPlan.scenes.isNotEmpty()) {
-                    val summaryLabel = SmotionNativeLlmEngine.summary()
-                    val guarded = enforceSceneBySceneAndAssets(cleaned, ggufPlan, sourceLabel = "SmotionNativeGGUF")
-                    val polished = guarded.copy(
-                        scenes = VoxDirectorPlaybook.applyCraftPolish(
-                            guarded.scenes,
-                            allowsScienceDiagrams = wholeScriptProfile.allowsScienceDiagrams
-                        )
-                    )
-                    val totalAssets = polished.scenes.sumOf { it.assets.size }
-                    SmotionLogStore.i(TAG, "Smotion Native C++ GGUF plan ready: ${polished.scenes.size} scenes, $totalAssets asset slots.")
-                    return@withContext PlanResult(
-                        plan = polished,
-                        usedLocalLlm = true,
-                        note = "Directed ${polished.scenes.size} scenes via Smotion Bare-Metal ARM64 Engine ($summaryLabel)."
-                    )
-                }
-            } catch (t: Throwable) {
-                SmotionLogStore.e(TAG, "Smotion Native GGUF planning failed; falling back to Offline Semantic Director", t)
-            } finally {
-                SmotionNativeLlmEngine.unload()
             }
         }
 
@@ -689,7 +689,7 @@ class LocalScriptBrain(private val context: Context) {
         val sentences = splitScriptIntoSentences(script)
         if (sentences.isEmpty()) return null
         val lessonsBlock = formatLessonsBlock(lessons)
-        val chunkSize = 6
+        val chunkSize = 4
         val allScenes = mutableListOf<LlmScenePayload>()
         var resolvedTitle = ""
 
@@ -714,7 +714,7 @@ class LocalScriptBrain(private val context: Context) {
                 path = modelPath,
                 systemPrompt = sysPrompt,
                 userPrompt = userPrompt,
-                maxNewTokens = (batch.size * 125).coerceIn(256, 860),
+                maxNewTokens = (batch.size * 115).coerceIn(220, 560),
                 temperature = 0.15f
             )
             val jsonText = raw?.let { extractJsonObject(it) }

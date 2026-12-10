@@ -439,7 +439,99 @@ void SmotionGgufEngine::matVec(float* out, const TensorView& W, const float* x, 
     for (auto& th : pool) th.join();
 }
 
+static inline void runMatVecRange(float* out, const TensorView& W, const float* x, int rStart, int rEnd, int cols, size_t rowBytes) {
+    for (int r = rStart; r < rEnd; ++r) {
+        const uint8_t* rp = W.data + static_cast<size_t>(r) * rowBytes;
+        switch (W.type) {
+            case GgmlType::Q4_0: out[r] = dotQ4_0(rp, x, cols); break;
+            case GgmlType::Q8_0: out[r] = dotQ8_0(rp, x, cols); break;
+            case GgmlType::Q4_K: out[r] = dotQ4_K(rp, x, cols); break;
+            case GgmlType::Q6_K: out[r] = dotQ6_K(rp, x, cols); break;
+            case GgmlType::F16:  out[r] = dotF16(rp, x, cols);  break;
+            case GgmlType::F32:  out[r] = dotF32(rp, x, cols);  break;
+        }
+    }
+}
+
+void SmotionGgufEngine::initThreadPool() {
+    destroyThreadPool();
+    const int nWorkers = std::max(0, numThreads_ - 1);
+    if (nWorkers <= 0) return;
+    poolStop_ = false;
+    jobGen_ = 0;
+    workersRemaining_ = 0;
+    workers_.reserve(static_cast<size_t>(nWorkers));
+    for (int tid = 1; tid <= nWorkers; ++tid) {
+        workers_.emplace_back([this, tid]() {
+            uint64_t seenGen = 0;
+            while (true) {
+                PoolJob job;
+                {
+                    std::unique_lock<std::mutex> lk(poolMutex_);
+                    poolCv_.wait(lk, [&]() { return poolStop_ || jobGen_ != seenGen; });
+                    if (poolStop_) return;
+                    seenGen = jobGen_;
+                    job = currentJob_;
+                }
+                if (tid < job.activeThreads) {
+                    const int chunk = (job.rows + job.activeThreads - 1) / job.activeThreads;
+                    const int r0 = tid * chunk;
+                    const int r1 = std::min(job.rows, r0 + chunk);
+                    if (r0 < r1) {
+                        runMatVecRange(job.out, *job.W, job.x, r0, r1, job.cols, job.rowBytes);
+                    }
+                }
+                {
+                    std::lock_guard<std::mutex> lk(poolMutex_);
+                    if (--workersRemaining_ == 0) {
+                        poolDoneCv_.notify_one();
+                    }
+                }
+            }
+        });
+    }
+}
+
+void SmotionGgufEngine::destroyThreadPool() {
+    if (workers_.empty()) return;
+    {
+        std::lock_guard<std::mutex> lk(poolMutex_);
+        poolStop_ = true;
+    }
+    poolCv_.notify_all();
+    for (auto& w : workers_) {
+        if (w.joinable()) w.join();
+    }
+    workers_.clear();
+}
+
+void SmotionGgufEngine::matVecPool(float* out, const TensorView& W, const float* x, int rows, int cols) {
+    const size_t rowBytes = bytesForTensor(W.type, static_cast<uint64_t>(cols));
+    const int active = std::max(1, std::min(numThreads_, rows / 64));
+    if (active <= 1 || workers_.empty()) {
+        runMatVecRange(out, W, x, 0, rows, cols, rowBytes);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(poolMutex_);
+        currentJob_ = PoolJob{out, &W, x, rows, cols, rowBytes, active};
+        workersRemaining_ = static_cast<int>(workers_.size());
+        ++jobGen_;
+    }
+    poolCv_.notify_all();
+
+    // Main thread executes chunk 0
+    const int chunk = (rows + active - 1) / active;
+    runMatVecRange(out, W, x, 0, std::min(rows, chunk), cols, rowBytes);
+
+    {
+        std::unique_lock<std::mutex> lk(poolMutex_);
+        poolDoneCv_.wait(lk, [&]() { return workersRemaining_ == 0; });
+    }
+}
+
 void SmotionGgufEngine::unload() {
+    destroyThreadPool();
     if (mapped_ && mapped_ != MAP_FAILED) {
         madvise(mapped_, mappedSize_, MADV_DONTNEED);
         munmap(mapped_, mappedSize_);
@@ -503,7 +595,7 @@ bool SmotionGgufEngine::loadModel(const std::string& path, int maxCtxLen, int nu
         unload();
         return false;
     }
-    madvise(mapped_, mappedSize_, MADV_SEQUENTIAL);
+    madvise(mapped_, mappedSize_, MADV_NORMAL);
 
     if (!parseGguf(errOut)) {
         unload();
@@ -528,6 +620,7 @@ bool SmotionGgufEngine::loadModel(const std::string& path, int maxCtxLen, int nu
     keyCache_.assign(static_cast<size_t>(hp_.n_layer) * hp_.max_seq_len * kvDim, 0);
     valueCache_.assign(static_cast<size_t>(hp_.n_layer) * hp_.max_seq_len * kvDim, 0);
 
+    initThreadPool();
     loaded_ = true;
     return true;
 }
@@ -772,7 +865,7 @@ std::string SmotionGgufEngine::decodeToken(int id) const {
     return out;
 }
 
-void SmotionGgufEngine::forwardToken(int token, int pos) {
+void SmotionGgufEngine::forwardToken(int token, int pos, bool computeLogits) {
     const int d = hp_.n_embd;
     const int hd = hp_.head_dim;
     const int half = hd / 2;
@@ -788,9 +881,9 @@ void SmotionGgufEngine::forwardToken(int token, int pos) {
         const auto& lw = layers_[static_cast<size_t>(l)];
         rmsNorm(xb_.data(), x_.data(), lw.attn_norm, d, hp_.rms_eps);
 
-        matVec(q_.data(), lw.wq, xb_.data(), qDim, d, numThreads_);
-        matVec(k_.data(), lw.wk, xb_.data(), kvDim, d, numThreads_);
-        matVec(v_.data(), lw.wv, xb_.data(), kvDim, d, numThreads_);
+        matVecPool(q_.data(), lw.wq, xb_.data(), qDim, d);
+        matVecPool(k_.data(), lw.wk, xb_.data(), kvDim, d);
+        matVecPool(v_.data(), lw.wv, xb_.data(), kvDim, d);
         addBiasIfPresent(q_.data(), lw.bq, qDim);
         addBiasIfPresent(k_.data(), lw.bk, kvDim);
         addBiasIfPresent(v_.data(), lw.bv, kvDim);
@@ -863,23 +956,25 @@ void SmotionGgufEngine::forwardToken(int token, int pos) {
             }
         }
 
-        matVec(xb2_.data(), lw.wo, attnOut_.data(), d, qDim, numThreads_);
+        matVecPool(xb2_.data(), lw.wo, attnOut_.data(), d, qDim);
         for (int i = 0; i < d; ++i) x_[i] += xb2_[i];
 
         // SwiGLU FFN
         rmsNorm(xb_.data(), x_.data(), lw.ffn_norm, d, hp_.rms_eps);
-        matVec(hb_.data(), lw.w_gate, xb_.data(), hp_.n_ff, d, numThreads_);
-        matVec(hb2_.data(), lw.w_up, xb_.data(), hp_.n_ff, d, numThreads_);
+        matVecPool(hb_.data(), lw.w_gate, xb_.data(), hp_.n_ff, d);
+        matVecPool(hb2_.data(), lw.w_up, xb_.data(), hp_.n_ff, d);
         for (int i = 0; i < hp_.n_ff; ++i) {
             const float g = hb_[i];
             hb_[i] = (g / (1.0f + std::exp(-g))) * hb2_[i];
         }
-        matVec(xb_.data(), lw.w_down, hb_.data(), d, hp_.n_ff, numThreads_);
+        matVecPool(xb_.data(), lw.w_down, hb_.data(), d, hp_.n_ff);
         for (int i = 0; i < d; ++i) x_[i] += xb_[i];
     }
 
-    rmsNorm(x_.data(), x_.data(), output_norm_, d, hp_.rms_eps);
-    matVec(logits_.data(), output_weight_, x_.data(), hp_.n_vocab, d, numThreads_);
+    if (computeLogits) {
+        rmsNorm(x_.data(), x_.data(), output_norm_, d, hp_.rms_eps);
+        matVecPool(logits_.data(), output_weight_, x_.data(), hp_.n_vocab, d);
+    }
 }
 
 int SmotionGgufEngine::sampleNextToken(float temperature, uint64_t& rngState) const {
@@ -955,7 +1050,11 @@ std::string SmotionGgufEngine::generateJson(
 
     int pos = 0;
     for (size_t i = 0; i < promptTokens.size(); ++i) {
-        forwardToken(promptTokens[i], pos++);
+        const bool isLastPrompt = (i + 1 == promptTokens.size());
+        forwardToken(promptTokens[i], pos++, isLastPrompt);
+        if ((i & 31u) == 31u && mapped_ && mapped_ != MAP_FAILED) {
+            madvise(mapped_, mappedSize_, MADV_DONTNEED);
+        }
     }
 
     std::string result = "{";
@@ -981,7 +1080,10 @@ std::string SmotionGgufEngine::generateJson(
             }
         }
         if (braceDepth <= 0) break;
-        forwardToken(nextTok, pos++);
+        forwardToken(nextTok, pos++, true);
+        if ((step & 15) == 15 && mapped_ && mapped_ != MAP_FAILED) {
+            madvise(mapped_, mappedSize_, MADV_DONTNEED);
+        }
     }
 
     // Immediately advise OS that weight pages can be reclaimed so switching apps never triggers LMK!

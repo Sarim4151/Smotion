@@ -68,7 +68,8 @@ object SmotionLogStore {
             restorePreviousLogsLocked()
         }
         installCrashHandler()
-        i("App", "Smotion v10.24.0 Diagnostic Logger initialized (crash persistence active).")
+        val ver = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "10.27.2"
+        i("App", "Smotion v$ver Diagnostic Logger initialized (crash persistence active).")
     }
 
     private fun restorePreviousLogsLocked() {
