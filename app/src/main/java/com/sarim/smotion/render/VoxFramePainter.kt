@@ -339,7 +339,7 @@ class VoxFramePainter(
         // 2 & 3. Vintage Torn-Newspaper Masthead Headline + Top-Right Circular Channel Seal (NO debug "SCENE X/Y"!)
         val titleSheetHero = collageLook == CollageMotionKit.Look.TITLE_CARD && mainBmp == null && showProceduralProp
         if (scene.style.showHeadline && collageLook == CollageMotionKit.Look.RIBBON) {
-            CollageMotionKit.drawRibbonBanner(canvas, width, layout.headerTop, scene.headline.ifBlank { channelWatermark }, elapsed, unit, customTypeface, typewriter = retentionMotion)
+            CollageMotionKit.drawRibbonBanner(canvas, width, layout.headerTop, scene.headline.ifBlank { channelWatermark }, elapsed, unit, customTypeface, typewriter = retentionMotion && RetentionMotionKit.wantsTypewriter(scene))
         } else if (scene.style.showHeadline && !titleSheetHero) {
             PaperCollageSceneryRenderer.drawTornNewspaperMasthead(
                 canvas = canvas,
@@ -348,7 +348,8 @@ class VoxFramePainter(
                 headline = scene.headline.ifBlank { channelWatermark },
                 elapsedMs = elapsed,
                 unit = unit,
-                customTypeface = customTypeface
+                customTypeface = customTypeface,
+                typewriter = retentionMotion && RetentionMotionKit.wantsTypewriter(scene)
             )
         }
         if (showChannelWatermark && channelWatermark.isNotBlank()) {

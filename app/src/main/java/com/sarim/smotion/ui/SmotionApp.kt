@@ -92,6 +92,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -991,11 +992,14 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         )
                     }
                     if (ui.autoPngRemoveBg) {
-                        Text("Cutout Sensitivity: ${ui.autoPngSensitivity}", style = MaterialTheme.typography.labelSmall)
-                        Slider(
+                        SmotionSlider(
+                            label = "Cutout Sensitivity",
                             value = ui.autoPngSensitivity.toFloat(),
-                            onValueChange = { viewModel.updateAutoPngConfig(ui.autoPngRemoveBg, it.toInt(), ui.autoPngTornPaper) },
-                            valueRange = 20f..110f
+                            range = 20f..110f,
+                            default = 54f,
+                            valueText = "${ui.autoPngSensitivity}",
+                            onChange = { viewModel.updateAutoPngConfig(ui.autoPngRemoveBg, it.toInt(), ui.autoPngTornPaper) },
+                            hint = "Higher removes more background."
                         )
                     }
                     OutlinedTextField(
@@ -1532,27 +1536,32 @@ private fun SetupStage(
             }
             // AI Narrator Studio: Local Human-Like Neural Voice + Built-In ElevenLabs
             Text("AI Narrator Studio (No Mic Needed)", fontWeight = FontWeight.Bold)
-            Text(
-                "Pace: ${String.format("%.2f", ui.voiceSpeed)}x  •  Pitch: ${String.format("%.2f", ui.voicePitch)}x  •  Pause: ${ui.sentencePauseMs}ms",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Slider(
+            SmotionSlider(
+                label = "Voice Speed",
                 value = ui.voiceSpeed,
-                onValueChange = onVoiceSpeedChange,
-                valueRange = 0.70f..1.15f
+                range = 0.70f..1.15f,
+                default = 0.84f,
+                valueText = "${String.format("%.2f", ui.voiceSpeed)}× · ${changeVsNormal(ui.voiceSpeed, "faster", "slower")}",
+                onChange = onVoiceSpeedChange,
+                hint = "Reset = 0.84× (calm documentary pace). 1.00× = normal talking speed."
             )
-            Text("Voice Pitch (Lower = Deep Documentary Baritone)", style = MaterialTheme.typography.labelSmall)
-            Slider(
+            SmotionSlider(
+                label = "Voice Pitch",
                 value = ui.voicePitch,
-                onValueChange = onVoicePitchChange,
-                valueRange = 0.75f..1.20f
+                range = 0.75f..1.20f,
+                default = 0.92f,
+                valueText = "${String.format("%.2f", ui.voicePitch)}× · ${changeVsNormal(ui.voicePitch, "higher", "lower")} · ${semitones(ui.voicePitch)}",
+                onChange = onVoicePitchChange,
+                hint = "Lower = deeper baritone. Reset = 0.92×. 1.00× = the voice's natural pitch."
             )
-            Text("Breath Pause Between Sentences (${ui.sentencePauseMs} ms)", style = MaterialTheme.typography.labelSmall)
-            Slider(
+            SmotionSlider(
+                label = "Pause Between Sentences",
                 value = ui.sentencePauseMs.toFloat(),
-                onValueChange = { onSentencePauseChange(it.toInt()) },
-                valueRange = 250f..900f
+                range = 250f..900f,
+                default = 520f,
+                valueText = "${ui.sentencePauseMs} ms (${if (ui.sentencePauseMs >= 520) "+" else "−"}${kotlin.math.abs(ui.sentencePauseMs - 520)} ms)",
+                onChange = { onSentencePauseChange(it.toInt()) },
+                hint = "Reset = 520 ms."
             )
             if (ui.localTtsEngines.isNotEmpty()) {
                 Text("On-Device Voice Engine (Supports Sherpa-ONNX Kokoro/Piper APK)", style = MaterialTheme.typography.labelMedium)
@@ -2293,17 +2302,13 @@ private fun SceneDirectorStage(
                     )
                 }
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Archival Film Grain Look", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
-                        Text("${(ui.mediaGrainIntensity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    }
-                    Slider(
+                    SmotionSlider(
+                        label = "Archival Film Grain",
                         value = ui.mediaGrainIntensity,
-                        onValueChange = onUpdateMediaGrain,
-                        valueRange = 0f..1f
+                        range = 0f..1f,
+                        default = 0.55f,
+                        valueText = "${(ui.mediaGrainIntensity * 100).toInt()}%",
+                        onChange = onUpdateMediaGrain
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2399,7 +2404,21 @@ private fun SceneDirectorStage(
     if (showManualEditor) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Manual Scene Editor", fontWeight = FontWeight.Bold)
+                Text("Scene ${scene.id} Editor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                var editorTab by remember { mutableStateOf(0) }
+                // Tabs keep the editor short on a phone screen: one topic at a time.
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val tabs = listOf("✏️ Text", "🎬 Look & Motion", "📐 Layout", "🧩 Extras", "⏱ Timing")
+                    items(tabs.size) { i ->
+                        FilterChip(
+                            selected = editorTab == i,
+                            onClick = { editorTab = i },
+                            label = { Text(tabs[i]) }
+                        )
+                    }
+                }
+                HorizontalDivider()
+                if (editorTab == 0) {
                 OutlinedTextField(
                     value = scene.headline,
                     onValueChange = { onManualEdit(it, null, null, null, null, null, null, null, null) },
@@ -2412,6 +2431,8 @@ private fun SceneDirectorStage(
                     label = { Text("Spoken Line / Captions") },
                     modifier = Modifier.fillMaxWidth()
                 )
+                }
+                if (editorTab == 1) {
                 Text("Motion Technique", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MotionPreset.entries.forEach { preset ->
@@ -2452,24 +2473,38 @@ private fun SceneDirectorStage(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Text("Background Dim: ${(scene.style.backgroundDim * 100).toInt()}%")
-                Slider(
+                }
+                if (editorTab == 2) {
+                SmotionSlider(
+                    label = "Background Dim",
                     value = scene.style.backgroundDim,
-                    onValueChange = { onManualEdit(null, null, null, null, null, it, null, null, null) },
-                    valueRange = 0f..0.75f
+                    range = 0f..0.75f,
+                    default = 0.25f,
+                    valueText = "${(scene.style.backgroundDim * 100).toInt()}%",
+                    onChange = { onManualEdit(null, null, null, null, null, it, null, null, null) }
                 )
-                Text("Main Subject Scale: ${String.format("%.2f", scene.style.subjectScale)}x")
-                Slider(
+                SmotionSlider(
+                    label = "Main Subject Size",
                     value = scene.style.subjectScale,
-                    onValueChange = { onManualEdit(null, null, null, null, null, null, it, null, null) },
-                    valueRange = 0.5f..1.6f
+                    range = 0.5f..1.6f,
+                    default = 1f,
+                    valueText = "${String.format("%.2f", scene.style.subjectScale)}× · ${changeVsNormal(scene.style.subjectScale, "bigger", "smaller")}",
+                    onChange = { onManualEdit(null, null, null, null, null, null, it, null, null) }
                 )
-                Text("Subject Vertical Position")
-                Slider(
+                SmotionSlider(
+                    label = "Subject Up / Down",
                     value = scene.style.subjectOffsetY,
-                    onValueChange = { onManualEdit(null, null, null, null, null, null, null, it, null) },
-                    valueRange = -0.5f..0.5f
+                    range = -0.5f..0.5f,
+                    default = 0f,
+                    valueText = when {
+                        scene.style.subjectOffsetY > 0.005f -> "${(scene.style.subjectOffsetY * 100).toInt()}% down"
+                        scene.style.subjectOffsetY < -0.005f -> "${(-scene.style.subjectOffsetY * 100).toInt()}% up"
+                        else -> "centered"
+                    },
+                    onChange = { onManualEdit(null, null, null, null, null, null, null, it, null) }
                 )
+                }
+                if (editorTab == 3) {
                 Text("Live Blackboard / Whiteboard Writer", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BoardSurface.entries.forEach { surf ->
@@ -2532,6 +2567,8 @@ private fun SceneDirectorStage(
                         )
                     }
                 }
+                }
+                if (editorTab == 4) {
                 Text(
                     "Scene Timing: ${String.format("%.1f", scene.startMs / 1000f)}s → ${String.format("%.1f", scene.endMs / 1000f)}s",
                     style = MaterialTheme.typography.labelMedium
@@ -2551,6 +2588,7 @@ private fun SceneDirectorStage(
                     OutlinedButton(onClick = { onTrimTiming(0L, 500L) }, modifier = Modifier.weight(1f)) {
                         Text("End +0.5s")
                     }
+                }
                 }
             }
         }
@@ -2699,10 +2737,13 @@ private fun SceneDirectorStage(
                     )
                 }
             }
-            Slider(
+            SmotionSlider(
+                label = "Caption Position",
                 value = ui.captionVerticalPos,
-                onValueChange = onCaptionVerticalPosChange,
-                valueRange = 0f..1f
+                range = 0f..1f,
+                default = 0f,
+                valueText = if (ui.captionVerticalPos < 0.005f) "auto (bottom)" else "${(ui.captionVerticalPos * 100).toInt()}% from top",
+                onChange = onCaptionVerticalPosChange
             )
             Text("Scene ${scene.id} Cut Transition", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -3227,23 +3268,29 @@ private fun FinalExportStage(
                 color = MaterialTheme.colorScheme.primary
             )
             Text("Independent Audio Mix Sliders", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            Text("Voiceover Volume: ${(ui.voiceGain * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
-            Slider(
+            SmotionSlider(
+                label = "Voiceover Volume",
                 value = ui.voiceGain,
-                onValueChange = { onAudioMixChange(it, ui.bgmGain, ui.sfxGain) },
-                valueRange = 0f..2f
+                range = 0f..2f,
+                default = 1f,
+                valueText = "${(ui.voiceGain * 100).toInt()}% · ${changeVsNormal(ui.voiceGain, "louder", "quieter")}",
+                onChange = { onAudioMixChange(it, ui.bgmGain, ui.sfxGain) }
             )
-            Text("BGM Volume: ${(ui.bgmGain * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
-            Slider(
+            SmotionSlider(
+                label = "BGM Volume",
                 value = ui.bgmGain,
-                onValueChange = { onAudioMixChange(ui.voiceGain, it, ui.sfxGain) },
-                valueRange = 0f..2f
+                range = 0f..2f,
+                default = 1f,
+                valueText = "${(ui.bgmGain * 100).toInt()}% · ${changeVsNormal(ui.bgmGain, "louder", "quieter")}",
+                onChange = { onAudioMixChange(ui.voiceGain, it, ui.sfxGain) }
             )
-            Text("SFX Volume: ${(ui.sfxGain * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
-            Slider(
+            SmotionSlider(
+                label = "SFX Volume",
                 value = ui.sfxGain,
-                onValueChange = { onAudioMixChange(ui.voiceGain, ui.bgmGain, it) },
-                valueRange = 0f..2f
+                range = 0f..2f,
+                default = 1f,
+                valueText = "${(ui.sfxGain * 100).toInt()}% · ${changeVsNormal(ui.sfxGain, "louder", "quieter")}",
+                onChange = { onAudioMixChange(ui.voiceGain, ui.bgmGain, it) }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = onSaveBrandKit, modifier = Modifier.weight(1f)) {
@@ -3861,4 +3908,52 @@ private fun VaultThumb(uriString: String) {
             Image(bitmap = it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         }
     }
+}
+
+
+/** Slider with a live value readout and a one-tap Reset back to the app default. */
+@Composable
+private fun SmotionSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    default: Float,
+    valueText: String,
+    onChange: (Float) -> Unit,
+    hint: String? = null
+) {
+    val moved = kotlin.math.abs(value - default) > (range.endInclusive - range.start) * 0.004f
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text(valueText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            TextButton(
+                onClick = { onChange(default) },
+                enabled = moved,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+            ) { Text("↺ Reset", style = MaterialTheme.typography.labelMedium) }
+        }
+        Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = onChange, valueRange = range)
+        if (hint != null) {
+            Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** "12% faster" / "8% slower" / "normal" relative to 1.0. */
+private fun changeVsNormal(v: Float, up: String, down: String): String {
+    val pct = kotlin.math.round((v - 1f) * 100f).toInt()
+    return when {
+        pct > 0 -> "$pct% $up"
+        pct < 0 -> "${-pct}% $down"
+        else -> "normal"
+    }
+}
+
+/** Pitch ratio as musical semitones, e.g. 0.92× = "−1.4 semitones". */
+private fun semitones(ratio: Float): String {
+    val st = 12.0 * kotlin.math.ln(ratio.toDouble()) / kotlin.math.ln(2.0)
+    return if (kotlin.math.abs(st) < 0.05) "0 semitones" else String.format("%+.1f semitones", st).replace("-", "−")
 }

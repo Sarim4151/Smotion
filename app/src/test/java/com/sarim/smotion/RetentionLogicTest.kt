@@ -73,4 +73,11 @@ class RetentionLogicTest {
         }
         assertEquals(RetentionMotionKit.boil(4, 9, 1f), RetentionMotionKit.boil(5, 9, 1f)) // holds 2 frames
     }
+
+    @Test fun typewriterOnlyWhenScriptSaysSo() {
+        fun sc(line: String) = SceneBeat(1, line, "", "", animation = MotionPreset.POP_IN, startMs = 0, endMs = 3_000, words = emptyList(), assets = emptyList())
+        assertTrue(RetentionMotionKit.wantsTypewriter(sc("He wrote a secret letter to the king")))
+        assertTrue(RetentionMotionKit.wantsTypewriter(sc("The typewriter changed offices forever")))
+        assertFalse(RetentionMotionKit.wantsTypewriter(sc("Coffee spread across the world")))
+    }
 }

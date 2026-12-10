@@ -193,6 +193,11 @@ object RetentionMotionKit {
 
     private val pointerRegex = Regex("\\b(look|see|meet|notice|watch|here|spot|behold)\\b|\\bthis (is|was|one|guy|man|woman|thing|place|animal|bird)\\b")
 
+    private val typewriterRegex = Regex("\\b(typewriter|typed|typing|typist|telegram|wrote|written|letter|letters|manuscript|document|report|journal|diary|newspaper|article|memo|dossier|classified|headline)\\b")
+
+    /** Typewriter headline only when the script talks about writing/typing/papers. */
+    fun wantsTypewriter(scene: SceneBeat): Boolean = typewriterRegex.containsMatchIn("${scene.headline} ${scene.line}".lowercase())
+
     fun wantsPointer(line: String): Boolean = pointerRegex.containsMatchIn(line.lowercase())
 
     /** Hand-drawn red-pen ellipse around [target] that draws on, then an arrow that draws on toward it. */

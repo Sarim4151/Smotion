@@ -204,8 +204,10 @@ object AudioMixerTranscoder {
             // Retention Motion Pack: a sound for every move the painter makes (same timings).
             if (retentionMotion) {
                 scenes.forEachIndexed { idx, scene ->
-                    val typewriter = collageKitEnabled && scene.style.showHeadline &&
-                        CollageMotionKit.lookFor(scene, idx) == CollageMotionKit.Look.RIBBON
+                    // Title-card hook without a picture shows a title sheet instead of a headline strip.
+                    val titleSheet = collageKitEnabled && CollageMotionKit.lookFor(scene, idx) == CollageMotionKit.Look.TITLE_CARD &&
+                        scene.assets.none { it.role == com.sarim.smotion.model.AssetRole.MAIN_SUBJECT && it.importedUri != null }
+                    val typewriter = scene.style.showHeadline && !titleSheet && RetentionMotionKit.wantsTypewriter(scene)
                     RetentionMotionKit.motionSfx(scene, idx, scenes.size, beatGrid, typewriter).forEach { (ms, kind) ->
                         val at = ((ms * SAMPLE_RATE) / 1000L).toInt()
                         when (kind) {

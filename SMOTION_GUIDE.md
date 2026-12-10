@@ -1,13 +1,26 @@
-# Smotion v10.7 — Complete Studio Guide & AI Agent Specification (v10.7.0)
+# Smotion v10.8 — Complete Studio Guide & AI Agent Specification (v10.8.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `10.7.0` (`versionCode = 33`)  
+> **Current Version:** `10.8.0` (`versionCode = 34`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
 > **Repository:** `https://github.com/Sarim4151/Smotion`
 
 ---
+
+## What's New in v10.8 (Script-Driven Props + Easier Editing)
+
+- **One look, every video**: the paper-collage style and colours from the reference clips stay the same for every script. Script-specific things only appear when the script asks for them:
+  - **Typewriter headline** (letters type in + key clicks + bell) only when the line/headline mentions typewriter, typed, wrote, letter, telegram, document, report, journal, diary, newspaper, article, memo, dossier, classified or headline. Works on the torn-newspaper masthead and the Ribbon banner.
+  - Already script-driven: paper map (place names), stat card (numbers), arrow + circle (look / meet / this is…), steam (coffee / tea / cooking), Starter Pack cutouts (named objects).
+- **Scene editor tabs**: ✏️ Text • 🎬 Look & Motion • 📐 Layout • 🧩 Extras • ⏱ Timing — one topic at a time, less scrolling.
+- **Every slider shows its value and has ↺ Reset** (button lights up only when moved):
+  - Voice Speed: `0.84× · 16% slower` (reset 0.84×; 1.00× = normal talking).
+  - Voice Pitch: `0.92× · 8% lower · −1.4 semitones` (reset 0.92×; 1.00× = natural pitch).
+  - Pause Between Sentences: `600 ms (+80 ms)` (reset 520 ms).
+  - Voice / BGM / SFX volume: `120% · 20% louder` (reset 100%).
+  - Background Dim, Subject Size, Subject Up/Down, Caption Position, Film Grain, Cutout Sensitivity.
 
 ## What's New in v10.7 (Real Paper Feel + Sound for Every Move)
 
