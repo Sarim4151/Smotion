@@ -54,6 +54,7 @@ import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
 import com.sarim.smotion.render.ComicAndMangaOverlaysRenderer
 import com.sarim.smotion.render.ComicPageGenerator
+import com.sarim.smotion.render.DecodedMediaLayer
 import com.sarim.smotion.render.MediaLayerDecoder
 import com.sarim.smotion.render.VoxFramePainter
 import com.sarim.smotion.render.VoxVideoRenderer
@@ -255,7 +256,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private var autoSaveJob: Job? = null
     private var lastContinuousUndoMs: Long = 0L
     private var cachedLayerKey: String? = null
-    private var cachedPreviewLayers: List<MediaLayerDecoder.MediaLayer> = emptyList()
+    private var cachedPreviewLayers: List<DecodedMediaLayer> = emptyList()
     private var cachedTypeface: Typeface? = null
     private var cachedTypefaceLoaded: Boolean = false
     private var cachedLogoBmp: Bitmap? = null
@@ -3789,7 +3790,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         ctx: Context,
         scene: SceneBeat,
         state: SmotionUiState
-    ): List<MediaLayerDecoder.MediaLayer> {
+    ): List<DecodedMediaLayer> {
         val key = buildString {
             append(scene.id).append('|')
             append(state.applyTornPaperToVideoGif).append('|')
