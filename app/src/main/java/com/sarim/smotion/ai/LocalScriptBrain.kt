@@ -724,9 +724,9 @@ class LocalScriptBrain(private val context: Context) {
                     val item = arr.optJSONObject(offset)
                     val sceneId = startIdx + offset + 1
                     val line = batch[offset]
-                    val headline = item?.optString("h", item.optString("headline", ""))?.trim().orEmpty()
-                    val overlay = item?.optString("o", item.optString("graphicOverlay", "none"))?.trim().orEmpty().ifBlank { "none" }
-                    val callout = item?.optString("c", item.optString("graphicCalloutText", ""))?.trim().orEmpty()
+                    val headline = item?.let { it.optString("h", "").ifBlank { it.optString("headline", "") } }?.trim().orEmpty()
+                    val overlay = item?.let { it.optString("o", "").ifBlank { it.optString("graphicOverlay", "none") } }?.trim().orEmpty().ifBlank { "none" }
+                    val callout = item?.let { it.optString("c", "").ifBlank { it.optString("graphicCalloutText", "") } }?.trim().orEmpty()
                     val assetPrompt = item?.optString("a", "")?.trim().orEmpty().ifBlank { headline.ifBlank { line.take(36) } }
                     allScenes.add(
                         LlmScenePayload(
