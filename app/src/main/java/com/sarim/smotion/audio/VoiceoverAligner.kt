@@ -51,7 +51,11 @@ object VoiceoverAligner {
         }
 
         val weights = plan.scenes.map { scene ->
-            max(8, scene.line.replace(Regex("\\s+"), "").length)
+            scene.line.split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .sumOf { spokenWeight(it) }
+                .toInt()
+                .coerceAtLeast(10)
         }
         val totalWeight = weights.sum().toDouble().coerceAtLeast(1.0)
 
@@ -118,29 +122,51 @@ object VoiceoverAligner {
         }
     }
 
+    /**
+     * Estimates spoken duration weight for a word, expanding numbers & years
+     * (e.g., "115" -> "one hundred fifteen", "1587" -> "fifteen eighty seven")
+     * so captions never race ahead of spoken digits.
+     */
+    private fun spokenWeight(word: String): Double {
+        val clean = word.trim().trimEnd('.', ',', ';', ':', '!', '?', '"', '\'', ')').trimStart('(', '"', '\'')
+        val digitsOnly = clean.replace(",", "").replace("$", "").replace("€", "").replace("£", "").replace("₹", "").replace("%", "")
+        val numVal = digitsOnly.toLongOrNull()
+        val base = when {
+            numVal != null && numVal in 1000L..2099L -> 15.5 // "fifteen eighty seven"
+            numVal != null && numVal >= 100L -> 13.5 // "one hundred fifteen"
+            numVal != null && numVal >= 20L -> 8.5 // "twenty five"
+            numVal != null -> 5.5
+            else -> max(2.8, clean.length.toDouble())
+        }
+        val punctPause = when {
+            word.endsWith(".") || word.endsWith("?") || word.endsWith("!") -> 4.2
+            word.endsWith(",") || word.endsWith(";") || word.endsWith(":") || word.endsWith("—") -> 2.8
+            else -> 0.0
+        }
+        return base + punctPause
+    }
+
     fun buildWordTimings(line: String, startMs: Long, endMs: Long): List<CaptionWord> {
         val tokens = line.split(Regex("\\s+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
-        val span = (endMs - startMs).coerceAtLeast(300L)
-        val wordWeights = tokens.map { w ->
-            val base = max(2, w.length).toDouble()
-            val punctPause = when {
-                w.endsWith(".") || w.endsWith("?") || w.endsWith("!") -> 2.8
-                w.endsWith(",") || w.endsWith(";") || w.endsWith(":") -> 1.6
-                else -> 0.0
-            }
-            base + punctPause
-        }
-        val totalChars = wordWeights.sum().coerceAtLeast(1.0)
-        var cursor = startMs
+        val onsetLeadMs = minOf(65L, ((endMs - startMs) / 14L).coerceAtLeast(0L))
+        val effectiveStart = startMs + onsetLeadMs
+        val span = (endMs - effectiveStart).coerceAtLeast(300L)
+        val wordWeights = tokens.map { spokenWeight(it) }
+        val totalWeight = wordWeights.sum().coerceAtLeast(1.0)
+        var cursor = effectiveStart
         return tokens.mapIndexed { index, word ->
-            val weight = wordWeights[index] / totalChars
+            val weight = wordWeights[index] / totalWeight
             val wordEnd = if (index == tokens.lastIndex) {
                 endMs
             } else {
                 (cursor + (span * weight).toLong()).coerceAtMost(endMs)
             }
-            val item = CaptionWord(word = word, startMs = cursor, endMs = max(cursor + 60L, wordEnd))
+            val item = CaptionWord(
+                word = word,
+                startMs = if (index == 0) startMs else cursor,
+                endMs = max(cursor + 80L, wordEnd)
+            )
             cursor = wordEnd
             item
         }

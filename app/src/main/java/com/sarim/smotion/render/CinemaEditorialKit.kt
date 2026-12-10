@@ -126,19 +126,26 @@ object CinemaEditorialKit {
         val raw = calloutText.trim().ifBlank { headline.trim().ifBlank { "100%" } }
 
         // Split numeric hero vs subtitle label if possible (e.g. "117 PEOPLE" -> "117" + "PEOPLE")
-        val numMatch = Regex("""^([\$€£]?\s*\d[\d,\.]*\s*[+%]?(?:\s*(?:BILLION|MILLION|THOUSAND|K|M|B))?)\s*(.*)$""", RegexOption.IGNORE_CASE).find(raw)
+        val numMatch = Regex("""^([\$€£₹]?\s*\d[\d,\.]*\s*[+%]?(?:\s*(?:BILLION|MILLION|THOUSAND|K|M|B))?)\s*(.*)$""", RegexOption.IGNORE_CASE).find(raw)
         val heroRaw = numMatch?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: raw.substringBefore("|").trim()
         val subRaw = numMatch?.groupValues?.get(2)?.trim()?.takeIf { it.isNotBlank() }
             ?: raw.substringAfter("|", "").trim().ifBlank {
-                if (numMatch != null) headline.take(26).uppercase() else ""
+                if (numMatch != null) trimToWordBoundary(headline, 28).uppercase() else ""
             }
 
-        // Smooth rolling count-up for integers
+        // v10.29 Smart Year vs. Quantity formatting: years (1000..2099 without currency/unit) NEVER get commas
         val displayHero = Regex("""\d[\d,]*""").find(heroRaw)?.let { m ->
             val cleanNum = m.value.replace(",", "").toLongOrNull()
             if (cleanNum != null && cleanNum in 5..999_999_999L) {
-                val cur = (cleanNum * countT).toLong().coerceAtLeast(1L)
-                val formatted = if (m.value.contains(",")) String.format("%,d", cur) else cur.toString()
+                val isYear = isLikelyCalendarYear(cleanNum, heroRaw, subRaw)
+                val formatted = if (isYear) {
+                    val startYear = (cleanNum - 14L).coerceAtLeast(1L)
+                    val curYear = startYear + ((cleanNum - startYear) * countT).toLong()
+                    curYear.toString()
+                } else {
+                    val cur = (cleanNum * countT).toLong().coerceAtLeast(1L)
+                    if (cleanNum >= 1000L || m.value.contains(",")) String.format(java.util.Locale.US, "%,d", cur) else cur.toString()
+                }
                 heroRaw.replaceRange(m.range, formatted)
             } else heroRaw
         } ?: heroRaw
@@ -579,9 +586,9 @@ object CinemaEditorialKit {
             numP.color = Color.argb(alpha, 226, 179, 75)
             canvas.drawText(String.format("%02d", idx + 1), r.centerX(), r.top + 38f * unit, numP)
 
-            val txt = label.uppercase().take(18)
+            val txt = trimToWordBoundary(label, 22).uppercase()
             titleP.color = Color.argb(alpha, 248, 246, 240)
-            FrameLayoutEngine.fitTextSize(titleP, txt, cardW * 0.86f, 26f * unit, 13f * unit)
+            FrameLayoutEngine.fitTextSize(titleP, txt, cardW * 0.88f, 24f * unit, 11f * unit)
             canvas.drawText(txt, r.centerX(), r.centerY() + 26f * unit, titleP)
         }
     }
@@ -641,5 +648,31 @@ object CinemaEditorialKit {
         val endX = rect.left + rect.width() * ease
         canvas.drawRect(rect.left, rect.top, endX, rect.bottom, hlPaint)
         canvas.restore()
+    }
+
+    /**
+     * Distinguishes calendar years (e.g., 1587, 1969, 2024) from countable quantities (e.g., 1,500 people, $1,587).
+     */
+    fun isLikelyCalendarYear(num: Long, heroText: String, contextText: String = ""): Boolean {
+        if (num !in 1000L..2099L) return false
+        val combined = "$heroText $contextText".lowercase()
+        if (heroText.contains("$") || heroText.contains("€") || heroText.contains("£") || heroText.contains("₹") || heroText.contains("%") || heroText.contains("+")) {
+            return false
+        }
+        val quantityUnits = Regex("\\b(people|settlers|colonists|soldiers|men|women|victims|deaths|ships|miles|km|kilometers|meters|feet|tons|kg|pounds|dollars|rupees|euros|views|subscribers|species|times|percent|million|billion|thousand|years\\s+(?:ago|later|old|long|unsolved))\\b")
+        if (quantityUnits.containsMatchIn(heroText.lowercase())) return false
+        if (Regex("\\b(in|by|since|from|circa|around|year|january|february|march|april|may|june|july|august|september|october|november|december)\\s+$num\\b").containsMatchIn(combined)) {
+            return true
+        }
+        return !quantityUnits.containsMatchIn(combined)
+    }
+
+    /** Trims text cleanly at a word boundary without slicing words in half. */
+    fun trimToWordBoundary(text: String, maxChars: Int): String {
+        val clean = text.trim()
+        if (clean.length <= maxChars) return clean
+        val cut = clean.substring(0, maxChars)
+        val lastSpace = cut.lastIndexOf(' ')
+        return if (lastSpace >= maxChars / 2) cut.substring(0, lastSpace).trimEnd(',', ';', ':', '-') else cut
     }
 }

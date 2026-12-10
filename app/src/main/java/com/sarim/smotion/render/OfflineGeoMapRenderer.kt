@@ -191,8 +191,8 @@ object OfflineGeoMapRenderer {
         GeoCity("Australia", listOf("australia", "sydney", "oceania"), 134.5f, -25.2f),
         GeoCity("Middle East", listOf("middle east", "dubai", "arabia", "saudi", "mecca", "persia", "iran"), 47.0f, 24.5f),
         GeoCity("Mexico", listOf("mexico"), -99.1f, 19.4f),
-        GeoCity("Atlantic", listOf("atlantic"), -35.0f, 26.0f),
-        GeoCity("Pacific", listOf("pacific", "ocean"), -145.0f, 12.0f)
+        GeoCity("Atlantic", listOf("atlantic", "atlantic ocean"), -35.0f, 26.0f),
+        GeoCity("Pacific", listOf("pacific", "pacific ocean"), -145.0f, 12.0f)
     )
 
     fun detectNamedPlace(text: String): String? {

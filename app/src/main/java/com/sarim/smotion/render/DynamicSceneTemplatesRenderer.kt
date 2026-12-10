@@ -720,7 +720,8 @@ object DynamicSceneTemplatesRenderer {
                     canvas.drawRoundRect(cardR, 6f * strokeUnit, 6f * strokeUnit, cardBg)
                     canvas.save(); canvas.clipRect(imgR); canvas.drawBitmap(bmps[i], null, imgR, basePaint); canvas.restore()
                     canvas.drawRoundRect(cardR, 6f * strokeUnit, 6f * strokeUnit, cardBorder)
-                    val lbl = labels.getOrElse(i) { "THEORY ${i + 1}" }.take(16)
+                    val lbl = CinemaEditorialKit.trimToWordBoundary(labels.getOrElse(i) { "THEORY ${i + 1}" }, 22)
+                    FrameLayoutEngine.fitTextSize(tagPaint, lbl, panelW - 14f * strokeUnit, 17f * strokeUnit, 9.5f * strokeUnit)
                     canvas.drawText(lbl, cardR.centerX(), cardR.bottom - 12f * strokeUnit, tagPaint)
                     canvas.restore()
                 }

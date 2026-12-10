@@ -341,7 +341,7 @@ object CollageMotionKit {
         }
         val align = paint.textAlign
         paint.textAlign = Paint.Align.LEFT
-        val space = paint.measureText(" ")
+        val space = kotlin.math.max(paint.measureText(" ") * 1.38f, paint.textSize * 0.30f)
         val widths = words.map { paint.measureText(it) }
         var x = cx - (widths.sum() + space * (words.size - 1)) / 2f
         val midY = baseline + (paint.ascent() + paint.descent()) / 2f

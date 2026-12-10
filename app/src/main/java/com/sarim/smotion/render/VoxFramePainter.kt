@@ -1155,6 +1155,7 @@ class VoxFramePainter(
             }
 
             VoxGraphicOverlay.CINEMA_THEORY_CARDS -> {
+                if (scene.style.visualTemplate == "TRIPTYCH_THREE_PANELS") return
                 CinemaEditorialKit.drawNumberedTheoryCards(
                     canvas = canvas,
                     bounds = bounds,

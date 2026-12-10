@@ -192,11 +192,18 @@ object CinemaPolishAndTransitionsRenderer {
             .let { if (it >= 0) it else words.indexOfLast { w -> w.startMs <= timeMs }.coerceAtLeast(0) }
         val chunkSize = when (style) {
             CaptionStylePreset.HORMOZI_BOLD_POP -> 4
-            CaptionStylePreset.TORN_PAPER_ALPHABETS -> 4
+            CaptionStylePreset.TORN_PAPER_ALPHABETS -> 5
             else -> 6
         }
-        val chunkStart = (activeIdx / chunkSize) * chunkSize
-        val chunk = words.subList(chunkStart, min(words.size, chunkStart + chunkSize))
+        // Balanced chunking so a lonely 1-word tail ("EMPTY." / "YEARS.") doesn't flash briefly by itself
+        val rawStart = (activeIdx / chunkSize) * chunkSize
+        val remainingAfter = words.size - (rawStart + chunkSize)
+        val (chunkStart, chunkEnd) = when {
+            remainingAfter == 1 && chunkSize >= 4 -> rawStart to words.size
+            rawStart > 0 && (words.size - rawStart) == 1 -> max(0, rawStart - chunkSize) to words.size
+            else -> rawStart to min(words.size, rawStart + chunkSize)
+        }
+        val chunk = words.subList(chunkStart, chunkEnd)
         val text = chunk.joinToString(" ") { it.word }.trim()
         if (text.isBlank()) return true
 
@@ -326,10 +333,10 @@ object CinemaPolishAndTransitionsRenderer {
 
         val letterCount = fullText.count { it != ' ' }.coerceAtLeast(1)
         val spaceCount = fullText.count { it == ' ' }
-        val baseTileW = ((maxWidth - spaceCount * 14f * unit) / (letterCount * 1.08f)).coerceIn(22f * unit, 44f * unit)
+        val baseTileW = ((maxWidth - spaceCount * 22f * unit) / (letterCount * 1.10f)).coerceIn(19f * unit, 42f * unit)
         val tileH = baseTileW * 1.24f
-        val gapX = (baseTileW * 0.11f).coerceAtLeast(2.5f * unit)
-        val wordGap = (baseTileW * 0.42f).coerceAtLeast(10f * unit)
+        val gapX = (baseTileW * 0.10f).coerceAtLeast(2.2f * unit)
+        val wordGap = (baseTileW * 0.64f).coerceAtLeast(15f * unit)
 
         var totalW = 0f
         fullText.forEachIndexed { i, ch ->

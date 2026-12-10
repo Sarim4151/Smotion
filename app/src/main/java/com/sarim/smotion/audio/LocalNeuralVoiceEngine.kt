@@ -387,7 +387,7 @@ object LocalNeuralVoiceEngine {
                 val delivery = moodDelivery(mood, expr, sentencePauseMs)
                 val sentSpeed = (baseSpeed * delivery.speedMul).coerceIn(0.84f, 1.26f)
                 onProgress("Synthesizing ${mood.name.lowercase()} delivery (${idx + 1}/${sentences.size})...")
-                val clauses = splitLongSentenceClauses(sentence)
+                val clauses = splitLongSentenceClauses(OfflineNarratorDraft.normalizeForSpeech(sentence))
                 val startMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
                 var sentenceHadAudio = false
                 for ((cIdx, clause) in clauses.withIndex()) {

@@ -274,10 +274,13 @@ object RetentionMotionKit {
         val countT = (t / 1_100f).coerceIn(0f, 1f)
         val eased = 1f - (1f - countT) * (1f - countT) * (1f - countT)
         val shown = stat.value * eased
+        val isYear = stat.decimals == 0 && stat.prefix.isEmpty() && stat.unitWord.isEmpty() && stat.value.toLong() in 1000L..2099L
         val numText = stat.prefix + if (stat.decimals > 0) {
-            String.format("%,.${stat.decimals}f", shown)
+            String.format(java.util.Locale.US, "%,.${stat.decimals}f", shown)
+        } else if (isYear) {
+            shown.toLong().toString()
         } else {
-            String.format("%,d", shown.toLong())
+            String.format(java.util.Locale.US, "%,d", shown.toLong())
         } + if (stat.unitWord == "%") "%" else ""
         val sub = if (stat.unitWord.isNotEmpty() && stat.unitWord != "%") stat.unitWord.uppercase() else ""
 

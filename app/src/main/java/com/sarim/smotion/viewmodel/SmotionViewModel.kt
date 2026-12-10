@@ -271,6 +271,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     private val undoStack = ArrayDeque<List<SceneBeat>>()
     private var lastNeuralSentenceRangesMs: List<Triple<Long, Long, Long>> = emptyList()
+    private var lastTimedVoiceUri: Uri? = null
     private val redoStack = ArrayDeque<List<SceneBeat>>()
 
     private val _ui = MutableStateFlow(
@@ -934,7 +935,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         viewModelScope.launch {
             _ui.update { it.copy(isGeneratingDraftVoice = true, errorMessage = null, plannerStatus = "Synthesizing 100% offline draft voiceover...") }
-            val wavUri = OfflineNarratorDraft.synthesizeDraftWav(
+            val draftRes = OfflineNarratorDraft.synthesizeDraftWavWithTiming(
                 context = ctx,
                 scriptText = st.scriptText,
                 enginePackageName = st.selectedTtsEnginePkg,
@@ -943,8 +944,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 pitch = st.voicePitch,
                 sentencePauseMs = st.sentencePauseMs
             )
+            val wavUri = draftRes.uri
             if (wavUri != null) {
-                lastNeuralSentenceRangesMs = emptyList()
+                lastNeuralSentenceRangesMs = draftRes.sentenceRangesMs
+                lastTimedVoiceUri = wavUri
                 val dur = VoiceoverAligner.readAudioDurationMs(ctx, wavUri)
                 _ui.update {
                     it.copy(
@@ -1068,6 +1071,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             )
             if (res.uri != null) {
                 lastNeuralSentenceRangesMs = res.sentenceRangesMs
+                lastTimedVoiceUri = res.uri
                 val dur = if (res.durationMs > 0L) res.durationMs else VoiceoverAligner.readAudioDurationMs(ctx, res.uri)
                 _ui.update {
                     it.copy(
@@ -3005,7 +3009,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     // Priority 1: If user explicitly selected NekoSpeak / external neural TTS, honor it first
                     if (preferNekoOrExt) {
                         _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating voiceover via ${selectedExtEngine!!.label}...") }
-                        val extWav = OfflineNarratorDraft.synthesizeDraftWav(
+                        val extRes = OfflineNarratorDraft.synthesizeDraftWavWithTiming(
                             context = ctx,
                             scriptText = state.scriptText,
                             enginePackageName = state.selectedTtsEnginePkg,
@@ -3014,7 +3018,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             pitch = state.voicePitch,
                             sentencePauseMs = state.sentencePauseMs
                         )
+                        val extWav = extRes.uri
                         if (extWav != null) {
+                            lastNeuralSentenceRangesMs = extRes.sentenceRangesMs
+                            lastTimedVoiceUri = extWav
                             activeVoiceUri = extWav
                             activeVoiceName = "Auto ${selectedExtEngine!!.label}"
                             activeVoiceDur = VoiceoverAligner.readAudioDurationMs(ctx, extWav)
@@ -3060,6 +3067,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             )
                             if (neuralRes.uri != null) {
                                 lastNeuralSentenceRangesMs = neuralRes.sentenceRangesMs
+                                lastTimedVoiceUri = neuralRes.uri
                                 activeVoiceUri = neuralRes.uri
                                 activeVoiceName = "Auto Human AI: ${neuralRes.usedPackName}"
                                 activeVoiceDur = if (neuralRes.durationMs > 0L) neuralRes.durationMs else VoiceoverAligner.readAudioDurationMs(ctx, neuralRes.uri)
@@ -3073,7 +3081,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     // Priority 4: System Android TTS fallback
                     if (activeVoiceUri == null && !preferNekoOrExt) {
                         _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating 100% offline draft voiceover...") }
-                        val wavUri = OfflineNarratorDraft.synthesizeDraftWav(
+                        val draftRes = OfflineNarratorDraft.synthesizeDraftWavWithTiming(
                             context = ctx,
                             scriptText = state.scriptText,
                             enginePackageName = state.selectedTtsEnginePkg,
@@ -3082,16 +3090,19 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             pitch = state.voicePitch,
                             sentencePauseMs = state.sentencePauseMs
                         )
+                        val wavUri = draftRes.uri
                         if (wavUri == null) SmotionLogStore.w("AutoPilot", "All voice engines failed; scenes will use estimated timing without voiceover.")
                         if (wavUri != null) {
+                            lastNeuralSentenceRangesMs = draftRes.sentenceRangesMs
+                            lastTimedVoiceUri = wavUri
                             activeVoiceUri = wavUri
                             activeVoiceName = "Auto Offline Narrator (WAV)"
                             activeVoiceDur = VoiceoverAligner.readAudioDurationMs(ctx, wavUri)
                             autoVoiceTag = " • Auto Voiceover (Offline)"
                         }
                     }
-                } else if (activeVoiceUri != null && activeVoiceName?.startsWith("Auto Human AI:") != true) {
-                    // Prevent stale Piper sentence ranges from misaligning an imported/NekoSpeak voiceover
+                } else if (activeVoiceUri != null && activeVoiceUri != lastTimedVoiceUri) {
+                    // Prevent stale sentence ranges from misaligning a different imported voiceover
                     lastNeuralSentenceRangesMs = emptyList()
                 }
 

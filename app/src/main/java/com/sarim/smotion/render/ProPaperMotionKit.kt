@@ -184,7 +184,10 @@ object ProPaperMotionKit {
                 val ease = 1f - (1f - localT) * (1f - localT) * (1f - localT)
                 val dropY = (1f - ease) * -22f * unit
                 paint.alpha = (255f * ease).toInt().coerceIn(0, 255)
-                paint.color = if (idx == rawWords.lastIndex) accentHex else Color.WHITE
+                val highlightColor = if (
+                    (0.299f * Color.red(accentHex) + 0.587f * Color.green(accentHex) + 0.114f * Color.blue(accentHex)) < 115f
+                ) 0xFFF2C14E.toInt() else accentHex
+                paint.color = if (idx == rawWords.lastIndex) highlightColor else Color.WHITE
                 canvas.drawText(word, cursorX, baselineY + dropY, paint)
             }
             cursorX += ww + spaceW
@@ -440,28 +443,7 @@ object ProPaperMotionKit {
         totalDurationMs: Long,
         unit: Float
     ) {
-        val sec = (timeMs / 1000L).toInt()
-        val mins = sec / 60
-        val secs = sec % 60
-        val frames = ((timeMs % 1000L) / 33L).toInt().coerceIn(0, 29)
-        val tc = String.format("%02d:%02d:%02d", mins, secs, frames)
-
-        val hudPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xCCFFFFFF.toInt()
-            textSize = 13f * unit
-            typeface = Typeface.MONOSPACE
-            textAlign = Paint.Align.CENTER
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                blendMode = BlendMode.DIFFERENCE
-            }
-        }
-        canvas.drawText("REC  $tc", width * 0.5f, 32f * unit, hudPaint)
-        val blinkOn = (timeMs / 500L) % 2L == 0L
-        if (blinkOn) {
-            canvas.drawCircle(width * 0.5f - 54f * unit, 27.5f * unit, 4f * unit, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFFE53935.toInt()
-            })
-        }
+        // v10.29: Removed top "REC 00:00:00" viewfinder recording overlay for a clean cinema frame.
         val prog = (timeMs.toFloat() / max(1L, totalDurationMs).toFloat()).coerceIn(0f, 1f)
         val barPaint = Paint().apply {
             color = 0x55FFFFFF
