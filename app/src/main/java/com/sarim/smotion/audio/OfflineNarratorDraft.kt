@@ -93,13 +93,19 @@ object OfflineNarratorDraft {
                         )
                         .take(if (enginePackageName?.contains("neko", true) == true) 16 else 8)
                         .mapIndexed { idx, v ->
+                            val isNekoPkg = enginePackageName?.contains("neko", true) == true
                             val region = v.locale?.country?.uppercase()?.ifBlank { "EN" } ?: "EN"
                             val qual = if (v.quality >= Voice.QUALITY_HIGH) "HD Neural" else "Local"
-                            val shortCode = v.name.substringAfterLast("-x-").substringBefore("-").uppercase().take(4)
+                            val label = if (isNekoPkg) {
+                                v.name.replace('_', ' ').take(22)
+                            } else {
+                                val shortCode = v.name.substringAfterLast("-x-").substringBefore("-").uppercase().take(4)
+                                "$region #$idx $shortCode ($qual)"
+                            }
                             LocalVoiceOption(
                                 name = v.name,
-                                label = "$region #$idx $shortCode ($qual)",
-                                isNeural = v.quality >= Voice.QUALITY_HIGH
+                                label = label,
+                                isNeural = isNekoPkg || v.quality >= Voice.QUALITY_HIGH
                             )
                         }
                 }.getOrDefault(emptyList())

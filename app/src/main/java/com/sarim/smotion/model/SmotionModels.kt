@@ -588,7 +588,10 @@ enum class VoxTheme(
         accentHex = 0xFFFACC15.toInt(),
         inkHex = 0xFFFFFFFF.toInt(),
         captionBgHex = 0xFF111827.toInt()
-    )
+    );
+
+    val isLight: Boolean
+        get() = (((bgHex shr 16) and 0xFF) * 299 + ((bgHex shr 8) and 0xFF) * 587 + (bgHex and 0xFF) * 114) >= 145_000
 }
 
 enum class CreatorStylePreset(

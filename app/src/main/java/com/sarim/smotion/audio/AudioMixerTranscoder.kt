@@ -118,9 +118,9 @@ object AudioMixerTranscoder {
                     val popSample = (((scene.startMs + dMs) * SAMPLE_RATE) / 1000L).toInt()
                     addStickerPop(mix, popSample, gain = 0.14f * sfxMult)
                 }
-                scene.customAnnotations.forEach { ann ->
+                scene.customAnnotations.forEachIndexed { aIdx, ann ->
                     val annSample = (((scene.startMs + ann.delayMs) * SAMPLE_RATE) / 1000L).toInt()
-                    PaperFoleySfxEngine.addPaperSlideCard(mix, annSample, gain = 0.13f * sfxMult, seed = scene.id * 17 + ann.id.hashCode())
+                    OfflineDocumentarySfxPack.addPenScratch(mix, annSample, gain = 0.15f * sfxMult, seed = scene.id * 31 + aIdx)
                 }
                 if (scene.style.emphasizedWords.isNotBlank()) {
                     val emphSet = scene.style.emphasizedWords
@@ -254,12 +254,8 @@ object AudioMixerTranscoder {
                     "CINEMA_INTRO_TITLE", "OCTAGON_ARCHIVE_BADGE" ->
                         OfflineDocumentarySfxPack.addWaxSealPress(mix, startSample + (SAMPLE_RATE * 0.10f).toInt(), gain = 0.19f * sfxMult)
                 }
-                if (idx == 0) {
-                    OfflineDocumentarySfxPack.addSuspenseRiser(mix, startSample, gain = 0.15f * sfxMult)
-                }
-                scene.customAnnotations.forEachIndexed { aIdx, ann ->
-                    val annSample = (((scene.startMs + ann.delayMs) * SAMPLE_RATE) / 1000L).toInt()
-                    OfflineDocumentarySfxPack.addPenScratch(mix, annSample, gain = 0.14f * sfxMult, seed = scene.id * 31 + aIdx)
+                if (idx > 0 && scene.transitionType == com.sarim.smotion.model.SceneTransitionType.DIP_TO_BLACK) {
+                    OfflineDocumentarySfxPack.addSuspenseRiser(mix, (startSample - (SAMPLE_RATE * 0.25f).toInt()).coerceAtLeast(0), gain = 0.16f * sfxMult)
                 }
             }
 

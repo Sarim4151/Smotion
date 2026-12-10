@@ -3651,7 +3651,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     captionScale = src.style.captionScale,
                     captionOffsetY = src.style.captionOffsetY,
                     showAtmosphere = src.style.showAtmosphere,
-                    collageLook = src.style.collageLook
+                    collageLook = src.style.collageLook,
+                    offlineOverlayPack = src.style.offlineOverlayPack
                 )
             )
         }
