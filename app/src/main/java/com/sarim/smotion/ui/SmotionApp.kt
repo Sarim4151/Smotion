@@ -609,6 +609,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onApplyPacingMultiplier = viewModel::applyGlobalPacingMultiplier,
                     onBatchAutoFillEmptyScenes = viewModel::batchAutoFillEmptyScenes,
                     onBatchGenerateAiArt = viewModel::batchGenerateAllMissingAiArt,
+                    onTogglePreferAiArtInAutoPilot = viewModel::togglePreferAiArtInAutoPilot,
                     onOpenSlotInAutoPng = {
                         viewModel.openActiveSlotInAutoPngStudio()
                         showAutoPngDialog = true
@@ -2203,6 +2204,7 @@ private fun SceneDirectorStage(
     onApplyPacingMultiplier: (Float) -> Unit,
     onBatchAutoFillEmptyScenes: () -> Unit,
     onBatchGenerateAiArt: () -> Unit,
+    onTogglePreferAiArtInAutoPilot: (Boolean) -> Unit,
     onOpenSlotInAutoPng: () -> Unit,
     onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
@@ -3650,6 +3652,17 @@ private fun SceneDirectorStage(
                 OutlinedButton(onClick = { onApplyPacingMultiplier(1.15f) }, modifier = Modifier.weight(1f)) {
                     Text("1.15× Doc", maxLines = 1)
                 }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Prefer Free Cloudflare AI Art in Auto-Pilot", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    Text("Generates cohesive domain-styled illustrations for every main scene instead of stock photos.", style = MaterialTheme.typography.labelSmall)
+                }
+                Switch(checked = ui.preferAiArtInAutoPilot, onCheckedChange = onTogglePreferAiArtInAutoPilot)
             }
             Button(
                 onClick = onBatchAutoFillEmptyScenes,

@@ -169,6 +169,7 @@ object VoxVideoRenderer {
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
+        var prevBgBmp: android.graphics.Bitmap? = null
 
         try {
             for (frameIdx in 0 until totalFrames) {
@@ -176,6 +177,16 @@ object VoxVideoRenderer {
                 val activeScene = scenes.firstOrNull { timeMs in it.startMs..it.endMs } ?: scenes.last()
 
                 if (activeScene.id != loadedSceneId) {
+                    // Preserve a lightweight snapshot of the outgoing background for smooth 320ms desk cross-dissolve
+                    val outgoingBg = activeLayers.firstOrNull { it.role == AssetRole.BACKGROUND }?.frameAt(0L)
+                    prevBgBmp?.recycle()
+                    prevBgBmp = if (outgoingBg != null && !outgoingBg.isRecycled) {
+                        runCatching {
+                            val sw = (outgoingBg.width / 2).coerceAtLeast(1)
+                            val sh = (outgoingBg.height / 2).coerceAtLeast(1)
+                            android.graphics.Bitmap.createScaledBitmap(outgoingBg, sw, sh, true)
+                        }.getOrNull()
+                    } else null
                     activeLayers.forEach { it.recycle() }
                     var subjects = 0
                     activeLayers = activeScene.assets.mapNotNull { req ->
@@ -202,7 +213,8 @@ object VoxVideoRenderer {
                         scene = activeScene,
                         sceneIndex = scenes.indexOf(activeScene),
                         totalScenes = scenes.size,
-                        layers = activeLayers
+                        layers = activeLayers,
+                        prevBackgroundBmp = prevBgBmp
                     )
                 } finally {
                     inputSurface.unlockCanvasAndPost(canvas)
@@ -281,6 +293,7 @@ object VoxVideoRenderer {
 
             RenderResult(galleryUri, outFile.absolutePath, audioMuxed, audioNote)
         } finally {
+            prevBgBmp?.recycle()
             activeLayers.forEach { it.recycle() }
             try { encoder.stop(); encoder.release() } catch (_: Throwable) {}
             try { inputSurface.release() } catch (_: Throwable) {}

@@ -209,6 +209,7 @@ data class SmotionUiState(
     val beatGrid: BeatGrid.Grid? = null,
     val smartPaperFoleyEnabled: Boolean = true,
     val fullAutoPilotEnabled: Boolean = true,
+    val preferAiArtInAutoPilot: Boolean = false,
     val installedNeuralVoiceIds: Set<String> = emptySet(),
     val selectedNeuralVoicePackId: String = "piper_ryan_medium",
     val selectedKokoroSpeakerId: Int = 6,
@@ -348,6 +349,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 savedModelName = discovered?.name
             }
             val engines = OfflineNarratorDraft.listInstalledTtsEngines(application)
+            val savedPreferAiArt = prefs.getBoolean("prefer_ai_art_autopilot", false)
             val savedTtsPkg = prefs.getString("selected_tts_engine_pkg", null)
             val resolvedPkg = when {
                 savedTtsPkg != null && engines.any { it.packageName == savedTtsPkg } -> savedTtsPkg
@@ -358,6 +360,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 ?.takeIf { v -> voices.any { it.name == v } }
             _ui.update {
                 it.copy(
+                    preferAiArtInAutoPilot = savedPreferAiArt,
                     localModelPath = savedModelPath,
                     localModelName = savedModelName ?: "",
                     localTtsEngines = engines,
@@ -2001,6 +2004,21 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         autoSave()
     }
 
+    fun togglePreferAiArtInAutoPilot(enabled: Boolean) {
+        getApplication<Application>().getSharedPreferences("smotion_automation_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("prefer_ai_art_autopilot", enabled).apply()
+        _ui.update {
+            it.copy(
+                preferAiArtInAutoPilot = enabled,
+                generalToolStatus = if (enabled) {
+                    "Auto-Pilot will now generate cohesive Free Cloudflare AI art for main scenes!"
+                } else {
+                    "Auto-Pilot switched back to stock archive photos + AI fallback."
+                }
+            )
+        }
+    }
+
     fun toggleFullAutoPilot(enabled: Boolean) {
         _ui.update {
             it.copy(
@@ -2141,6 +2159,31 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             sc.graphicOverlay == VoxGraphicOverlay.PROPHECY_SCROLL_REVEAL ||
             sc.graphicOverlay == VoxGraphicOverlay.ANCIENT_ODYSSEY_MAP ||
             sc.graphicOverlay == VoxGraphicOverlay.ANCIENT_SCRIPT_MORPH || sc.graphicOverlay == VoxGraphicOverlay.PARALLEL_MYTH_COMPARE
+
+        // v10.33 Prefer Free Cloudflare AI Art in Auto-Pilot for unified episode illustration style
+        if (slot.role == AssetRole.MAIN_SUBJECT && _ui.value.preferAiArtInAutoPilot) {
+            val domainStyle = AiImageGenerator.styleDirectiveForDomain(
+                ScriptSemanticDirector.analyzeWholeScript(_ui.value.scriptText).domain
+            )
+            val aiArt = AiImageGenerator.generateDocumentaryArt(
+                context = ctx,
+                prompt = slot.promptToUser.ifBlank { sc.headline.ifBlank { sc.line.take(64) } },
+                openRouterApiKey = keys.openRouterApiKey,
+                geminiApiKey = keys.geminiApiKey,
+                cloudflareAccountId = keys.cloudflareAccountId,
+                cloudflareApiToken = keys.cloudflareApiToken,
+                styleDirective = domainStyle
+            )
+            if (aiArt != null) {
+                SmotionLogStore.i("AutoFill", "Scene ${sc.id} ${slot.role.key} <- AI Preferred (${aiArt.sourceLabel})")
+                return aiArt.uri to FreeMediaCandidate(
+                    id = "ai_${sc.id}_${slotIdx}",
+                    title = slot.promptToUser.ifBlank { sc.headline },
+                    sourceName = aiArt.sourceLabel,
+                    licenseLabel = "AI Generated",
+                    downloadUrl = aiArt.uri.toString()
+            }
+        }
 
         // Most specific first (the slot's visual prompt), then the scene headline as a broader retry.
         val queries = listOf(slot.promptToUser, "${sc.headline} ${slot.promptToUser}", lineSearchKeywords(sc.line), sc.headline)
@@ -2737,16 +2780,21 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            val chapters = YouTubeExportHelper.buildYouTubeChaptersText(st.scenes)
+            val uploadPack = YouTubeExportHelper.buildYouTubeUploadPack(
+                projectTitle = st.projectTitle,
+                channelName = st.channelWatermark,
+                scriptText = st.scriptText,
+                scenes = st.scenes
+            )
             val srtPath = YouTubeExportHelper.saveSrtToDownloads(ctx, st.projectTitle, st.scenes)
             _ui.update {
                 it.copy(
-                    lastChaptersText = chapters,
+                    lastChaptersText = uploadPack,
                     lastSrtExportPath = srtPath,
                     plannerStatus = if (srtPath != null) {
-                        "Exported YouTube Chapters + .srt subtitles to $srtPath!"
+                        "Ready! Full YouTube Upload Pack (Title, Chapters, Pinned Comment, Tags) + .srt saved to $srtPath!"
                     } else {
-                        "Generated YouTube Chapters! (Could not save .srt file to Downloads.)"
+                        "Generated full YouTube Upload Pack! (Could not save .srt file to Downloads.)"
                     }
                 )
             }

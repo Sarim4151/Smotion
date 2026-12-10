@@ -17,6 +17,76 @@ import java.io.File
  */
 object YouTubeExportHelper {
 
+    /**
+     * v10.33 1-Tap YouTube Upload Pack:
+     * Generates a ready-to-paste Title, Hook Description, exact 00:00 Chapters, Pinned Comment Hook,
+     * SEO Hashtags/Tags, and Bibliography from the episode's real scenes.
+     */
+    fun buildYouTubeUploadPack(
+        projectTitle: String,
+        channelName: String,
+        scriptText: String,
+        scenes: List<SceneBeat>
+    ): String {
+        val cleanTitle = projectTitle.trim().ifBlank {
+            scenes.firstOrNull()?.headline?.trim().orEmpty().ifBlank { "New Documentary Episode" }
+        }
+        val hookLine = scenes.firstOrNull()?.line?.trim().orEmpty().ifBlank { scriptText.trim().take(160) }
+        val chapters = buildYouTubeChaptersText(scenes)
+
+        val stopWords = setOf(
+            "the", "and", "for", "that", "with", "this", "from", "into", "over", "after", "when",
+            "what", "were", "their", "there", "about", "which", "would", "could", "should", "have",
+            "been", "more", "than", "only", "still", "most", "some", "very", "just", "they", "them"
+        )
+        val keywords = "$cleanTitle $scriptText"
+            .lowercase()
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 4 && it !in stopWords }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(8)
+        val hashtags = (listOf("documentary", "explained", "history") + keywords.take(4))
+            .distinct()
+            .take(5)
+            .joinToString(" ") { "#$it" }
+        val csvTags = (listOf(cleanTitle, channelName.ifBlank { "What If and Why" }, "documentary", "mini documentary") + keywords)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(12)
+            .joinToString(", ")
+
+        val pinnedQuestion = if (hookLine.endsWith("?")) {
+            "What's your theory? $hookLine Drop your answer below!"
+        } else {
+            "What surprised you most about $cleanTitle? Let us know in the comments!"
+        }
+
+        return buildString {
+            appendLine("=== TITLE ===")
+            appendLine(cleanTitle)
+            appendLine()
+            appendLine("=== DESCRIPTION ===")
+            appendLine(hookLine)
+            appendLine()
+            appendLine("Chapters:")
+            appendLine(chapters)
+            appendLine()
+            appendLine(hashtags)
+            appendLine()
+            appendLine("=== PINNED COMMENT ===")
+            appendLine(pinnedQuestion)
+            appendLine()
+            appendLine("=== YOUTUBE TAGS ===")
+            appendLine(csvTags)
+        }.trim()
+    }
+
     fun buildYouTubeChaptersText(scenes: List<SceneBeat>): String {
         if (scenes.isEmpty()) return "00:00 Intro"
         val sb = StringBuilder()

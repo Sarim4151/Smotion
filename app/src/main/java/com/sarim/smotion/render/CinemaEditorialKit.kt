@@ -91,7 +91,8 @@ object CinemaEditorialKit {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             setShadowLayer(4f * unit, 0f, 1.5f * unit, 0xAA000000.toInt())
         }
-        canvas.drawText(counterText, width - padX, height - height * 0.032f, counterPaint)
+        val counterY = if (height > width) height * 0.795f else height - height * 0.032f
+        canvas.drawText(counterText, width - padX, counterY, counterPaint)
     }
 
     /**

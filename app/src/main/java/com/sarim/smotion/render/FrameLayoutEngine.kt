@@ -42,7 +42,8 @@ object FrameLayoutEngine {
         activeSlots: List<SlotType>
     ): FrameLayout {
         val isPortrait = height > width
-        val marginX = (if (isPortrait) 48f else 64f) * unit
+        // v10.33 YouTube Shorts 9:16 safe-zone padding: keeps right edge clear of Like/Comment/Share rail
+        val marginX = (if (isPortrait) 64f else 64f) * unit
         val gap = (if (isPortrait) 22f else 24f) * unit
 
         // 1. Header zone (top safe margin)
@@ -55,8 +56,8 @@ object FrameLayoutEngine {
         val headlineCenterY = headerBottom + headlineHeight * 0.56f
         val stageTop = headerBottom + headlineHeight + (if (showHeadline) 22f else 14f) * unit
 
-        // 3. Bottom Captions + Citation zone (safe for 9:16 YouTube Shorts UI & 16:9 bottom bar)
-        val captionBaselineY = height * (if (isPortrait) 0.865f else 0.905f)
+        // 3. Bottom Captions + Citation zone (v10.33: lifted above YouTube Shorts 22% bottom title/audio UI in 9:16)
+        val captionBaselineY = height * (if (isPortrait) 0.770f else 0.905f)
         val captionTop = if (showCaptions) captionBaselineY - 58f * unit else height - 36f * unit
         val citationBaselineY = captionTop - 16f * unit
         val citationTop = if (hasCitation) citationBaselineY - 30f * unit else captionTop

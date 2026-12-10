@@ -155,7 +155,8 @@ class VoxFramePainter(
         scene: SceneBeat,
         sceneIndex: Int,
         totalScenes: Int,
-        layers: List<DecodedMediaLayer>
+        layers: List<DecodedMediaLayer>,
+        prevBackgroundBmp: Bitmap? = null
     ) {
         val unit = min(width, height) / 1080f
         val sceneDur = max(1L, scene.endMs - scene.startMs).toFloat()
@@ -254,6 +255,15 @@ class VoxFramePainter(
             canvas.drawBitmap(bmp, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), bitmapPaint)
         } else {
             drawBackgroundTo(canvas)
+        }
+
+        // v10.33 Continuous desk cross-dissolve: softly fades previous scene's background out over 320ms
+        if (sceneIndex > 0 && elapsed < 320L && prevBackgroundBmp != null && !prevBackgroundBmp.isRecycled) {
+            val fadeAlpha = ((1f - (elapsed / 320f).coerceIn(0f, 1f)) * 255f).toInt().coerceIn(0, 255)
+            if (fadeAlpha > 4) {
+                val dissolvePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = fadeAlpha }
+                canvas.drawBitmap(prevBackgroundBmp, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), dissolvePaint)
+            }
         }
 
         // v10.20 Rich multi-template ambient documentary atmosphere (watermark typography, dust motes, detective string, compass rose)
@@ -445,6 +455,12 @@ class VoxFramePainter(
                 val anim = scene.animation
                 val smoothEase = progress * progress * (3f - 2f * progress)
                 val driftScale = 1f + 0.055f * smoothEase
+                // v10.33 Subtle 2.5D foreground parallax counter-drift so static AI art feels alive
+                if (!scene.style.useKeyframes) {
+                    val pDir = if (sceneIndex % 2 == 0) -1f else 1f
+                    tx += (smoothEase - 0.5f) * 16f * unit * pDir
+                    ty += sin(progress * PI).toFloat() * -6f * unit
+                }
                 when (anim) {
                     MotionPreset.POP_IN -> {
                         val t = (elapsed / 520f).coerceIn(0f, 1f)

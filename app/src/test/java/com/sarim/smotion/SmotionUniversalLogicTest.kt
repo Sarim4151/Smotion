@@ -37,4 +37,18 @@ class SmotionUniversalLogicTest {
         assertEquals("England -> Roanoke", OfflineGeoMapRenderer.detectRouteBetweenPlaces("He sailed from England to Roanoke Island."))
         assertNull(OfflineGeoMapRenderer.detectNamedPlace("Supplies ran low across the ocean."))
     }
+
+    @Test
+    fun youtubeUploadPackContainsAllCreatorSections() {
+        val pack = com.sarim.smotion.storage.YouTubeExportHelper.buildYouTubeUploadPack(
+            projectTitle = "The 1587 Mystery of Roanoke",
+            channelName = "What, If and Why?",
+            scriptText = "What really happened to 115 settlers on Roanoke Island?",
+            scenes = emptyList()
+        )
+        assertTrue(pack.contains("=== TITLE ==="))
+        assertTrue(pack.contains("=== DESCRIPTION ==="))
+        assertTrue(pack.contains("=== PINNED COMMENT ==="))
+        assertTrue(pack.contains("=== YOUTUBE TAGS ==="))
+    }
 }
