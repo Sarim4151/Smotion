@@ -534,6 +534,21 @@ object LocalNeuralVoiceEngine {
             .replace("‘", "'")
             .replace("’", "'")
             .replace(Regex("""(\d+(?:\.\d+)?)%"""), "$1 percent")
+            .replace(Regex("""\b(1[1-9])([0-9]{2})\b""")) { m ->
+                val century = m.groupValues[1].toInt()
+                val yr = m.groupValues[2].toInt()
+                val tens = arrayOf("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+                val teens = arrayOf("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
+                val ones = arrayOf("", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+                val cWord = teens[century - 10]
+                val yWord = when {
+                    yr == 0 -> "hundred"
+                    yr < 10 -> "oh ${ones[yr]}"
+                    yr < 20 -> teens[yr - 10]
+                    else -> "${tens[yr / 10]}${if (yr % 10 > 0) " ${ones[yr % 10]}" else ""}"
+                }
+                "$cWord $yWord"
+            }
             .replace("&", " and ")
             .replace(Regex("""\bvs\.?\b""", RegexOption.IGNORE_CASE), "versus")
             .replace(Regex("""\bkm/h\b""", RegexOption.IGNORE_CASE), "kilometers per hour")

@@ -172,8 +172,10 @@ class VoxFramePainter(
         arrowPaint.strokeWidth = 7f * unit
         arrowPaint.pathEffect = DashPathEffect(floatArrayOf(16f * unit, 10f * unit), 0f)
 
-        val posterStep = if (posterize12Fps) floor(timeMs / 83.33).toInt() else (timeMs / 16).toInt()
-        val wiggleDeg = sin(posterStep * 2.1).toFloat() * 1.4f
+        val posterStep = if (posterize12Fps) floor(timeMs / 83.33).toInt() else (timeMs / 33).toInt()
+        // v10.19: Butter-smooth slow documentary breathing (never 60Hz seizure shaking)
+        val timeSec = timeMs / 1000.0
+        val wiggleDeg = sin(timeSec * 0.85).toFloat() * 0.35f
 
         // v10.9 Seamless clip flow: no black chapter cards between clips (corner HUD drawn cleanly below).
 
@@ -185,7 +187,7 @@ class VoxFramePainter(
         )
         val (shakeDx, shakeDy) = ViralParticlesAndVfxRenderer.computeImpactShakeOffset(
             elapsedMs = elapsed,
-            enabled = resolvedVfx.impactShake || (retentionMotion && sceneIndex == 0),
+            enabled = resolvedVfx.impactShake,
             unit = unit
         )
         val (parallaxDx, parallaxDy) = if (resolvedVfx.parallax3D) {
@@ -287,11 +289,20 @@ class VoxFramePainter(
         val showProceduralProp = mainBmp == null && !hasBoard && !hasDiagram
         val hasHero = mainBmp != null || showProceduralProp
 
+        // v10.19: Alternate left/right editorial composition on odd scenes in landscape so scenes feel dynamic
+        val flipEditorialSides = width > height && sceneIndex % 2 == 1
         val activeSlots = buildList {
-            if (hasHero) add(FrameLayoutEngine.SlotType.HERO)
-            if (hasDiagram) add(FrameLayoutEngine.SlotType.DIAGRAM)
-            if (hasBoard) add(FrameLayoutEngine.SlotType.BOARD)
-            if (hasOverlay) add(FrameLayoutEngine.SlotType.OVERLAY)
+            if (flipEditorialSides) {
+                if (hasDiagram) add(FrameLayoutEngine.SlotType.DIAGRAM)
+                if (hasBoard) add(FrameLayoutEngine.SlotType.BOARD)
+                if (hasOverlay) add(FrameLayoutEngine.SlotType.OVERLAY)
+                if (hasHero) add(FrameLayoutEngine.SlotType.HERO)
+            } else {
+                if (hasHero) add(FrameLayoutEngine.SlotType.HERO)
+                if (hasDiagram) add(FrameLayoutEngine.SlotType.DIAGRAM)
+                if (hasBoard) add(FrameLayoutEngine.SlotType.BOARD)
+                if (hasOverlay) add(FrameLayoutEngine.SlotType.OVERLAY)
+            }
         }
 
         val layout = FrameLayoutEngine.compute(
@@ -307,9 +318,7 @@ class VoxFramePainter(
 
         // 2 & 3. Vintage Torn-Newspaper Masthead Headline + Top-Right Circular Channel Seal (NO debug "SCENE X/Y"!)
         val titleSheetHero = collageLook == CollageMotionKit.Look.TITLE_CARD && mainBmp == null && showProceduralProp
-        if (scene.style.showHeadline && collageLook == CollageMotionKit.Look.RIBBON) {
-            CollageMotionKit.drawRibbonBanner(canvas, width, layout.headerTop, scene.headline.ifBlank { channelWatermark }, elapsed, unit, customTypeface, typewriter = retentionMotion && RetentionMotionKit.wantsTypewriter(scene))
-        } else if (scene.style.showHeadline && !titleSheetHero) {
+        if (scene.style.showHeadline && !titleSheetHero) {
             val hText = scene.headline.ifBlank { channelWatermark }
             if (sceneIndex == 0 && elapsed <= 300L) {
                 ProPaperMotionKit.drawMatchCutTextFlash(canvas, width, height, hText, elapsed, unit, theme.accentHex, customTypeface)
@@ -372,41 +381,52 @@ class VoxFramePainter(
                 var ty = 0f
                 var rot = wiggleDeg
 
-                val anim = if (retentionMotion && sceneIndex == 0) MotionPreset.COLLAGE_BURST else scene.animation
+                val anim = scene.animation
+                val smoothEase = progress * progress * (3f - 2f * progress)
+                val driftScale = 1f + 0.055f * smoothEase
                 when (anim) {
                     MotionPreset.POP_IN -> {
-                        val t = (elapsed / 500f).coerceIn(0f, 1f)
+                        val t = (elapsed / 520f).coerceIn(0f, 1f)
                         val spring = springOvershoot(t)
-                        scale = baseScale * (0.2f + 0.8f * spring)
-                        squash = sin(t * PI).toFloat() * 0.10f
-                        rot = -3.2f + wiggleDeg
+                        scale = baseScale * (0.72f + 0.28f * spring) * driftScale
+                        squash = sin(t * PI).toFloat() * 0.045f
+                        rot = (-2.4f * (1f - t)) + wiggleDeg
+                        ty = sin(timeSec * 1.1).toFloat() * 4f * unit
                     }
                     MotionPreset.KEN_BURNS -> {
-                        val ease = progress * progress * (3f - 2f * progress)
-                        scale = baseScale * (0.985f + 0.035f * ease)
-                        tx = (ease - 0.5f) * 14f * unit
+                        val dir = if (sceneIndex % 2 == 0) 1f else -1f
+                        scale = baseScale * (0.97f + 0.095f * smoothEase)
+                        tx = (smoothEase - 0.5f) * 24f * unit * dir
+                        ty = (smoothEase - 0.5f) * -8f * unit
+                        rot = (smoothEase - 0.5f) * 1.1f * dir
                     }
                     MotionPreset.SLIDE_TAPE -> {
-                        val slide = easeOutCubic((elapsed / 460f).coerceIn(0f, 1f))
-                        ty = (1f - slide) * min(180f * unit, heroRect.height() * 0.4f)
-                        rot = 2.5f + wiggleDeg
+                        val slide = easeOutCubic((elapsed / 540f).coerceIn(0f, 1f))
+                        ty = (1f - slide) * min(140f * unit, heroRect.height() * 0.32f) + sin(timeSec * 1.0).toFloat() * 3.5f * unit
+                        scale = baseScale * (0.94f + 0.06f * slide) * driftScale
+                        rot = (1.6f * (1f - slide)) + wiggleDeg
                     }
                     MotionPreset.TILT_WIGGLE -> {
-                        val spring = springOvershoot((elapsed / 420f).coerceIn(0f, 1f))
-                        scale = baseScale * (0.65f + 0.35f * spring)
-                        rot = sin(posterStep * 1.7).toFloat() * 4.5f
+                        val t = (elapsed / 480f).coerceIn(0f, 1f)
+                        val spring = springOvershoot(t)
+                        scale = baseScale * (0.80f + 0.20f * spring) * driftScale
+                        rot = sin(timeSec * 1.15).toFloat() * 1.5f
+                        ty = sin(timeSec * 1.35).toFloat() * 5f * unit
                     }
                     MotionPreset.PAPER_WIPE -> {
-                        val slide = easeOutCubic((elapsed / 380f).coerceIn(0f, 1f))
-                        tx = (1f - slide) * -heroRect.width() * 0.45f
-                        rot = (1f - slide) * -10f + wiggleDeg
+                        val slide = easeOutCubic((elapsed / 480f).coerceIn(0f, 1f))
+                        val fromSide = if (sceneIndex % 2 == 0) -1f else 1f
+                        tx = (1f - slide) * heroRect.width() * 0.38f * fromSide
+                        scale = baseScale * driftScale
+                        rot = (1f - slide) * 6f * fromSide + wiggleDeg
                     }
                     MotionPreset.COLLAGE_BURST -> {
-                        val t = (elapsed / 360f).coerceIn(0f, 1f)
+                        val t = (elapsed / 460f).coerceIn(0f, 1f)
                         val spring = springOvershoot(t)
-                        scale = baseScale * (0.1f + 0.92f * spring)
-                        squash = sin(t * PI).toFloat() * 0.12f
-                        rot = sin(posterStep * 2.4).toFloat() * 3.2f
+                        scale = baseScale * (0.68f + 0.32f * spring) * driftScale
+                        squash = sin(t * PI).toFloat() * 0.05f
+                        rot = (-1.8f * (1f - t)) + sin(timeSec * 0.95).toFloat() * 0.9f
+                        ty = sin(timeSec * 1.2).toFloat() * 4.5f * unit
                     }
                 }
 
@@ -489,9 +509,7 @@ class VoxFramePainter(
             }
         }
 
-        if (collageLook == CollageMotionKit.Look.NEWSPRINT_POSTER && heroRect != null && !titleSheetHero) {
-            CollageMotionKit.drawPropScatter(canvas, heroRect, scene, theme, elapsed, posterStep, unit)
-        }
+        // v10.19: Removed random spinning prop scatter (e.g. unrelated green globes around documentary photos).
         if (collageLook != null) {
             CollageMotionKit.drawForeground(canvas, width, height, scene, collageLook, elapsed, posterStep, unit)
         }

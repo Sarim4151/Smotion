@@ -190,7 +190,11 @@ object CinemaPolishAndTransitionsRenderer {
 
         val activeIdx = words.indexOfFirst { timeMs in it.startMs..it.endMs }
             .let { if (it >= 0) it else words.indexOfLast { w -> w.startMs <= timeMs }.coerceAtLeast(0) }
-        val chunkSize = if (style == CaptionStylePreset.HORMOZI_BOLD_POP) 4 else 6
+        val chunkSize = when (style) {
+            CaptionStylePreset.HORMOZI_BOLD_POP -> 4
+            CaptionStylePreset.TORN_PAPER_ALPHABETS -> 4
+            else -> 6
+        }
         val chunkStart = (activeIdx / chunkSize) * chunkSize
         val chunk = words.subList(chunkStart, min(words.size, chunkStart + chunkSize))
         val text = chunk.joinToString(" ") { it.word }.trim()
@@ -257,7 +261,142 @@ object CinemaPolishAndTransitionsRenderer {
                 canvas.drawRoundRect(bg, 10f * unit, 10f * unit, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(225, 16, 18, 22) })
                 canvas.drawText(safe, width * 0.5f, shiftedY, p)
             }
+
+            CaptionStylePreset.TORN_PAPER_ALPHABETS -> {
+                drawTornPaperAlphabetCaption(
+                    canvas = canvas,
+                    centerX = width * 0.5f,
+                    baselineY = shiftedY,
+                    maxWidth = maxW,
+                    chunk = chunk,
+                    activeGlobalIndex = activeIdx,
+                    chunkStart = chunkStart,
+                    accentHex = accentHex,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
+            }
         }
         return true
+    }
+
+    /**
+     * v10.19 Torn-Paper Cutout Alphabet Captions:
+     * Renders every spoken letter on an individual hand-torn paper scrap (ransom/collage aesthetic)
+     * with organic deterministic tilt, subtle drop shadow, and active spoken word highlight pop.
+     */
+    private fun drawTornPaperAlphabetCaption(
+        canvas: Canvas,
+        centerX: Float,
+        baselineY: Float,
+        maxWidth: Float,
+        chunk: List<com.sarim.smotion.model.WordTiming>,
+        activeGlobalIndex: Int,
+        chunkStart: Int,
+        accentHex: Int,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val fullText = chunk.joinToString(" ") { it.word.trim() }.uppercase()
+        if (fullText.isBlank()) return
+
+        val isCharActive = BooleanArray(fullText.length)
+        var cursor = 0
+        chunk.forEachIndexed { localIdx, wt ->
+            val wUpper = wt.word.trim().uppercase()
+            val active = (chunkStart + localIdx) == activeGlobalIndex
+            for (k in wUpper.indices) {
+                if (cursor + k < isCharActive.size) isCharActive[cursor + k] = active
+            }
+            cursor += wUpper.length + 1
+        }
+
+        val letterCount = fullText.count { it != ' ' }.coerceAtLeast(1)
+        val spaceCount = fullText.count { it == ' ' }
+        val baseTileW = ((maxWidth - spaceCount * 14f * unit) / (letterCount * 1.08f)).coerceIn(22f * unit, 44f * unit)
+        val tileH = baseTileW * 1.24f
+        val gapX = (baseTileW * 0.11f).coerceAtLeast(2.5f * unit)
+        val wordGap = (baseTileW * 0.42f).coerceAtLeast(10f * unit)
+
+        var totalW = 0f
+        fullText.forEachIndexed { i, ch ->
+            totalW += if (ch == ' ') wordGap else baseTileW + (if (i < fullText.lastIndex && fullText[i + 1] != ' ') gapX else 0f)
+        }
+
+        val paperPalette = intArrayOf(
+            Color.rgb(246, 239, 223),
+            Color.rgb(236, 224, 198),
+            Color.rgb(250, 245, 234),
+            Color.rgb(228, 212, 184)
+        )
+        val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        val sansBold = customTypeface?.let { Typeface.create(it, Typeface.BOLD) }
+            ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(120, 12, 10, 8) }
+        val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = (1.4f * unit).coerceAtLeast(1f)
+            color = Color.argb(75, 65, 50, 35)
+        }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = baseTileW * 0.78f
+        }
+
+        var x = centerX - totalW * 0.5f
+        val cyBase = baselineY - tileH * 0.34f
+        fullText.forEachIndexed { idx, ch ->
+            if (ch == ' ') {
+                x += wordGap
+                return@forEachIndexed
+            }
+            val active = isCharActive[idx]
+            val scale = if (active) 1.13f else 1.0f
+            val h = (idx * 31 + ch.code * 17)
+            val rotDeg = (((h % 9) - 4) * 0.85f)
+            val dy = (((h / 9) % 5) - 2) * 1.4f * unit + (if (active) -5f * unit else 0f)
+            val cx = x + baseTileW * 0.5f
+            val cy = cyBase + dy
+            val halfW = (baseTileW * 0.52f) * scale
+            val halfH = (tileH * 0.50f) * scale
+
+            val torn = android.graphics.Path().apply {
+                val jag = 2.6f * unit
+                fun j(s: Int): Float = ((((h + s * 53) and 7) - 3.5f) / 3.5f) * jag
+                moveTo(-halfW + j(1), -halfH + j(2))
+                lineTo(0f + j(3), -halfH - jag * 0.45f + j(4))
+                lineTo(halfW + j(5), -halfH + j(6))
+                lineTo(halfW + jag * 0.4f + j(7), 0f + j(8))
+                lineTo(halfW + j(9), halfH + j(10))
+                lineTo(0f + j(11), halfH + jag * 0.45f + j(12))
+                lineTo(-halfW + j(13), halfH + j(14))
+                lineTo(-halfW - jag * 0.4f + j(15), 0f + j(16))
+                close()
+            }
+
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.rotate(rotDeg)
+
+            canvas.save()
+            canvas.translate(2.5f * unit, 4f * unit)
+            canvas.drawPath(torn, shadowPaint)
+            canvas.restore()
+
+            tilePaint.color = if (active) accentHex else paperPalette[kotlin.math.abs(h) % paperPalette.size]
+            canvas.drawPath(torn, tilePaint)
+            canvas.drawPath(torn, edgePaint)
+
+            textPaint.typeface = if (idx % 3 == 0) serifBold else sansBold
+            textPaint.textSize = baseTileW * (if (active) 0.86f else 0.78f)
+            textPaint.color = if (active) Color.rgb(18, 16, 14) else Color.rgb(28, 24, 20)
+            val textBaseline = -(textPaint.ascent() + textPaint.descent()) * 0.5f
+            canvas.drawText(ch.toString(), 0f, textBaseline, textPaint)
+
+            canvas.restore()
+            x += baseTileW + (if (idx < fullText.lastIndex && fullText[idx + 1] != ' ') gapX else 0f)
+        }
     }
 }

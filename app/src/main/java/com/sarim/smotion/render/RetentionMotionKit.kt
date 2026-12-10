@@ -89,16 +89,8 @@ object RetentionMotionKit {
 
     // ---------------------------------------------------------------- stop-motion boil + paper finish
 
-    /** Hand-moved paper jitter: new tiny offset every 2 poster steps (~6 fps). Returns dx, dy, rotDeg. */
-    fun boil(posterStep: Int, seed: Int, unit: Float): Triple<Float, Float, Float> {
-        val k = posterStep / 2
-        var h = k * 73_856_093 xor (seed * 19_349_663)
-        h = h xor (h ushr 13); h *= 0x5bd1e995; h = h xor (h ushr 15)
-        val a = ((h and 0xFF) / 255f) * 2f - 1f
-        val b = (((h ushr 8) and 0xFF) / 255f) * 2f - 1f
-        val c = (((h ushr 16) and 0xFF) / 255f) * 2f - 1f
-        return Triple(a * 1.6f * unit, b * 1.6f * unit, c * 0.8f)
-    }
+    /** v10.19: Zero-jitter lock — returns (0,0,0) so paper cutouts never violently shake. */
+    fun boil(posterStep: Int, seed: Int, unit: Float): Triple<Float, Float, Float> = Triple(0f, 0f, 0f)
 
     private var grainTile: Bitmap? = null
 

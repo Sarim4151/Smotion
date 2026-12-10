@@ -68,7 +68,7 @@ object SmotionLogStore {
             restorePreviousLogsLocked()
         }
         installCrashHandler()
-        i("App", "Smotion v10.18.0 Diagnostic Logger initialized (crash persistence active).")
+        i("App", "Smotion v10.19.0 Diagnostic Logger initialized (crash persistence active).")
     }
 
     private fun restorePreviousLogsLocked() {

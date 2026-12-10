@@ -67,11 +67,11 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             l.contains(" versus ") || l.contains(" vs ") -> {
                 VoxGraphicOverlay.VS_SPLIT_SCREEN.key to line.trim().take(32).uppercase()
             }
-            (line.count { it == '?' } >= 2 || (l.contains(" or ") && l.endsWith("?"))) -> {
-                VoxGraphicOverlay.CINEMA_THEORY_CARDS.key to line.trim().take(72)
+            (l.contains("three theories") || l.contains("theories:") || line.count { it == '?' } >= 2 || (l.contains(" or ") && l.endsWith("?"))) -> {
+                VoxGraphicOverlay.CINEMA_THEORY_CARDS.key to line.trim()
             }
             Regex("""\bno\s+\w+.*\bno\s+\w+""", RegexOption.IGNORE_CASE).containsMatchIn(line) -> {
-                VoxGraphicOverlay.CINEMA_DASH_BULLETS.key to line.trim().take(72)
+                VoxGraphicOverlay.CINEMA_DASH_BULLETS.key to line.trim()
             }
             l.contains("equation") || l.contains("formula") || l.contains("e = mc") || l.contains("gravity") ||
                 l.contains("quantum") || l.contains("dna") || l.contains("photon") || l.contains("relativity") || l.contains("newton") -> {
@@ -111,8 +111,12 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 l.contains("triple") || l.contains("faster") || l.contains("grew") || l.contains("ratio") -> {
                 VoxGraphicOverlay.BAR_CHART.key to "BEFORE:35|AFTER:92"
             }
-            numberRegex.containsMatchIn(line) -> {
-                val stat = numberRegex.find(line)?.value?.trim().orEmpty().ifEmpty { "100%" }
+            numberRegex.findAll(line).any { m ->
+                !m.value.trim().replace(",", "").matches(Regex("^(1[0-9]{3}|20[0-2][0-9])$"))
+            } -> {
+                val stat = numberRegex.findAll(line).first { m ->
+                    !m.value.trim().replace(",", "").matches(Regex("^(1[0-9]{3}|20[0-2][0-9])$"))
+                }.value.trim()
                 VoxGraphicOverlay.STAT_COUNTER.key to stat
             }
             l.contains("zeus") || l.contains("odin") || l.contains("shiva") || l.contains("myth") || l.contains("gods") || l.contains("pantheon") -> {
@@ -148,9 +152,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             l.contains("inside") || l.contains("works") || l.contains("because") || l.contains("triggers") || l.contains("causes") -> {
                 VoxGraphicOverlay.CALLOUT_ARROW.key to "KEY MECHANISM"
             }
-            sceneIndex % 3 == 2 -> {
-                VoxGraphicOverlay.HIGHLIGHT_CIRCLE.key to "CLOSER LOOK"
-            }
+            // v10.19: Never force irrelevant "CLOSER LOOK" arrows on scenes that don't need them
             else -> VoxGraphicOverlay.NONE.key to ""
         }
     }
@@ -344,23 +346,22 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
 
     fun inferScienceDiagram(line: String): String {
         val l = line.lowercase()
+        // v10.19: Strict whole-concept science matching so history/mystery lines never get physics vector fields or DNA
         return when {
-            l.contains("orbit") || l.contains("planet") || l.contains("earth") || l.contains("sun") || l.contains("gravity") ->
+            l.contains("orbit") || l.contains("gravitational") || l.contains("solar system") || (l.contains("gravity") && l.contains("planet")) ->
                 ScienceDiagramType.ORBIT_GRAVITY.key
-            l.contains("atom") || l.contains("electron") || l.contains("quantum") || l.contains("nuclear") || l.contains("particle") ->
+            l.contains("atom") || l.contains("electron") || l.contains("quantum") || l.contains("nuclear fission") || l.contains("subatomic") ->
                 ScienceDiagramType.ATOM_PARTICLES.key
-            l.contains("dna") || l.contains("gene") || l.contains("evolution") || l.contains("biology") || l.contains("cell") ->
+            l.contains("dna") || l.contains("genome") || l.contains("chromosome") || l.contains("genetic code") ->
                 ScienceDiagramType.DNA_HELIX.key
-            l.contains("wave") || l.contains("frequency") || l.contains("light") || l.contains("sound") || l.contains("signal") ->
+            l.contains("wavelength") || l.contains("frequency") || l.contains("electromagnetic") || l.contains("sound wave") ->
                 ScienceDiagramType.WAVE_FREQUENCY.key
-            l.contains("graph") || l.contains("exponential") || l.contains("curve") || l.contains("growth") || l.contains("rate") ->
+            l.contains("exponential growth") || l.contains("bell curve") || l.contains("logarithmic") ->
                 ScienceDiagramType.FUNCTION_GRAPH_2D.key
-            l.contains("equation") || l.contains("formula") || l.contains("derive") || l.contains("proof") || l.contains("inertia") ->
+            l.contains("equation") || l.contains("formula") || l.contains("e = mc") || l.contains("f = ma") ->
                 ScienceDiagramType.EQUATION_MORPH.key
-            l.contains("force") || l.contains("magnetic") || l.contains("wind") || l.contains("field") || l.contains("current") ->
+            l.contains("vector field") || l.contains("magnetic field") || l.contains("electric field") || l.contains("electromagnetic field") ->
                 ScienceDiagramType.VECTOR_FIELD.key
-            l.contains("because") || l.contains("causes") || l.contains("triggers") || l.contains("leads to") ->
-                ScienceDiagramType.CAUSE_FLOWCHART.key
             else -> ScienceDiagramType.NONE.key
         }
     }

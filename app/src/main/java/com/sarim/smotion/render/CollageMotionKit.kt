@@ -81,7 +81,8 @@ object CollageMotionKit {
         elapsedMs: Long, posterStep: Int, unit: Float
     ) {
         val t = "${scene.headline} ${scene.line}".lowercase()
-        if (look == Look.TITLE_CARD) drawFallingConfetti(canvas, width.toFloat(), height.toFloat(), elapsedMs, scene.id, unit)
+        val celebratory = listOf("celebrat", "party", "birthday", "confetti", "festival", "won ", "winner", "victory").any { t.contains(it) }
+        if (look == Look.TITLE_CARD && celebratory) drawFallingConfetti(canvas, width.toFloat(), height.toFloat(), elapsedMs, scene.id, unit)
         if (steamKeys.any { t.contains(it) }) drawPaperSteam(canvas, width * 0.5f, height * 0.42f, elapsedMs, unit)
     }
 

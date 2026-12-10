@@ -29,10 +29,10 @@ object AutoTemplatePresetEngine {
         DocumentaryTemplate(
             id = "roanoke_editorial",
             label = "Roanoke Mystery Editorial",
-            badge = "Gold HUD • Parchment Maps • Mystery",
+            badge = "Gold HUD • Parchment Maps • Torn-Paper Captions",
             theme = VoxTheme.EDITORIAL_DARK,
             colorGrade = CinemaColorGrade.COLD_NORDIC_MYSTERY,
-            captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
+            captionStyle = CaptionStylePreset.TORN_PAPER_ALPHABETS,
             posterize12Fps = false,
             filmGrain = true,
             suggestedEmotion = LocalNeuralVoiceEngine.VoiceEmotionMode.AUTO_ADAPTIVE,

@@ -66,29 +66,7 @@ class LocalScriptBrain(private val context: Context) {
         val sentenceCount = splitScriptIntoSentences(cleaned).size
         SmotionLogStore.i(TAG, "Planning script (${cleaned.length} chars, $sentenceCount sentences). LocalModel=${modelFilePath?.substringAfterLast('/') ?: "none"}, GeminiKey=${if (geminiApiKey.isNotBlank()) "set" else "none"}")
 
-        if (!modelFilePath.isNullOrBlank() && File(modelFilePath).exists()) {
-            try {
-                val llmPlan = runLiteRtPlan(cleaned, modelFilePath, lessons)
-                if (llmPlan != null && llmPlan.scenes.isNotEmpty()) {
-                    val guarded = enforceSceneBySceneAndAssets(cleaned, llmPlan, sourceLabel = "LiteRT-LM")
-                    val polished = guarded.copy(
-                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes)
-                    )
-                    val totalAssets = polished.scenes.sumOf { it.assets.size }
-                    SmotionLogStore.i(TAG, "LiteRT-LM plan ready: ${polished.scenes.size} scenes, $totalAssets visual asset slots.")
-                    return@withContext PlanResult(
-                        plan = polished,
-                        usedLocalLlm = true,
-                        note = "Directed ${polished.scenes.size} scenes ($totalAssets asset slots) via Local AI + Motion Playbook."
-                    )
-                } else {
-                    SmotionLogStore.w(TAG, "LiteRT-LM returned null or 0 scenes; falling back.")
-                }
-            } catch (t: Throwable) {
-                SmotionLogStore.e(TAG, "LiteRT-LM planning failed; falling back to next director", t)
-            }
-        }
-
+        // v10.19: Prefer fast Gemini API (~7s) when key is set; use local .litertlm offline or as fallback
         if (geminiApiKey.isNotBlank()) {
             try {
                 val cloudPlan = runGeminiCloudPlan(cleaned, lessons, geminiApiKey.trim())
@@ -106,7 +84,32 @@ class LocalScriptBrain(private val context: Context) {
                     )
                 }
             } catch (t: Throwable) {
-                SmotionLogStore.e(TAG, "Gemini API planning failed; falling back to offline playbook", t)
+                SmotionLogStore.e(TAG, "Gemini API planning failed; falling back to Local AI / Playbook", t)
+            }
+        }
+
+        if (!modelFilePath.isNullOrBlank() && File(modelFilePath).exists()) {
+            try {
+                // Free Neural TTS ONNX memory before loading LiteRT-LM on 6 GB RAM phones
+                com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
+                val llmPlan = runLiteRtPlan(cleaned, modelFilePath, lessons)
+                if (llmPlan != null && llmPlan.scenes.isNotEmpty()) {
+                    val guarded = enforceSceneBySceneAndAssets(cleaned, llmPlan, sourceLabel = "LiteRT-LM")
+                    val polished = guarded.copy(
+                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes)
+                    )
+                    val totalAssets = polished.scenes.sumOf { it.assets.size }
+                    SmotionLogStore.i(TAG, "LiteRT-LM plan ready: ${polished.scenes.size} scenes, $totalAssets visual asset slots.")
+                    return@withContext PlanResult(
+                        plan = polished,
+                        usedLocalLlm = true,
+                        note = "Directed ${polished.scenes.size} scenes ($totalAssets asset slots) via Local AI + Motion Playbook."
+                    )
+                } else {
+                    SmotionLogStore.w(TAG, "LiteRT-LM returned null or 0 scenes; falling back.")
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.e(TAG, "LiteRT-LM planning failed; falling back to Offline Playbook", t)
             }
         }
 

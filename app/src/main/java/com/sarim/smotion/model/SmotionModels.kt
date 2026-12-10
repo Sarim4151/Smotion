@@ -277,7 +277,8 @@ enum class CaptionStylePreset(val key: String, val label: String) {
     VOX_CLASSIC_BAR("vox_classic", "Vox Classic Bar"),
     HORMOZI_BOLD_POP("hormozi_pop", "Hormozi Bold Pop"),
     DOCUMENTARY_MINIMAL("doc_minimal", "Minimal Documentary"),
-    COMIC_INK("comic_ink", "Comic Ink Box");
+    COMIC_INK("comic_ink", "Comic Ink Box"),
+    TORN_PAPER_ALPHABETS("torn_paper_alphabets", "Torn-Paper Alphabets");
 }
 
 enum class SceneTransitionType(val key: String, val label: String) {

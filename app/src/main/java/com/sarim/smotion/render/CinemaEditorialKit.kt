@@ -454,13 +454,17 @@ object CinemaEditorialKit {
         unit: Float,
         customTypeface: Typeface? = null
     ) {
-        val rawItems = calloutText.split("|", ";", ",").map { it.trim() }.filter { it.length >= 2 }
-        val items = if (rawItems.size >= 2) {
-            rawItems.take(4)
-        } else {
-            line.split(Regex("""[,;.]|\band\b""", RegexOption.IGNORE_CASE))
+        val sourceText = if (calloutText.contains("|")) calloutText else line.ifBlank { calloutText }
+        val noMatches = Regex("""\bno\s+[a-z0-9\s'-]{2,26}""", RegexOption.IGNORE_CASE)
+            .findAll(sourceText)
+            .map { it.value.trim().trimEnd('.', ',', ';', '!', '?') }
+            .toList()
+        val items = when {
+            calloutText.contains("|") -> calloutText.split("|").map { it.trim() }.filter { it.length >= 2 }.take(4)
+            noMatches.size >= 2 -> noMatches.take(4)
+            else -> sourceText.split(Regex("""[,;.]|\band\b""", RegexOption.IGNORE_CASE))
                 .map { it.trim() }
-                .filter { it.length in 3..32 }
+                .filter { it.length in 3..34 }
                 .take(3)
                 .ifEmpty { listOf(calloutText.ifBlank { "KEY EVIDENCE" }) }
         }
