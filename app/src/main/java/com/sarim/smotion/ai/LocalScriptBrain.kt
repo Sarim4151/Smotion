@@ -688,7 +688,7 @@ class LocalScriptBrain(private val context: Context) {
     ): LlmPlanPayload? {
         val sentences = splitScriptIntoSentences(script)
         if (sentences.isEmpty()) return null
-        val lessonsBlock = formatLessonsBlock(lessons)
+        val lessonsBlock = formatLessonsBlock(lessons).take(220)
         val chunkSize = 4
         val allScenes = mutableListOf<LlmScenePayload>()
         var resolvedTitle = ""
@@ -698,30 +698,53 @@ class LocalScriptBrain(private val context: Context) {
             val endIdx = (startIdx + chunkSize).coerceAtMost(sentences.size)
             val batch = sentences.subList(startIdx, endIdx)
             val numberedBatch = batch.mapIndexed { offset, s -> "${startIdx + offset + 1}. $s" }.joinToString("\n")
-            val sysPrompt = """
-                ${semanticProfile.briefForLlm}
-                You are Smotion's documentary motion-graphics director. Output ONLY valid JSON.
-                Create EXACTLY ONE scene per numbered line (${batch.size} total, ids ${startIdx + 1}..$endIdx), copying each line verbatim into "line".
-                Never inject science diagrams unless ScienceDiagramsAllowed=true.
-                $lessonsBlock
-            """.trimIndent()
+            val sysPrompt = "Documentary director. Domain=${semanticProfile.domain.label}, ScienceDiagrams=${semanticProfile.allowsScienceDiagrams}. Output ONLY compact JSON. $lessonsBlock"
             val userPrompt = """
-                Return JSON: {"title":"Short Title","scenes":[{"id":${startIdx + 1},"line":"exact line","headline":"2-5 WORD HEADLINE","animation":"pop_in|ken_burns|slide_tape|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|highlight_circle|cinema_theory_cards|world_map_route|timeline_eras","graphicCalloutText":"","scienceDiagram":"none","transitionType":"paper_wipe|crossfade|dip_to_black","cameraMotion":"zoom_in|zoom_out|pan_lr|pan_rl","assets":[{"role":"background","promptToUser":"2-5 concrete nouns","mediaHint":"photo"},{"role":"main_subject","promptToUser":"2-5 concrete nouns","mediaHint":"illustration"}]}]}
-                Script lines ${startIdx + 1}-$endIdx of ${sentences.size}:
+                JSON for lines ${startIdx + 1}-$endIdx: {"t":"Short Title","s":[{"i":${startIdx + 1},"h":"2-4 WORD HEADLINE","o":"none|stat_counter|highlight_circle|cinema_theory_cards|world_map_route|timeline_eras","c":"short callout","a":"2-4 concrete visual nouns"}]}
+                Lines:
                 $numberedBatch
             """.trimIndent()
+            val t0 = System.currentTimeMillis()
             val raw = SmotionNativeLlmEngine.generateJson(
                 path = modelPath,
                 systemPrompt = sysPrompt,
                 userPrompt = userPrompt,
-                maxNewTokens = (batch.size * 115).coerceIn(220, 560),
-                temperature = 0.15f
+                maxNewTokens = (batch.size * 52).coerceIn(140, 260),
+                temperature = 0.1f
             )
+            val elapsedMs = System.currentTimeMillis() - t0
+            SmotionLogStore.i(TAG, "Native GGUF batch ${startIdx + 1}-$endIdx/${sentences.size} finished in ${elapsedMs}ms (${raw?.length ?: 0} chars)")
             val jsonText = raw?.let { extractJsonObject(it) }
-            val parsed = jsonText?.let { runCatching { json.decodeFromString<LlmPlanPayload>(it) }.getOrNull() }
-            if (parsed != null && parsed.scenes.isNotEmpty()) {
-                if (resolvedTitle.isBlank() && parsed.title.isNotBlank()) resolvedTitle = parsed.title
-                allScenes.addAll(parsed.scenes)
+            val parsedObj = jsonText?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+            val arr = parsedObj?.optJSONArray("s") ?: parsedObj?.optJSONArray("scenes")
+            if (parsedObj != null && arr != null && arr.length() > 0) {
+                val t = parsedObj.optString("t", parsedObj.optString("title", "")).trim()
+                if (resolvedTitle.isBlank() && t.isNotBlank()) resolvedTitle = t
+                for (offset in batch.indices) {
+                    val item = arr.optJSONObject(offset)
+                    val sceneId = startIdx + offset + 1
+                    val line = batch[offset]
+                    val headline = item?.optString("h", item.optString("headline", ""))?.trim().orEmpty()
+                    val overlay = item?.optString("o", item.optString("graphicOverlay", "none"))?.trim().orEmpty().ifBlank { "none" }
+                    val callout = item?.optString("c", item.optString("graphicCalloutText", ""))?.trim().orEmpty()
+                    val assetPrompt = item?.optString("a", "")?.trim().orEmpty().ifBlank { headline.ifBlank { line.take(36) } }
+                    allScenes.add(
+                        LlmScenePayload(
+                            id = sceneId,
+                            line = line,
+                            headline = headline.ifBlank { line.split(Regex("\\s+")).take(4).joinToString(" ").uppercase() },
+                            animation = if (offset % 2 == 0) "pop_in" else "ken_burns",
+                            graphicOverlay = overlay,
+                            graphicCalloutText = callout,
+                            scienceDiagram = "none",
+                            transitionType = if (offset == 0) "paper_wipe" else "crossfade",
+                            cameraMotion = if (offset % 2 == 0) "zoom_in" else "pan_lr",
+                            assets = listOf(
+                                LlmAssetPayload(role = "main_subject", promptToUser = assetPrompt, mediaHint = "photo or archival illustration")
+                            )
+                        )
+                    )
+                }
             } else if (startIdx == 0) {
                 return null
             }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstring>
 #include <fcntl.h>
 #include <sstream>
@@ -187,6 +188,42 @@ static inline float dotQ4_K(const uint8_t* rowPtr, const float* x, int cols) {
             const float d1 = d * sc1, mn1 = minv * m1;
             const float d2 = d * sc2, mn2 = minv * m2;
             const uint8_t* q = qs + (j / 2);
+#if defined(__ARM_NEON)
+            float32x4_t vs1 = vdupq_n_f32(0.0f), vsx1 = vdupq_n_f32(0.0f);
+            float32x4_t vs2 = vdupq_n_f32(0.0f), vsx2 = vdupq_n_f32(0.0f);
+            const uint8x16_t mask0f = vdupq_n_u8(0x0F);
+            for (int l = 0; l < 32; l += 16) {
+                const uint8x16_t qb = vld1q_u8(q + l);
+                const uint8x16_t lo8 = vandq_u8(qb, mask0f);
+                const uint8x16_t hi8 = vshrq_n_u8(qb, 4);
+
+                const uint16x8_t lo16_0 = vmovl_u8(vget_low_u8(lo8));
+                const uint16x8_t lo16_1 = vmovl_u8(vget_high_u8(lo8));
+                const uint16x8_t hi16_0 = vmovl_u8(vget_low_u8(hi8));
+                const uint16x8_t hi16_1 = vmovl_u8(vget_high_u8(hi8));
+
+                const float* xp0 = xb + j + l;
+                const float* xp1 = xb + j + 32 + l;
+
+                float32x4_t x0a = vld1q_f32(xp0 + 0),  x0b = vld1q_f32(xp0 + 4);
+                float32x4_t x0c = vld1q_f32(xp0 + 8),  x0d = vld1q_f32(xp0 + 12);
+                vs1  = vmlaq_f32(vs1,  vcvtq_f32_u32(vmovl_u16(vget_low_u16(lo16_0))),  x0a);
+                vs1  = vmlaq_f32(vs1,  vcvtq_f32_u32(vmovl_u16(vget_high_u16(lo16_0))), x0b);
+                vs1  = vmlaq_f32(vs1,  vcvtq_f32_u32(vmovl_u16(vget_low_u16(lo16_1))),  x0c);
+                vs1  = vmlaq_f32(vs1,  vcvtq_f32_u32(vmovl_u16(vget_high_u16(lo16_1))), x0d);
+                vsx1 = vaddq_f32(vsx1, vaddq_f32(vaddq_f32(x0a, x0b), vaddq_f32(x0c, x0d)));
+
+                float32x4_t x1a = vld1q_f32(xp1 + 0),  x1b = vld1q_f32(xp1 + 4);
+                float32x4_t x1c = vld1q_f32(xp1 + 8),  x1d = vld1q_f32(xp1 + 12);
+                vs2  = vmlaq_f32(vs2,  vcvtq_f32_u32(vmovl_u16(vget_low_u16(hi16_0))),  x1a);
+                vs2  = vmlaq_f32(vs2,  vcvtq_f32_u32(vmovl_u16(vget_high_u16(hi16_0))), x1b);
+                vs2  = vmlaq_f32(vs2,  vcvtq_f32_u32(vmovl_u16(vget_low_u16(hi16_1))),  x1c);
+                vs2  = vmlaq_f32(vs2,  vcvtq_f32_u32(vmovl_u16(vget_high_u16(hi16_1))), x1d);
+                vsx2 = vaddq_f32(vsx2, vaddq_f32(vaddq_f32(x1a, x1b), vaddq_f32(x1c, x1d)));
+            }
+            sum += d1 * vaddvq_f32(vs1) - mn1 * vaddvq_f32(vsx1)
+                 + d2 * vaddvq_f32(vs2) - mn2 * vaddvq_f32(vsx2);
+#else
             float s1 = 0.0f, sx1 = 0.0f, s2 = 0.0f, sx2 = 0.0f;
             for (int l = 0; l < 32; ++l) {
                 const float x0 = xb[j + l];
@@ -197,6 +234,7 @@ static inline float dotQ4_K(const uint8_t* rowPtr, const float* x, int cols) {
                 sx2 += x1;
             }
             sum += d1 * s1 - mn1 * sx1 + d2 * s2 - mn2 * sx2;
+#endif
             is += 2;
         }
     }
@@ -1048,12 +1086,14 @@ std::string SmotionGgufEngine::generateJson(
     promptTokens.insert(promptTokens.end(), bodyTokens.begin(), bodyTokens.end());
     promptTokens.insert(promptTokens.end(), suffixTokens.begin(), suffixTokens.end());
 
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(45);
     int pos = 0;
     for (size_t i = 0; i < promptTokens.size(); ++i) {
         const bool isLastPrompt = (i + 1 == promptTokens.size());
         forwardToken(promptTokens[i], pos++, isLastPrompt);
-        if ((i & 31u) == 31u && mapped_ && mapped_ != MAP_FAILED) {
-            madvise(mapped_, mappedSize_, MADV_DONTNEED);
+        if ((i & 15u) == 15u && std::chrono::steady_clock::now() > deadline) {
+            if (mapped_ && mapped_ != MAP_FAILED) madvise(mapped_, mappedSize_, MADV_DONTNEED);
+            return "";
         }
     }
 
@@ -1080,10 +1120,8 @@ std::string SmotionGgufEngine::generateJson(
             }
         }
         if (braceDepth <= 0) break;
+        if ((step & 7) == 7 && std::chrono::steady_clock::now() > deadline) break;
         forwardToken(nextTok, pos++, true);
-        if ((step & 15) == 15 && mapped_ && mapped_ != MAP_FAILED) {
-            madvise(mapped_, mappedSize_, MADV_DONTNEED);
-        }
     }
 
     // Immediately advise OS that weight pages can be reclaimed so switching apps never triggers LMK!
