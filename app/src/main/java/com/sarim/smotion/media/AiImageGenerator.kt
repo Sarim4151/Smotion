@@ -17,10 +17,10 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * v10.23 In-App AI Image Generator for Smotion Studio.
- * Generates custom archival paper-collage documentary illustrations directly into any asset slot:
- * 1) Uses OpenRouter Image Generation when the user has an OpenRouter API key configured.
- * 2) Falls back to 100% free keyless Pollinations AI image generation so every creator can use it immediately.
+ * v10.27.5 In-App AI Image Generator for Smotion Studio.
+ * 1) Direct Google Gemini API native image generation (gemini-2.5-flash-image / Imagen 4) when Gemini API key is set.
+ * 2) Fixed OpenRouter Image Generation (google/gemini-2.5-flash-image GA + FLUX image-only modality).
+ * 3) Free keyless Pollinations AI fallback.
  */
 object AiImageGenerator {
 
@@ -34,14 +34,39 @@ object AiImageGenerator {
     suspend fun generateDocumentaryArt(
         context: Context,
         prompt: String,
-        openRouterApiKey: String = ""
+        openRouterApiKey: String = "",
+        geminiApiKey: String = "",
+        cloudflareAccountId: String = "",
+        cloudflareApiToken: String = ""
     ): GeneratedAssetResult? = withContext(Dispatchers.IO) {
         val cleanPrompt = prompt.trim().ifBlank { "vintage historical archive illustration" }
         val styledPrompt =
             "Vintage documentary paper-collage editorial illustration, warm archival parchment tones, " +
                 "crisp ink etching details, no text, no watermark: $cleanPrompt"
 
-        // 1. Try OpenRouter image generation when key is configured
+        // 0. 100% Free Cloudflare Workers AI (FLUX.1-schnell — 10,000 free Neurons/day, ~170 images/day)
+        if (cloudflareAccountId.isNotBlank() && cloudflareApiToken.isNotBlank()) {
+            val cfBytes = tryCloudflareFluxImage(styledPrompt, cloudflareAccountId.trim(), cloudflareApiToken.trim())
+            if (cfBytes != null) {
+                val saved = saveValidatedPng(context, cfBytes)
+                if (saved != null) {
+                    return@withContext GeneratedAssetResult(saved, "Cloudflare Free FLUX")
+                }
+            }
+        }
+
+        // 1. Direct Google Gemini API (Nano Banana / gemini-2.5-flash-image + Imagen fallback)
+        if (geminiApiKey.isNotBlank()) {
+            val geminiBytes = tryGeminiDirectImage(styledPrompt, geminiApiKey.trim())
+            if (geminiBytes != null) {
+                val saved = saveValidatedPng(context, geminiBytes)
+                if (saved != null) {
+                    return@withContext GeneratedAssetResult(saved, "Gemini AI Art")
+                }
+            }
+        }
+
+        // 2. OpenRouter Image Generation (fixed GA model IDs & image-only modality for FLUX)
         if (openRouterApiKey.isNotBlank()) {
             val orBytes = tryOpenRouterImage(styledPrompt, openRouterApiKey.trim())
             if (orBytes != null) {
@@ -52,7 +77,7 @@ object AiImageGenerator {
             }
         }
 
-        // 2. Free keyless Pollinations AI fallback
+        // 3. Free keyless Pollinations AI fallback
         val freeBytes = tryPollinationsImage(styledPrompt)
         if (freeBytes != null) {
             val saved = saveValidatedPng(context, freeBytes)
@@ -64,16 +89,154 @@ object AiImageGenerator {
         null
     }
 
-    private fun tryOpenRouterImage(prompt: String, apiKey: String): ByteArray? {
-        val models = listOf(
-            "google/gemini-2.5-flash-image-preview",
-            "black-forest-labs/flux.2-klein"
-        )
-        for (model in models) {
+    private fun tryCloudflareFluxImage(prompt: String, accountId: String, apiToken: String): ByteArray? {
+        return try {
+            val payload = JSONObject().apply {
+                put("prompt", prompt.take(2048))
+                put("steps", 4)
+            }
+            val url = "https://api.cloudflare.com/client/v4/accounts/$accountId/ai/run/@cf/black-forest-labs/flux-1-schnell"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 15000
+                readTimeout = 90000
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Authorization", "Bearer $apiToken")
+            }
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val err = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() }?.take(180) }.getOrNull().orEmpty()
+                SmotionLogStore.w(TAG, "Cloudflare FLUX returned HTTP $code: $err")
+                conn.disconnect()
+                return null
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val b64 = JSONObject(body).optJSONObject("result")?.optString("image", "")
+            if (!b64.isNullOrBlank()) {
+                SmotionLogStore.i(TAG, "Generated free image via Cloudflare Workers AI (FLUX.1-schnell)")
+                Base64.decode(b64, Base64.DEFAULT)
+            } else null
+        } catch (t: Throwable) {
+            SmotionLogStore.w(TAG, "Cloudflare FLUX image generation failed", t)
+            null
+        }
+    }
+
+    private fun tryGeminiDirectImage(prompt: String, apiKey: String): ByteArray? {
+        // 1a. Native Gemini 2.5 Flash Image (Nano Banana) via generateContent
+        val geminiModels = listOf("gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation")
+        for (model in geminiModels) {
             try {
                 val payload = JSONObject().apply {
+                    put("contents", JSONArray().put(
+                        JSONObject().apply {
+                            put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                        }
+                    ))
+                    put("generationConfig", JSONObject().apply {
+                        put("responseModalities", JSONArray().put("IMAGE").put("TEXT"))
+                    })
+                }
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 15000
+                    readTimeout = 90000
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("x-goog-api-key", apiKey)
+                }
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val err = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() }?.take(180) }.getOrNull().orEmpty()
+                    SmotionLogStore.w(TAG, "Gemini direct image $model returned HTTP $code: $err")
+                    conn.disconnect()
+                    continue
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val extracted = extractImageBytesFromGemini(body)
+                if (extracted != null) {
+                    SmotionLogStore.i(TAG, "Generated image via Gemini direct API ($model)")
+                    return extracted
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.w(TAG, "Gemini direct image $model failed", t)
+            }
+        }
+
+        // 1b. Imagen 4 Fast / Imagen 3 fallback via :predict
+        val imagenModels = listOf("imagen-4.0-fast-generate-001", "imagen-3.0-generate-002")
+        for (model in imagenModels) {
+            try {
+                val payload = JSONObject().apply {
+                    put("instances", JSONArray().put(JSONObject().put("prompt", prompt)))
+                    put("parameters", JSONObject().put("sampleCount", 1))
+                }
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:predict"
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 15000
+                    readTimeout = 90000
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("x-goog-api-key", apiKey)
+                }
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val err = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() }?.take(180) }.getOrNull().orEmpty()
+                    SmotionLogStore.w(TAG, "Gemini Imagen $model returned HTTP $code: $err")
+                    conn.disconnect()
+                    continue
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val preds = JSONObject(body).optJSONArray("predictions")
+                val b64 = preds?.optJSONObject(0)?.optString("bytesBase64Encoded", "")
+                if (!b64.isNullOrBlank()) {
+                    SmotionLogStore.i(TAG, "Generated image via Gemini Imagen ($model)")
+                    return Base64.decode(b64, Base64.DEFAULT)
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.w(TAG, "Gemini Imagen $model failed", t)
+            }
+        }
+        return null
+    }
+
+    private fun extractImageBytesFromGemini(jsonBody: String): ByteArray? {
+        val candidates = JSONObject(jsonBody).optJSONArray("candidates") ?: return null
+        for (i in 0 until candidates.length()) {
+            val parts = candidates.optJSONObject(i)?.optJSONObject("content")?.optJSONArray("parts") ?: continue
+            for (p in 0 until parts.length()) {
+                val part = parts.optJSONObject(p) ?: continue
+                val inline = part.optJSONObject("inlineData") ?: part.optJSONObject("inline_data") ?: continue
+                val b64 = inline.optString("data", "")
+                if (b64.isNotBlank()) {
+                    return runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()
+                }
+            }
+        }
+        return null
+    }
+
+    private fun tryOpenRouterImage(prompt: String, apiKey: String): ByteArray? {
+        // Pair of (modelId, imageOnlyModality)
+        val models = listOf(
+            "google/gemini-2.5-flash-image" to false,
+            "black-forest-labs/flux.2-klein" to true
+        )
+        for ((model, imageOnly) in models) {
+            try {
+                val modalities = JSONArray().put("image").apply { if (!imageOnly) put("text") }
+                val payload = JSONObject().apply {
                     put("model", model)
-                    put("modalities", JSONArray().put("image").put("text"))
+                    put("modalities", modalities)
                     put("messages", JSONArray().put(
                         JSONObject().apply {
                             put("role", "user")
@@ -92,15 +255,20 @@ object AiImageGenerator {
                     setRequestProperty("X-Title", "Smotion Studio")
                 }
                 conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                if (conn.responseCode !in 200..299) {
-                    SmotionLogStore.w(TAG, "OpenRouter image $model returned HTTP ${conn.responseCode}")
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val err = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() }?.take(180) }.getOrNull().orEmpty()
+                    SmotionLogStore.w(TAG, "OpenRouter image $model returned HTTP $code: $err")
                     conn.disconnect()
                     continue
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
                 val extracted = extractImageBytesFromOpenRouter(body)
-                if (extracted != null) return extracted
+                if (extracted != null) {
+                    SmotionLogStore.i(TAG, "Generated image via OpenRouter ($model)")
+                    return extracted
+                }
             } catch (t: Throwable) {
                 SmotionLogStore.w(TAG, "OpenRouter image model $model failed", t)
             }
@@ -167,7 +335,7 @@ object AiImageGenerator {
             connectTimeout = 15000
             readTimeout = 60000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "SmotionStudio/10.23")
+            setRequestProperty("User-Agent", "SmotionStudio/10.27")
         }
         return try {
             if (conn.responseCode in 200..299) {

@@ -22,7 +22,9 @@ object ApiKeysStore {
         val nasaApiKey: String = "DEMO_KEY",
         val geminiApiKey: String = "",
         val openRouterApiKey: String = "",
-        val openRouterModel: String = "google/gemini-2.0-flash-exp:free"
+        val openRouterModel: String = "google/gemini-2.0-flash-exp:free",
+        val cloudflareAccountId: String = "",
+        val cloudflareApiToken: String = ""
     ) {
         fun configuredCount(): Int {
             var count = 0
@@ -34,6 +36,7 @@ object ApiKeysStore {
             if (nasaApiKey.isNotBlank() && !nasaApiKey.equals("DEMO_KEY", ignoreCase = true)) count++
             if (geminiApiKey.isNotBlank()) count++
             if (openRouterApiKey.isNotBlank()) count++
+            if (cloudflareAccountId.isNotBlank() && cloudflareApiToken.isNotBlank()) count++
             return count
         }
     }
@@ -59,7 +62,9 @@ object ApiKeysStore {
             nasaApiKey = (sp.getString("nasa_api_key", "DEMO_KEY") ?: "DEMO_KEY").trim().ifBlank { "DEMO_KEY" },
             geminiApiKey = (sp.getString("gemini_api_key", "") ?: "").trim(),
             openRouterApiKey = (sp.getString("openrouter_api_key", "") ?: "").trim(),
-            openRouterModel = (sp.getString("openrouter_model", "google/gemini-2.0-flash-exp:free") ?: "google/gemini-2.0-flash-exp:free").trim().ifBlank { "google/gemini-2.0-flash-exp:free" }
+            openRouterModel = (sp.getString("openrouter_model", "google/gemini-2.0-flash-exp:free") ?: "google/gemini-2.0-flash-exp:free").trim().ifBlank { "google/gemini-2.0-flash-exp:free" },
+            cloudflareAccountId = (sp.getString("cloudflare_account_id", "") ?: "").trim(),
+            cloudflareApiToken = (sp.getString("cloudflare_api_token", "") ?: "").trim()
         )
     }
 
@@ -78,6 +83,8 @@ object ApiKeysStore {
             .putString("gemini_api_key", keys.geminiApiKey.trim())
             .putString("openrouter_api_key", keys.openRouterApiKey.trim())
             .putString("openrouter_model", keys.openRouterModel.trim().ifBlank { "google/gemini-2.0-flash-exp:free" })
+            .putString("cloudflare_account_id", keys.cloudflareAccountId.trim())
+            .putString("cloudflare_api_token", keys.cloudflareApiToken.trim())
             .apply()
 
         // Keep legacy keys in sync for full backwards compatibility

@@ -2153,7 +2153,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             val aiArt = AiImageGenerator.generateDocumentaryArt(
                 context = ctx,
                 prompt = slot.promptToUser.ifBlank { sc.headline },
-                openRouterApiKey = keys.openRouterApiKey
+                openRouterApiKey = keys.openRouterApiKey,
+                geminiApiKey = keys.geminiApiKey,
+                cloudflareAccountId = keys.cloudflareAccountId,
+                cloudflareApiToken = keys.cloudflareApiToken
             )
             if (aiArt != null) {
                 SmotionLogStore.i("AutoFill", "Scene ${sc.id} ${slot.role.key} <- ${aiArt.sourceLabel}")
@@ -3709,7 +3712,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val res = AiImageGenerator.generateDocumentaryArt(
                     context = getApplication(),
                     prompt = prompt,
-                    openRouterApiKey = keys.openRouterApiKey
+                    openRouterApiKey = keys.openRouterApiKey,
+                    geminiApiKey = keys.geminiApiKey,
+                    cloudflareAccountId = keys.cloudflareAccountId,
+                    cloudflareApiToken = keys.cloudflareApiToken
                 )
                 if (res != null) {
                     attachMediaToActiveSlot(res.uri, skipAutoConvert = true)

@@ -775,6 +775,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         var geminiKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.geminiApiKey) }
         var openRouterKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.openRouterApiKey) }
         var openRouterModel by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.openRouterModel) }
+        var cfAccountId by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.cloudflareAccountId) }
+        var cfApiToken by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.cloudflareApiToken) }
         var revealKeys by remember { mutableStateOf(false) }
         val mask = if (revealKeys) VisualTransformation.None else PasswordVisualTransformation()
         val uriHandler = LocalUriHandler.current
@@ -901,6 +903,38 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                             )
                         }
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Cloudflare Workers AI (100% Free ~170 FLUX Images/Day)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        TextButton(onClick = { uriHandler.openUri("https://dash.cloudflare.com/?to=/:account/ai/workers-ai") }) {
+                            Text("Get Free Key ↗")
+                        }
+                    }
+                    OutlinedTextField(
+                        value = cfAccountId,
+                        onValueChange = { cfAccountId = it },
+                        label = { Text("Cloudflare Account ID") },
+                        placeholder = { Text("32-character hex Account ID") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = cfApiToken,
+                        onValueChange = { cfApiToken = it },
+                        label = { Text("Cloudflare Workers AI API Token") },
+                        placeholder = { Text("Paste Workers AI token (Free tier)") },
+                        visualTransformation = mask,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp),
@@ -937,7 +971,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 nasaApiKey = nasaKey,
                                 geminiApiKey = geminiKey,
                                 openRouterApiKey = openRouterKey,
-                                openRouterModel = openRouterModel
+                                openRouterModel = openRouterModel,
+                                cloudflareAccountId = cfAccountId,
+                                cloudflareApiToken = cfApiToken
                             )
                         )
                         showApiVaultDialog = false
@@ -2527,12 +2563,29 @@ private fun SceneDirectorStage(
                         Text("Vault (${ui.vaultAssets.size})")
                     }
                 }
+                val slotCtx = LocalContext.current
                 Button(
                     onClick = onGenerateAiImage,
                     enabled = !ui.isGeneratingAiImage,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (ui.isGeneratingAiImage) "Generating AI Illustration..." else "✨ AI Generate Documentary Art for This Slot")
+                    Text(if (ui.isGeneratingAiImage) "Generating AI Illustration..." else "✨ AI Generate Documentary Art (Free Cloudflare / Pollinations)")
+                }
+                OutlinedButton(
+                    onClick = {
+                        val subject = slot.promptToUser.ifBlank { scene.headline }.trim()
+                        val geminiPrompt = "Generate a vintage documentary paper-collage editorial illustration, warm archival parchment tones, crisp ink etching details, clean composition, no text, no watermark: $subject"
+                        val cm = slotCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Smotion Gemini Prompt", geminiPrompt))
+                        android.widget.Toast.makeText(slotCtx, "Prompt copied! Paste in Gemini chat & download image.", android.widget.Toast.LENGTH_LONG).show()
+                        val launchIntent = slotCtx.packageManager.getLaunchIntentForPackage("com.google.android.apps.bard")
+                            ?: android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://gemini.google.com/app"))
+                        launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { slotCtx.startActivity(launchIntent) }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("💬 Create Free in Gemini App (Copies Prompt)")
                 }
                 if (slot.importedUri != null && slot.role != AssetRole.BACKGROUND) {
                     OutlinedButton(
