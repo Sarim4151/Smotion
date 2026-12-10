@@ -33,7 +33,7 @@ Same **Retention Motion Pack** switch controls all of this (ON by default).
 | **Real paper finish** | A fibre-grain paper tile (made once, 256 KB) plus two soft fold creases over the whole set, under captions. |
 | **Lift shadows** | Hero and stacked layers get a second offset shadow, so they float above the paper set. |
 | **Stop-motion boil** | Hero, extra layers, props and stat cards shift 1–2 px / <1° every 2 poster frames, like hand-moved paper. |
-| **Typewriter headlines** | Ribbon-look headlines type in letter by letter (45 ms each) with a blinking block cursor; the mixer adds clicks and a bell. Pick **Ribbon** in Scene Look to use it on any scene. |
+| **Typewriter headlines** | Headlines type in letter by letter (45 ms each) with a blinking block cursor; the mixer adds clicks and a bell. **Since v10.8 this only happens when the script asks for it** (see v10.8). |
 | **Starter Pack review** | Vault → **Starter Pack review** chip: thumbnails of every downloaded cutout. **Swap** fetches the next public-domain match for that name; delete removes it. |
 
 ## What's New in v10.6 (Retention Motion Pack + Beat Sync)
@@ -204,10 +204,15 @@ Any AI agent (Gemini, Claude, ChatGPT, or a local model) can prepare a complete 
 
 ---
 
-## 3. Complete Architecture Map (35 Kotlin Files)
+## 3. Complete Architecture Map (58 Kotlin Files — new v10.5–10.8 files listed first)
 
 | Package | File | Purpose |
 | :--- | :--- | :--- |
+| `render/` | `CollageMotionKit.kt` | v10.5 four paper-collage looks (Diorama / Newsprint Poster / Title Card / Ribbon), kinetic word-by-word headlines, typewriter line, prop scatter, steam & confetti |
+| `render/` | `RetentionMotionKit.kt` | v10.6–10.8 retention pack: pacing punch-in, hook slam, exit moves, draw-on arrow/circle, stat counter card, key-word test, typewriter trigger, stop-motion boil, paper grain finish, and `motionSfx()` (the sound list the mixer uses) |
+| `audio/` | `BeatGrid.kt` | v10.6 on-device BGM tempo finder (70–165 BPM) + cut snapping (≤150 ms) |
+| `media/` | `StarterPaperPack.kt` | v10.5 70 named public-domain cutouts (Openverse CC0/PD), script matching, install tracking |
+| `app/src/test/` | `RetentionLogicTest.kt` | 8 JVM tests: beat grid, cut snap, stats, key words, pointer/typewriter triggers, motion sounds, boil |
 | `com.sarim.smotion` | `MainActivity.kt` | Edge-to-edge Compose host activity |
 | `ai/` | `LocalScriptBrain.kt` | On-device LiteRT-LM (`.litertlm`) inference engine |
 | `ai/` | `VoxDirectorPlaybook.kt` | Deterministic & LLM scene planner (1 clean hero per scene) |
@@ -253,6 +258,7 @@ Any AI agent (Gemini, Claude, ChatGPT, or a local model) can prepare a complete 
   - Path: `app/signing/smotion-update.keystore`
   - Alias: `smotion`
   - SHA-256: `D6:72:38:38:05:3A:6B:95:FA:22:A1:A8:D8:9E:4E:3B:D4:C8:2F:E1:32:76:EC:84:F9:43:8F:7A:46:47:79:C2`
+- **Run tests (JVM, no phone needed):** `gradle :app:testReleaseUnitTest`
 - **Hard Project Constraints:**
   1. **100% Standalone Android**: Never add features that depend on a PC or external server.
   2. **No YouTube Thumbnail Exporter**: Explicitly excluded by the channel owner.
