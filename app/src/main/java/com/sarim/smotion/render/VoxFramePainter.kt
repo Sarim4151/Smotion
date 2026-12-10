@@ -658,7 +658,12 @@ class VoxFramePainter(
         // 6C. Signature Vox Motion Graphics Overlay (strictly inside overlayRect)
         layout.slots[FrameLayoutEngine.SlotType.OVERLAY]?.let { overlayRect ->
             if (autoMapPlace != null) {
-                OfflineGeoMapRenderer.drawPaperCountryZoom(canvas, overlayRect, autoMapPlace, elapsed, progress, unit, theme.accentHex, customTypeface)
+                val autoRoute = OfflineGeoMapRenderer.detectRouteBetweenPlaces("${scene.style.mapRouteSpec} ${scene.line}")
+                if (autoRoute != null) {
+                    OfflineGeoMapRenderer.drawRealWorldMap(canvas, overlayRect, autoRoute, elapsed, progress, unit, theme.accentHex, customTypeface)
+                } else {
+                    OfflineGeoMapRenderer.drawPaperCountryZoom(canvas, overlayRect, autoMapPlace, elapsed, progress, unit, theme.accentHex, customTypeface)
+                }
             } else {
                 drawVoxGraphicOverlay(canvas, overlayRect, elapsed, scene, effectiveOverlay, wiggleDeg, unit)
                 if (effectiveOverlay == VoxGraphicOverlay.STAT_COUNTER || effectiveOverlay == VoxGraphicOverlay.TIMELINE_ERAS || scene.scienceDiagram != ScienceDiagramType.NONE) {

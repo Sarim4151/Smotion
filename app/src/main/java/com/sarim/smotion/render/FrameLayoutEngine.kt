@@ -1,5 +1,6 @@
 package com.sarim.smotion.render
 
+import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import kotlin.math.max
@@ -188,5 +189,58 @@ object FrameLayoutEngine {
         val refW = 860f * unit
         val refH = 340f * unit
         return min(1.0f, min(bounds.width() / max(1f, refW), bounds.height() / max(1f, refH))).coerceIn(0.55f, 1.0f)
+    }
+
+    /**
+     * Universal 1-to-2 line word-safe centered text helper for cards, callouts, and labels.
+     * Wraps cleanly on word boundaries before shrinking font size so phrases never slice mid-word.
+     */
+    fun drawWrappedCenteredText(
+        canvas: Canvas,
+        text: String,
+        cx: Float,
+        centerY: Float,
+        maxWidth: Float,
+        paint: Paint,
+        idealSize: Float,
+        minSize: Float,
+        maxLines: Int = 2
+    ) {
+        val clean = text.trim().replace(Regex("\\s+"), " ")
+        if (clean.isEmpty() || maxWidth <= 10f) return
+        paint.textSize = idealSize
+        val lines = mutableListOf<String>()
+        if (maxLines <= 1 || paint.measureText(clean) <= maxWidth) {
+            lines.add(clean)
+        } else {
+            val words = clean.split(' ')
+            if (words.size <= 1) {
+                lines.add(clean)
+            } else {
+                // Split into two balanced lines around the midpoint
+                var bestIdx = words.size / 2
+                var bestDiff = Int.MAX_VALUE
+                for (i in 1 until words.size) {
+                    val l1 = words.subList(0, i).joinToString(" ")
+                    val l2 = words.subList(i, words.size).joinToString(" ")
+                    val diff = kotlin.math.abs(l1.length - l2.length)
+                    if (diff < bestDiff) {
+                        bestDiff = diff
+                        bestIdx = i
+                    }
+                }
+                lines.add(words.subList(0, bestIdx).joinToString(" "))
+                lines.add(words.subList(bestIdx, words.size).joinToString(" "))
+            }
+        }
+        val longest = lines.maxByOrNull { it.length } ?: clean
+        fitTextSize(paint, longest, maxWidth, idealSize, minSize)
+        val lineHeight = paint.textSize * 1.18f
+        val fm = paint.fontMetrics
+        val blockCenterOffset = -(fm.ascent + fm.descent) * 0.5f
+        val startY = centerY - ((lines.size - 1) * lineHeight * 0.5f) + blockCenterOffset
+        lines.forEachIndexed { idx, ln ->
+            canvas.drawText(ellipsizeToFit(paint, ln, maxWidth), cx, startY + idx * lineHeight, paint)
+        }
     }
 }

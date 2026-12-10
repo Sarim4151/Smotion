@@ -2154,13 +2154,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
         if (candidates.isEmpty()) {
             // v10.23 Automation Gap Fix: fallback to in-app AI documentary art so auto-fill never leaves empty slots
+            val domainStyle = AiImageGenerator.styleDirectiveForDomain(
+                ScriptSemanticDirector.analyzeWholeScript(_ui.value.scriptText).domain
+            )
             val aiArt = AiImageGenerator.generateDocumentaryArt(
                 context = ctx,
                 prompt = slot.promptToUser.ifBlank { sc.headline },
                 openRouterApiKey = keys.openRouterApiKey,
                 geminiApiKey = keys.geminiApiKey,
                 cloudflareAccountId = keys.cloudflareAccountId,
-                cloudflareApiToken = keys.cloudflareApiToken
+                cloudflareApiToken = keys.cloudflareApiToken,
+                styleDirective = domainStyle
             )
             if (aiArt != null) {
                 SmotionLogStore.i("AutoFill", "Scene ${sc.id} ${slot.role.key} <- ${aiArt.sourceLabel}")
@@ -3720,13 +3724,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             _ui.update { it.copy(isGeneratingAiImage = true, errorMessage = null, generalToolStatus = "Generating AI illustration...") }
             try {
                 val keys = ApiKeysStore.load(getApplication())
+                val domainStyle = AiImageGenerator.styleDirectiveForDomain(
+                    ScriptSemanticDirector.analyzeWholeScript(state.scriptText).domain
+                )
                 val res = AiImageGenerator.generateDocumentaryArt(
                     context = getApplication(),
                     prompt = prompt,
                     openRouterApiKey = keys.openRouterApiKey,
                     geminiApiKey = keys.geminiApiKey,
                     cloudflareAccountId = keys.cloudflareAccountId,
-                    cloudflareApiToken = keys.cloudflareApiToken
+                    cloudflareApiToken = keys.cloudflareApiToken,
+                    styleDirective = domainStyle
                 )
                 if (res != null) {
                     attachMediaToActiveSlot(res.uri, skipAutoConvert = true)

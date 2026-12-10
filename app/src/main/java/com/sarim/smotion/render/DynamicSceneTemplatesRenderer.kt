@@ -714,15 +714,25 @@ object DynamicSceneTemplatesRenderer {
                     val px = -halfW + i * (panelW + gap)
                     val py = -panelH * 0.5f + (1f - popT) * 28f * strokeUnit
                     val cardR = RectF(px, py, px + panelW, py + panelH)
-                    val imgR = RectF(px + 6f * strokeUnit, py + 6f * strokeUnit, px + panelW - 6f * strokeUnit, py + panelH - 36f * strokeUnit)
+                    val labelBandH = 46f * strokeUnit
+                    val imgR = RectF(px + 6f * strokeUnit, py + 6f * strokeUnit, px + panelW - 6f * strokeUnit, py + panelH - labelBandH)
                     canvas.save()
                     canvas.rotate((i - 1) * 1.8f, cardR.centerX(), cardR.centerY())
                     canvas.drawRoundRect(cardR, 6f * strokeUnit, 6f * strokeUnit, cardBg)
                     canvas.save(); canvas.clipRect(imgR); canvas.drawBitmap(bmps[i], null, imgR, basePaint); canvas.restore()
                     canvas.drawRoundRect(cardR, 6f * strokeUnit, 6f * strokeUnit, cardBorder)
-                    val lbl = CinemaEditorialKit.trimToWordBoundary(labels.getOrElse(i) { "THEORY ${i + 1}" }, 22)
-                    FrameLayoutEngine.fitTextSize(tagPaint, lbl, panelW - 14f * strokeUnit, 17f * strokeUnit, 9.5f * strokeUnit)
-                    canvas.drawText(lbl, cardR.centerX(), cardR.bottom - 12f * strokeUnit, tagPaint)
+                    val lbl = CinemaEditorialKit.trimToWordBoundary(labels.getOrElse(i) { "THEORY ${i + 1}" }, 34)
+                    FrameLayoutEngine.drawWrappedCenteredText(
+                        canvas = canvas,
+                        text = lbl,
+                        cx = cardR.centerX(),
+                        centerY = cardR.bottom - labelBandH * 0.48f,
+                        maxWidth = panelW - 14f * strokeUnit,
+                        paint = tagPaint,
+                        idealSize = 15.5f * strokeUnit,
+                        minSize = 9.5f * strokeUnit,
+                        maxLines = 2
+                    )
                     canvas.restore()
                 }
             }

@@ -31,18 +31,36 @@ object AiImageGenerator {
         val sourceLabel: String
     )
 
+    /** Returns a cohesive episode-wide visual style bible matched to the script's detected domain. */
+    fun styleDirectiveForDomain(domain: com.sarim.smotion.ai.ScriptSemanticDirector.ScriptDomain): String = when (domain) {
+        com.sarim.smotion.ai.ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE ->
+            "Clean editorial science documentary illustration (Vox style), deep slate navy and crisp chalk accents, precise technical ink lines, studio lighting, no text, no watermark"
+        com.sarim.smotion.ai.ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE ->
+            "Dramatic classical oil-and-gold-leaf mythological illustration, chiaroscuro lighting, rich ancient parchment texture, painterly detail, no text, no watermark"
+        com.sarim.smotion.ai.ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO ->
+            "Bold vintage inked graphic-novel panel illustration, crisp ink linework, subtle halftone shading, dramatic rim light, no speech bubbles, no text, no watermark"
+        com.sarim.smotion.ai.ScriptSemanticDirector.ScriptDomain.TRUE_CRIME ->
+            "Atmospheric noir documentary archive illustration, desaturated slate shadows, subtle warm desk lamp highlight, tactile paper texture, no text, no watermark"
+        com.sarim.smotion.ai.ScriptSemanticDirector.ScriptDomain.GEOPOLITICS_ECONOMICS ->
+            "Modern editorial magazine collage illustration (Economist and Vox style), muted slate and warm amber palette, crisp architectural ink lines, no text, no watermark"
+        else ->
+            "Vintage documentary paper-collage editorial illustration, warm archival parchment tones, crisp woodcut ink etching details, no text, no watermark"
+    }
+
     suspend fun generateDocumentaryArt(
         context: Context,
         prompt: String,
         openRouterApiKey: String = "",
         geminiApiKey: String = "",
         cloudflareAccountId: String = "",
-        cloudflareApiToken: String = ""
+        cloudflareApiToken: String = "",
+        styleDirective: String = ""
     ): GeneratedAssetResult? = withContext(Dispatchers.IO) {
         val cleanPrompt = prompt.trim().ifBlank { "vintage historical archive illustration" }
-        val styledPrompt =
-            "Vintage documentary paper-collage editorial illustration, warm archival parchment tones, " +
-                "crisp ink etching details, no text, no watermark: $cleanPrompt"
+        val artStyle = styleDirective.trim().ifBlank {
+            "Vintage documentary paper-collage editorial illustration, warm archival parchment tones, crisp ink etching details, no text, no watermark"
+        }
+        val styledPrompt = "$artStyle: $cleanPrompt"
 
         // 0. 100% Free Cloudflare Workers AI (FLUX.1-schnell — 10,000 free Neurons/day, ~170 images/day)
         if (cloudflareAccountId.isNotBlank() && cloudflareApiToken.isNotBlank()) {

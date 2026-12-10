@@ -586,10 +586,19 @@ object CinemaEditorialKit {
             numP.color = Color.argb(alpha, 226, 179, 75)
             canvas.drawText(String.format("%02d", idx + 1), r.centerX(), r.top + 38f * unit, numP)
 
-            val txt = trimToWordBoundary(label, 22).uppercase()
+            val txt = trimToWordBoundary(label, 34).uppercase()
             titleP.color = Color.argb(alpha, 248, 246, 240)
-            FrameLayoutEngine.fitTextSize(titleP, txt, cardW * 0.88f, 24f * unit, 11f * unit)
-            canvas.drawText(txt, r.centerX(), r.centerY() + 26f * unit, titleP)
+            FrameLayoutEngine.drawWrappedCenteredText(
+                canvas = canvas,
+                text = txt,
+                cx = r.centerX(),
+                centerY = r.centerY() + 18f * unit,
+                maxWidth = cardW * 0.88f,
+                paint = titleP,
+                idealSize = 21f * unit,
+                minSize = 11f * unit,
+                maxLines = 2
+            )
         }
     }
 

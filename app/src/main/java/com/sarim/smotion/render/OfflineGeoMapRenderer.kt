@@ -195,6 +195,26 @@ object OfflineGeoMapRenderer {
         GeoCity("Pacific", listOf("pacific", "pacific ocean"), -145.0f, 12.0f)
     )
 
+    /**
+     * Detects 2+ distinct known places in chronological order of mention (e.g. "England -> Roanoke")
+     * so any journey, voyage, or geopolitical link upgrades automatically to an animated route arc.
+     */
+    fun detectRouteBetweenPlaces(text: String): String? {
+        val l = text.lowercase()
+        if (l.isBlank()) return null
+        val hits = mutableListOf<Pair<Int, String>>()
+        for (c in cities) {
+            var earliest = Int.MAX_VALUE
+            for (alias in c.aliases) {
+                val m = Regex("\\b${Regex.escape(alias)}\\b").find(l)
+                if (m != null && m.range.first < earliest) earliest = m.range.first
+            }
+            if (earliest != Int.MAX_VALUE) hits.add(earliest to c.name)
+        }
+        val ordered = hits.sortedBy { it.first }.map { it.second }.distinct()
+        return if (ordered.size >= 2) ordered.take(3).joinToString(" -> ") else null
+    }
+
     fun detectNamedPlace(text: String): String? {
         val l = text.lowercase()
         if (l.isBlank()) return null
