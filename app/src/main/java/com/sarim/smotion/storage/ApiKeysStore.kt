@@ -20,7 +20,9 @@ object ApiKeysStore {
         val unsplashApiKey: String = "",
         val freesoundApiKey: String = "",
         val nasaApiKey: String = "DEMO_KEY",
-        val geminiApiKey: String = ""
+        val geminiApiKey: String = "",
+        val openRouterApiKey: String = "",
+        val openRouterModel: String = "google/gemini-2.0-flash-exp:free"
     ) {
         fun configuredCount(): Int {
             var count = 0
@@ -31,6 +33,7 @@ object ApiKeysStore {
             if (freesoundApiKey.isNotBlank()) count++
             if (nasaApiKey.isNotBlank() && !nasaApiKey.equals("DEMO_KEY", ignoreCase = true)) count++
             if (geminiApiKey.isNotBlank()) count++
+            if (openRouterApiKey.isNotBlank()) count++
             return count
         }
     }
@@ -54,7 +57,9 @@ object ApiKeysStore {
             unsplashApiKey = (sp.getString("unsplash_api_key", "") ?: "").trim(),
             freesoundApiKey = (sp.getString("freesound_api_key", "") ?: "").trim(),
             nasaApiKey = (sp.getString("nasa_api_key", "DEMO_KEY") ?: "DEMO_KEY").trim().ifBlank { "DEMO_KEY" },
-            geminiApiKey = (sp.getString("gemini_api_key", "") ?: "").trim()
+            geminiApiKey = (sp.getString("gemini_api_key", "") ?: "").trim(),
+            openRouterApiKey = (sp.getString("openrouter_api_key", "") ?: "").trim(),
+            openRouterModel = (sp.getString("openrouter_model", "google/gemini-2.0-flash-exp:free") ?: "google/gemini-2.0-flash-exp:free").trim().ifBlank { "google/gemini-2.0-flash-exp:free" }
         )
     }
 
@@ -71,6 +76,8 @@ object ApiKeysStore {
             .putString("freesound_api_key", keys.freesoundApiKey.trim())
             .putString("nasa_api_key", cleanNasa)
             .putString("gemini_api_key", keys.geminiApiKey.trim())
+            .putString("openrouter_api_key", keys.openRouterApiKey.trim())
+            .putString("openrouter_model", keys.openRouterModel.trim().ifBlank { "google/gemini-2.0-flash-exp:free" })
             .apply()
 
         // Keep legacy keys in sync for full backwards compatibility

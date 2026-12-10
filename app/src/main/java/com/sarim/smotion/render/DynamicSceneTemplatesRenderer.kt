@@ -6,6 +6,10 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import com.sarim.smotion.model.CustomAnnotationOverlay
+import kotlin.math.atan2
+import kotlin.math.hypot
+import android.graphics.PathMeasure
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
@@ -34,7 +38,9 @@ object DynamicSceneTemplatesRenderer {
         DETECTIVE_PINBOARD_WEB,  // 4: Red push-pins + animated red detective yarn strings + index tag
         OCTAGON_ARCHIVE_BADGE,   // 5: Chamfered geometric octagon/hex frame + technical reticles
         FILMSTRIP_CONTACT_SHEET, // 6: 35mm cinema filmstrip with sprocket perforations & light leak
-        FOLDED_MAP_FOLIO         // 7: Creased tri-fold archival folio + rotating compass rose
+        FOLDED_MAP_FOLIO,        // 7: Creased tri-fold archival folio + rotating compass rose
+        MAP_ROUTE_JOURNEY,       // 8: Animated dotted red documentary map route + pulsing origin/dest pins
+        HISTORICAL_TIMELINE      // 9: Animated brass & ink horizontal year timeline synced to narration
     }
 
     fun templateForScene(sceneIndex: Int, scene: SceneBeat): SceneVisualTemplate {
@@ -169,7 +175,7 @@ object DynamicSceneTemplatesRenderer {
                 // Red push-pin at anchor
                 drawPushPin(canvas, startX, startY, unit)
             }
-            SceneVisualTemplate.FOLDED_MAP_FOLIO -> {
+            SceneVisualTemplate.FOLDED_MAP_FOLIO, SceneVisualTemplate.MAP_ROUTE_JOURNEY, SceneVisualTemplate.HISTORICAL_TIMELINE -> {
                 // Rotating vintage compass rose in bottom-right corner
                 drawCompassRose(canvas, w * 0.89f, h * 0.74f, 62f * unit, (timeSec * 8.0).toFloat(), theme.accentHex, unit)
             }
@@ -184,6 +190,123 @@ object DynamicSceneTemplatesRenderer {
                     val len = if (i % 4 == 0) 20f * unit else 10f * unit
                     canvas.drawLine(14f * unit, ty, 14f * unit + len, ty, tickP)
                     canvas.drawLine(w - 14f * unit, ty, w - 14f * unit - len, ty, tickP)
+                }
+            }
+            SceneVisualTemplate.MAP_ROUTE_JOURNEY -> {
+                val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(26, 224, 198, 148)
+                    strokeWidth = 1.2f * unit
+                }
+                val step = 64f * unit
+                var gx = step
+                while (gx < w) { canvas.drawLine(gx, 0f, gx, h, gridPaint); gx += step }
+                var gy = step
+                while (gy < h) { canvas.drawLine(0f, gy, w, gy, gridPaint); gy += step }
+
+                val spec = scene.style.mapRouteSpec.trim()
+                val parts = when {
+                    spec.contains("->") -> spec.split("->")
+                    spec.contains(" to ", ignoreCase = true) -> spec.split(Regex("(?i) to "))
+                    else -> listOf("ORIGIN", "DESTINATION")
+                }.map { it.trim().uppercase() }.filter { it.isNotEmpty() }
+                val originLabel = parts.getOrElse(0) { "ORIGIN" }.take(20)
+                val destLabel = parts.getOrElse(1) { "DESTINATION" }.take(20)
+
+                val p0x = w * 0.14f
+                val p0y = h * 0.72f
+                val p1x = w * 0.86f
+                val p1y = h * 0.28f
+                val ctrlX = w * 0.48f
+                val ctrlY = h * 0.18f
+
+                val routePath = Path().apply {
+                    moveTo(p0x, p0y)
+                    quadTo(ctrlX, ctrlY, p1x, p1y)
+                }
+                val pm = PathMeasure(routePath, false)
+                val drawnPath = Path()
+                val routeProg = easeOutCubic((progress * 1.15f).coerceIn(0f, 1f))
+                pm.getSegment(0f, pm.length * routeProg, drawnPath, true)
+
+                val dashRoute = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 5.5f * unit
+                    strokeCap = Paint.Cap.ROUND
+                    color = Color.argb(225, 198, 40, 40)
+                    pathEffect = DashPathEffect(floatArrayOf(14f * unit, 10f * unit), 0f)
+                }
+                canvas.drawPath(drawnPath, dashRoute)
+
+                val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(206, 42, 42) }
+                val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 2.4f * unit
+                    color = Color.argb(180, 245, 224, 178)
+                }
+                val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(248, 240, 220)
+                    textSize = 20f * unit
+                    typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawCircle(p0x, p0y, 11f * unit, pinPaint)
+                canvas.drawCircle(p0x, p0y, (16f + sin(timeSec * 3.0).toFloat() * 3f) * unit, ringPaint)
+                canvas.drawText(originLabel, p0x, p0y + 34f * unit, lblPaint)
+                if (routeProg > 0.72f) {
+                    val destAlpha = (((routeProg - 0.72f) / 0.28f).coerceIn(0f, 1f) * 255).toInt()
+                    pinPaint.alpha = destAlpha
+                    lblPaint.alpha = destAlpha
+                    canvas.drawCircle(p1x, p1y, 12f * unit, pinPaint)
+                    canvas.drawCircle(p1x, p1y, (18f + sin(timeSec * 3.5).toFloat() * 3.5f) * unit, ringPaint)
+                    canvas.drawText(destLabel, p1x, p1y - 22f * unit, lblPaint)
+                }
+            }
+            SceneVisualTemplate.HISTORICAL_TIMELINE -> {
+                val rawSpec = scene.style.timelineSpec.trim().ifBlank {
+                    "1587: FOUNDED | 1590: VANISHED | TODAY: MYSTERY"
+                }
+                val entries = rawSpec.split("|").map { it.trim() }.filter { it.isNotEmpty() }.take(5)
+                val barY = h * 0.79f
+                val leftX = w * 0.10f
+                val rightX = w * 0.90f
+                val railPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(110, 220, 194, 138)
+                    strokeWidth = 3.5f * unit
+                }
+                canvas.drawLine(leftX, barY, rightX, barY, railPaint)
+                val progX = leftX + (rightX - leftX) * progress.coerceIn(0f, 1f)
+                val activeRail = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(212, 168, 72)
+                    strokeWidth = 5f * unit
+                }
+                canvas.drawLine(leftX, barY, progX, barY, activeRail)
+
+                val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                val yearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 20f * unit
+                    typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 15f * unit
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                entries.forEachIndexed { i, item ->
+                    val frac = if (entries.size <= 1) 0.5f else i.toFloat() / (entries.size - 1)
+                    val nx = leftX + (rightX - leftX) * frac
+                    val reached = progress >= frac - 0.05f
+                    nodePaint.color = if (reached) Color.rgb(206, 42, 42) else Color.argb(170, 160, 148, 128)
+                    canvas.drawCircle(nx, barY, if (reached) 10f * unit else 7f * unit, nodePaint)
+                    val colonParts = item.split(":", limit = 2)
+                    val yr = colonParts[0].trim().uppercase()
+                    val desc = colonParts.getOrElse(1) { "" }.trim().uppercase()
+                    yearPaint.color = if (reached) Color.rgb(252, 232, 174) else Color.argb(150, 220, 210, 190)
+                    canvas.drawText(yr, nx, barY - 16f * unit, yearPaint)
+                    if (desc.isNotEmpty()) {
+                        subPaint.color = if (reached) Color.rgb(245, 240, 230) else Color.argb(130, 210, 200, 185)
+                        canvas.drawText(desc.take(18), nx, barY + 24f * unit, subPaint)
+                    }
                 }
             }
             else -> {
@@ -685,6 +808,113 @@ object DynamicSceneTemplatesRenderer {
                 canvas.drawText(ln, 0f, startY + li * lineH, textPaint)
             }
             canvas.restore()
+        }
+    }
+
+    /**
+     * v10.22 Animated Hand-Drawn Marker Annotations (Arrows, Circles, Underlines, Highlighter Sweeps).
+     */
+    fun drawCustomAnnotations(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        annotations: List<CustomAnnotationOverlay>,
+        elapsedMs: Long,
+        unit: Float
+    ) {
+        if (annotations.isEmpty()) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+
+        annotations.forEach { ann ->
+            val drawT = easeOutCubic(((elapsedMs - ann.delayMs).coerceAtLeast(0L) / 560f).coerceIn(0f, 1f))
+            if (drawT <= 0.01f) return@forEach
+
+            val sx = ann.startX.coerceIn(0.03f, 0.97f) * w
+            val sy = ann.startY.coerceIn(0.03f, 0.97f) * h
+            val ex = ann.endX.coerceIn(0.03f, 0.97f) * w
+            val ey = ann.endY.coerceIn(0.03f, 0.97f) * h
+            val strokeW = (6.5f * unit * ann.strokeScale.coerceIn(0.5f, 2.2f))
+
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokeW
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = ann.colorHex
+            }
+
+            when (ann.kind.uppercase()) {
+                "CIRCLE" -> {
+                    val cx = (sx + ex) * 0.5f
+                    val cy = (sy + ey) * 0.5f
+                    val rx = (kotlin.math.abs(ex - sx) * 0.5f).coerceAtLeast(36f * unit)
+                    val ry = (kotlin.math.abs(ey - sy) * 0.5f).coerceAtLeast(26f * unit)
+                    val ovalPath = Path()
+                    val steps = 48
+                    for (i in 0..steps) {
+                        val ang = -PI * 0.5 + (i.toDouble() / steps) * PI * 2.15
+                        val wobble = 1.0 + 0.035 * sin(ang * 3.0)
+                        val px = cx + (rx * wobble * cos(ang)).toFloat()
+                        val py = cy + (ry * wobble * sin(ang)).toFloat()
+                        if (i == 0) ovalPath.moveTo(px, py) else ovalPath.lineTo(px, py)
+                    }
+                    val pm = PathMeasure(ovalPath, false)
+                    val seg = Path()
+                    pm.getSegment(0f, pm.length * drawT, seg, true)
+                    canvas.drawPath(seg, paint)
+                }
+                "UNDERLINE" -> {
+                    val linePath = Path().apply {
+                        moveTo(sx, sy)
+                        val midX = (sx + ex) * 0.5f
+                        val midY = (sy + ey) * 0.5f + 8f * unit
+                        quadTo(midX, midY, ex, ey)
+                    }
+                    val pm = PathMeasure(linePath, false)
+                    val seg = Path()
+                    pm.getSegment(0f, pm.length * drawT, seg, true)
+                    canvas.drawPath(seg, paint)
+                }
+                "HIGHLIGHT_SWEEP" -> {
+                    val hiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = strokeW * 4.4f
+                        strokeCap = Paint.Cap.SQUARE
+                        color = Color.argb(128, Color.red(ann.colorHex), Color.green(ann.colorHex), Color.blue(ann.colorHex))
+                    }
+                    val curX = sx + (ex - sx) * drawT
+                    val curY = sy + (ey - sy) * drawT
+                    canvas.drawLine(sx, sy, curX, curY, hiPaint)
+                }
+                else -> {
+                    val dx = ex - sx
+                    val dy = ey - sy
+                    val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+                    val ctrlX = (sx + ex) * 0.5f - (dy / dist) * (dist * 0.22f)
+                    val ctrlY = (sy + ey) * 0.5f + (dx / dist) * (dist * 0.22f)
+                    val arrowPath = Path().apply {
+                        moveTo(sx, sy)
+                        quadTo(ctrlX, ctrlY, ex, ey)
+                    }
+                    val pm = PathMeasure(arrowPath, false)
+                    val seg = Path()
+                    pm.getSegment(0f, pm.length * drawT, seg, true)
+                    canvas.drawPath(seg, paint)
+
+                    if (drawT > 0.78f) {
+                        val headT = ((drawT - 0.78f) / 0.22f).coerceIn(0f, 1f)
+                        val tangentAngle = atan2((ey - ctrlY).toDouble(), (ex - ctrlX).toDouble())
+                        val headLen = 24f * unit * ann.strokeScale.coerceIn(0.6f, 1.8f) * headT
+                        val wing1X = ex - (headLen * cos(tangentAngle - 0.48)).toFloat()
+                        val wing1Y = ey - (headLen * sin(tangentAngle - 0.48)).toFloat()
+                        val wing2X = ex - (headLen * cos(tangentAngle + 0.48)).toFloat()
+                        val wing2Y = ey - (headLen * sin(tangentAngle + 0.48)).toFloat()
+                        canvas.drawLine(ex, ey, wing1X, wing1Y, paint)
+                        canvas.drawLine(ex, ey, wing2X, wing2Y, paint)
+                    }
+                }
+            }
         }
     }
 }

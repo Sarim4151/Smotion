@@ -395,8 +395,22 @@ class VoxFramePainter(
         var heroDrawn: RectF? = null
         if (heroRect != null) {
             if (mainBmp != null) {
-                val maxW = heroRect.width() * 0.92f * scene.style.subjectScale
-                val maxH = heroRect.height() * 0.92f * scene.style.subjectScale
+                val kfT = progress * progress * (3f - 2f * progress)
+                val effSubjectScale = if (scene.style.useKeyframes) {
+                    scene.style.kfStartScale + (scene.style.kfEndScale - scene.style.kfStartScale) * kfT
+                } else scene.style.subjectScale
+                val effOffsetX = if (scene.style.useKeyframes) {
+                    scene.style.kfStartX + (scene.style.kfEndX - scene.style.kfStartX) * kfT
+                } else scene.style.subjectOffsetX
+                val effOffsetY = if (scene.style.useKeyframes) {
+                    scene.style.kfStartY + (scene.style.kfEndY - scene.style.kfStartY) * kfT
+                } else scene.style.subjectOffsetY
+                val effRotDeg = if (scene.style.useKeyframes) {
+                    scene.style.kfStartRot + (scene.style.kfEndRot - scene.style.kfStartRot) * kfT
+                } else scene.style.subjectRotationDeg
+
+                val maxW = heroRect.width() * 0.92f * effSubjectScale
+                val maxH = heroRect.height() * 0.92f * effSubjectScale
                 val baseScale = min(maxW / mainBmp.width, maxH / mainBmp.height)
 
                 var scale = baseScale
@@ -454,9 +468,9 @@ class VoxFramePainter(
                     }
                 }
 
-                val cx = (heroRect.centerX() + scene.style.subjectOffsetX * layout.stageRect.width() * 0.35f)
+                val cx = (heroRect.centerX() + effOffsetX * layout.stageRect.width() * 0.35f)
                     .coerceIn(layout.stageRect.left + 40f * unit, layout.stageRect.right - 40f * unit)
-                val cy = (heroRect.centerY() + scene.style.subjectOffsetY * layout.stageRect.height() * 0.25f)
+                val cy = (heroRect.centerY() + effOffsetY * layout.stageRect.height() * 0.25f)
                     .coerceIn(layout.stageRect.top + 40f * unit, layout.stageRect.bottom - 40f * unit)
 
                 val halfW = mainBmp.width * scale / 2f
@@ -466,7 +480,7 @@ class VoxFramePainter(
                 canvas.save()
                 canvas.clipRect(layout.stageRect)
                 canvas.translate(cx + tx + bx, cy + ty + by)
-                canvas.rotate(rot + br + scene.style.subjectRotationDeg)
+                canvas.rotate(rot + br + effRotDeg)
                 canvas.scale(scale * (1f + squash), scale * (1f - squash))
                 DynamicSceneTemplatesRenderer.drawFramedHero(
                     canvas = canvas,
@@ -675,6 +689,18 @@ class VoxFramePainter(
                 drawSyncedCaptions(canvas, width, marginX, capAnchorY, timeMs, scene, unit)
             }
             canvas.restore()
+        }
+
+        // 8a. v10.22 Animated hand-drawn arrows, circles, underlines & highlighter sweeps
+        if (scene.customAnnotations.isNotEmpty()) {
+            DynamicSceneTemplatesRenderer.drawCustomAnnotations(
+                canvas = canvas,
+                width = width,
+                height = height,
+                annotations = scene.customAnnotations,
+                elapsedMs = elapsed,
+                unit = unit
+            )
         }
 
         // 8b. v10.21 User-editable custom on-screen text labels / stickers

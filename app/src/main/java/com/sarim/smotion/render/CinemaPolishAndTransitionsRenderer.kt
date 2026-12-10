@@ -273,7 +273,8 @@ object CinemaPolishAndTransitionsRenderer {
                     chunkStart = chunkStart,
                     accentHex = accentHex,
                     unit = unit,
-                    customTypeface = customTypeface
+                    customTypeface = customTypeface,
+                    emphasizedWordsCsv = scene.style.emphasizedWords
                 )
             }
         }
@@ -295,18 +296,30 @@ object CinemaPolishAndTransitionsRenderer {
         chunkStart: Int,
         accentHex: Int,
         unit: Float,
-        customTypeface: Typeface?
+        customTypeface: Typeface?,
+        emphasizedWordsCsv: String = ""
     ) {
         val fullText = chunk.joinToString(" ") { it.word.trim() }.uppercase()
         if (fullText.isBlank()) return
 
+        val emphasizedSet = emphasizedWordsCsv
+            .split(",")
+            .map { it.trim().lowercase().replace(Regex("[^a-z0-9]"), "") }
+            .filter { it.isNotEmpty() }
+            .toSet()
         val isCharActive = BooleanArray(fullText.length)
+        val isCharEmphasized = BooleanArray(fullText.length)
         var cursor = 0
         chunk.forEachIndexed { localIdx, wt ->
             val wUpper = wt.word.trim().uppercase()
+            val wClean = wUpper.lowercase().replace(Regex("[^a-z0-9]"), "")
             val active = (chunkStart + localIdx) == activeGlobalIndex
+            val emph = wClean.isNotEmpty() && wClean in emphasizedSet
             for (k in wUpper.indices) {
-                if (cursor + k < isCharActive.size) isCharActive[cursor + k] = active
+                if (cursor + k < isCharActive.size) {
+                    isCharActive[cursor + k] = active
+                    isCharEmphasized[cursor + k] = emph
+                }
             }
             cursor += wUpper.length + 1
         }
@@ -353,7 +366,12 @@ object CinemaPolishAndTransitionsRenderer {
                 return@forEachIndexed
             }
             val active = isCharActive[idx]
-            val scale = if (active) 1.13f else 1.0f
+            val emphasized = isCharEmphasized[idx]
+            val scale = when {
+                active && emphasized -> 1.19f
+                active || emphasized -> 1.13f
+                else -> 1.0f
+            }
             val h = (idx * 31 + ch.code * 17)
             val rotDeg = (((h % 9) - 4) * 0.85f)
             val dy = (((h / 9) % 5) - 2) * 1.4f * unit + (if (active) -5f * unit else 0f)
@@ -385,13 +403,13 @@ object CinemaPolishAndTransitionsRenderer {
             canvas.drawPath(torn, shadowPaint)
             canvas.restore()
 
-            tilePaint.color = if (active) accentHex else paperPalette[kotlin.math.abs(h) % paperPalette.size]
+            tilePaint.color = when { emphasized -> Color.rgb(188, 32, 32); active -> accentHex; else -> paperPalette[kotlin.math.abs(h) % paperPalette.size] }
             canvas.drawPath(torn, tilePaint)
             canvas.drawPath(torn, edgePaint)
 
             textPaint.typeface = if (idx % 3 == 0) serifBold else sansBold
             textPaint.textSize = baseTileW * (if (active) 0.86f else 0.78f)
-            textPaint.color = if (active) Color.rgb(18, 16, 14) else Color.rgb(28, 24, 20)
+            textPaint.color = when { emphasized -> Color.WHITE; active -> Color.rgb(18, 16, 14); else -> Color.rgb(28, 24, 20) }
             val textBaseline = -(textPaint.ascent() + textPaint.descent()) * 0.5f
             canvas.drawText(ch.toString(), 0f, textBaseline, textPaint)
 

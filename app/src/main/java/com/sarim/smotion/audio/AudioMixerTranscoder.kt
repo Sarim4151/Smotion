@@ -112,6 +112,30 @@ object AudioMixerTranscoder {
             val smartPlan = if (smartPaperFoleyEnabled) PaperFoleySfxEngine.planSmartAutoFoley(scenes) else emptyMap()
 
             scenes.forEachIndexed { idx, scene ->
+                // v10.22 Synced micro-foley for user-added text labels, hand-drawn annotations & emphasized words
+                scene.customTextOverlays.forEachIndexed { tIdx, _ ->
+                    val popSample = (((scene.startMs + tIdx * 120L) * SAMPLE_RATE) / 1000L).toInt()
+                    addStickerPop(mix, popSample, gain = 0.14f * sfxMult)
+                }
+                scene.customAnnotations.forEach { ann ->
+                    val annSample = (((scene.startMs + ann.delayMs) * SAMPLE_RATE) / 1000L).toInt()
+                    PaperFoleySfxEngine.addPaperSlideCard(mix, annSample, gain = 0.13f * sfxMult, seed = scene.id * 17 + ann.id.hashCode())
+                }
+                if (scene.style.emphasizedWords.isNotBlank()) {
+                    val emphSet = scene.style.emphasizedWords
+                        .split(",")
+                        .map { it.trim().lowercase().replace(Regex("[^a-z0-9]"), "") }
+                        .filter { it.isNotEmpty() }
+                        .toSet()
+                    scene.words.forEach { wt ->
+                        val clean = wt.word.lowercase().replace(Regex("[^a-z0-9]"), "")
+                        if (clean.isNotEmpty() && clean in emphSet) {
+                            val wSample = ((wt.startMs * SAMPLE_RATE) / 1000L).toInt()
+                            addStickerPop(mix, wSample, gain = 0.16f * sfxMult)
+                        }
+                    }
+                }
+
                 val startSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
                 val seed = scene.id * 97 + idx * 31 + 13
 

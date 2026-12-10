@@ -45,6 +45,7 @@ import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.DirectorLesson
 import com.sarim.smotion.model.MotionPreset
+import com.sarim.smotion.model.CustomAnnotationOverlay
 import com.sarim.smotion.model.CustomTextOverlay
 import com.sarim.smotion.model.SceneStyleConfig
 import com.sarim.smotion.model.SceneBeat
@@ -2978,7 +2979,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     scriptText = state.scriptText,
                     modelFilePath = state.localModelPath,
                     lessons = state.lessons,
-                    geminiApiKey = keys.geminiApiKey
+                    geminiApiKey = keys.geminiApiKey,
+                    openRouterApiKey = keys.openRouterApiKey,
+                    openRouterModel = keys.openRouterModel
                 )
                 val rawAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, activeVoiceUri, lastNeuralSentenceRangesMs)
                 if (state.fullAutoPilotEnabled) {
@@ -3443,6 +3446,150 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun addCustomAnnotation(kind: String = "ARROW") {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        val n = scene.customAnnotations.size + 1
+        val item = when (kind) {
+            "CIRCLE" -> CustomAnnotationOverlay(
+                id = "ann_${System.currentTimeMillis()}_$n",
+                kind = "CIRCLE",
+                startX = 0.34f, startY = 0.36f, endX = 0.66f, endY = 0.60f,
+                colorHex = 0xFFD32F2F.toInt()
+            )
+            "UNDERLINE" -> CustomAnnotationOverlay(
+                id = "ann_${System.currentTimeMillis()}_$n",
+                kind = "UNDERLINE",
+                startX = 0.28f, startY = 0.62f, endX = 0.72f, endY = 0.62f,
+                colorHex = 0xFFD32F2F.toInt()
+            )
+            "HIGHLIGHT_SWEEP" -> CustomAnnotationOverlay(
+                id = "ann_${System.currentTimeMillis()}_$n",
+                kind = "HIGHLIGHT_SWEEP",
+                startX = 0.24f, startY = 0.48f, endX = 0.76f, endY = 0.48f,
+                colorHex = 0xFFF9C72A.toInt()
+            )
+            else -> CustomAnnotationOverlay(
+                id = "ann_${System.currentTimeMillis()}_$n",
+                kind = "ARROW",
+                startX = 0.24f, startY = 0.34f, endX = 0.56f, endY = 0.52f,
+                colorHex = 0xFFD32F2F.toInt()
+            )
+        }
+        updateSceneAt(sIdx, scene.copy(customAnnotations = scene.customAnnotations + item))
+    }
+
+    fun updateCustomAnnotation(
+        annId: String,
+        continuousEdit: Boolean = false,
+        transform: (CustomAnnotationOverlay) -> CustomAnnotationOverlay
+    ) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        val updated = scene.customAnnotations.map { if (it.id == annId) transform(it) else it }
+        updateSceneAt(sIdx, scene.copy(customAnnotations = updated), continuousEdit = continuousEdit)
+    }
+
+    fun removeCustomAnnotation(annId: String) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        updateSceneAt(sIdx, scene.copy(customAnnotations = scene.customAnnotations.filterNot { it.id == annId }))
+    }
+
+    fun toggleEmphasizedWord(rawWord: String) {
+        val clean = rawWord.trim().lowercase().replace(Regex("[^a-z0-9]"), "")
+        if (clean.isEmpty()) return
+        updateActiveSceneStyle(continuousEdit = false) { st ->
+            val current = st.emphasizedWords
+                .split(",")
+                .map { it.trim().lowercase().replace(Regex("[^a-z0-9]"), "") }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            if (clean in current) current.remove(clean) else current.add(clean)
+            st.copy(emphasizedWords = current.joinToString(","))
+        }
+    }
+
+    fun setKeyframeStartFromCurrent() {
+        updateActiveSceneStyle(continuousEdit = false) { st ->
+            st.copy(
+                useKeyframes = true,
+                kfStartX = st.subjectOffsetX,
+                kfStartY = st.subjectOffsetY,
+                kfStartScale = st.subjectScale,
+                kfStartRot = st.subjectRotationDeg
+            )
+        }
+    }
+
+    fun setKeyframeEndFromCurrent() {
+        updateActiveSceneStyle(continuousEdit = false) { st ->
+            st.copy(
+                useKeyframes = true,
+                kfEndX = st.subjectOffsetX,
+                kfEndY = st.subjectOffsetY,
+                kfEndScale = st.subjectScale,
+                kfEndRot = st.subjectRotationDeg
+            )
+        }
+    }
+
+    fun nudgeTouchTarget(
+        targetKey: String,
+        dxFrac: Float,
+        dyFrac: Float,
+        scaleFactor: Float,
+        rotDeltaDeg: Float
+    ) {
+        when {
+            targetKey == "SUBJECT" -> nudgeActiveSceneCanvas(dxFrac, dyFrac, scaleFactor, rotDeltaDeg)
+            targetKey == "HEADLINE" -> updateActiveSceneStyle(continuousEdit = true) { st ->
+                st.copy(
+                    headlineOffsetY = (st.headlineOffsetY + dyFrac * 0.55f).coerceIn(-0.25f, 0.25f),
+                    headlineScale = (st.headlineScale * scaleFactor).coerceIn(0.6f, 1.5f)
+                )
+            }
+            targetKey == "CAPTIONS" -> updateActiveSceneStyle(continuousEdit = true) { st ->
+                st.copy(
+                    captionOffsetY = (st.captionOffsetY + dyFrac * 0.55f).coerceIn(-0.35f, 0.25f),
+                    captionScale = (st.captionScale * scaleFactor).coerceIn(0.6f, 1.5f)
+                )
+            }
+            targetKey.startsWith("TXT:") -> {
+                val id = targetKey.removePrefix("TXT:")
+                updateCustomTextOverlay(id, continuousEdit = true) { ov ->
+                    val rawX = (ov.x + dxFrac * 0.62f).coerceIn(0.06f, 0.94f)
+                    val snappedX = if (kotlin.math.abs(rawX - 0.5f) < 0.015f) 0.5f else rawX
+                    val rawY = (ov.y + dyFrac * 0.62f).coerceIn(0.06f, 0.94f)
+                    val snappedY = if (kotlin.math.abs(rawY - 0.5f) < 0.015f) 0.5f else rawY
+                    ov.copy(
+                        x = snappedX,
+                        y = snappedY,
+                        scale = (ov.scale * scaleFactor).coerceIn(0.5f, 2.2f),
+                        rotationDeg = (ov.rotationDeg + rotDeltaDeg).coerceIn(-35f, 35f)
+                    )
+                }
+            }
+            targetKey.startsWith("ANN:") -> {
+                val id = targetKey.removePrefix("ANN:")
+                updateCustomAnnotation(id, continuousEdit = true) { ann ->
+                    val dx = dxFrac * 0.62f
+                    val dy = dyFrac * 0.62f
+                    val cx = (ann.startX + ann.endX) * 0.5f + dx
+                    val cy = (ann.startY + ann.endY) * 0.5f + dy
+                    val halfW = (ann.endX - ann.startX) * 0.5f * scaleFactor
+                    val halfH = (ann.endY - ann.startY) * 0.5f * scaleFactor
+                    ann.copy(
+                        startX = (cx - halfW).coerceIn(0.03f, 0.97f),
+                        startY = (cy - halfH).coerceIn(0.03f, 0.97f),
+                        endX = (cx + halfW).coerceIn(0.03f, 0.97f),
+                        endY = (cy + halfH).coerceIn(0.03f, 0.97f)
+                    )
+                }
+            }
+        }
+    }
+
     fun askAiToFixActiveScene(feedback: String, saveAsLesson: Boolean) {
         val state = _ui.value
         val sIdx = state.activeSceneIndex
@@ -3459,7 +3606,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     userFeedback = feedback,
                     modelFilePath = state.localModelPath,
                     lessons = state.lessons,
-                    geminiApiKey = keys.geminiApiKey
+                    geminiApiKey = keys.geminiApiKey,
+                    openRouterApiKey = keys.openRouterApiKey,
+                    openRouterModel = keys.openRouterModel
                 )
                 val updatedLessons = if (saveAsLesson) {
                     memoryStore.addLesson(fix.learnedRule)

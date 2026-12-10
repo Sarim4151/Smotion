@@ -12,6 +12,7 @@ import androidx.compose.runtime.DisposableEffect
 import com.sarim.smotion.model.CameraMotionPreset
 import com.sarim.smotion.model.CaptionStylePreset
 import com.sarim.smotion.model.CinemaColorGrade
+import com.sarim.smotion.model.CustomAnnotationOverlay
 import com.sarim.smotion.model.CustomTextOverlay
 import com.sarim.smotion.model.SceneStyleConfig
 import com.sarim.smotion.model.DirectorStudioTab
@@ -620,6 +621,13 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onResetSceneLayout = viewModel::resetActiveSceneLayout,
                     onEditChannelWatermark = viewModel::updateChannelWatermark,
                     onToggleChannelWatermark = viewModel::toggleChannelWatermark,
+                    onAddAnnotation = viewModel::addCustomAnnotation,
+                    onUpdateAnnotation = { id, cont, fn -> viewModel.updateCustomAnnotation(id, cont, fn) },
+                    onRemoveAnnotation = viewModel::removeCustomAnnotation,
+                    onToggleEmphasizedWord = viewModel::toggleEmphasizedWord,
+                    onSetKeyframeStart = viewModel::setKeyframeStartFromCurrent,
+                    onSetKeyframeEnd = viewModel::setKeyframeEndFromCurrent,
+                    onTouchTargetTransform = viewModel::nudgeTouchTarget,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
 
@@ -755,6 +763,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         var freesoundKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.freesoundApiKey) }
         var nasaKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.nasaApiKey) }
         var geminiKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.geminiApiKey) }
+        var openRouterKey by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.openRouterApiKey) }
+        var openRouterModel by remember(ui.savedApiKeys) { mutableStateOf(ui.savedApiKeys.openRouterModel) }
         var revealKeys by remember { mutableStateOf(false) }
         val mask = if (revealKeys) VisualTransformation.None else PasswordVisualTransformation()
         val uriHandler = LocalUriHandler.current
@@ -850,6 +860,38 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         visualTransformation = mask,
                         onOpenLink = { runCatching { uriHandler.openUri("https://aistudio.google.com/apikey") } }
                     )
+                    ApiKeyLinkInputField(
+                        title = "OpenRouter API Key (100+ Free & Pro LLMs)",
+                        subtitle = "Powers fast script direction & AI scene fixes via OpenRouter",
+                        value = openRouterKey,
+                        onValueChange = { openRouterKey = it },
+                        placeholder = "sk-or-v1-...",
+                        visualTransformation = mask,
+                        onOpenLink = { runCatching { uriHandler.openUri("https://openrouter.ai/keys") } }
+                    )
+                    OutlinedTextField(
+                        value = openRouterModel,
+                        onValueChange = { openRouterModel = it },
+                        label = { Text("OpenRouter Model ID") },
+                        placeholder = { Text("google/gemini-2.0-flash-exp:free") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "google/gemini-2.0-flash-exp:free" to "Gemini 2.0 Free",
+                            "meta-llama/llama-3.3-70b-instruct:free" to "Llama 3.3 70B Free",
+                            "deepseek/deepseek-chat-v3-0324:free" to "DeepSeek V3 Free",
+                            "anthropic/claude-3.5-haiku" to "Claude 3.5 Haiku",
+                            "openai/gpt-4o-mini" to "GPT-4o Mini"
+                        ).forEach { (modelId, label) ->
+                            FilterChip(
+                                selected = openRouterModel.trim() == modelId,
+                                onClick = { openRouterModel = modelId },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp),
@@ -884,7 +926,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 unsplashApiKey = unsplashKey,
                                 freesoundApiKey = freesoundKey,
                                 nasaApiKey = nasaKey,
-                                geminiApiKey = geminiKey
+                                geminiApiKey = geminiKey,
+                                openRouterApiKey = openRouterKey,
+                                openRouterModel = openRouterModel
                             )
                         )
                         showApiVaultDialog = false
@@ -2086,6 +2130,13 @@ private fun SceneDirectorStage(
     onResetSceneLayout: () -> Unit,
     onEditChannelWatermark: (String) -> Unit,
     onToggleChannelWatermark: (Boolean) -> Unit,
+    onAddAnnotation: (String) -> Unit,
+    onUpdateAnnotation: (String, Boolean, (CustomAnnotationOverlay) -> CustomAnnotationOverlay) -> Unit,
+    onRemoveAnnotation: (String) -> Unit,
+    onToggleEmphasizedWord: (String) -> Unit,
+    onSetKeyframeStart: () -> Unit,
+    onSetKeyframeEnd: () -> Unit,
+    onTouchTargetTransform: (String, Float, Float, Float, Float) -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2094,6 +2145,7 @@ private fun SceneDirectorStage(
     var fixFeedback by remember(scene.id) { mutableStateOf("") }
     var saveAsLesson by remember { mutableStateOf(true) }
     var showManualEditor by remember { mutableStateOf(false) }
+    var touchTarget by remember(scene.id) { mutableStateOf("SUBJECT") }
 
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(ui.scenes) { idx, s ->
@@ -2138,11 +2190,11 @@ private fun SceneDirectorStage(
                     .height(if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 320.dp else 210.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .pointerInput(scene.id) {
+                    .pointerInput(scene.id, touchTarget) {
                         detectTransformGestures { _, pan, zoom, rotation ->
                             val dx = if (size.width > 0) pan.x / size.width.toFloat() * 1.6f else 0f
                             val dy = if (size.height > 0) pan.y / size.height.toFloat() * 1.6f else 0f
-                            onCanvasTransform(dx, dy, zoom, rotation)
+                            onTouchTargetTransform(touchTarget, dx, dy, zoom, rotation)
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -2182,6 +2234,26 @@ private fun SceneDirectorStage(
                             style = Stroke(width = 3f)
                         )
                     }
+                }
+            }
+            // v10.22 Direct Touch Drag/Pinch Target Selector (drag directly on preview to position anything)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                item {
+                    FilterChip(selected = touchTarget == "SUBJECT", onClick = { touchTarget = "SUBJECT" }, label = { Text("🎯 Drag Subject") })
+                }
+                item {
+                    FilterChip(selected = touchTarget == "HEADLINE", onClick = { touchTarget = "HEADLINE" }, label = { Text("📰 Drag Headline") })
+                }
+                item {
+                    FilterChip(selected = touchTarget == "CAPTIONS", onClick = { touchTarget = "CAPTIONS" }, label = { Text("💬 Drag Captions") })
+                }
+                itemsIndexed(scene.customTextOverlays) { idx, ov ->
+                    val k = "TXT:${ov.id}"
+                    FilterChip(selected = touchTarget == k, onClick = { touchTarget = k }, label = { Text("🏷️ Text #${idx + 1}") })
+                }
+                itemsIndexed(scene.customAnnotations) { idx, ann ->
+                    val k = "ANN:${ann.id}"
+                    FilterChip(selected = touchTarget == k, onClick = { touchTarget = k }, label = { Text("🖊️ Draw #${idx + 1}") })
                 }
             }
             Text(
@@ -2478,8 +2550,9 @@ private fun SceneDirectorStage(
                     val tabs = listOf(
                         "✏️ Text & Captions",
                         "🏷️ Custom Text (${scene.customTextOverlays.size})",
+                        "🖊️ Draw FX (${scene.customAnnotations.size})",
                         "🎨 Template & Motion",
-                        "📐 Layout",
+                        "📐 Layout & Keyframes",
                         "🧩 Extras",
                         "⏱ Timing"
                     )
@@ -2571,6 +2644,24 @@ private fun SceneDirectorStage(
                             valueText = "${(scene.style.captionOffsetY * 100).toInt()}%",
                             onChange = { onUpdateSceneStyle(true) { st -> st.copy(captionOffsetY = it) } }
                         )
+                        if (scene.words.isNotEmpty()) {
+                            val emphSet = scene.style.emphasizedWords
+                                .split(",")
+                                .map { it.trim().lowercase().replace(Regex("[^a-z0-9]"), "") }
+                                .filter { it.isNotEmpty() }
+                                .toSet()
+                            Text("Tap Words to Emphasize (Crimson Pop + Synced SFX)", style = MaterialTheme.typography.labelMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                scene.words.take(24).forEach { wt ->
+                                    val clean = wt.word.trim().lowercase().replace(Regex("[^a-z0-9]"), "")
+                                    FilterChip(
+                                        selected = clean.isNotEmpty() && clean in emphSet,
+                                        onClick = { onToggleEmphasizedWord(wt.word) },
+                                        label = { Text(wt.word) }
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider()
@@ -2718,6 +2809,93 @@ private fun SceneDirectorStage(
                 }
 
                 if (editorTab == 2) {
+                    Text(
+                        "Add animated hand-drawn red arrows, marker circles, underlines & yellow highlighter sweeps (drawn live on screen + synced foley).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = { onAddAnnotation("ARROW") }) { Text("+ Red Arrow") }
+                        Button(onClick = { onAddAnnotation("CIRCLE") }) { Text("+ Circle") }
+                        OutlinedButton(onClick = { onAddAnnotation("UNDERLINE") }) { Text("+ Underline") }
+                        OutlinedButton(onClick = { onAddAnnotation("HIGHLIGHT_SWEEP") }) { Text("+ Highlighter") }
+                    }
+                    scene.customAnnotations.forEachIndexed { idx, ann ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Draw #${idx + 1} (${ann.kind})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                    TextButton(onClick = { onRemoveAnnotation(ann.id) }) {
+                                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        0xFFD32F2F.toInt() to "Crimson",
+                                        0xFFF9C72A.toInt() to "Highlighter",
+                                        0xFFFAF6EE.toInt() to "Chalk White",
+                                        0xFF14110D.toInt() to "Ink Black",
+                                        0xFF00B8D4.toInt() to "Cyan"
+                                    ).forEach { (hex, lbl) ->
+                                        FilterChip(
+                                            selected = ann.colorHex == hex,
+                                            onClick = { onUpdateAnnotation(ann.id, false) { it.copy(colorHex = hex) } },
+                                            label = { Text(lbl) }
+                                        )
+                                    }
+                                }
+                                SmotionSlider(
+                                    label = "Start X",
+                                    value = ann.startX,
+                                    range = 0.05f..0.95f,
+                                    default = 0.30f,
+                                    valueText = "${(ann.startX * 100).toInt()}%",
+                                    onChange = { v -> onUpdateAnnotation(ann.id, true) { it.copy(startX = v) } }
+                                )
+                                SmotionSlider(
+                                    label = "Start Y",
+                                    value = ann.startY,
+                                    range = 0.05f..0.95f,
+                                    default = 0.38f,
+                                    valueText = "${(ann.startY * 100).toInt()}%",
+                                    onChange = { v -> onUpdateAnnotation(ann.id, true) { it.copy(startY = v) } }
+                                )
+                                SmotionSlider(
+                                    label = "End X",
+                                    value = ann.endX,
+                                    range = 0.05f..0.95f,
+                                    default = 0.60f,
+                                    valueText = "${(ann.endX * 100).toInt()}%",
+                                    onChange = { v -> onUpdateAnnotation(ann.id, true) { it.copy(endX = v) } }
+                                )
+                                SmotionSlider(
+                                    label = "End Y",
+                                    value = ann.endY,
+                                    range = 0.05f..0.95f,
+                                    default = 0.54f,
+                                    valueText = "${(ann.endY * 100).toInt()}%",
+                                    onChange = { v -> onUpdateAnnotation(ann.id, true) { it.copy(endY = v) } }
+                                )
+                                SmotionSlider(
+                                    label = "Stroke Thickness",
+                                    value = ann.strokeScale,
+                                    range = 0.5f..2.2f,
+                                    default = 1.0f,
+                                    valueText = "${String.format("%.2f", ann.strokeScale)}×",
+                                    onChange = { v -> onUpdateAnnotation(ann.id, true) { it.copy(strokeScale = v) } }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (editorTab == 3) {
                     Text("Scene Frame Template (8 Non-Rectangular Styles)", style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
@@ -2729,7 +2907,9 @@ private fun SceneDirectorStage(
                             "DETECTIVE_PINBOARD_WEB" to "Pinboard Web",
                             "OCTAGON_ARCHIVE_BADGE" to "Octagon Badge",
                             "FILMSTRIP_CONTACT_SHEET" to "35mm Filmstrip",
-                            "FOLDED_MAP_FOLIO" to "Map Folio"
+                            "FOLDED_MAP_FOLIO" to "Map Folio",
+                            "MAP_ROUTE_JOURNEY" to "Map Route",
+                            "HISTORICAL_TIMELINE" to "Timeline"
                         ).forEach { (key, label) ->
                             FilterChip(
                                 selected = scene.style.visualTemplate == key,
@@ -2737,6 +2917,23 @@ private fun SceneDirectorStage(
                                 label = { Text(label) }
                             )
                         }
+                    }
+                    if (scene.style.visualTemplate == "MAP_ROUTE_JOURNEY") {
+                        OutlinedTextField(
+                            value = scene.style.mapRouteSpec,
+                            onValueChange = { onUpdateSceneStyle(false) { st -> st.copy(mapRouteSpec = it) } },
+                            label = { Text("Map Route (e.g. England -> Roanoke Island)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+                    if (scene.style.visualTemplate == "HISTORICAL_TIMELINE") {
+                        OutlinedTextField(
+                            value = scene.style.timelineSpec,
+                            onValueChange = { onUpdateSceneStyle(false) { st -> st.copy(timelineSpec = it) } },
+                            label = { Text("Timeline Milestones (e.g. 1587: Founded | 1590: Empty | Today: Mystery)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Background Atmosphere (Watermark & Dust)", style = MaterialTheme.typography.bodySmall)
@@ -2799,7 +2996,7 @@ private fun SceneDirectorStage(
                     }
                 }
 
-                if (editorTab == 3) {
+                if (editorTab == 4) {
                     SmotionSlider(
                         label = "Background Dim",
                         value = scene.style.backgroundDim,
@@ -2856,12 +3053,35 @@ private fun SceneDirectorStage(
                         valueText = "${String.format("%.2f", scene.style.propScale)}×",
                         onChange = { onUpdateSceneStyle(true) { st -> st.copy(propScale = it) } }
                     )
+                    HorizontalDivider()
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("2-Point Keyframe Motion (Smooth Pan/Zoom)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                        Switch(
+                            checked = scene.style.useKeyframes,
+                            onCheckedChange = { onUpdateSceneStyle(false) { st -> st.copy(useKeyframes = it) } }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = onSetKeyframeStart, modifier = Modifier.weight(1f)) {
+                            Text("Set Start Pose")
+                        }
+                        OutlinedButton(onClick = onSetKeyframeEnd, modifier = Modifier.weight(1f)) {
+                            Text("Set End Pose")
+                        }
+                    }
+                    if (scene.style.useKeyframes) {
+                        Text(
+                            "Start: ${String.format("%.2f", scene.style.kfStartScale)}× (${(scene.style.kfStartX * 100).toInt()}%, ${(scene.style.kfStartY * 100).toInt()}%) → End: ${String.format("%.2f", scene.style.kfEndScale)}× (${(scene.style.kfEndX * 100).toInt()}%, ${(scene.style.kfEndY * 100).toInt()}%)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     OutlinedButton(onClick = onResetSceneLayout, modifier = Modifier.fillMaxWidth()) {
                         Text("Reset All Layout & Text Positions")
                     }
                 }
 
-                if (editorTab == 4) {
+                if (editorTab == 5) {
                     Text("Live Blackboard / Whiteboard Writer", style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         BoardSurface.entries.forEach { surf ->
@@ -2943,7 +3163,7 @@ private fun SceneDirectorStage(
                     }
                 }
 
-                if (editorTab == 5) {
+                if (editorTab == 6) {
                     Text(
                         "Scene Timing: ${String.format("%.1f", scene.startMs / 1000f)}s → ${String.format("%.1f", scene.endMs / 1000f)}s (${String.format("%.1f", (scene.endMs - scene.startMs) / 1000f)}s)",
                         style = MaterialTheme.typography.labelMedium

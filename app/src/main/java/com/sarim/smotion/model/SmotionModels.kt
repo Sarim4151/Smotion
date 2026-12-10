@@ -418,6 +418,20 @@ data class CustomTextOverlay(
 )
 
 @Serializable
+data class CustomAnnotationOverlay(
+    val id: String = "ann_1",
+    /** ARROW, CIRCLE, UNDERLINE, HIGHLIGHT_SWEEP */
+    val kind: String = "ARROW",
+    val startX: Float = 0.30f,
+    val startY: Float = 0.38f,
+    val endX: Float = 0.58f,
+    val endY: Float = 0.54f,
+    val colorHex: Int = 0xFFD32F2F.toInt(),
+    val strokeScale: Float = 1.0f,
+    val delayMs: Long = 220L
+)
+
+@Serializable
 data class SceneStyleConfig(
     val backgroundDim: Float = 0.25f,
     val subjectScale: Float = 1.0f,
@@ -438,7 +452,22 @@ data class SceneStyleConfig(
     val headlineScale: Float = 1.0f,
     val headlineOffsetY: Float = 0.0f,
     val captionScale: Float = 1.0f,
-    val captionOffsetY: Float = 0.0f
+    val captionOffsetY: Float = 0.0f,
+    /** v10.22 2-point keyframe motion for main subject */
+    val useKeyframes: Boolean = false,
+    val kfStartX: Float = 0.0f,
+    val kfStartY: Float = 0.0f,
+    val kfStartScale: Float = 1.0f,
+    val kfStartRot: Float = 0.0f,
+    val kfEndX: Float = 0.0f,
+    val kfEndY: Float = 0.0f,
+    val kfEndScale: Float = 1.16f,
+    val kfEndRot: Float = 0.0f,
+    /** v10.22 Editable Map Route spec ("England -> Roanoke Island") & Timeline spec ("1587: Founded | 1590: Empty | Today: Mystery") */
+    val mapRouteSpec: String = "",
+    val timelineSpec: String = "",
+    /** v10.22 Comma-separated lowercase words emphasized in captions (crimson/gold pop + synced foley tick) */
+    val emphasizedWords: String = ""
 )
 
 data class SceneBeat(
@@ -472,7 +501,8 @@ data class SceneBeat(
     val guidedComicPanelPan: Boolean = false,
     val transitionType: SceneTransitionType = SceneTransitionType.PAPER_WIPE,
     val cameraMotion: CameraMotionPreset = CameraMotionPreset.ZOOM_IN,
-    val customTextOverlays: List<CustomTextOverlay> = emptyList()
+    val customTextOverlays: List<CustomTextOverlay> = emptyList(),
+    val customAnnotations: List<CustomAnnotationOverlay> = emptyList()
 )
 
 enum class MotionPreset(val key: String, val label: String) {

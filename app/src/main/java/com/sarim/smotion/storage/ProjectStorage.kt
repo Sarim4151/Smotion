@@ -8,6 +8,7 @@ import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.MotionPreset
+import com.sarim.smotion.model.CustomAnnotationOverlay
 import com.sarim.smotion.model.CustomTextOverlay
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneStyleConfig
@@ -76,7 +77,8 @@ data class SavedSceneDto(
     val guidedComicPanelPan: Boolean = false,
     val transitionTypeKey: String = "paper_wipe",
     val cameraMotionKey: String = "zoom_in",
-    val customTextOverlays: List<CustomTextOverlay> = emptyList()
+    val customTextOverlays: List<CustomTextOverlay> = emptyList(),
+    val customAnnotations: List<CustomAnnotationOverlay> = emptyList()
 )
 
 @Serializable
@@ -192,7 +194,8 @@ class ProjectStorage(context: Context) {
         guidedComicPanelPan = scene.guidedComicPanelPan,
         transitionTypeKey = scene.transitionType.key,
         cameraMotionKey = scene.cameraMotion.key,
-        customTextOverlays = scene.customTextOverlays
+        customTextOverlays = scene.customTextOverlays,
+        customAnnotations = scene.customAnnotations
     )
 
     fun fromDto(dto: SavedSceneDto): SceneBeat = SceneBeat(
@@ -239,6 +242,7 @@ class ProjectStorage(context: Context) {
         guidedComicPanelPan = dto.guidedComicPanelPan,
         transitionType = SceneTransitionType.fromKey(dto.transitionTypeKey),
         cameraMotion = CameraMotionPreset.fromKey(dto.cameraMotionKey),
-        customTextOverlays = dto.customTextOverlays
+        customTextOverlays = dto.customTextOverlays,
+        customAnnotations = dto.customAnnotations
     )
 }

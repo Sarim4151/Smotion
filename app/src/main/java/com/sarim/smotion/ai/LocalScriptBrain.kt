@@ -56,7 +56,9 @@ class LocalScriptBrain(private val context: Context) {
         scriptText: String,
         modelFilePath: String?,
         lessons: List<DirectorLesson>,
-        geminiApiKey: String = ""
+        geminiApiKey: String = "",
+        openRouterApiKey: String = "",
+        openRouterModel: String = "google/gemini-2.0-flash-exp:free"
     ): PlanResult = withContext(aiDispatcher) {
         val cleaned = scriptText.trim()
         if (cleaned.isEmpty()) {
@@ -66,7 +68,46 @@ class LocalScriptBrain(private val context: Context) {
         val sentenceCount = splitScriptIntoSentences(cleaned).size
         SmotionLogStore.i(TAG, "Planning script (${cleaned.length} chars, $sentenceCount sentences). LocalModel=${modelFilePath?.substringAfterLast('/') ?: "none"}, GeminiKey=${if (geminiApiKey.isNotBlank()) "set" else "none"}")
 
+        // v10.22: Prefer OpenRouter API when configured, then fast Gemini API, then Local LiteRT-LM, then Playbook
+        if (openRouterApiKey.isNotBlank()) {
+            try {
+                val orPlan = runOpenRouterCloudPlan(cleaned, lessons, openRouterApiKey.trim(), openRouterModel.trim())
+                if (orPlan != null && orPlan.scenes.isNotEmpty()) {
+                    val guarded = enforceSceneBySceneAndAssets(cleaned, orPlan, sourceLabel = "OpenRouter")
+                    val polished = guarded.copy(
+                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes)
+                    )
+                    val totalAssets = polished.scenes.sumOf { it.assets.size }
+                    SmotionLogStore.i(TAG, "OpenRouter plan ready: ${polished.scenes.size} scenes, $totalAssets visual asset slots.")
+                    return@withContext PlanResult(
+                        plan = polished,
+                        usedLocalLlm = true,
+                        note = "Directed ${polished.scenes.size} scenes ($totalAssets asset slots) via OpenRouter ($openRouterModel)."
+                    )
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.e(TAG, "OpenRouter planning failed; falling back to Gemini / Local AI", t)
+            }
+        }
+
         // v10.19: Prefer fast Gemini API (~7s) when key is set; use local .litertlm offline or as fallback
+        if (openRouterApiKey.isNotBlank()) {
+            try {
+                val fixed = runOpenRouterCloudSceneFix(scene, feedback, lessons, openRouterApiKey.trim(), openRouterModel.trim())
+                if (fixed != null) {
+                    SmotionLogStore.i(TAG, "Fixed Scene ${scene.id} using OpenRouter API.")
+                    return@withContext SceneFixResult(
+                        updatedScene = fixed.copy(id = scene.id),
+                        usedLocalLlm = true,
+                        learnedRule = learnedRule,
+                        note = "Fixed Scene ${scene.id} via OpenRouter API & saved lesson."
+                    )
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.w(TAG, "OpenRouter scene fix failed; trying Gemini / offline patch", t)
+            }
+        }
+
         if (geminiApiKey.isNotBlank()) {
             try {
                 val cloudPlan = runGeminiCloudPlan(cleaned, lessons, geminiApiKey.trim())
@@ -128,7 +169,9 @@ class LocalScriptBrain(private val context: Context) {
         userFeedback: String,
         modelFilePath: String?,
         lessons: List<DirectorLesson>,
-        geminiApiKey: String = ""
+        geminiApiKey: String = "",
+        openRouterApiKey: String = "",
+        openRouterModel: String = "google/gemini-2.0-flash-exp:free"
     ): SceneFixResult = withContext(aiDispatcher) {
         val feedback = userFeedback.trim()
         val learnedRule = feedback.take(140)
@@ -600,6 +643,106 @@ class LocalScriptBrain(private val context: Context) {
     fun release() {
         closeEngineInternal()
         aiDispatcher.close()
+    }
+
+
+    private fun runOpenRouterCloudPlan(
+        script: String,
+        lessons: List<DirectorLesson>,
+        apiKey: String,
+        model: String
+    ): LlmPlanPayload? {
+        val lessonsBlock = formatLessonsBlock(lessons)
+        val sentences = splitScriptIntoSentences(script)
+        val numberedScript = sentences.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
+        val prompt = """
+            You are an expert Vox paper-collage motion graphics director for YouTube documentaries, science, mythology, and comics.
+            ${VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT}
+            $APP_CAPABILITIES
+            Asset "promptToUser" values are stock-photo SEARCH QUERIES: 2-5 concrete nouns (e.g. "Zeus marble statue"), no style words.
+            IMPORTANT: Create EXACTLY ONE scene per numbered sentence (${sentences.size} scenes total), copying each sentence exactly into "line". Keep particlePreset="none" and vfxPreset="none" for clean paper-collage graphics unless space/storm/fire/snow/underworld/comic energy explicitly applies. Every scene MUST include background + main_subject in assets[].
+            $lessonsBlock
+            Return ONLY valid JSON:
+            {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken line","headline":"2-5 WORD HEADLINE","surroundings":"environment description","techniqueNote":"why you chose this motion + overlay","animation":"pop_in|ken_burns|slide_tape|tilt_wiggle|paper_wipe|collage_burst","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight|vs_split_screen|cinema_dash_bullets|cinema_theory_cards|comic_panel_pan|red_string_board|redaction_censor|geo_flight_path","graphicCalloutText":"short stat or callout","sourceCitation":"Source: Archive or empty","sfxCue":"auto|paper_tear_board|paper_pop_sticker|paper_slide_card|dramatic_boom","boardSurface":"none|green_blackboard|lab_whiteboard|blueprint_grid|archival_notebook","boardLines":[],"scienceDiagram":"none|orbit_gravity|atom_electrons|dna_helix|wave_frequency|function_graph_2d|equation_morph|vector_field|cause_flowchart","particlePreset":"none|auto|space_starfield|fire_embers|snow_mist|storm_rain_lightning","vfxPreset":"none|auto|comic_halftone_dots|impact_camera_shake|spotlight_dimmer","transitionType":"paper_wipe|crossfade|dip_to_black|flash_white|whip_pan|hard_cut","cameraMotion":"zoom_in|zoom_out|pan_lr|pan_rl|static_lock","chapterTitle":"","chartDataSpec":"","guidedComicPanelPan":false,"assets":[{"role":"background","promptToUser":"...","mediaHint":"photo or video clip"},{"role":"main_subject","promptToUser":"...","mediaHint":"photo or PNG cutout"}]}]}
+
+            Numbered Script (${sentences.size} scenes):
+            $numberedScript
+        """.trimIndent()
+        val raw = callOpenRouterJson(prompt, apiKey, model) ?: return null
+        val jsonText = extractJsonObject(raw) ?: return null
+        return json.decodeFromString<LlmPlanPayload>(jsonText)
+    }
+
+    private fun runOpenRouterCloudSceneFix(
+        scene: SceneBeat,
+        feedback: String,
+        lessons: List<DirectorLesson>,
+        apiKey: String,
+        model: String
+    ): LlmScenePayload? {
+        val lessonsBlock = formatLessonsBlock(lessons)
+        val currentAssetsDesc = scene.assets.joinToString("; ") { "${it.role.key}: ${it.promptToUser}" }
+        val prompt = """
+            Revise ONLY Scene ${scene.id} of a Vox paper-collage explainer based on user feedback.
+            $lessonsBlock
+            Current Scene ${scene.id}: Line="${scene.line}", Headline="${scene.headline}", Overlay="${scene.graphicOverlay.key}", Board="${scene.boardSurface.key}", SFX="${scene.sfxCue.key}", Assets="$currentAssetsDesc".
+            User Feedback: "$feedback"
+            Return ONLY one valid JSON object matching LlmScenePayload with id=${scene.id}.
+        """.trimIndent()
+        val raw = callOpenRouterJson(prompt, apiKey, model) ?: return null
+        val jsonText = extractJsonObject(raw) ?: return null
+        return normalizeScene(scene.id, json.decodeFromString<LlmScenePayload>(jsonText))
+    }
+
+    private fun callOpenRouterJson(prompt: String, apiKey: String, model: String): String? {
+        val primaryModel = model.ifBlank { "google/gemini-2.0-flash-exp:free" }
+        val modelsToTry = listOf(primaryModel, "google/gemini-2.0-flash-exp:free", "meta-llama/llama-3.3-70b-instruct:free").distinct()
+        for (m in modelsToTry) {
+            val res = callOpenRouterModel(m, prompt, apiKey)
+            if (res != null) return res
+        }
+        return null
+    }
+
+    private fun callOpenRouterModel(model: String, prompt: String, apiKey: String): String? {
+        val url = "https://openrouter.ai/api/v1/chat/completions"
+        val payload = JSONObject().apply {
+            put("model", model)
+            put("temperature", 0.35)
+            put("messages", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("role", "system")
+                    put("content", "You are a precise JSON-only motion graphics director. Return valid JSON with no markdown commentary.")
+                })
+                put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", prompt)
+                })
+            })
+        }
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 12000
+            readTimeout = 90000
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("HTTP-Referer", "https://github.com/Sarim4151/Smotion")
+            setRequestProperty("X-Title", "Smotion Studio")
+        }
+        conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        if (conn.responseCode !in 200..299) {
+            SmotionLogStore.w(TAG, "OpenRouter $model returned HTTP ${conn.responseCode}")
+            conn.disconnect()
+            return null
+        }
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val root = JSONObject(body)
+        val choices = root.optJSONArray("choices") ?: return null
+        if (choices.length() == 0) return null
+        val msg = choices.getJSONObject(0).optJSONObject("message") ?: return null
+        return msg.optString("content", "").takeIf { it.isNotBlank() }
     }
 
     private fun runGeminiCloudPlan(
