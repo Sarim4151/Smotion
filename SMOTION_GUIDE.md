@@ -1,7 +1,7 @@
 # Smotion v10.15 — Complete Studio Guide & AI Agent Specification (v10.15.0)
 
 > **App:** Smotion (`com.sarim.smotion`)  
-> **Current Version:** `10.15.0` (`versionCode = 35`)  
+> **Current Version:** `10.15.0` (`versionCode = 41`)  
 > **Channel:** *What, If and Why?* (Science, Myths, Superheroes, Comics, History, Money & Mysteries)  
 > **Platform:** 100% Standalone Android (Kotlin + Jetpack Compose, Zero PC Dependency)  
 > **Target Device:** CMF Phone 1 (6 GB RAM, MediaTek Dimensity 7300) & Android 8.0+ (`minSdk = 26`, `targetSdk = 35`)  
@@ -9,7 +9,13 @@
 
 ---
 
-## What's New in v10.15 (Cinema Documentary Kit, Vintage Parchment Map & Exact Caption Sync)
+## What's New in v10.10 – v10.15 (Pro Paper Motion, Adaptive Human Voice & Script Templates)
+- **Smooth Cinematic Camera Motion (`CinemaPolishAndTransitionsRenderer.kt`, `RetentionMotionKit.kt`, `VoxDirectorPlaybook.kt`)**: Removed repetitive 2.5s jump-zooms and beat-pulse throbbing; upgraded camera motion to subtle 3% cubic ease-in-out drifts, `130 ms` directional cut motion-blur, and automatic `STATIC_LOCK` on maps, charts, timelines, boards, and editorial cards.
+- **Emotion-Aware Human AI Voice (`LocalNeuralVoiceEngine.kt`)**: Added `VoiceEmotionMode` (`Auto Emotion (Smart)`, `Energetic`, `Enthusiastic`, `Calm & Warm`, `Suspense / Mystery`, `Studio Documentary`) + `Human Expressiveness` slider, sub-sentence breath pauses, studio vocal mastering (65 Hz high-pass, 7.6 kHz de-metallic smoothing, 210 Hz warmth), and smooth emotion-linked BGM ducking (`AudioMixerTranscoder.kt`).
+- **Pro Paper Motion Kit (`ProPaperMotionKit.kt`)**: Added letter-by-letter kinetic typography, cut-letter ransom paper titles, 320 ms focus-rack photo reveals, Polaroid frames with corner masking tape, match-cut text flashes, offset jagged-mask lower thirds, cycling archival texture, depth-scaled paper layers, difference-blend viewfinder HUD, trim-path accents, and Android 13+ AGSL `RuntimeShader` beat lens pass.
+- **14 Script-Adaptive Templates (`AutoTemplatePresetEngine.kt`)**: Auto-Pilot automatically picks the best theme, color grade, caption style, and stop-motion cadence from the script, plus automatic `BeatGrid.analyze()` syncing.
+
+## What's New in v10.9 (Cinema Documentary Kit, Vintage Parchment Map & Exact Caption Sync)
 - **Removed Black Chapter Cards Between Clips**: Eliminated full-screen dark chapter interstitials (`CHAPTER 01`, `ACT II`, etc.) so clips flow seamlessly. Replaced with a sleek non-intrusive **Corner Documentary HUD** (top-left tracked chapter/title + thin gold rule, top-right year/topic tag, bottom-right `01 / 08` scene counter).
 - **Removed Persistent `VS` / `LEGEND vs DISCOVERY` Cards**: `"What if..."` hooks no longer trigger `VS` split boxes; `VS` split now appears only when the script explicitly compares two sides with `" vs "` or `"versus"`.
 - **Removed Talking Cartoon Man Puppet**: Default `hostPersona` is now `NONE` and the bottom-left cartoon avatar is disabled so it never overlaps citations or captions.
