@@ -405,6 +405,19 @@ data class AssetRequirement(
 }
 
 @Serializable
+data class CustomTextOverlay(
+    val id: String = "txt_1",
+    val text: String = "NEW LABEL",
+    val x: Float = 0.5f,
+    val y: Float = 0.30f,
+    val scale: Float = 1.0f,
+    val rotationDeg: Float = 0.0f,
+    /** TORN_PAPER, NEWSPRINT_TAG, YELLOW_HIGHLIGHT, TYPEWRITER_STAMP, CLEAN_OUTLINE */
+    val style: String = "TORN_PAPER",
+    val colorHex: Int = 0xFF14110D.toInt()
+)
+
+@Serializable
 data class SceneStyleConfig(
     val backgroundDim: Float = 0.25f,
     val subjectScale: Float = 1.0f,
@@ -416,7 +429,16 @@ data class SceneStyleConfig(
     val showCaptions: Boolean = true,
     val paperWipeTransition: Boolean = true,
     /** "AUTO" or a CollageMotionKit.Look name (DIORAMA, NEWSPRINT_POSTER, TITLE_CARD, RIBBON). */
-    val collageLook: String = "AUTO"
+    val collageLook: String = "AUTO",
+    /** "AUTO" or a DynamicSceneTemplatesRenderer.SceneVisualTemplate name. */
+    val visualTemplate: String = "AUTO",
+    /** Custom background watermark word; blank = auto from headline; "NONE" = hide watermark. */
+    val watermarkText: String = "",
+    val showAtmosphere: Boolean = true,
+    val headlineScale: Float = 1.0f,
+    val headlineOffsetY: Float = 0.0f,
+    val captionScale: Float = 1.0f,
+    val captionOffsetY: Float = 0.0f
 )
 
 data class SceneBeat(
@@ -449,7 +471,8 @@ data class SceneBeat(
     val chapterTitle: String = "",
     val guidedComicPanelPan: Boolean = false,
     val transitionType: SceneTransitionType = SceneTransitionType.PAPER_WIPE,
-    val cameraMotion: CameraMotionPreset = CameraMotionPreset.ZOOM_IN
+    val cameraMotion: CameraMotionPreset = CameraMotionPreset.ZOOM_IN,
+    val customTextOverlays: List<CustomTextOverlay> = emptyList()
 )
 
 enum class MotionPreset(val key: String, val label: String) {

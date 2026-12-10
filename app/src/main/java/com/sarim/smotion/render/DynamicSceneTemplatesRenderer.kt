@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.sarim.smotion.model.CustomTextOverlay
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.VoxTheme
 import kotlin.math.PI
@@ -37,6 +38,10 @@ object DynamicSceneTemplatesRenderer {
     }
 
     fun templateForScene(sceneIndex: Int, scene: SceneBeat): SceneVisualTemplate {
+        val manual = scene.style.visualTemplate
+        if (manual.isNotBlank() && !manual.equals("AUTO", ignoreCase = true)) {
+            SceneVisualTemplate.entries.firstOrNull { it.name.equals(manual, ignoreCase = true) }?.let { return it }
+        }
         val text = "${scene.headline} ${scene.line}".lowercase()
         val base = when {
             sceneIndex == 0 -> SceneVisualTemplate.ARCHED_FILM_GATE
@@ -85,29 +90,37 @@ object DynamicSceneTemplatesRenderer {
         unit: Float,
         customTypeface: Typeface?
     ) {
+        if (!scene.style.showAtmosphere) return
         val w = width.toFloat()
         val h = height.toFloat()
         val timeSec = elapsedMs / 1000.0
 
-        // 1. Giant slow-drifting editorial watermark keyword (Vox / MagnatesMedia depth layer)
-        val watermarkWord = scene.headline
-            .split(Regex("\\s+"))
-            .filter { it.length >= 4 }
-            .maxByOrNull { it.length }
-            ?.uppercase()
-            ?: "ARCHIVE"
-        val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(16, 255, 248, 232)
-            textSize = min(w, h) * 0.28f
-            typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) }
-                ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
+        // 1. Giant slow-drifting editorial watermark keyword (editable via scene.style.watermarkText; "NONE" hides it)
+        val customWm = scene.style.watermarkText.trim()
+        if (!customWm.equals("NONE", ignoreCase = true)) {
+            val watermarkWord = if (customWm.isNotBlank()) {
+                customWm.uppercase()
+            } else {
+                scene.headline
+                    .split(Regex("\\s+"))
+                    .filter { it.length >= 4 }
+                    .maxByOrNull { it.length }
+                    ?.uppercase()
+                    ?: "ARCHIVE"
+            }
+            val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(16, 255, 248, 232)
+                textSize = min(w, h) * 0.28f
+                typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) }
+                    ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            val driftX = (progress - 0.5f) * 90f * unit * (if (sceneIndex % 2 == 0) 1f else -1f)
+            canvas.save()
+            canvas.rotate(if (sceneIndex % 2 == 0) -4f else 4f, w * 0.5f, h * 0.52f)
+            canvas.drawText(watermarkWord, w * 0.5f + driftX, h * 0.62f, wmPaint)
+            canvas.restore()
         }
-        val driftX = (progress - 0.5f) * 90f * unit * (if (sceneIndex % 2 == 0) 1f else -1f)
-        canvas.save()
-        canvas.rotate(if (sceneIndex % 2 == 0) -4f else 4f, w * 0.5f, h * 0.52f)
-        canvas.drawText(watermarkWord, w * 0.5f + driftX, h * 0.62f, wmPaint)
-        canvas.restore()
 
         // 2. Template-specific rich backdrop elements
         when (template) {
@@ -491,5 +504,187 @@ object DynamicSceneTemplatesRenderer {
         }
         canvas.drawCircle(0f, 0f, r * 0.12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentHex })
         canvas.restore()
+    }
+
+    /**
+     * v10.21 User-editable custom on-screen text labels / stickers.
+     * Supports 5 editorial styles: TORN_PAPER, NEWSPRINT_TAG, YELLOW_HIGHLIGHT, TYPEWRITER_STAMP, CLEAN_OUTLINE.
+     */
+    fun drawCustomTextOverlays(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        overlays: List<CustomTextOverlay>,
+        elapsedMs: Long,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        if (overlays.isEmpty()) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+
+        overlays.forEachIndexed { idx, ov ->
+            val label = ov.text.trim()
+            if (label.isEmpty()) return@forEachIndexed
+
+            val delayMs = idx * 120L
+            val enterT = easeOutCubic(((elapsedMs - delayMs).coerceAtLeast(0L) / 360f).coerceIn(0f, 1f))
+            if (enterT <= 0.01f) return@forEachIndexed
+
+            val cx = (ov.x.coerceIn(0.05f, 0.95f)) * w
+            val cy = (ov.y.coerceIn(0.06f, 0.94f)) * h
+            val sc = ov.scale.coerceIn(0.5f, 2.2f) * (0.88f + 0.12f * enterT)
+
+            val tf = when (ov.style) {
+                "TYPEWRITER_STAMP" -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                else -> customTypeface?.let { Typeface.create(it, Typeface.BOLD) }
+                    ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            }
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 36f * unit
+                typeface = tf
+                textAlign = Paint.Align.CENTER
+                color = ov.colorHex
+                alpha = (255 * enterT).toInt()
+            }
+            val lines = label.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+            if (lines.isEmpty()) return@forEachIndexed
+            val maxLineW = lines.maxOf { textPaint.measureText(it) }
+            val lineH = textPaint.textSize * 1.24f
+            val totalH = lineH * lines.size
+            val padX = 22f * unit
+            val padY = 14f * unit
+            val boxRect = RectF(
+                -maxLineW * 0.5f - padX,
+                -totalH * 0.5f - padY,
+                maxLineW * 0.5f + padX,
+                totalH * 0.5f + padY
+            )
+
+            canvas.save()
+            canvas.translate(cx, cy + (1f - enterT) * 14f * unit)
+            canvas.rotate(ov.rotationDeg)
+            canvas.scale(sc, sc)
+
+            when (ov.style) {
+                "NEWSPRINT_TAG" -> {
+                    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb((110 * enterT).toInt(), 0, 0, 0)
+                    }
+                    canvas.drawRoundRect(
+                        RectF(boxRect.left + 4f * unit, boxRect.top + 5f * unit, boxRect.right + 4f * unit, boxRect.bottom + 5f * unit),
+                        6f * unit, 6f * unit, shadow
+                    )
+                    val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb((235 * enterT).toInt(), 24, 21, 18)
+                    }
+                    canvas.drawRoundRect(boxRect, 6f * unit, 6f * unit, bg)
+                    val stripe = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb((240 * enterT).toInt(), 218, 178, 92)
+                    }
+                    canvas.drawRect(boxRect.left, boxRect.top, boxRect.left + 6f * unit, boxRect.bottom, stripe)
+                    if (ov.colorHex == 0xFF14110D.toInt()) {
+                        textPaint.color = Color.rgb(248, 240, 222)
+                        textPaint.alpha = (255 * enterT).toInt()
+                    }
+                }
+                "YELLOW_HIGHLIGHT" -> {
+                    val hi = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb((235 * enterT).toInt(), 248, 214, 72)
+                    }
+                    val path = Path().apply {
+                        moveTo(boxRect.left + 4f * unit, boxRect.top + 2f * unit)
+                        lineTo(boxRect.right, boxRect.top - 2f * unit)
+                        lineTo(boxRect.right - 4f * unit, boxRect.bottom + 2f * unit)
+                        lineTo(boxRect.left, boxRect.bottom - 1f * unit)
+                        close()
+                    }
+                    canvas.drawPath(path, hi)
+                }
+                "TYPEWRITER_STAMP" -> {
+                    val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb((220 * enterT).toInt(), 246, 238, 220)
+                    }
+                    canvas.drawRect(boxRect, bg)
+                    val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 3f * unit
+                        color = Color.argb((235 * enterT).toInt(), 168, 34, 34)
+                    }
+                    canvas.drawRect(boxRect, border)
+                    val inner = RectF(boxRect.left + 5f * unit, boxRect.top + 5f * unit, boxRect.right - 5f * unit, boxRect.bottom - 5f * unit)
+                    border.strokeWidth = 1.2f * unit
+                    canvas.drawRect(inner, border)
+                    if (ov.colorHex == 0xFF14110D.toInt()) {
+                        textPaint.color = Color.rgb(156, 28, 28)
+                        textPaint.alpha = (255 * enterT).toInt()
+                    }
+                }
+                "CLEAN_OUTLINE" -> {
+                    // No background box; draw dark outline before fill
+                    val outline = Paint(textPaint).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 6f * unit
+                        color = Color.argb((220 * enterT).toInt(), 12, 10, 8)
+                    }
+                    if (ov.colorHex == 0xFF14110D.toInt()) {
+                        textPaint.color = Color.rgb(252, 248, 238)
+                        textPaint.alpha = (255 * enterT).toInt()
+                    }
+                    val startY = -totalH * 0.5f + textPaint.textSize * 0.88f
+                    lines.forEachIndexed { li, ln ->
+                        canvas.drawText(ln, 0f, startY + li * lineH, outline)
+                    }
+                }
+                else -> {
+                    // TORN_PAPER default
+                    val torn = Path()
+                    val steps = 12
+                    val bw = boxRect.width()
+                    val bh = boxRect.height()
+                    torn.moveTo(boxRect.left, boxRect.top)
+                    for (i in 1..steps) {
+                        val t = i.toFloat() / steps
+                        val jit = if (i % 2 == 0) -2.4f * unit else 2.2f * unit
+                        torn.lineTo(boxRect.left + bw * t, boxRect.top + jit)
+                    }
+                    for (i in 1..4) {
+                        val t = i.toFloat() / 4
+                        val jit = if (i % 2 == 0) 2.5f * unit else -2.0f * unit
+                        torn.lineTo(boxRect.right + jit, boxRect.top + bh * t)
+                    }
+                    for (i in 1..steps) {
+                        val t = 1f - i.toFloat() / steps
+                        val jit = if (i % 2 == 0) 2.4f * unit else -2.2f * unit
+                        torn.lineTo(boxRect.left + bw * t, boxRect.bottom + jit)
+                    }
+                    for (i in 1..4) {
+                        val t = 1f - i.toFloat() / 4
+                        val jit = if (i % 2 == 0) -2.5f * unit else 2.0f * unit
+                        torn.lineTo(boxRect.left + jit, boxRect.top + bh * t)
+                    }
+                    torn.close()
+                    canvas.save()
+                    canvas.translate(4f * unit, 5f * unit)
+                    val sh = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((95 * enterT).toInt(), 0, 0, 0) }
+                    canvas.drawPath(torn, sh)
+                    canvas.restore()
+                    val paper = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((244 * enterT).toInt(), 246, 238, 222) }
+                    canvas.drawPath(torn, paper)
+                    val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 1.4f * unit
+                        color = Color.argb((120 * enterT).toInt(), 110, 92, 68)
+                    }
+                    canvas.drawPath(torn, edge)
+                }
+            }
+
+            val startY = -totalH * 0.5f + textPaint.textSize * 0.88f
+            lines.forEachIndexed { li, ln ->
+                canvas.drawText(ln, 0f, startY + li * lineH, textPaint)
+            }
+            canvas.restore()
+        }
     }
 }

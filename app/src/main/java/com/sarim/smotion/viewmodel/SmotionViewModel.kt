@@ -45,6 +45,8 @@ import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.DirectorLesson
 import com.sarim.smotion.model.MotionPreset
+import com.sarim.smotion.model.CustomTextOverlay
+import com.sarim.smotion.model.SceneStyleConfig
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneParticlePreset
 import com.sarim.smotion.model.SceneVfxPreset
@@ -3380,6 +3382,65 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             sfxCue == null && durationDeltaMs == null &&
             (bgDim != null || subjectScale != null || subjectOffsetY != null)
         updateSceneAt(sIdx, updated, continuousEdit = isSliderOnly)
+    }
+
+    fun updateActiveSceneStyle(
+        continuousEdit: Boolean = false,
+        transform: (SceneStyleConfig) -> SceneStyleConfig
+    ) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        updateSceneAt(sIdx, scene.copy(style = transform(scene.style)), continuousEdit = continuousEdit)
+    }
+
+    fun addCustomTextOverlay() {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        val nextNum = scene.customTextOverlays.size + 1
+        val newItem = CustomTextOverlay(
+            id = "txt_${System.currentTimeMillis()}_$nextNum",
+            text = "TEXT LABEL $nextNum",
+            x = 0.5f,
+            y = (0.28f + (nextNum % 4) * 0.14f).coerceIn(0.18f, 0.78f),
+            scale = 1.0f,
+            rotationDeg = if (nextNum % 2 == 0) -2f else 2f,
+            style = "TORN_PAPER"
+        )
+        updateSceneAt(sIdx, scene.copy(customTextOverlays = scene.customTextOverlays + newItem))
+    }
+
+    fun updateCustomTextOverlay(
+        overlayId: String,
+        continuousEdit: Boolean = false,
+        transform: (CustomTextOverlay) -> CustomTextOverlay
+    ) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        val updatedList = scene.customTextOverlays.map { if (it.id == overlayId) transform(it) else it }
+        updateSceneAt(sIdx, scene.copy(customTextOverlays = updatedList), continuousEdit = continuousEdit)
+    }
+
+    fun removeCustomTextOverlay(overlayId: String) {
+        val sIdx = _ui.value.activeSceneIndex
+        val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
+        updateSceneAt(sIdx, scene.copy(customTextOverlays = scene.customTextOverlays.filterNot { it.id == overlayId }))
+    }
+
+    fun resetActiveSceneLayout() {
+        updateActiveSceneStyle { st ->
+            st.copy(
+                backgroundDim = 0.25f,
+                subjectScale = 1.0f,
+                subjectOffsetX = 0.0f,
+                subjectOffsetY = 0.0f,
+                subjectRotationDeg = 0.0f,
+                propScale = 0.42f,
+                headlineScale = 1.0f,
+                headlineOffsetY = 0.0f,
+                captionScale = 1.0f,
+                captionOffsetY = 0.0f
+            )
+        }
     }
 
     fun askAiToFixActiveScene(feedback: String, saveAsLesson: Boolean) {

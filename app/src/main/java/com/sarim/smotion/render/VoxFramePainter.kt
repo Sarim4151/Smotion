@@ -339,6 +339,13 @@ class VoxFramePainter(
             if (sceneIndex == 0 && elapsed <= 300L) {
                 ProPaperMotionKit.drawMatchCutTextFlash(canvas, width, height, hText, elapsed, unit, theme.accentHex, customTypeface)
             }
+            val hScale = scene.style.headlineScale.coerceIn(0.6f, 1.5f)
+            val hOffsetPx = scene.style.headlineOffsetY.coerceIn(-0.25f, 0.25f) * height * 0.35f
+            canvas.save()
+            canvas.translate(0f, hOffsetPx)
+            if (hScale != 1.0f) {
+                canvas.scale(hScale, hScale, width * 0.5f, layout.headerTop + 36f * unit)
+            }
             when (scene.animation) {
                 MotionPreset.TILT_WIGGLE -> ProPaperMotionKit.drawCutLetterPaperTitle(
                     canvas, hText, width * 0.5f, layout.headerTop + 34f * unit, width - marginX * 2f,
@@ -359,6 +366,7 @@ class VoxFramePainter(
                     typewriter = retentionMotion && RetentionMotionKit.wantsTypewriter(scene)
                 )
             }
+            canvas.restore()
         }
         if (showChannelWatermark && channelWatermark.isNotBlank()) {
             PaperCollageSceneryRenderer.drawChannelStampBadge(
@@ -640,8 +648,15 @@ class VoxFramePainter(
             )
         }
 
-        // 8. Word-synced captions (4 viral styles + custom vertical position)
+        // 8. Word-synced captions (all styles + per-scene scale & vertical offset)
         if (scene.style.showCaptions) {
+            val cScale = scene.style.captionScale.coerceIn(0.6f, 1.5f)
+            val effVerticalPos = (captionVerticalPos + scene.style.captionOffsetY).coerceIn(-0.45f, 0.35f)
+            val capAnchorY = layout.captionBaselineY + scene.style.captionOffsetY * height * 0.35f
+            canvas.save()
+            if (cScale != 1.0f) {
+                canvas.scale(cScale, cScale, width * 0.5f, capAnchorY)
+            }
             val handledCustom = CinemaPolishAndTransitionsRenderer.drawCustomStyleCaptionsIfSelected(
                 canvas = canvas,
                 width = width,
@@ -651,14 +666,28 @@ class VoxFramePainter(
                 timeMs = timeMs,
                 scene = scene,
                 style = captionStyle,
-                verticalPos = captionVerticalPos,
+                verticalPos = effVerticalPos,
                 accentHex = theme.accentHex,
                 unit = unit,
                 customTypeface = customTypeface
             )
             if (!handledCustom) {
-                drawSyncedCaptions(canvas, width, marginX, layout.captionBaselineY, timeMs, scene, unit)
+                drawSyncedCaptions(canvas, width, marginX, capAnchorY, timeMs, scene, unit)
             }
+            canvas.restore()
+        }
+
+        // 8b. v10.21 User-editable custom on-screen text labels / stickers
+        if (scene.customTextOverlays.isNotEmpty()) {
+            DynamicSceneTemplatesRenderer.drawCustomTextOverlays(
+                canvas = canvas,
+                width = width,
+                height = height,
+                overlays = scene.customTextOverlays,
+                elapsedMs = elapsed,
+                unit = unit,
+                customTypeface = customTypeface
+            )
         }
 
         // 9. v10.9 Cinema Documentary Corner HUD (replaces full-screen chapter cards & removes cartoon puppet)

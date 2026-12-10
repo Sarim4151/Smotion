@@ -12,6 +12,8 @@ import androidx.compose.runtime.DisposableEffect
 import com.sarim.smotion.model.CameraMotionPreset
 import com.sarim.smotion.model.CaptionStylePreset
 import com.sarim.smotion.model.CinemaColorGrade
+import com.sarim.smotion.model.CustomTextOverlay
+import com.sarim.smotion.model.SceneStyleConfig
 import com.sarim.smotion.model.DirectorStudioTab
 import com.sarim.smotion.model.ExportQualityProfile
 import com.sarim.smotion.model.SceneTransitionType
@@ -611,6 +613,13 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onOpenBakeOff = viewModel::generateStyleBakeOff,
                     onApproveNext = viewModel::approveActiveSceneAndNext,
                     onGoExport = { viewModel.goToStage(WorkflowStage.FINAL_EXPORT) },
+                    onUpdateSceneStyle = { cont, fn -> viewModel.updateActiveSceneStyle(cont, fn) },
+                    onAddTextOverlay = viewModel::addCustomTextOverlay,
+                    onUpdateTextOverlay = { id, cont, fn -> viewModel.updateCustomTextOverlay(id, cont, fn) },
+                    onRemoveTextOverlay = viewModel::removeCustomTextOverlay,
+                    onResetSceneLayout = viewModel::resetActiveSceneLayout,
+                    onEditChannelWatermark = viewModel::updateChannelWatermark,
+                    onToggleChannelWatermark = viewModel::toggleChannelWatermark,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
 
@@ -2070,6 +2079,13 @@ private fun SceneDirectorStage(
     onOpenBakeOff: () -> Unit,
     onApproveNext: () -> Unit,
     onGoExport: () -> Unit,
+    onUpdateSceneStyle: (Boolean, (SceneStyleConfig) -> SceneStyleConfig) -> Unit,
+    onAddTextOverlay: () -> Unit,
+    onUpdateTextOverlay: (String, Boolean, (CustomTextOverlay) -> CustomTextOverlay) -> Unit,
+    onRemoveTextOverlay: (String) -> Unit,
+    onResetSceneLayout: () -> Unit,
+    onEditChannelWatermark: (String) -> Unit,
+    onToggleChannelWatermark: (Boolean) -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2077,7 +2093,7 @@ private fun SceneDirectorStage(
 
     var fixFeedback by remember(scene.id) { mutableStateOf("") }
     var saveAsLesson by remember { mutableStateOf(true) }
-    var showManualEditor by remember(scene.id) { mutableStateOf(false) }
+    var showManualEditor by remember { mutableStateOf(false) }
 
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(ui.scenes) { idx, s ->
@@ -2441,23 +2457,32 @@ private fun SceneDirectorStage(
         }
     }
 
-    OutlinedButton(
+    Button(
         onClick = { showManualEditor = !showManualEditor },
         modifier = Modifier.fillMaxWidth()
     ) {
         Icon(Icons.Default.Edit, contentDescription = null)
         Spacer(Modifier.width(6.dp))
-        Text(if (showManualEditor) "Hide Manual Scene Editor" else "Edit Scene ${scene.id} Manually Yourself")
+        Text(
+            if (showManualEditor) "Hide Full Scene ${scene.id} Editor"
+            else "Edit Text, Templates & Everything in Scene ${scene.id}"
+        )
     }
 
     if (showManualEditor) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Scene ${scene.id} Editor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text("Scene ${scene.id} Full Manual Editor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                 var editorTab by remember { mutableStateOf(0) }
-                // Tabs keep the editor short on a phone screen: one topic at a time.
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val tabs = listOf("✏️ Text", "🎬 Look & Motion", "📐 Layout", "🧩 Extras", "⏱ Timing")
+                    val tabs = listOf(
+                        "✏️ Text & Captions",
+                        "🏷️ Custom Text (${scene.customTextOverlays.size})",
+                        "🎨 Template & Motion",
+                        "📐 Layout",
+                        "🧩 Extras",
+                        "⏱ Timing"
+                    )
                     items(tabs.size) { i ->
                         FilterChip(
                             selected = editorTab == i,
@@ -2467,177 +2492,478 @@ private fun SceneDirectorStage(
                     }
                 }
                 HorizontalDivider()
+
                 if (editorTab == 0) {
-                OutlinedTextField(
-                    value = scene.headline,
-                    onValueChange = { onManualEdit(it, null, null, null, null, null, null, null, null) },
-                    label = { Text("Headline") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = scene.line,
-                    onValueChange = { onManualEdit(null, it, null, null, null, null, null, null, null) },
-                    label = { Text("Spoken Line / Captions") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                }
-                if (editorTab == 1) {
-                Text("Motion Technique", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MotionPreset.entries.forEach { preset ->
-                        FilterChip(
-                            selected = scene.animation == preset,
-                            onClick = { onManualEdit(null, null, preset, null, null, null, null, null, null) },
-                            label = { Text(preset.label) }
+                    // 1. Headline
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show Headline", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                        Switch(
+                            checked = scene.style.showHeadline,
+                            onCheckedChange = { onUpdateSceneStyle(false) { st -> st.copy(showHeadline = it) } }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = scene.headline,
+                        onValueChange = { onManualEdit(it, null, null, null, null, null, null, null, null) },
+                        label = { Text("Headline Text (Top Banner)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (scene.style.showHeadline) {
+                        SmotionSlider(
+                            label = "Headline Size",
+                            value = scene.style.headlineScale,
+                            range = 0.6f..1.5f,
+                            default = 1.0f,
+                            valueText = "${String.format("%.2f", scene.style.headlineScale)}×",
+                            onChange = { onUpdateSceneStyle(true) { st -> st.copy(headlineScale = it) } }
+                        )
+                        SmotionSlider(
+                            label = "Headline Up / Down",
+                            value = scene.style.headlineOffsetY,
+                            range = -0.25f..0.25f,
+                            default = 0f,
+                            valueText = "${(scene.style.headlineOffsetY * 100).toInt()}%",
+                            onChange = { onUpdateSceneStyle(true) { st -> st.copy(headlineOffsetY = it) } }
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    // 2. Spoken Line / Captions
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show Word-Synced Captions", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                        Switch(
+                            checked = scene.style.showCaptions,
+                            onCheckedChange = { onUpdateSceneStyle(false) { st -> st.copy(showCaptions = it) } }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = scene.line,
+                        onValueChange = { onManualEdit(null, it, null, null, null, null, null, null, null) },
+                        label = { Text("Caption / Narration Text") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                    if (scene.style.showCaptions) {
+                        Text("Caption Style", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CaptionStylePreset.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = ui.captionStyle == preset,
+                                    onClick = { onSelectCaptionStyle(preset) },
+                                    label = { Text(preset.label) }
+                                )
+                            }
+                        }
+                        SmotionSlider(
+                            label = "Caption Size",
+                            value = scene.style.captionScale,
+                            range = 0.6f..1.5f,
+                            default = 1.0f,
+                            valueText = "${String.format("%.2f", scene.style.captionScale)}×",
+                            onChange = { onUpdateSceneStyle(true) { st -> st.copy(captionScale = it) } }
+                        )
+                        SmotionSlider(
+                            label = "Caption Up / Down",
+                            value = scene.style.captionOffsetY,
+                            range = -0.35f..0.25f,
+                            default = 0f,
+                            valueText = "${(scene.style.captionOffsetY * 100).toInt()}%",
+                            onChange = { onUpdateSceneStyle(true) { st -> st.copy(captionOffsetY = it) } }
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    // 3. All Other On-Screen Text Fields (Callout, Watermark, Citation, Chapter, Channel Stamp)
+                    OutlinedTextField(
+                        value = scene.graphicCalloutText,
+                        onValueChange = { onManualEdit(null, null, null, null, it, null, null, null, null) },
+                        label = { Text("Overlay Callout / Stat / Theory Labels (use | to separate)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = scene.style.watermarkText,
+                        onValueChange = { onUpdateSceneStyle(false) { st -> st.copy(watermarkText = it) } },
+                        label = { Text("Giant Background Watermark Word (blank = auto, NONE = hide)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = scene.sourceCitation,
+                        onValueChange = onEditCitation,
+                        label = { Text("Source Citation Lower-Third (e.g. Source: Roanoke Archive)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = scene.chapterTitle,
+                        onValueChange = { onUpdateDocExtras(it, scene.chartDataSpec) },
+                        label = { Text("Chapter / Corner HUD Label") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show Channel Stamp", style = MaterialTheme.typography.labelMedium)
+                        Switch(checked = ui.showChannelWatermark, onCheckedChange = onToggleChannelWatermark)
+                    }
+                    if (ui.showChannelWatermark) {
+                        OutlinedTextField(
+                            value = ui.channelWatermark,
+                            onValueChange = onEditChannelWatermark,
+                            label = { Text("Channel Stamp Text (All Scenes)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
                         )
                     }
                 }
-                if (ui.collageKitEnabled) {
-                    Text("Scene Look (Paper Collage)", style = MaterialTheme.typography.labelMedium)
+
+                if (editorTab == 1) {
+                    Text(
+                        "Add custom editable text boxes anywhere on this scene (dates, arrows, notes, stamps, callouts).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(onClick = onAddTextOverlay, modifier = Modifier.fillMaxWidth()) {
+                        Text("+ Add Custom Text Label to Scene ${scene.id}")
+                    }
+                    scene.customTextOverlays.forEachIndexed { idx, ov ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Text Layer #${idx + 1}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                    TextButton(onClick = { onRemoveTextOverlay(ov.id) }) {
+                                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = ov.text,
+                                    onValueChange = { txt -> onUpdateTextOverlay(ov.id, false) { it.copy(text = txt) } },
+                                    label = { Text("Label Text (multi-line supported)") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("Style", style = MaterialTheme.typography.labelSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        "TORN_PAPER" to "Torn Paper",
+                                        "NEWSPRINT_TAG" to "Newsprint",
+                                        "YELLOW_HIGHLIGHT" to "Highlight",
+                                        "TYPEWRITER_STAMP" to "Red Stamp",
+                                        "CLEAN_OUTLINE" to "Outline"
+                                    ).forEach { (k, lbl) ->
+                                        FilterChip(
+                                            selected = ov.style == k,
+                                            onClick = { onUpdateTextOverlay(ov.id, false) { it.copy(style = k) } },
+                                            label = { Text(lbl) }
+                                        )
+                                    }
+                                }
+                                Text("Text Color", style = MaterialTheme.typography.labelSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        0xFF14110D.toInt() to "Ink",
+                                        0xFFFAF6EE.toInt() to "Cream",
+                                        0xFFC62828.toInt() to "Crimson",
+                                        0xFFF9A825.toInt() to "Gold",
+                                        0xFF1B5E20.toInt() to "Forest"
+                                    ).forEach { (hex, lbl) ->
+                                        FilterChip(
+                                            selected = ov.colorHex == hex,
+                                            onClick = { onUpdateTextOverlay(ov.id, false) { it.copy(colorHex = hex) } },
+                                            label = { Text(lbl) }
+                                        )
+                                    }
+                                }
+                                SmotionSlider(
+                                    label = "Position Left / Right",
+                                    value = ov.x,
+                                    range = 0.08f..0.92f,
+                                    default = 0.5f,
+                                    valueText = "${(ov.x * 100).toInt()}%",
+                                    onChange = { v -> onUpdateTextOverlay(ov.id, true) { it.copy(x = v) } }
+                                )
+                                SmotionSlider(
+                                    label = "Position Up / Down",
+                                    value = ov.y,
+                                    range = 0.08f..0.92f,
+                                    default = 0.30f,
+                                    valueText = "${(ov.y * 100).toInt()}%",
+                                    onChange = { v -> onUpdateTextOverlay(ov.id, true) { it.copy(y = v) } }
+                                )
+                                SmotionSlider(
+                                    label = "Text Size",
+                                    value = ov.scale,
+                                    range = 0.5f..2.2f,
+                                    default = 1.0f,
+                                    valueText = "${String.format("%.2f", ov.scale)}×",
+                                    onChange = { v -> onUpdateTextOverlay(ov.id, true) { it.copy(scale = v) } }
+                                )
+                                SmotionSlider(
+                                    label = "Rotation",
+                                    value = ov.rotationDeg,
+                                    range = -30f..30f,
+                                    default = 0f,
+                                    valueText = "${ov.rotationDeg.toInt()}°",
+                                    onChange = { v -> onUpdateTextOverlay(ov.id, true) { it.copy(rotationDeg = v) } }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (editorTab == 2) {
+                    Text("Scene Frame Template (8 Non-Rectangular Styles)", style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("AUTO" to "Auto", "DIORAMA" to "Diorama", "NEWSPRINT_POSTER" to "Red Poster", "TITLE_CARD" to "Title Card", "RIBBON" to "Ribbon").forEach { (key, label) ->
+                        listOf(
+                            "AUTO" to "Auto",
+                            "ARCHED_FILM_GATE" to "Arched Gate",
+                            "CIRCULAR_LENS_SPOTLIGHT" to "Spyglass Lens",
+                            "TORN_SCRAPBOOK_COLLAGE" to "Torn Scrapbook",
+                            "DIAGONAL_BROADSHEET" to "Broadsheet",
+                            "DETECTIVE_PINBOARD_WEB" to "Pinboard Web",
+                            "OCTAGON_ARCHIVE_BADGE" to "Octagon Badge",
+                            "FILMSTRIP_CONTACT_SHEET" to "35mm Filmstrip",
+                            "FOLDED_MAP_FOLIO" to "Map Folio"
+                        ).forEach { (key, label) ->
                             FilterChip(
-                                selected = scene.style.collageLook == key,
-                                onClick = { onSetSceneLook(key) },
+                                selected = scene.style.visualTemplate == key,
+                                onClick = { onUpdateSceneStyle(false) { st -> st.copy(visualTemplate = key) } },
                                 label = { Text(label) }
                             )
                         }
                     }
-                }
-                Text("Vox Graphic Overlay", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VoxGraphicOverlay.entries.forEach { g ->
-                        FilterChip(
-                            selected = scene.graphicOverlay == g,
-                            onClick = { onManualEdit(null, null, null, g, null, null, null, null, null) },
-                            label = { Text(g.label) }
-                        )
-                    }
-                }
-                if (scene.graphicOverlay != VoxGraphicOverlay.NONE) {
-                    OutlinedTextField(
-                        value = scene.graphicCalloutText,
-                        onValueChange = { onManualEdit(null, null, null, null, it, null, null, null, null) },
-                        label = { Text("Counter / Callout Label (e.g. 2 BILLION)") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                }
-                if (editorTab == 2) {
-                SmotionSlider(
-                    label = "Background Dim",
-                    value = scene.style.backgroundDim,
-                    range = 0f..0.75f,
-                    default = 0.25f,
-                    valueText = "${(scene.style.backgroundDim * 100).toInt()}%",
-                    onChange = { onManualEdit(null, null, null, null, null, it, null, null, null) }
-                )
-                SmotionSlider(
-                    label = "Main Subject Size",
-                    value = scene.style.subjectScale,
-                    range = 0.5f..1.6f,
-                    default = 1f,
-                    valueText = "${String.format("%.2f", scene.style.subjectScale)}× · ${changeVsNormal(scene.style.subjectScale, "bigger", "smaller")}",
-                    onChange = { onManualEdit(null, null, null, null, null, null, it, null, null) }
-                )
-                SmotionSlider(
-                    label = "Subject Up / Down",
-                    value = scene.style.subjectOffsetY,
-                    range = -0.5f..0.5f,
-                    default = 0f,
-                    valueText = when {
-                        scene.style.subjectOffsetY > 0.005f -> "${(scene.style.subjectOffsetY * 100).toInt()}% down"
-                        scene.style.subjectOffsetY < -0.005f -> "${(-scene.style.subjectOffsetY * 100).toInt()}% up"
-                        else -> "centered"
-                    },
-                    onChange = { onManualEdit(null, null, null, null, null, null, null, it, null) }
-                )
-                }
-                if (editorTab == 3) {
-                Text("Live Blackboard / Whiteboard Writer", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BoardSurface.entries.forEach { surf ->
-                        FilterChip(
-                            selected = scene.boardSurface == surf,
-                            onClick = { onEditBoardAndDiagram(surf, null, null, null, null) },
-                            label = { Text(surf.label) }
-                        )
-                    }
-                }
-                if (scene.boardSurface != BoardSurface.NONE) {
-                    OutlinedTextField(
-                        value = scene.boardLines.joinToString("\n"),
-                        onValueChange = { onEditBoardAndDiagram(null, it, null, null, null) },
-                        label = { Text("Lines Written Live on Board (1 per line)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 2
-                    )
-                }
-                Text("Animated Science Diagram", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ScienceDiagramType.entries.forEach { diag ->
-                        FilterChip(
-                            selected = scene.scienceDiagram == diag,
-                            onClick = { onEditBoardAndDiagram(null, null, diag, null, null) },
-                            label = { Text(diag.label) }
-                        )
-                    }
-                }
-                Text("3-Act Documentary Bumper (WHAT / IF / WHY)", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StoryAct.entries.forEach { act ->
-                        FilterChip(
-                            selected = scene.storyAct == act,
-                            onClick = { onEditBoardAndDiagram(null, null, null, act, act != StoryAct.NONE) },
-                            label = { Text(act.label) }
-                        )
-                    }
-                }
-                if (scene.storyAct != StoryAct.NONE) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Show 1s Full-Screen Act Bumper", style = MaterialTheme.typography.bodySmall)
-                        Switch(checked = scene.showActBumper, onCheckedChange = { onEditBoardAndDiagram(null, null, null, null, it) })
-                    }
-                }
-                OutlinedTextField(
-                    value = scene.sourceCitation,
-                    onValueChange = onEditCitation,
-                    label = { Text("Documentary Source Citation (e.g. Source: NASA / Nature)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                Text("Scene SFX Cue", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SceneSfxCue.entries.forEach { cue ->
-                        FilterChip(
-                            selected = scene.sfxCue == cue,
-                            onClick = { onEditSfx(cue) },
-                            label = { Text(cue.label) }
+                        Text("Background Atmosphere (Watermark & Dust)", style = MaterialTheme.typography.bodySmall)
+                        Switch(
+                            checked = scene.style.showAtmosphere,
+                            onCheckedChange = { onUpdateSceneStyle(false) { st -> st.copy(showAtmosphere = it) } }
                         )
                     }
+                    if (ui.collageKitEnabled) {
+                        Text("Paper Collage Backdrop Look", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("AUTO" to "Auto", "DIORAMA" to "Diorama", "NEWSPRINT_POSTER" to "Red Poster", "TITLE_CARD" to "Title Card", "RIBBON" to "Ribbon").forEach { (key, label) ->
+                                FilterChip(
+                                    selected = scene.style.collageLook == key,
+                                    onClick = { onSetSceneLook(key) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+                    Text("Motion Technique", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MotionPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = scene.animation == preset,
+                                onClick = { onManualEdit(null, null, preset, null, null, null, null, null, null) },
+                                label = { Text(preset.label) }
+                            )
+                        }
+                    }
+                    Text("Camera Motion", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CameraMotionPreset.entries.forEach { cam ->
+                            FilterChip(
+                                selected = scene.cameraMotion == cam,
+                                onClick = { onSelectCameraMotion(cam) },
+                                label = { Text(cam.label) }
+                            )
+                        }
+                    }
+                    Text("Scene Transition", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SceneTransitionType.entries.forEach { tr ->
+                            FilterChip(
+                                selected = scene.transitionType == tr,
+                                onClick = { onSelectSceneTransition(tr) },
+                                label = { Text(tr.label) }
+                            )
+                        }
+                    }
+                    Text("Vox Graphic Overlay", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        VoxGraphicOverlay.entries.forEach { g ->
+                            FilterChip(
+                                selected = scene.graphicOverlay == g,
+                                onClick = { onManualEdit(null, null, null, g, null, null, null, null, null) },
+                                label = { Text(g.label) }
+                            )
+                        }
+                    }
                 }
+
+                if (editorTab == 3) {
+                    SmotionSlider(
+                        label = "Background Dim",
+                        value = scene.style.backgroundDim,
+                        range = 0f..0.75f,
+                        default = 0.25f,
+                        valueText = "${(scene.style.backgroundDim * 100).toInt()}%",
+                        onChange = { onManualEdit(null, null, null, null, null, it, null, null, null) }
+                    )
+                    SmotionSlider(
+                        label = "Main Subject Size",
+                        value = scene.style.subjectScale,
+                        range = 0.5f..1.6f,
+                        default = 1f,
+                        valueText = "${String.format("%.2f", scene.style.subjectScale)}× · ${changeVsNormal(scene.style.subjectScale, "bigger", "smaller")}",
+                        onChange = { onManualEdit(null, null, null, null, null, null, it, null, null) }
+                    )
+                    SmotionSlider(
+                        label = "Subject Left / Right",
+                        value = scene.style.subjectOffsetX,
+                        range = -0.5f..0.5f,
+                        default = 0f,
+                        valueText = when {
+                            scene.style.subjectOffsetX > 0.005f -> "${(scene.style.subjectOffsetX * 100).toInt()}% right"
+                            scene.style.subjectOffsetX < -0.005f -> "${(-scene.style.subjectOffsetX * 100).toInt()}% left"
+                            else -> "centered"
+                        },
+                        onChange = { onUpdateSceneStyle(true) { st -> st.copy(subjectOffsetX = it) } }
+                    )
+                    SmotionSlider(
+                        label = "Subject Up / Down",
+                        value = scene.style.subjectOffsetY,
+                        range = -0.5f..0.5f,
+                        default = 0f,
+                        valueText = when {
+                            scene.style.subjectOffsetY > 0.005f -> "${(scene.style.subjectOffsetY * 100).toInt()}% down"
+                            scene.style.subjectOffsetY < -0.005f -> "${(-scene.style.subjectOffsetY * 100).toInt()}% up"
+                            else -> "centered"
+                        },
+                        onChange = { onManualEdit(null, null, null, null, null, null, null, it, null) }
+                    )
+                    SmotionSlider(
+                        label = "Subject Rotation / Tilt",
+                        value = scene.style.subjectRotationDeg,
+                        range = -30f..30f,
+                        default = 0f,
+                        valueText = "${scene.style.subjectRotationDeg.toInt()}°",
+                        onChange = { onUpdateSceneStyle(true) { st -> st.copy(subjectRotationDeg = it) } }
+                    )
+                    SmotionSlider(
+                        label = "Supporting Prop Size",
+                        value = scene.style.propScale,
+                        range = 0.20f..0.55f,
+                        default = 0.42f,
+                        valueText = "${String.format("%.2f", scene.style.propScale)}×",
+                        onChange = { onUpdateSceneStyle(true) { st -> st.copy(propScale = it) } }
+                    )
+                    OutlinedButton(onClick = onResetSceneLayout, modifier = Modifier.fillMaxWidth()) {
+                        Text("Reset All Layout & Text Positions")
+                    }
                 }
+
                 if (editorTab == 4) {
-                Text(
-                    "Scene Timing: ${String.format("%.1f", scene.startMs / 1000f)}s → ${String.format("%.1f", scene.endMs / 1000f)}s",
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { onTrimTiming(-500L, 0L) }, modifier = Modifier.weight(1f)) {
-                        Text("Start -0.5s")
+                    Text("Live Blackboard / Whiteboard Writer", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BoardSurface.entries.forEach { surf ->
+                            FilterChip(
+                                selected = scene.boardSurface == surf,
+                                onClick = { onEditBoardAndDiagram(surf, null, null, null, null) },
+                                label = { Text(surf.label) }
+                            )
+                        }
                     }
-                    OutlinedButton(onClick = { onTrimTiming(500L, 0L) }, modifier = Modifier.weight(1f)) {
-                        Text("Start +0.5s")
+                    if (scene.boardSurface != BoardSurface.NONE) {
+                        OutlinedTextField(
+                            value = scene.boardLines.joinToString("\n"),
+                            onValueChange = { onEditBoardAndDiagram(null, it, null, null, null) },
+                            label = { Text("Lines Written Live on Board (1 per line)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2
+                        )
+                    }
+                    Text("Animated Science Diagram", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ScienceDiagramType.entries.forEach { diag ->
+                            FilterChip(
+                                selected = scene.scienceDiagram == diag,
+                                onClick = { onEditBoardAndDiagram(null, null, diag, null, null) },
+                                label = { Text(diag.label) }
+                            )
+                        }
+                    }
+                    Text("Particles Preset", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SceneParticlePreset.entries.forEach { pr ->
+                            FilterChip(
+                                selected = scene.particlePreset == pr,
+                                onClick = { onSetParticlePreset(pr) },
+                                label = { Text(pr.label) }
+                            )
+                        }
+                    }
+                    Text("VFX Overlay Preset", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SceneVfxPreset.entries.forEach { vfx ->
+                            FilterChip(
+                                selected = scene.vfxPreset == vfx,
+                                onClick = { onSetVfxPreset(vfx) },
+                                label = { Text(vfx.label) }
+                            )
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Impact Shake on Scene Cut", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = scene.enableImpactShake, onCheckedChange = onToggleImpactShake)
+                    }
+                    Text("3-Act Documentary Bumper (WHAT / IF / WHY)", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StoryAct.entries.forEach { act ->
+                            FilterChip(
+                                selected = scene.storyAct == act,
+                                onClick = { onEditBoardAndDiagram(null, null, null, act, act != StoryAct.NONE) },
+                                label = { Text(act.label) }
+                            )
+                        }
+                    }
+                    if (scene.storyAct != StoryAct.NONE) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Show 1s Full-Screen Act Bumper", style = MaterialTheme.typography.bodySmall)
+                            Switch(checked = scene.showActBumper, onCheckedChange = { onEditBoardAndDiagram(null, null, null, null, it) })
+                        }
+                    }
+                    Text("Scene SFX Cue", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SceneSfxCue.entries.forEach { cue ->
+                            FilterChip(
+                                selected = scene.sfxCue == cue,
+                                onClick = { onEditSfx(cue) },
+                                label = { Text(cue.label) }
+                            )
+                        }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { onTrimTiming(0L, -500L) }, modifier = Modifier.weight(1f)) {
-                        Text("End -0.5s")
+
+                if (editorTab == 5) {
+                    Text(
+                        "Scene Timing: ${String.format("%.1f", scene.startMs / 1000f)}s → ${String.format("%.1f", scene.endMs / 1000f)}s (${String.format("%.1f", (scene.endMs - scene.startMs) / 1000f)}s)",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { onTrimTiming(-500L, 0L) }, modifier = Modifier.weight(1f)) {
+                            Text("Start -0.5s")
+                        }
+                        OutlinedButton(onClick = { onTrimTiming(500L, 0L) }, modifier = Modifier.weight(1f)) {
+                            Text("Start +0.5s")
+                        }
                     }
-                    OutlinedButton(onClick = { onTrimTiming(0L, 500L) }, modifier = Modifier.weight(1f)) {
-                        Text("End +0.5s")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { onTrimTiming(0L, -500L) }, modifier = Modifier.weight(1f)) {
+                            Text("End -0.5s")
+                        }
+                        OutlinedButton(onClick = { onTrimTiming(0L, 500L) }, modifier = Modifier.weight(1f)) {
+                            Text("End +0.5s")
+                        }
                     }
-                }
                 }
             }
         }
