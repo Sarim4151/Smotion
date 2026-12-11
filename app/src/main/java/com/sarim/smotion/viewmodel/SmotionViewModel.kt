@@ -2663,7 +2663,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private fun reindexTimeline(rawScenes: List<SceneBeat>): List<SceneBeat> {
         var cursor = 0L
         return rawScenes.mapIndexed { i, s ->
-            val dur = (s.endMs - s.startMs).coerceAtLeast(1500L)
+            val dur = (s.endMs - s.startMs).coerceAtLeast(500L)
             val start = cursor
             val end = cursor + dur
             cursor = end
@@ -2764,6 +2764,403 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         refreshLivePreview()
+    }
+
+    private fun reindexIdsOnly(rawScenes: List<SceneBeat>): List<SceneBeat> {
+        return rawScenes.mapIndexed { i, s ->
+            val newId = i + 1
+            s.copy(
+                id = newId,
+                assets = s.assets.mapIndexed { aIdx, a ->
+                    a.copy(assetId = "s${newId}_a${aIdx + 1}", sceneId = newId)
+                }
+            )
+        }
+    }
+
+    /**
+     * v10.41 NLE Cut: Splits the active scene at the exact current playhead position
+     * without shifting any surrounding scene's audio timestamps.
+     */
+    fun splitActiveSceneAtPlayhead() {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        val scene = st.scenes.getOrNull(idx) ?: return
+        val totalDur = (scene.endMs - scene.startMs).coerceAtLeast(500L)
+        if (totalDur < 1000L) {
+            _ui.update { it.copy(plannerStatus = "Scene ${scene.id} is too short (< 1.0s) to split.") }
+            return
+        }
+        pushUndoSnapshot(st.scenes)
+        val rawSplitMs = scene.startMs + (totalDur * st.previewProgress.coerceIn(0.05f, 0.95f)).toLong()
+        val splitMs = rawSplitMs.coerceIn(scene.startMs + 500L, scene.endMs - 500L)
+        val ratio = ((splitMs - scene.startMs).toFloat() / totalDur.toFloat()).coerceIn(0.1f, 0.9f)
+
+        val textWords = scene.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val splitWordIdx = (textWords.size * ratio).toInt().coerceIn(1, (textWords.size - 1).coerceAtLeast(1))
+        val firstLine = if (textWords.size >= 2) textWords.take(splitWordIdx).joinToString(" ") else scene.line
+        val secondLine = if (textWords.size >= 2) textWords.drop(splitWordIdx).joinToString(" ") else scene.line
+
+        val firstWords = if (scene.words.isNotEmpty()) {
+            scene.words.filter { it.endMs <= splitMs }.ifEmpty {
+                VoiceoverAligner.buildWordTimings(firstLine, scene.startMs, splitMs)
+            }
+        } else {
+            VoiceoverAligner.buildWordTimings(firstLine, scene.startMs, splitMs)
+        }
+        val secondWords = if (scene.words.isNotEmpty()) {
+            scene.words.filter { it.startMs >= splitMs }.ifEmpty {
+                VoiceoverAligner.buildWordTimings(secondLine, splitMs, scene.endMs)
+            }
+        } else {
+            VoiceoverAligner.buildWordTimings(secondLine, splitMs, scene.endMs)
+        }
+
+        val firstHalf = scene.copy(
+            line = firstLine,
+            endMs = splitMs,
+            words = firstWords,
+            approved = false
+        )
+        val secondHalf = scene.copy(
+            headline = "${scene.headline} (Part 2)",
+            line = secondLine,
+            startMs = splitMs,
+            endMs = scene.endMs,
+            words = secondWords,
+            approved = false
+        )
+        val mutable = st.scenes.toMutableList()
+        mutable[idx] = firstHalf
+        mutable.add(idx + 1, secondHalf)
+        val reindexed = reindexIdsOnly(mutable)
+        _ui.update {
+            it.copy(
+                scenes = reindexed,
+                activeSceneIndex = idx + 1,
+                activeAssetSlotIndex = 0,
+                previewProgress = 0.05f,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "Cut Scene ${idx + 1} at ${String.format("%.2f", splitMs / 1000.0)}s — audio locked!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.41 NLE Insert: Creates a brand-new blank scene before or after the active scene.
+     * In Audio-Sync Lock mode (rippleFollowing = false), carves time from the active scene so all
+     * other scenes keep their exact audio alignment. In Ripple mode, inserts 3.5s and shifts later scenes.
+     */
+    fun insertNewSceneRelative(insertAfter: Boolean, rippleFollowing: Boolean) {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        val scene = st.scenes.getOrNull(idx) ?: return
+        pushUndoSnapshot(st.scenes)
+
+        val currentDur = (scene.endMs - scene.startMs).coerceAtLeast(500L)
+        val insertIndex = if (insertAfter) idx + 1 else idx
+        val mutable = st.scenes.toMutableList()
+
+        val newStartMs: Long
+        val newEndMs: Long
+        val statusMsg: String
+
+        if (!rippleFollowing && currentDur >= 1600L) {
+            val carveDur = (currentDur / 2L).coerceIn(800L, 3000L)
+            if (insertAfter) {
+                val splitPoint = scene.endMs - carveDur
+                mutable[idx] = scene.copy(
+                    endMs = splitPoint,
+                    words = VoiceoverAligner.buildWordTimings(scene.line, scene.startMs, splitPoint)
+                )
+                newStartMs = splitPoint
+                newEndMs = scene.endMs
+            } else {
+                val splitPoint = scene.startMs + carveDur
+                mutable[idx] = scene.copy(
+                    startMs = splitPoint,
+                    words = VoiceoverAligner.buildWordTimings(scene.line, splitPoint, scene.endMs)
+                )
+                newStartMs = scene.startMs
+                newEndMs = splitPoint
+            }
+            statusMsg = "Inserted new scene (${String.format("%.1f", (newEndMs - newStartMs) / 1000.0)}s) with Audio-Sync locked!"
+        } else {
+            val insertDur = 3500L
+            newStartMs = if (insertAfter) scene.endMs else scene.startMs
+            newEndMs = newStartMs + insertDur
+            for (j in insertIndex until mutable.size) {
+                val sc = mutable[j]
+                mutable[j] = sc.copy(
+                    startMs = sc.startMs + insertDur,
+                    endMs = sc.endMs + insertDur,
+                    words = sc.words.map { w -> w.copy(startMs = w.startMs + insertDur, endMs = w.endMs + insertDur) }
+                )
+            }
+            statusMsg = "Inserted 3.5s scene ${if (insertAfter) "after" else "before"} Scene ${idx + 1} (rippled timeline)."
+        }
+
+        val freshScene = SceneBeat(
+            id = insertIndex + 1,
+            line = "",
+            headline = "NEW SCENE",
+            surroundings = scene.surroundings,
+            animation = scene.animation,
+            startMs = newStartMs,
+            endMs = newEndMs,
+            words = emptyList(),
+            assets = listOf(
+                AssetRequirement(
+                    assetId = "new_bg_${System.currentTimeMillis()}",
+                    sceneId = insertIndex + 1,
+                    role = AssetRole.BACKGROUND,
+                    promptToUser = "documentary torn paper texture backdrop"
+                ),
+                AssetRequirement(
+                    assetId = "new_sub_${System.currentTimeMillis()}",
+                    sceneId = insertIndex + 1,
+                    role = AssetRole.MAIN_SUBJECT,
+                    promptToUser = "main subject cutout"
+                )
+            ),
+            style = scene.style,
+            transitionType = SceneTransitionType.PAPER_WIPE
+        )
+        mutable.add(insertIndex, freshScene)
+        val reindexed = reindexIdsOnly(mutable)
+        _ui.update {
+            it.copy(
+                scenes = reindexed,
+                activeSceneIndex = insertIndex,
+                activeAssetSlotIndex = 1,
+                previewProgress = 0.2f,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = statusMsg
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.41 NLE Delete: Removes the active scene.
+     * In Audio-Sync Lock mode, absorbs its audio range into the neighboring scene so later scenes never drift.
+     * In Ripple mode, closes the gap by shifting later scenes earlier.
+     */
+    fun deleteActiveScene(rippleFollowing: Boolean) {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        if (st.scenes.size <= 1 || idx !in st.scenes.indices) {
+            _ui.update { it.copy(plannerStatus = "At least 1 scene is required in the project.") }
+            return
+        }
+        pushUndoSnapshot(st.scenes)
+        val removed = st.scenes[idx]
+        val removedDur = (removed.endMs - removed.startMs).coerceAtLeast(0L)
+        val mutable = st.scenes.toMutableList()
+        mutable.removeAt(idx)
+
+        if (rippleFollowing) {
+            for (j in idx until mutable.size) {
+                val sc = mutable[j]
+                val ns = (sc.startMs - removedDur).coerceAtLeast(0L)
+                val ne = (sc.endMs - removedDur).coerceAtLeast(ns + 500L)
+                mutable[j] = sc.copy(
+                    startMs = ns,
+                    endMs = ne,
+                    words = sc.words.map { w ->
+                        w.copy(
+                            startMs = (w.startMs - removedDur).coerceAtLeast(ns),
+                            endMs = (w.endMs - removedDur).coerceAtLeast(ns)
+                        )
+                    }
+                )
+            }
+        } else {
+            if (idx > 0) {
+                val prev = mutable[idx - 1]
+                mutable[idx - 1] = prev.copy(
+                    endMs = removed.endMs,
+                    words = VoiceoverAligner.buildWordTimings(prev.line, prev.startMs, removed.endMs)
+                )
+            } else if (mutable.isNotEmpty()) {
+                val next = mutable[0]
+                mutable[0] = next.copy(
+                    startMs = removed.startMs,
+                    words = VoiceoverAligner.buildWordTimings(next.line, removed.startMs, next.endMs)
+                )
+            }
+        }
+        val reindexed = reindexIdsOnly(mutable)
+        val nextActive = idx.coerceAtMost(reindexed.lastIndex)
+        _ui.update {
+            it.copy(
+                scenes = reindexed,
+                activeSceneIndex = nextActive,
+                activeAssetSlotIndex = 0,
+                previewProgress = 0.2f,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "Deleted Scene ${idx + 1} (${if (rippleFollowing) "rippled gap closed" else "audio sync preserved"})."
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.41 NLE Merge: Merges the active scene with the next scene cleanly with zero audio drift.
+     */
+    fun mergeActiveSceneWithNext() {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        if (idx < 0 || idx + 1 >= st.scenes.size) {
+            _ui.update { it.copy(plannerStatus = "No next scene to merge with.") }
+            return
+        }
+        pushUndoSnapshot(st.scenes)
+        val first = st.scenes[idx]
+        val second = st.scenes[idx + 1]
+        val combinedLine = listOf(first.line.trim(), second.line.trim()).filter { it.isNotBlank() }.joinToString(" ")
+        val combinedWords = (first.words + second.words).ifEmpty {
+            VoiceoverAligner.buildWordTimings(combinedLine, first.startMs, second.endMs)
+        }
+        val merged = first.copy(
+            line = combinedLine,
+            endMs = second.endMs,
+            words = combinedWords,
+            approved = false
+        )
+        val mutable = st.scenes.toMutableList()
+        mutable[idx] = merged
+        mutable.removeAt(idx + 1)
+        val reindexed = reindexIdsOnly(mutable)
+        _ui.update {
+            it.copy(
+                scenes = reindexed,
+                activeSceneIndex = idx,
+                activeAssetSlotIndex = 0,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "Merged Scene ${idx + 1} + Scene ${idx + 2} (${String.format("%.1f", (merged.endMs - merged.startMs) / 1000.0)}s)."
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.41 NLE Audio-Sync & Ripple Trim:
+     * Adjusts the active scene's startMs and/or endMs with 0.5s min / 120s max precision.
+     * - When rippleFollowing = false (Audio-Sync Roll): rolls the shared cut with the adjacent scene so
+     *   there are never gaps/overlaps and every other scene remains locked to the master voiceover.
+     * - When rippleFollowing = true (Ripple Edit): expands/shrinks this scene and shifts all following scenes.
+     */
+    fun nudgeActiveSceneAudioBoundary(
+        deltaStartMs: Long,
+        deltaEndMs: Long,
+        rippleFollowing: Boolean
+    ) {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        val scene = st.scenes.getOrNull(idx) ?: return
+        pushUndoSnapshot(st.scenes)
+        val mutable = st.scenes.toMutableList()
+
+        var updated = scene
+        if (deltaStartMs != 0L) {
+            val minStart = if (idx > 0) mutable[idx - 1].startMs + 500L else 0L
+            val maxStart = (updated.endMs - 500L).coerceAtLeast(minStart)
+            val newStart = (updated.startMs + deltaStartMs).coerceIn(minStart, maxStart)
+            updated = updated.copy(
+                startMs = newStart,
+                words = VoiceoverAligner.buildWordTimings(updated.line, newStart, updated.endMs)
+            )
+            mutable[idx] = updated
+            if (idx > 0) {
+                val prev = mutable[idx - 1]
+                mutable[idx - 1] = prev.copy(
+                    endMs = newStart,
+                    words = VoiceoverAligner.buildWordTimings(prev.line, prev.startMs, newStart)
+                )
+            }
+        }
+
+        if (deltaEndMs != 0L) {
+            val oldEnd = updated.endMs
+            if (rippleFollowing || idx == mutable.lastIndex) {
+                val newEnd = (oldEnd + deltaEndMs).coerceIn(updated.startMs + 500L, updated.startMs + 120000L)
+                val actualDelta = newEnd - oldEnd
+                updated = updated.copy(
+                    endMs = newEnd,
+                    words = VoiceoverAligner.buildWordTimings(updated.line, updated.startMs, newEnd)
+                )
+                mutable[idx] = updated
+                if (rippleFollowing && actualDelta != 0L) {
+                    for (j in (idx + 1) until mutable.size) {
+                        val sc = mutable[j]
+                        mutable[j] = sc.copy(
+                            startMs = (sc.startMs + actualDelta).coerceAtLeast(0L),
+                            endMs = (sc.endMs + actualDelta).coerceAtLeast(500L),
+                            words = sc.words.map { w ->
+                                w.copy(
+                                    startMs = (w.startMs + actualDelta).coerceAtLeast(0L),
+                                    endMs = (w.endMs + actualDelta).coerceAtLeast(0L)
+                                )
+                            }
+                        )
+                    }
+                }
+            } else {
+                val next = mutable[idx + 1]
+                val maxEnd = (next.endMs - 500L).coerceAtLeast(updated.startMs + 500L)
+                val newEnd = (oldEnd + deltaEndMs).coerceIn(updated.startMs + 500L, maxEnd)
+                updated = updated.copy(
+                    endMs = newEnd,
+                    words = VoiceoverAligner.buildWordTimings(updated.line, updated.startMs, newEnd)
+                )
+                mutable[idx] = updated
+                mutable[idx + 1] = next.copy(
+                    startMs = newEnd,
+                    words = VoiceoverAligner.buildWordTimings(next.line, newEnd, next.endMs)
+                )
+            }
+        }
+
+        val finalScene = mutable[idx]
+        val newDurSec = String.format("%.2f", (finalScene.endMs - finalScene.startMs) / 1000.0)
+        _ui.update {
+            it.copy(
+                scenes = mutable,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "Scene ${idx + 1}: ${String.format("%.2f", finalScene.startMs / 1000.0)}s – ${String.format("%.2f", finalScene.endMs / 1000.0)}s (${newDurSec}s)"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.41 NLE Playhead Sync: Locks the active scene's start or end directly to the current playhead time!
+     */
+    fun snapActiveSceneEdgeToPlayhead(isStart: Boolean) {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        val scene = st.scenes.getOrNull(idx) ?: return
+        val totalDur = (scene.endMs - scene.startMs).coerceAtLeast(500L)
+        val playheadMs = scene.startMs + (totalDur * st.previewProgress.coerceIn(0f, 1f)).toLong()
+        if (isStart) {
+            nudgeActiveSceneAudioBoundary(deltaStartMs = playheadMs - scene.startMs, deltaEndMs = 0L, rippleFollowing = false)
+            _ui.update { it.copy(previewProgress = 0.02f) }
+        } else {
+            nudgeActiveSceneAudioBoundary(deltaStartMs = 0L, deltaEndMs = playheadMs - scene.endMs, rippleFollowing = false)
+            _ui.update { it.copy(previewProgress = 0.96f) }
+        }
     }
 
     fun toggleAutoPngUseAiCutout(enabled: Boolean) {

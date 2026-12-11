@@ -97,6 +97,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ElevatedAssistChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -372,13 +373,14 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             }
         }
     ) { innerPadding ->
+        val isDirectorStage = ui.stage == WorkflowStage.SCENE_DIRECTOR
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .then(if (isDirectorStage) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .padding(horizontal = 14.dp, vertical = if (isDirectorStage) 6.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isDirectorStage) 8.dp else 12.dp)
         ) {
             ui.errorMessage?.let { err ->
                 Surface(
@@ -541,7 +543,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
-                WorkflowStage.SCENE_DIRECTOR -> SceneDirectorStage(
+                WorkflowStage.SCENE_DIRECTOR -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    SceneDirectorStage(
                     ui = ui,
                     onSelectScene = viewModel::selectScene,
                     onSelectAssetSlot = viewModel::selectAssetSlot,
@@ -648,8 +651,15 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onUndoEdit = viewModel::undoScenes,
                     onRedoEdit = viewModel::redoScenes,
                     onSelectBundledFont = viewModel::selectBundledStudioFont,
+                    onSplitAtPlayhead = viewModel::splitActiveSceneAtPlayhead,
+                    onInsertSceneRelative = viewModel::insertNewSceneRelative,
+                    onDeleteScene = viewModel::deleteActiveScene,
+                    onMergeWithNext = viewModel::mergeActiveSceneWithNext,
+                    onNudgeAudioBoundary = viewModel::nudgeActiveSceneAudioBoundary,
+                    onSnapEdgeToPlayhead = viewModel::snapActiveSceneEdgeToPlayhead,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
+                }
 
                 WorkflowStage.FINAL_EXPORT -> FinalExportStage(
                     ui = ui,
@@ -2262,6 +2272,12 @@ private fun SceneDirectorStage(
     onUndoEdit: () -> Unit,
     onRedoEdit: () -> Unit,
     onSelectBundledFont: (String, String) -> Unit,
+    onSplitAtPlayhead: () -> Unit,
+    onInsertSceneRelative: (Boolean, Boolean) -> Unit,
+    onDeleteScene: (Boolean) -> Unit,
+    onMergeWithNext: () -> Unit,
+    onNudgeAudioBoundary: (Long, Long, Boolean) -> Unit,
+    onSnapEdgeToPlayhead: (Boolean) -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2271,171 +2287,313 @@ private fun SceneDirectorStage(
     var saveAsLesson by remember { mutableStateOf(true) }
     var showManualEditor by remember { mutableStateOf(false) }
     var touchTarget by remember(scene.id) { mutableStateOf("SUBJECT") }
+    var compactPinnedPreview by remember { mutableStateOf(false) }
+    var rippleEditMode by remember { mutableStateOf(false) }
 
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(ui.scenes) { idx, s ->
-            val label = if (s.approved) "Scene ${s.id} ✓" else "Scene ${s.id}"
-            FilterChip(
-                selected = idx == ui.activeSceneIndex,
-                onClick = { onSelectScene(idx) },
-                label = { Text(label) }
-            )
-        }
-    }
+    val sceneDurSec = (scene.endMs - scene.startMs).coerceAtLeast(500L) / 1000.0
+    val playheadMs = scene.startMs + ((scene.endMs - scene.startMs).coerceAtLeast(500L) * ui.previewProgress.coerceIn(0f, 1f)).toLong()
+    val playheadLabel = String.format("%02d:%04.1f", (playheadMs / 60000L), (playheadMs % 60000L) / 1000.0)
 
-    MissingAssetsRequestCard(
-        ui = ui,
-        onFocusSlot = { sIdx, aIdx ->
-            onSelectScene(sIdx)
-            onSelectAssetSlot(aIdx)
-        },
-        onPickMedia = onPickMedia,
-        onSearchWithQuery = onSearchActiveSlotWithQuery,
-        onSkipSlot = onSkipSlot,
-        onRetryAutoFill = onBatchAutoFillEmptyScenes,
-        onSkipAll = onSkipAllMissingAssets
-    )
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // v10.41 ALWAYS-VISIBLE STICKY LIVE PREVIEW DOCK (stays pinned while scrolling settings below)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "S${scene.id}/${ui.scenes.size} • ${String.format("%.1f", scene.startMs / 1000.0)}s–${String.format("%.1f", scene.endMs / 1000.0)}s (${String.format("%.1f", sceneDurSec)}s)",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            playheadLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FilterChip(
+                            selected = compactPinnedPreview,
+                            onClick = { compactPinnedPreview = !compactPinnedPreview },
+                            label = { Text(if (compactPinnedPreview) "Expand" else "Compact") }
+                        )
+                    }
+                }
+                val previewHeight = when {
+                    compactPinnedPreview && ui.aspectFormat == AspectFormat.VERTICAL_9_16 -> 165.dp
+                    compactPinnedPreview -> 132.dp
+                    ui.aspectFormat == AspectFormat.VERTICAL_9_16 -> 250.dp
+                    else -> 185.dp
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(previewHeight)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .pointerInput(scene.id, touchTarget) {
+                            detectTransformGestures { _, pan, zoom, rotation ->
+                                val dx = if (size.width > 0) pan.x / size.width.toFloat() * 1.6f else 0f
+                                val dy = if (size.height > 0) pan.y / size.height.toFloat() * 1.6f else 0f
+                                onTouchTargetTransform(touchTarget, dx, dy, zoom, rotation)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    val previewBmp = ui.previewBitmap?.takeIf { !it.isRecycled }
+                    if (previewBmp != null) {
+                        val imgBmp = remember(previewBmp) { previewBmp.asImageBitmap() }
+                        Image(
+                            bitmap = imgBmp,
+                            contentDescription = "Live Vox Preview (Drag/Pinch to Adjust Subject)",
+                            modifier = Modifier
+                                .aspectRatio(if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 9f / 16f else 16f / 9f)
+                                .fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        Text("Rendering preview...")
+                    }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Scene ${scene.id} (${String.format("%.1f", scene.startMs / 1000.0)}s – ${String.format("%.1f", scene.endMs / 1000.0)}s)",
-                    fontWeight = FontWeight.Bold
-                )
-                Text(scene.animation.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 320.dp else 210.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .pointerInput(scene.id, touchTarget) {
-                        detectTransformGestures { _, pan, zoom, rotation ->
-                            val dx = if (size.width > 0) pan.x / size.width.toFloat() * 1.6f else 0f
-                            val dy = if (size.height > 0) pan.y / size.height.toFloat() * 1.6f else 0f
-                            onTouchTargetTransform(touchTarget, dx, dy, zoom, rotation)
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        if (ui.showSafeZones && kotlin.math.abs(scene.style.subjectOffsetX) < 0.03f && kotlin.math.abs(scene.style.subjectOffsetY) < 0.03f) {
+                            drawLine(
+                                color = Color(0x4438BDF8),
+                                start = Offset(size.width / 2f, 0f),
+                                end = Offset(size.width / 2f, size.height),
+                                strokeWidth = 2f
+                            )
                         }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                val previewBmp = ui.previewBitmap?.takeIf { !it.isRecycled }
-                if (previewBmp != null) {
-                    val imgBmp = remember(previewBmp) { previewBmp.asImageBitmap() }
-                    Image(
-                        bitmap = imgBmp,
-                        contentDescription = "Live Vox Preview (Drag/Pinch to Adjust Subject)",
-                        modifier = Modifier
-                            .aspectRatio(if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 9f / 16f else 16f / 9f)
-                            .fillMaxSize(),
-                        contentScale = ContentScale.Fit
-                    )
-                } else {
-                    Text("Rendering preview...")
-                }
-
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    if (ui.showSafeZones && kotlin.math.abs(scene.style.subjectOffsetX) < 0.03f && kotlin.math.abs(scene.style.subjectOffsetY) < 0.03f) {
-                        drawLine(
-                            color = Color(0x4438BDF8),
-                            start = Offset(size.width / 2f, 0f),
-                            end = Offset(size.width / 2f, size.height),
-                            strokeWidth = 2f
-                        )
-                    }
-                    if (ui.showSafeZones) {
-                        val safeMarginX = size.width * 0.08f
-                        val safeTop = size.height * 0.12f
-                        val safeBottom = size.height * 0.78f
-                        drawRect(
-                            color = Color(0x99FACC15),
-                            topLeft = Offset(safeMarginX, safeTop),
-                            size = Size(size.width - safeMarginX * 2f, safeBottom - safeTop),
-                            style = Stroke(width = 3f)
-                        )
+                        if (ui.showSafeZones) {
+                            val safeMarginX = size.width * 0.08f
+                            val safeTop = size.height * 0.12f
+                            val safeBottom = size.height * 0.78f
+                            drawRect(
+                                color = Color(0x99FACC15),
+                                topLeft = Offset(safeMarginX, safeTop),
+                                size = Size(size.width - safeMarginX * 2f, safeBottom - safeTop),
+                                style = Stroke(width = 3f)
+                            )
+                        }
                     }
                 }
-            }
-            // v10.22 Direct Touch Drag/Pinch Target Selector (drag directly on preview to position anything)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                item {
-                    FilterChip(selected = touchTarget == "SUBJECT", onClick = { touchTarget = "SUBJECT" }, label = { Text("🎯 Drag Subject") })
-                }
-                item {
-                    FilterChip(selected = touchTarget == "HEADLINE", onClick = { touchTarget = "HEADLINE" }, label = { Text("📰 Drag Headline") })
-                }
-                item {
-                    FilterChip(selected = touchTarget == "CAPTIONS", onClick = { touchTarget = "CAPTIONS" }, label = { Text("💬 Drag Captions") })
-                }
-                itemsIndexed(scene.customTextOverlays) { idx, ov ->
-                    val k = "TXT:${ov.id}"
-                    FilterChip(selected = touchTarget == k, onClick = { touchTarget = k }, label = { Text("🏷️ Text #${idx + 1}") })
-                }
-                itemsIndexed(scene.customAnnotations) { idx, ann ->
-                    val k = "ANN:${ann.id}"
-                    FilterChip(selected = touchTarget == k, onClick = { touchTarget = k }, label = { Text("🖊️ Draw #${idx + 1}") })
-                }
-            }
-            Text(
-                "Tip: Drag or pinch-zoom directly on the preview to position your subject",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = onSmartReframe, modifier = Modifier.weight(1f)) {
-                    Text(if (ui.aspectFormat == AspectFormat.HORIZONTAL_16_9) "Reframe → 9:16 Shorts" else "Reframe → 16:9 YouTube")
-                }
-                FilterChip(
-                    selected = ui.showSafeZones,
-                    onClick = { onToggleSafeZones(!ui.showSafeZones) },
-                    label = { Text("Safe Zones") }
-                )
-            }
-            OutlinedButton(
-                onClick = onOpenBakeOff,
-                enabled = !ui.isBuildingBakeOff,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (ui.isBuildingBakeOff) "Rendering 4 Styles Side-by-Side..." else "Style Bake-Off: Compare 4 Looks Side-by-Side")
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onTogglePlayPreview) {
-                    Icon(
-                        if (ui.isPlayingPreview) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = "Play/Pause Live Preview"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onTogglePlayPreview, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            if (ui.isPlayingPreview) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = "Play/Pause Live Preview"
+                        )
+                    }
+                    Slider(
+                        value = ui.previewProgress,
+                        onValueChange = onScrubPreview,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                Slider(
-                    value = ui.previewProgress,
-                    onValueChange = onScrubPreview,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            if (ui.scenes.isNotEmpty()) {
-                Text(
-                    "Visual Waveform Timeline (Tap anywhere to jump scenes • Yellow = Cuts • Cyan = SFX)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                WaveformTimelineBar(
-                    bars = ui.waveformBars,
-                    scenes = ui.scenes,
-                    activeSceneIndex = ui.activeSceneIndex,
-                    activeSceneProgress = ui.previewProgress,
-                    onScrubFraction = onScrubTimeline
-                )
-            }
-            Text("Surroundings: ${scene.surroundings}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-            if (scene.techniqueNote.isNotBlank()) {
-                Text("Director Craft: ${scene.techniqueNote}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                if (ui.scenes.isNotEmpty() && !compactPinnedPreview) {
+                    WaveformTimelineBar(
+                        bars = ui.waveformBars,
+                        scenes = ui.scenes,
+                        activeSceneIndex = ui.activeSceneIndex,
+                        activeSceneProgress = ui.previewProgress,
+                        onScrubFraction = onScrubTimeline
+                    )
+                }
             }
         }
-    }
+
+        // v10.41 SCROLLABLE DIRECTOR WORKSPACE (preview above stays visible at all times!)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(ui.scenes) { idx, s ->
+                    val label = if (s.approved) "Scene ${s.id} ✓" else "Scene ${s.id}"
+                    FilterChip(
+                        selected = idx == ui.activeSceneIndex,
+                        onClick = { onSelectScene(idx) },
+                        label = { Text(label) }
+                    )
+                }
+            }
+
+            // v10.41 PRO NLE TIMELINE, CUT & AUDIO-SYNC EDITOR
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("🎬 Timeline Cut & Audio Sync", fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = !rippleEditMode,
+                                onClick = { rippleEditMode = false },
+                                label = { Text("🔒 Audio Sync") }
+                            )
+                            FilterChip(
+                                selected = rippleEditMode,
+                                onClick = { rippleEditMode = true },
+                                label = { Text("🌊 Ripple") }
+                            )
+                        }
+                    }
+                    Text(
+                        if (!rippleEditMode)
+                            "Audio-Sync Roll: Moving cuts rolls the adjacent scene so the rest of your voiceover never drifts."
+                        else
+                            "Ripple Mode: Expanding, inserting, or deleting shifts all following scenes on the timeline.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+
+                    // Row 1: Cut, Insert Before/After, Merge, Delete
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(onClick = onSplitAtPlayhead, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text("✂️ Cut Here")
+                        }
+                        OutlinedButton(onClick = { onInsertSceneRelative(false, rippleEditMode) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text("+ Before")
+                        }
+                        OutlinedButton(onClick = { onInsertSceneRelative(true, rippleEditMode) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text("+ After")
+                        }
+                        OutlinedButton(
+                            onClick = onMergeWithNext,
+                            enabled = ui.activeSceneIndex + 1 < ui.scenes.size,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("Merge Next")
+                        }
+                        OutlinedButton(
+                            onClick = { onDeleteScene(rippleEditMode) },
+                            enabled = ui.scenes.size > 1,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("🗑 Delete")
+                        }
+                    }
+
+                    // Row 2: Snap Start/End Directly to Current Playhead
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilledTonalButton(
+                            onClick = { onSnapEdgeToPlayhead(true) },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text("⏮ Start = Playhead", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        FilledTonalButton(
+                            onClick = { onSnapEdgeToPlayhead(false) },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text("⏭ End = Playhead", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    // Row 3: Expand / Shrink Scene Duration
+                    Text(
+                        "Expand / Reduce Scene ${scene.id} (${String.format("%.2f", sceneDurSec)}s):",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { onNudgeAudioBoundary(0L, -1000L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) { Text("-1.0s") }
+                        OutlinedButton(onClick = { onNudgeAudioBoundary(0L, -250L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) { Text("-0.25s") }
+                        OutlinedButton(onClick = { onNudgeAudioBoundary(0L, 250L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) { Text("+0.25s") }
+                        OutlinedButton(onClick = { onNudgeAudioBoundary(0L, 1000L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) { Text("+1.0s") }
+                    }
+
+                    // Row 4: Fine Trim Scene Start / End Audio Boundary
+                    Text(
+                        "Trim Audio Window (${String.format("%.2f", scene.startMs / 1000.0)}s → ${String.format("%.2f", scene.endMs / 1000.0)}s):",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { onNudgeAudioBoundary(-250L, 0L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("In -0.25s", style = MaterialTheme.typography.labelSmall) }
+                        OutlinedButton(onClick = { onNudgeAudioBoundary(250L, 0L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("In +0.25s", style = MaterialTheme.typography.labelSmall) }
+                        OutlinedButton(onClick = { onNudgeAudioBoundary(0L, -250L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Out -0.25s", style = MaterialTheme.typography.labelSmall) }
+                        OutlinedButton(onClick = { onNudgeAudioBoundary(0L, 250L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Out +0.25s", style = MaterialTheme.typography.labelSmall) }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = onUndoEdit, enabled = ui.canUndo, modifier = Modifier.weight(1f)) { Text("↩ Undo") }
+                        OutlinedButton(onClick = onRedoEdit, enabled = ui.canRedo, modifier = Modifier.weight(1f)) { Text("↪ Redo") }
+                    }
+                }
+            }
+
+            // Direct Touch Drag Target, Reframe & Style Bake-Off Controls
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        item {
+                            FilterChip(selected = touchTarget == "SUBJECT", onClick = { touchTarget = "SUBJECT" }, label = { Text("🎯 Drag Subject") })
+                        }
+                        item {
+                            FilterChip(selected = touchTarget == "HEADLINE", onClick = { touchTarget = "HEADLINE" }, label = { Text("📰 Drag Headline") })
+                        }
+                        item {
+                            FilterChip(selected = touchTarget == "CAPTIONS", onClick = { touchTarget = "CAPTIONS" }, label = { Text("💬 Drag Captions") })
+                        }
+                        itemsIndexed(scene.customTextOverlays) { idx, ov ->
+                            val k = "TXT:${ov.id}"
+                            FilterChip(selected = touchTarget == k, onClick = { touchTarget = k }, label = { Text("🏷️ Text #${idx + 1}") })
+                        }
+                        itemsIndexed(scene.customAnnotations) { idx, ann ->
+                            val k = "ANN:${ann.id}"
+                            FilterChip(selected = touchTarget == k, onClick = { touchTarget = k }, label = { Text("🖊️ Draw #${idx + 1}") })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(onClick = onSmartReframe, modifier = Modifier.weight(1f)) {
+                            Text(if (ui.aspectFormat == AspectFormat.HORIZONTAL_16_9) "Reframe → 9:16 Shorts" else "Reframe → 16:9 YouTube")
+                        }
+                        FilterChip(
+                            selected = ui.showSafeZones,
+                            onClick = { onToggleSafeZones(!ui.showSafeZones) },
+                            label = { Text("Safe Zones") }
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenBakeOff,
+                        enabled = !ui.isBuildingBakeOff,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (ui.isBuildingBakeOff) "Rendering 4 Styles Side-by-Side..." else "Style Bake-Off: Compare 4 Looks Side-by-Side")
+                    }
+                    Text("Surroundings: ${scene.surroundings}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    if (scene.techniqueNote.isNotBlank()) {
+                        Text("Director Craft: ${scene.techniqueNote}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            MissingAssetsRequestCard(
+                ui = ui,
+                onFocusSlot = { sIdx, aIdx ->
+                    onSelectScene(sIdx)
+                    onSelectAssetSlot(aIdx)
+                },
+                onPickMedia = onPickMedia,
+                onSearchWithQuery = onSearchActiveSlotWithQuery,
+                onSkipSlot = onSkipSlot,
+                onRetryAutoFill = onBatchAutoFillEmptyScenes,
+                onSkipAll = onSkipAllMissingAssets
+            )
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -4080,6 +4238,8 @@ private fun SceneDirectorStage(
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(onClick = onBackSetup) { Text("← Script Setup") }
         TextButton(onClick = onGoExport) { Text("Jump to Render →") }
+    }
+        }
     }
 }
 

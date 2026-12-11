@@ -15,6 +15,7 @@ import com.sarim.smotion.model.LlmScenePayload
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.storage.SmotionLogStore
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
