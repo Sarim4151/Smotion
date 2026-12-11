@@ -1,8 +1,13 @@
 package com.sarim.smotion
 
 import com.sarim.smotion.audio.OfflineNarratorDraft
+import com.sarim.smotion.model.EpisodeStylePreset
+import com.sarim.smotion.model.MotionPreset
+import com.sarim.smotion.model.SceneTransitionType
+import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.render.CinemaEditorialKit
 import com.sarim.smotion.render.OfflineGeoMapRenderer
+import com.sarim.smotion.render.TornPaperMotionRenderer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
