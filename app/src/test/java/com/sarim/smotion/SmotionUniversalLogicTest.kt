@@ -113,5 +113,12 @@ class SmotionUniversalLogicTest {
         assertTrue(phononPack.phononFiles.contains("model.q8.gguf"))
         assertTrue(phononPack.phononFiles.contains("default-voice.safetensors"))
         assertEquals(24_000, PhononNativeBridge.SAMPLE_RATE)
+
+        val phononHi = LocalNeuralVoiceEngine.CATALOG.firstOrNull { it.id == "phonon_40m_hi" }
+        assertNotNull(phononHi)
+        assertEquals(LocalNeuralVoiceEngine.EngineArch.PHONON_CPU, phononHi!!.arch)
+        assertTrue(phononHi.isHindi)
+        assertTrue(phononHi.requiresHfToken)
+        assertEquals(4, phononHi.phononFiles.size)
     }
 }

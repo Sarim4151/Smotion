@@ -528,6 +528,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onDubHindi = viewModel::dubProjectToHindi,
                     onSelectNeuralVoicePack = viewModel::selectNeuralVoicePack,
                     onSelectKokoroSpeaker = viewModel::selectKokoroSpeaker,
+                    onPhononHfTokenChange = viewModel::updatePhononHfToken,
                     onDownloadNeuralVoicePack = viewModel::downloadNeuralVoicePack,
                     onDeleteNeuralVoicePack = viewModel::deleteNeuralVoicePack,
                     onGenerateBuiltInNeuralVoice = viewModel::generateBuiltInNeuralVoiceover,
@@ -1456,6 +1457,7 @@ private fun SetupStage(
     onDubHindi: () -> Unit,
     onSelectNeuralVoicePack: (String) -> Unit,
     onSelectKokoroSpeaker: (Int) -> Unit,
+    onPhononHfTokenChange: (String) -> Unit,
     onDownloadNeuralVoicePack: (String) -> Unit,
     onDeleteNeuralVoicePack: (String) -> Unit,
     onGenerateBuiltInNeuralVoice: () -> Unit,
@@ -1953,6 +1955,22 @@ private fun SetupStage(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            if (selectedPack.requiresHfToken && !isSelectedPackInstalled) {
+                OutlinedTextField(
+                    value = ui.phononHfToken,
+                    onValueChange = onPhononHfTokenChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Hugging Face Token (hf_...)") },
+                    placeholder = { Text("Accept terms at huggingface.co/gradium/phonon-40m-hi") }
+                )
+                Text(
+                    "Gated model (CC BY-NC 4.0): 1) Accept terms on Hugging Face  2) Paste free read token above  3) Tap Download.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             if (selectedPack.arch == LocalNeuralVoiceEngine.EngineArch.KOKORO) {
                 Text(

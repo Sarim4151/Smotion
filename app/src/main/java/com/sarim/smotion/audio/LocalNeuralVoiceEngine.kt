@@ -51,7 +51,8 @@ object LocalNeuralVoiceEngine {
         val arch: EngineArch,
         val downloadUrl: String,
         val isHindi: Boolean = false,
-        val phononFiles: List<String> = emptyList()
+        val phononFiles: List<String> = emptyList(),
+        val requiresHfToken: Boolean = false
     )
 
     data class KokoroSpeaker(val sid: Int, val label: String)
@@ -129,6 +130,17 @@ object LocalNeuralVoiceEngine {
             phononFiles = listOf("config.json", "tokenizer.json", "model.q8.gguf", "default-voice.safetensors")
         ),
         NeuralVoicePack(
+            id = "phonon_40m_hi",
+            displayName = "Phonon-40M Hindi (Non-Commercial)",
+            subtitle = "Gradium 24 kHz Hindi • Needs free HF token (gated, CC BY-NC 4.0)",
+            sizeLabel = "~75 MB",
+            arch = EngineArch.PHONON_CPU,
+            downloadUrl = "https://huggingface.co/gradium/phonon-40m-hi/resolve/main",
+            isHindi = true,
+            phononFiles = listOf("config.json", "tokenizer.json", "model.q8.gguf", "default-voice.safetensors"),
+            requiresHfToken = true
+        ),
+        NeuralVoicePack(
             id = "piper_hi_pratham",
             displayName = "Pratham Hindi (IN Male)",
             subtitle = "100% offline natural Hindi documentary narrator",
@@ -175,6 +187,16 @@ object LocalNeuralVoiceEngine {
     fun setSelectedKokoroSid(context: Context, sid: Int) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putInt("kokoro_sid", sid.coerceIn(0, 10)).apply()
+    }
+
+    fun getHfToken(context: Context): String {
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return sp.getString("phonon_hf_token", "") ?: ""
+    }
+
+    fun setHfToken(context: Context, token: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString("phonon_hf_token", token.trim()).apply()
     }
 
     fun packDirectory(context: Context, packId: String): File {
@@ -294,10 +316,16 @@ object LocalNeuralVoiceEngine {
             destDir.mkdirs()
 
             if (pack.arch == EngineArch.PHONON_CPU) {
+                val hfToken = if (pack.requiresHfToken) getHfToken(context).trim() else ""
+                if (pack.requiresHfToken && hfToken.isBlank()) {
+                    destDir.deleteRecursively()
+                    error("This model is gated on Hugging Face. Accept terms on huggingface.co/gradium/phonon-40m-hi and paste your free HF token first.")
+                }
                 val baseUrl = pack.downloadUrl.trimEnd('/')
                 val files = pack.phononFiles
                 var totalDownloadedBytes = 0L
-                val estimatedTotalBytes = 65_200_000L
+                val estimatedTotalBytes = if (pack.id == "phonon_40m_hi") 75_500_000L else 65_200_000L
+                val estimatedMbLabel = String.format("%.0f", estimatedTotalBytes / (1024.0 * 1024.0))
                 files.forEachIndexed { fIdx, fileName ->
                     val fileUrl = "$baseUrl/$fileName"
                     val outFile = File(destDir, fileName)
@@ -305,7 +333,7 @@ object LocalNeuralVoiceEngine {
                         (0.04f + (totalDownloadedBytes.toFloat() / estimatedTotalBytes) * 0.90f).coerceIn(0.04f, 0.95f),
                         "Downloading ${pack.displayName} (${fIdx + 1}/${files.size}: $fileName)..."
                     )
-                    val conn = openRedirectedConnection(fileUrl)
+                    val conn = openRedirectedConnection(fileUrl, bearerToken = hfToken.ifBlank { null })
                     conn.inputStream.use { rawIn ->
                         FileOutputStream(outFile).use { out ->
                             val buf = ByteArray(32 * 1024)
@@ -322,7 +350,7 @@ object LocalNeuralVoiceEngine {
                                     val pct = (totalDownloadedBytes.toFloat() / estimatedTotalBytes).coerceIn(0f, 1f)
                                     onProgress(
                                         0.04f + pct * 0.90f,
-                                        "Downloading ${pack.displayName}: ${String.format("%.1f", mb)} / ~65.0 MB ($fileName)"
+                                        "Downloading ${pack.displayName}: ${String.format("%.1f", mb)} / ~${estimatedMbLabel} MB ($fileName)"
                                     )
                                 }
                             }
@@ -925,25 +953,32 @@ object LocalNeuralVoiceEngine {
         }
     }
 
-    private fun openRedirectedConnection(startUrl: String): HttpURLConnection {
+    private fun openRedirectedConnection(startUrl: String, bearerToken: String? = null): HttpURLConnection {
         var currentUrl = startUrl
         repeat(6) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            val parsed = URL(currentUrl)
+            val conn = (parsed.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 60000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "SmotionStudio/10.4 (Android)")
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "SmotionStudio/10.38 (Android)")
+                if (!bearerToken.isNullOrBlank() && parsed.host.endsWith("huggingface.co", ignoreCase = true)) {
+                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
             }
             val code = conn.responseCode
             if (code in 300..399) {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (loc.isNullOrBlank()) error("Redirect missing Location header.")
-                currentUrl = URL(URL(currentUrl), loc).toString()
+                currentUrl = URL(parsed, loc).toString()
             } else if (code in 200..299) {
                 return conn
             } else {
                 conn.disconnect()
+                if ((code == 401 || code == 403) && !bearerToken.isNullOrBlank()) {
+                    error("Hugging Face rejected download (HTTP $code). Accept terms on the model page & check your HF token.")
+                }
                 error("Download failed (HTTP $code)")
             }
         }

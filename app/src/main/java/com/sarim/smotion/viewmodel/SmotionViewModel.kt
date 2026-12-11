@@ -218,6 +218,7 @@ data class SmotionUiState(
     val neuralVoiceDownloadProgress: Float = 0f,
     val isGeneratingNeuralVoice: Boolean = false,
     val neuralVoiceStatus: String? = null,
+    val phononHfToken: String = "",
     val savedApiKeys: ApiKeysStore.SavedApiKeys = ApiKeysStore.SavedApiKeys(),
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
@@ -293,7 +294,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             elevenLabsVoiceId = ApiKeysStore.load(application).elevenLabsVoiceId,
             installedNeuralVoiceIds = LocalNeuralVoiceEngine.listInstalledPackIds(application),
             selectedNeuralVoicePackId = LocalNeuralVoiceEngine.getSelectedPackId(application),
-            selectedKokoroSpeakerId = LocalNeuralVoiceEngine.getSelectedKokoroSid(application)
+            selectedKokoroSpeakerId = LocalNeuralVoiceEngine.getSelectedKokoroSid(application),
+            phononHfToken = LocalNeuralVoiceEngine.getHfToken(application)
         )
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
@@ -743,12 +745,19 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             }
             val hindiScript = translateToHindiOffline(sourceScript)
             var uri: Uri? = null
-            if (LocalNeuralVoiceEngine.isPackInstalled(ctx, "piper_hi_pratham")) {
-                _ui.update { it.copy(plannerStatus = "Dubbing to Hindi with Built-In Pratham Human AI Voice...") }
+            val installedHindiPackId = when {
+                st.selectedNeuralVoicePackId == "phonon_40m_hi" && LocalNeuralVoiceEngine.isPackInstalled(ctx, "phonon_40m_hi") -> "phonon_40m_hi"
+                LocalNeuralVoiceEngine.isPackInstalled(ctx, "piper_hi_pratham") -> "piper_hi_pratham"
+                LocalNeuralVoiceEngine.isPackInstalled(ctx, "phonon_40m_hi") -> "phonon_40m_hi"
+                else -> null
+            }
+            if (installedHindiPackId != null) {
+                val label = if (installedHindiPackId == "phonon_40m_hi") "Phonon-40M Hindi AI Voice" else "Pratham Human AI Voice"
+                _ui.update { it.copy(plannerStatus = "Dubbing to Hindi with Built-In $label...") }
                 val neuralHi = LocalNeuralVoiceEngine.synthesizeScriptToWav(
                     context = ctx,
                     scriptText = hindiScript,
-                    packId = "piper_hi_pratham",
+                    packId = installedHindiPackId,
                     speed = st.voiceSpeed.coerceIn(0.75f, 1.20f),
                     sentencePauseMs = st.sentencePauseMs
                 )
@@ -986,6 +995,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         LocalNeuralVoiceEngine.setSelectedKokoroSid(ctx, sid)
         _ui.update { it.copy(selectedKokoroSpeakerId = sid.coerceIn(0, 10)) }
+    }
+
+    fun updatePhononHfToken(token: String) {
+        val ctx = getApplication<Application>()
+        LocalNeuralVoiceEngine.setHfToken(ctx, token)
+        _ui.update { it.copy(phononHfToken = token.trim()) }
     }
 
     fun downloadNeuralVoicePack(packId: String) {
