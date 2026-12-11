@@ -58,7 +58,8 @@ object AudioMixerTranscoder {
         smartPaperFoleyEnabled: Boolean = true,
         retentionMotion: Boolean = false,
         collageKitEnabled: Boolean = true,
-        beatGrid: BeatGrid.Grid? = null
+        beatGrid: BeatGrid.Grid? = null,
+        onStatus: (String) -> Unit = {}
     ): EncodedAacTrack? {
         if (voiceoverUri == null && bgmUri == null && !enableAutoSfx) return null
 
@@ -67,6 +68,7 @@ object AudioMixerTranscoder {
             .coerceAtMost(SAMPLE_RATE * 600) // cap at 10 min for 6 GB RAM safety
         val mix = FloatArray(totalSamples)
 
+        onStatus("Audio 1/4: Decoding voiceover track...")
         val voicePcm = voiceoverUri?.let { decodeAudioToMono44100(context, it, totalSamples) }
         if (voicePcm != null) {
             val processedVoice = if (voiceEnhancerEnabled) enhanceDocumentaryVoice(voicePcm) else voicePcm
@@ -77,9 +79,22 @@ object AudioMixerTranscoder {
             }
         }
 
+        onStatus("Audio 2/4: Mixing voice-ducked BGM...")
         val bgmPcm = bgmUri?.let { decodeAudioToMono44100(context, it, totalSamples) }
         if (bgmPcm != null && bgmPcm.isNotEmpty()) {
-            // Smooth attack/release voice-active ducking + emotion-linked BGM dynamics
+            // Precompute per-scene mood multipliers ONCE (avoids 21M+ allocations on 8-min videos!)
+            val sceneMoodMuls = FloatArray(scenes.size) { idx ->
+                when (LocalNeuralVoiceEngine.resolveSentenceMood(scenes[idx].line, idx, scenes.size, LocalNeuralVoiceEngine.VoiceEmotionMode.AUTO_ADAPTIVE)) {
+                    LocalNeuralVoiceEngine.SentenceMood.ENERGETIC,
+                    LocalNeuralVoiceEngine.SentenceMood.ENTHUSIASTIC -> 1.16f
+                    LocalNeuralVoiceEngine.SentenceMood.CALM,
+                    LocalNeuralVoiceEngine.SentenceMood.SUSPENSE -> 0.74f
+                    LocalNeuralVoiceEngine.SentenceMood.DOCUMENTARY -> 1.00f
+                }
+            }
+            val bgmUserGain = bgmGainMultiplier.coerceIn(0f, 1.8f)
+            val bgmLen = bgmPcm.size
+            val voiceLen = voicePcm?.size ?: 0
             var env = 0f
             var smoothDuck = 0.34f
             var sceneCursor = 0
@@ -88,22 +103,12 @@ object AudioMixerTranscoder {
                 while (sceneCursor + 1 < scenes.size && timeMs >= scenes[sceneCursor].endMs) {
                     sceneCursor++
                 }
-                val activeScene = scenes.getOrNull(sceneCursor)
-                val moodMul = if (activeScene != null) {
-                    when (LocalNeuralVoiceEngine.resolveSentenceMood(activeScene.line, sceneCursor, scenes.size, LocalNeuralVoiceEngine.VoiceEmotionMode.AUTO_ADAPTIVE)) {
-                        LocalNeuralVoiceEngine.SentenceMood.ENERGETIC,
-                        LocalNeuralVoiceEngine.SentenceMood.ENTHUSIASTIC -> 1.16f
-                        LocalNeuralVoiceEngine.SentenceMood.CALM,
-                        LocalNeuralVoiceEngine.SentenceMood.SUSPENSE -> 0.74f
-                        LocalNeuralVoiceEngine.SentenceMood.DOCUMENTARY -> 1.00f
-                    }
-                } else 1.00f
-                val vAbs = if (voicePcm != null && i < voicePcm.size) abs(voicePcm[i]) else 0f
+                val moodMul = if (sceneCursor in sceneMoodMuls.indices) sceneMoodMuls[sceneCursor] else 1.00f
+                val vAbs = if (voicePcm != null && i < voiceLen) abs(voicePcm[i]) else 0f
                 env = env * 0.995f + vAbs * 0.005f
                 val targetDuck = if (env > 0.022f) 0.14f else 0.34f
                 smoothDuck += (targetDuck - smoothDuck) * 0.0015f
-                val bgmGain = smoothDuck * moodMul * bgmGainMultiplier.coerceIn(0f, 1.8f)
-                mix[i] += bgmPcm[i % bgmPcm.size] * bgmGain
+                mix[i] += bgmPcm[i % bgmLen] * (smoothDuck * moodMul * bgmUserGain)
             }
         } else if (enableAutoSfx && bgmGainMultiplier > 0.02f) {
             // v10.31 Universal Procedural Documentary Ambient Bed (warm subtle cinema drone + archival air, voice-ducked)
@@ -139,6 +144,7 @@ object AudioMixerTranscoder {
             }
         }
 
+        onStatus("Audio 3/4: Adding synced Vox & paper-foley SFX...")
         if (enableAutoSfx && sfxGainMultiplier > 0.02f) {
             val sfxMult = sfxGainMultiplier.coerceIn(0f, 2f)
             val smartPlan = if (smartPaperFoleyEnabled) PaperFoleySfxEngine.planSmartAutoFoley(scenes) else emptyMap()
@@ -318,6 +324,7 @@ object AudioMixerTranscoder {
         val pcm16 = ShortArray(totalSamples) { i ->
             (mix[i].coerceIn(-0.98f, 0.98f) * 32767f).toInt().toShort()
         }
+        onStatus("Audio 4/4: Encoding master AAC track...")
         return encodeMonoPcmToAac(pcm16)
     }
 
@@ -732,10 +739,11 @@ object AudioMixerTranscoder {
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
+            var eosStallTries = 0
 
             while (!outputDone && outCursor < maxOutSamples) {
                 if (!inputDone) {
-                    val inIdx = decoder.dequeueInputBuffer(5000)
+                    val inIdx = decoder.dequeueInputBuffer(2000)
                     if (inIdx >= 0) {
                         val buf = decoder.getInputBuffer(inIdx)
                         if (buf != null) {
@@ -751,40 +759,52 @@ object AudioMixerTranscoder {
                     }
                 }
 
-                val outIdx = decoder.dequeueOutputBuffer(info, 5000)
-                when {
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val nf = decoder.outputFormat
-                        if (nf.containsKey(MediaFormat.KEY_SAMPLE_RATE)) srcRate = nf.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        if (nf.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) srcCh = nf.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                    }
-                    outIdx >= 0 -> {
-                        val outBuf = decoder.getOutputBuffer(outIdx)
-                        if (outBuf != null && info.size > 0) {
-                            outBuf.position(info.offset)
-                            outBuf.limit(info.offset + info.size)
-                            val sb = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                            val shorts = ShortArray(sb.remaining())
-                            sb.get(shorts)
-                            val ch = max(1, srcCh)
-                            val frameCount = shorts.size / ch
-                            val ratio = srcRate.toDouble() / SAMPLE_RATE.toDouble()
-                            val targetFrames = (frameCount / ratio).toInt()
-                            for (k in 0 until targetFrames) {
-                                if (outCursor >= maxOutSamples) break
-                                val srcFrame = min(frameCount - 1, (k * ratio).toInt())
-                                var sum = 0f
-                                for (c in 0 until ch) {
-                                    sum += shorts[srcFrame * ch + c] / 32768f
+                var drainedAny = false
+                while (!outputDone && outCursor < maxOutSamples) {
+                    val outIdx = decoder.dequeueOutputBuffer(info, if (drainedAny) 0 else 2000)
+                    when {
+                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> break
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            drainedAny = true
+                            val nf = decoder.outputFormat
+                            if (nf.containsKey(MediaFormat.KEY_SAMPLE_RATE)) srcRate = nf.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                            if (nf.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) srcCh = nf.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        }
+                        outIdx >= 0 -> {
+                            drainedAny = true
+                            val outBuf = decoder.getOutputBuffer(outIdx)
+                            if (outBuf != null && info.size > 0) {
+                                outBuf.position(info.offset)
+                                outBuf.limit(info.offset + info.size)
+                                val sb = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                                val shorts = ShortArray(sb.remaining())
+                                sb.get(shorts)
+                                val ch = max(1, srcCh)
+                                val frameCount = shorts.size / ch
+                                val ratio = srcRate.toDouble() / SAMPLE_RATE.toDouble()
+                                val targetFrames = (frameCount / ratio).toInt()
+                                for (k in 0 until targetFrames) {
+                                    if (outCursor >= maxOutSamples) break
+                                    val srcFrame = min(frameCount - 1, (k * ratio).toInt())
+                                    var sum = 0f
+                                    for (c in 0 until ch) {
+                                        sum += shorts[srcFrame * ch + c] / 32768f
+                                    }
+                                    out[outCursor++] = sum / ch
                                 }
-                                out[outCursor++] = sum / ch
+                            }
+                            decoder.releaseOutputBuffer(outIdx, false)
+                            if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                outputDone = true
                             }
                         }
-                        decoder.releaseOutputBuffer(outIdx, false)
-                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputDone = true
-                        }
+                        else -> break
                     }
+                }
+                if (inputDone && !drainedAny) {
+                    if (++eosStallTries >= 60) outputDone = true
+                } else {
+                    eosStallTries = 0
                 }
             }
             out.copyOf(outCursor)
@@ -818,10 +838,11 @@ object AudioMixerTranscoder {
             var sampleOffset = 0
             var inputDone = false
             var outputDone = false
+            var eosStallTries = 0
 
             while (!outputDone) {
                 if (!inputDone) {
-                    val inIdx = encoder.dequeueInputBuffer(5000)
+                    val inIdx = encoder.dequeueInputBuffer(2000)
                     if (inIdx >= 0) {
                         val inBuf = encoder.getInputBuffer(inIdx)
                         if (inBuf != null) {
@@ -830,13 +851,13 @@ object AudioMixerTranscoder {
                             if (remaining <= 0) {
                                 encoder.queueInputBuffer(
                                     inIdx, 0, 0,
-                                    (sampleOffset * 1_000_000L) / SAMPLE_RATE,
+                                    (sampleOffset.toLong() * 1_000_000L) / SAMPLE_RATE,
                                     MediaCodec.BUFFER_FLAG_END_OF_STREAM
                                 )
                                 inputDone = true
                             } else {
-                                val chunk = min(remaining, min(2048, inBuf.capacity() / 2))
-                                val ptsUs = (sampleOffset * 1_000_000L) / SAMPLE_RATE
+                                val chunk = min(remaining, min(4096, inBuf.capacity() / 2))
+                                val ptsUs = (sampleOffset.toLong() * 1_000_000L) / SAMPLE_RATE
                                 inBuf.order(ByteOrder.LITTLE_ENDIAN)
                                 for (i in 0 until chunk) {
                                     inBuf.putShort(pcm[sampleOffset + i])
@@ -848,25 +869,37 @@ object AudioMixerTranscoder {
                     }
                 }
 
-                val outIdx = encoder.dequeueOutputBuffer(info, 5000)
-                when {
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        outFormat = encoder.outputFormat
-                    }
-                    outIdx >= 0 -> {
-                        val outBuf = encoder.getOutputBuffer(outIdx)
-                        if (outBuf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                            outBuf.position(info.offset)
-                            outBuf.limit(info.offset + info.size)
-                            val bytes = ByteArray(info.size)
-                            outBuf.get(bytes)
-                            encodedSamples.add(EncodedAacSample(bytes, info.presentationTimeUs, info.flags))
+                var drainedAny = false
+                while (!outputDone) {
+                    val outIdx = encoder.dequeueOutputBuffer(info, if (drainedAny) 0 else 2000)
+                    when {
+                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> break
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            drainedAny = true
+                            outFormat = encoder.outputFormat
                         }
-                        encoder.releaseOutputBuffer(outIdx, false)
-                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputDone = true
+                        outIdx >= 0 -> {
+                            drainedAny = true
+                            val outBuf = encoder.getOutputBuffer(outIdx)
+                            if (outBuf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                outBuf.position(info.offset)
+                                outBuf.limit(info.offset + info.size)
+                                val bytes = ByteArray(info.size)
+                                outBuf.get(bytes)
+                                encodedSamples.add(EncodedAacSample(bytes, info.presentationTimeUs, info.flags))
+                            }
+                            encoder.releaseOutputBuffer(outIdx, false)
+                            if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                outputDone = true
+                            }
                         }
+                        else -> break
                     }
+                }
+                if (inputDone && !drainedAny) {
+                    if (++eosStallTries >= 60) outputDone = true
+                } else {
+                    eosStallTries = 0
                 }
             }
 

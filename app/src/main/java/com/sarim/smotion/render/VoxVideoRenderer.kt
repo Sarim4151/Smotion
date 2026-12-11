@@ -156,7 +156,8 @@ object VoxVideoRenderer {
             smartPaperFoleyEnabled = smartPaperFoleyEnabled,
             retentionMotion = retentionMotion,
             collageKitEnabled = collageKitEnabled,
-            beatGrid = beatGrid
+            beatGrid = beatGrid,
+            onStatus = { msg -> onProgress(0.08f, msg) }
         )
 
         if (segments.size == 1) {
