@@ -78,6 +78,7 @@ import com.sarim.smotion.storage.BrandKitAndBackupStore
 import com.sarim.smotion.model.CameraMotionPreset
 import com.sarim.smotion.model.CaptionStylePreset
 import com.sarim.smotion.model.CinemaColorGrade
+import com.sarim.smotion.model.EpisodeStylePreset
 import com.sarim.smotion.model.DirectorStudioTab
 import com.sarim.smotion.model.ExportQualityProfile
 import com.sarim.smotion.model.SceneTransitionType
@@ -261,6 +262,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private val previewTrigger = Channel<Unit>(Channel.CONFLATED)
     private val previewMutex = Mutex()
     private var autoSaveJob: Job? = null
+    private var transitionPreviewJob: Job? = null
     private var lastContinuousUndoMs: Long = 0L
     private var cachedLayerKey: String? = null
     private var cachedPreviewLayers: List<DecodedMediaLayer> = emptyList()
@@ -2043,6 +2045,57 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val scene = _ui.value.scenes.getOrNull(idx) ?: return
         updateSceneAt(idx, scene.copy(transitionType = transition))
         _ui.update { it.copy(generalToolStatus = "Scene ${scene.id} Transition: ${transition.label}") }
+        previewActiveSceneTransition()
+    }
+
+    /**
+     * v10.36 Live 1.5s Animated Transition & Motion Previewer inside the Scene Editor.
+     * Plays 18 crisp frames (0..1500ms) at ~13 fps directly into the live preview canvas.
+     */
+    fun previewActiveSceneTransition() {
+        transitionPreviewJob?.cancel()
+        transitionPreviewJob = viewModelScope.launch(Dispatchers.Default) {
+            val state0 = _ui.value
+            val scene0 = state0.scenes.getOrNull(state0.activeSceneIndex) ?: return@launch
+            val dur = (scene0.endMs - scene0.startMs).coerceAtLeast(1500L)
+            val totalFrames = 18
+            for (f in 0..totalFrames) {
+                val localMs = (f.toFloat() / totalFrames.toFloat()) * 1500f
+                val prog = (localMs / dur.toFloat()).coerceIn(0f, 1f)
+                _ui.update { it.copy(previewProgress = prog) }
+                renderSingleLivePreviewFrame()
+                delay(72L)
+            }
+            _ui.update { it.copy(previewProgress = 0.55f) }
+            renderSingleLivePreviewFrame()
+        }
+    }
+
+    /**
+     * v10.36 1-Tap Episode Style Preset: configures Theme, LUT Color Grade, Caption Style,
+     * Paper Foley SFX, and signature Torn-Paper Transitions & Motions across all scenes.
+     */
+    fun applyEpisodeStylePreset(preset: EpisodeStylePreset) {
+        val updatedScenes = _ui.value.scenes.mapIndexed { idx, s ->
+            val tr = when {
+                idx == 0 -> SceneTransitionType.DIP_TO_BLACK
+                idx % 2 == 1 -> preset.primaryTransition
+                else -> preset.secondaryTransition
+            }
+            s.copy(transitionType = tr, animation = preset.defaultMotion)
+        }
+        _ui.update {
+            it.copy(
+                theme = preset.theme,
+                colorGrade = preset.colorGrade,
+                captionStyle = preset.captionStyle,
+                smartPaperFoleyEnabled = preset.paperFoleyEnabled,
+                scenes = updatedScenes,
+                generalToolStatus = "Applied 1-Tap Style Preset: ${preset.label}"
+            )
+        }
+        autoSave()
+        previewActiveSceneTransition()
     }
 
     fun setActiveSceneCameraMotion(motion: CameraMotionPreset) {
@@ -4642,6 +4695,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
+        transitionPreviewJob?.cancel()
         previewAudioPlayer.stop()
         super.onCleared()
         stopPreviewPlayback()

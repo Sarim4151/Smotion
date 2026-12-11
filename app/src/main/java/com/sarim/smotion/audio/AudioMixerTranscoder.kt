@@ -172,9 +172,10 @@ object AudioMixerTranscoder {
                 val startSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
                 val seed = scene.id * 97 + idx * 31 + 13
 
-                // Opening documentary boom on scene 0 when AUTO and not a board tear
+                // Opening documentary boom + crisp paper-rip hook whoosh on scene 0 when AUTO
                 if (scene.sfxCue == SceneSfxCue.AUTO && idx == 0 && smartPlan[0]?.cue != SceneSfxCue.PAPER_TEAR_BOARD) {
                     addDramaticBoom(mix, startSample, gain = 0.34f * sfxMult)
+                    addPaperRipWhoosh(mix, startSample + (SAMPLE_RATE * 0.08f).toInt(), gain = 0.24f * sfxMult)
                 }
 
                 val planned = if (scene.sfxCue == SceneSfxCue.AUTO) smartPlan[idx] else null

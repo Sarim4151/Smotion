@@ -12,6 +12,7 @@ import androidx.compose.runtime.DisposableEffect
 import com.sarim.smotion.model.CameraMotionPreset
 import com.sarim.smotion.model.CaptionStylePreset
 import com.sarim.smotion.model.CinemaColorGrade
+import com.sarim.smotion.model.EpisodeStylePreset
 import com.sarim.smotion.model.CustomAnnotationOverlay
 import com.sarim.smotion.model.CustomTextOverlay
 import com.sarim.smotion.model.SceneStyleConfig
@@ -95,6 +96,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ElevatedAssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -605,6 +607,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleBoardPaperTear = viewModel::toggleBoardPaperTear,
                     onToggleSmartPaperFoley = viewModel::toggleSmartPaperFoley,
                     onSelectSceneTransition = viewModel::setActiveSceneTransition,
+                    onPreviewTransition = viewModel::previewActiveSceneTransition,
+                    onApplyStylePreset = viewModel::applyEpisodeStylePreset,
                     onSelectCameraMotion = viewModel::setActiveSceneCameraMotion,
                     onApplyPacingMultiplier = viewModel::applyGlobalPacingMultiplier,
                     onBatchAutoFillEmptyScenes = viewModel::batchAutoFillEmptyScenes,
@@ -2200,6 +2204,8 @@ private fun SceneDirectorStage(
     onToggleBoardPaperTear: (Boolean) -> Unit,
     onToggleSmartPaperFoley: (Boolean) -> Unit,
     onSelectSceneTransition: (SceneTransitionType) -> Unit,
+    onPreviewTransition: () -> Unit,
+    onApplyStylePreset: (EpisodeStylePreset) -> Unit,
     onSelectCameraMotion: (CameraMotionPreset) -> Unit,
     onApplyPacingMultiplier: (Float) -> Unit,
     onBatchAutoFillEmptyScenes: () -> Unit,
@@ -3562,7 +3568,16 @@ private fun SceneDirectorStage(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Cinema Polish, Captions & Transitions (v9.6)", fontWeight = FontWeight.Bold)
+            Text("Cinema Polish, Style Presets & Torn-Paper Studio", fontWeight = FontWeight.Bold)
+            Text("1-Tap Episode Style Presets", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(EpisodeStylePreset.entries) { preset ->
+                    ElevatedAssistChip(
+                        onClick = { onApplyStylePreset(preset) },
+                        label = { Text(preset.label) }
+                    )
+                }
+            }
             Text("Global Color Grade (6 Cinema LUTs)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(CinemaColorGrade.entries) { grade ->
@@ -3591,7 +3606,19 @@ private fun SceneDirectorStage(
                 valueText = if (ui.captionVerticalPos < 0.005f) "auto (bottom)" else "${(ui.captionVerticalPos * 100).toInt()}% from top",
                 onChange = onCaptionVerticalPosChange
             )
-            Text("Scene ${scene.id} Cut Transition", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Scene ${scene.id} Cut Transition", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                OutlinedButton(
+                    onClick = onPreviewTransition,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("▶ Live Preview (1.5s)", style = MaterialTheme.typography.labelSmall)
+                }
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(SceneTransitionType.entries) { tr ->
                     FilterChip(

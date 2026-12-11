@@ -293,6 +293,16 @@ class VoxFramePainter(
             unit = unit
         )
 
+        // v10.36 Stop-Motion Paper Grain Boil (~7 fps) & Ambient Desk Dust Motes
+        TornPaperMotionRenderer.drawStopMotionPaperGrainAndDust(
+            canvas = canvas,
+            width = width,
+            height = height,
+            timeMs = timeMs,
+            unit = unit,
+            seed = scene.id + sceneIndex * 19
+        )
+
         // v10.25 Offline historical, science & documentary vector emblem stamp
         OfflineVectorSymbolLibrary.drawSceneEmblem(
             canvas = canvas,
@@ -400,6 +410,16 @@ class VoxFramePainter(
                 )
             }
             canvas.restore()
+            // v10.36 Word-Synced Hand-Drawn Highlighter & Red-Pen Editorial Marks
+            TornPaperMotionRenderer.drawWordSyncedEditorialMarks(
+                canvas = canvas,
+                width = width,
+                headerTop = layout.headerTop,
+                timeMs = timeMs,
+                scene = scene,
+                accentHex = theme.accentHex,
+                unit = unit
+            )
         }
         if (showChannelWatermark && channelWatermark.isNotBlank()) {
             PaperCollageSceneryRenderer.drawChannelStampBadge(
@@ -862,7 +882,19 @@ class VoxFramePainter(
         ProPaperMotionKit.drawAgslLensBeatPass(canvas, width, height, RetentionMotionKit.beatPulse(timeMs, beatGrid))
         ProPaperMotionKit.drawViewfinderHud(canvas, width, height, timeMs, max(totalVideoDurationMs, scene.endMs), unit)
 
-        // v10.34 Scene Cut Transitions (including 5 stop-motion Torn-Paper rips), Global Color Grade & Letterbox
+        // v10.36 3-Second Hook Pattern Interrupt Opener on Scene 1
+        if (sceneIndex == 0 && enablePaperTearHook && elapsed < 2600L) {
+            TornPaperMotionRenderer.drawHookPatternInterrupt(
+                canvas = canvas,
+                width = width,
+                height = height,
+                elapsedMs = elapsed,
+                accentHex = theme.accentHex,
+                unit = unit
+            )
+        }
+
+        // v10.34 Scene Cut Transitions (including 13 stop-motion Torn-Paper rips), Global Color Grade & Letterbox
         CinemaPolishAndTransitionsRenderer.drawSceneTransition(
             canvas = canvas,
             width = width,

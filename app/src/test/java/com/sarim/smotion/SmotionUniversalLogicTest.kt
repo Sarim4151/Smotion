@@ -85,5 +85,14 @@ class SmotionUniversalLogicTest {
         assertEquals(0f, TornPaperMotionRenderer.stopMotionEase(0f), 0.001f)
         assertEquals(1f, TornPaperMotionRenderer.stopMotionEase(1f), 0.001f)
         assertTrue(TornPaperMotionRenderer.stopMotionEase(0.5f) in 0.5f..1.0f)
+
+        // v10.36 Word-synced highlighter & EpisodeStylePreset checks
+        assertTrue(TornPaperMotionRenderer.isHighlightWorthyWord("1587"))
+        assertTrue(TornPaperMotionRenderer.isHighlightWorthyWord("vanished"))
+        assertFalse(TornPaperMotionRenderer.isHighlightWorthyWord("the"))
+        assertEquals(5, EpisodeStylePreset.entries.size)
+        EpisodeStylePreset.entries.forEach { preset ->
+            assertTrue(TornPaperMotionRenderer.isTornTransition(preset.primaryTransition))
+        }
     }
 }

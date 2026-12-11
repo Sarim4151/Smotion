@@ -1122,4 +1122,208 @@ object TornPaperMotionRenderer {
             canvas.restore()
         }
     }
+
+    // -------------------------------------------------------------------------
+    // v10.36 UPGRADE #2: STOP-MOTION PAPER GRAIN BOIL & AMBIENT DESK DUST
+    // -------------------------------------------------------------------------
+    fun drawStopMotionPaperGrainAndDust(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        timeMs: Long,
+        unit: Float,
+        seed: Int
+    ) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        // ~7 fps stop-motion paper boil cadence
+        val boilStep = (timeMs / 145L).toInt()
+        val fiberDark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(18, 28, 22, 16)
+            strokeWidth = 1.6f * unit
+        }
+        val fiberLight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(20, 255, 250, 238)
+            strokeWidth = 1.4f * unit
+        }
+
+        // 18 tiny shifting cotton-paper fibers across the desk
+        var s = (boilStep * 1103515 + seed * 7919 + 41) and 0x7fffffff
+        for (i in 0 until 18) {
+            s = (s * 1103515245 + 12345) and 0x7fffffff
+            val fx = (s % 1000) / 1000f * w
+            s = (s * 1103515245 + 12345) and 0x7fffffff
+            val fy = (s % 1000) / 1000f * h
+            val len = (10f + (i % 4) * 7f) * unit
+            val ang = ((i * 47 + boilStep * 19) % 180) * (PI.toFloat() / 180f)
+            val dx = cos(ang) * len
+            val dy = sin(ang) * len
+            canvas.drawLine(fx, fy, fx + dx, fy + dy, if (i % 2 == 0) fiberDark else fiberLight)
+        }
+
+        // 14 soft floating ambient dust motes drifting slowly under desk lamp
+        val timeSec = timeMs / 1000f
+        val dustPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (d in 0 until 14) {
+            val bx = (((d * 173 + seed * 37) % 1000) / 1000f) * w
+            val by = (((d * 281 + seed * 53) % 1000) / 1000f) * h
+            val dx = sin(timeSec * (0.45f + (d % 4) * 0.14f) + d * 1.3f) * 24f * unit
+            val dy = ((timeSec * (11f + (d % 3) * 5f) * unit) + d * 41f) % h
+            val yPos = (by - dy + h) % h
+            val alpha = (14 + (sin(timeSec * 1.8f + d) * 10f).toInt()).coerceIn(6, 28)
+            dustPaint.color = Color.argb(alpha, 255, 248, 232)
+            canvas.drawCircle((bx + dx + w) % w, yPos, (1.8f + (d % 3) * 1.1f) * unit, dustPaint)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // v10.36 UPGRADE #3: WORD-SYNCED HAND-DRAWN HIGHLIGHTER & RED-PEN CIRCLE
+    // -------------------------------------------------------------------------
+    fun isHighlightWorthyWord(word: String): Boolean {
+        val clean = word.trim().replace(Regex("[^A-Za-z0-9%$]"), "")
+        if (clean.isEmpty()) return false
+        if (clean.any { it.isDigit() }) return true
+        val lower = clean.lowercase()
+        return lower in setOf(
+            "secret", "mystery", "vanished", "disappeared", "truth", "never",
+            "impossible", "ancient", "hidden", "discovered", "proof", "warning",
+            "billion", "million", "thousand", "zero", "dead", "cursed", "banned",
+            "lost", "myth", "secretly", "shocking", "finally", "first", "last"
+        )
+    }
+
+    fun drawWordSyncedEditorialMarks(
+        canvas: Canvas,
+        width: Int,
+        headerTop: Float,
+        timeMs: Long,
+        scene: SceneBeat,
+        accentHex: Int,
+        unit: Float
+    ) {
+        if (scene.wordTimings.isEmpty()) return
+        // Find most recent highlight-worthy spoken word within the last 720ms
+        val activeHit = scene.wordTimings.lastOrNull { wt ->
+            timeMs >= wt.startMs && (timeMs - wt.startMs) <= 720L && isHighlightWorthyWord(wt.word)
+        } ?: return
+
+        val elapsedMark = (timeMs - activeHit.startMs).coerceAtLeast(0L)
+        val drawT = stopMotionEase((elapsedMark / 320f).coerceIn(0f, 1f), steps = 5)
+        val fadeOut = (1f - ((elapsedMark - 520L).coerceAtLeast(0L) / 200f).coerceIn(0f, 1f))
+        if (drawT <= 0.02f || fadeOut <= 0.02f) return
+
+        val w = width.toFloat()
+        val isNumeric = activeHit.word.any { it.isDigit() }
+        val cx = w * 0.5f
+        val cy = headerTop + 44f * unit
+        val spanW = min(w * 0.62f, 440f * unit)
+
+        if (isNumeric) {
+            // Translucent yellow highlighter marker sweep across the headline zone
+            val hlAlpha = (82f * fadeOut).toInt().coerceIn(0, 90)
+            val hlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(hlAlpha, 255, 224, 52)
+                style = Paint.Style.FILL
+            }
+            val left = cx - spanW * 0.5f
+            val right = left + spanW * drawT
+            val top = cy - 22f * unit
+            val bot = cy + 16f * unit
+            val markerPath = Path().apply {
+                moveTo(left, top + 3f * unit)
+                lineTo(right, top - 2f * unit)
+                lineTo(right - 8f * unit, bot + 2f * unit)
+                lineTo(left - 6f * unit, bot - 2f * unit)
+                close()
+            }
+            canvas.drawPath(markerPath, hlPaint)
+        } else {
+            // Hand-drawn crimson red-pen double-underline + partial loop accent under headline
+            val inkAlpha = (210f * fadeOut).toInt().coerceIn(0, 215)
+            val redPen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(inkAlpha, 218, 42, 42)
+                style = Paint.Style.STROKE
+                strokeWidth = 4.2f * unit
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            val startX = cx - spanW * 0.44f
+            val endX = startX + spanW * 0.88f * drawT
+            val baseY = cy + 28f * unit
+            val strokePath = Path().apply {
+                moveTo(startX, baseY + 2f * unit)
+                quadTo(cx, baseY - 5f * unit, endX, baseY + 1f * unit)
+            }
+            canvas.drawPath(strokePath, redPen)
+            if (drawT > 0.55f) {
+                val subT = ((drawT - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                val subEnd = startX + spanW * 0.65f * subT
+                canvas.drawLine(startX + 14f * unit, baseY + 9f * unit, subEnd, baseY + 7f * unit, Paint(redPen).apply {
+                    strokeWidth = 2.6f * unit
+                })
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // v10.36 UPGRADE #4: 3-SECOND HOOK PATTERN INTERRUPT OPENER (SCENE 1)
+    // -------------------------------------------------------------------------
+    fun drawHookPatternInterrupt(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        elapsedMs: Long,
+        accentHex: Int,
+        unit: Float
+    ) {
+        if (elapsedMs < 0L || elapsedMs > 2600L) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+
+        // 0..420ms: Quick corner kraft-paper rip flash in top-right to grab attention on frame 1
+        if (elapsedMs <= 420L) {
+            val t = stopMotionEase(elapsedMs / 420f, steps = 5)
+            val alpha = ((1f - t) * 225f).toInt().coerceIn(0, 225)
+            if (alpha > 8) {
+                val cornerW = w * (0.48f * (1f - t * 0.7f))
+                val cornerH = h * (0.28f * (1f - t * 0.7f))
+                val path = Path().apply {
+                    moveTo(w + 20f * unit, -20f * unit)
+                    lineTo(w - cornerW, -20f * unit)
+                    for (i in 1..8) {
+                        val f = i / 8f
+                        val px = (w - cornerW) + cornerW * f + jaggedOffset(i, 77, 10f * unit)
+                        val py = cornerH * f + jaggedOffset(i, 89, 8f * unit)
+                        lineTo(px, py)
+                    }
+                    lineTo(w + 20f * unit, cornerH)
+                    close()
+                }
+                canvas.drawPath(path, whiteFiberStrokePaint(alpha, 9f * unit))
+                canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(alpha, 234, 222, 198) })
+            }
+        }
+
+        // 160..1450ms: Crisp animated editorial corner focus brackets snapping onto frame
+        if (elapsedMs in 160L..1450L) {
+            val inT = stopMotionEase(((elapsedMs - 160L) / 260f).coerceIn(0f, 1f), steps = 4)
+            val outFade = 1f - ((elapsedMs - 1050L).coerceAtLeast(0L) / 400f).coerceIn(0f, 1f)
+            val a = (195f * inT * outFade).toInt().coerceIn(0, 200)
+            if (a > 6) {
+                val pad = (34f + (1f - inT) * 28f) * unit
+                val arm = 42f * unit
+                val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(a, Color.red(accentHex), Color.green(accentHex), Color.blue(accentHex))
+                    style = Paint.Style.STROKE
+                    strokeWidth = 4.5f * unit
+                    strokeCap = Paint.Cap.SQUARE
+                }
+                // Top-left & bottom-right cinematic hook lock brackets
+                canvas.drawLine(pad, pad, pad + arm, pad, bp)
+                canvas.drawLine(pad, pad, pad, pad + arm, bp)
+                canvas.drawLine(w - pad, h - pad, w - pad - arm, h - pad, bp)
+                canvas.drawLine(w - pad, h - pad, w - pad, h - pad - arm, bp)
+            }
+        }
+    }
 }

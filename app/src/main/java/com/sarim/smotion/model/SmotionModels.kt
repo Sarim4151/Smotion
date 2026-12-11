@@ -326,6 +326,74 @@ enum class CameraMotionPreset(val key: String, val label: String) {
     }
 }
 
+enum class EpisodeStylePreset(
+    val key: String,
+    val label: String,
+    val theme: VoxTheme,
+    val colorGrade: CinemaColorGrade,
+    val captionStyle: CaptionStylePreset,
+    val primaryTransition: SceneTransitionType,
+    val secondaryTransition: SceneTransitionType,
+    val defaultMotion: MotionPreset,
+    val paperFoleyEnabled: Boolean
+) {
+    SCRAPBOOK_COLLAGE(
+        key = "scrapbook_collage",
+        label = "Scrapbook Collage",
+        theme = VoxTheme.VOX_YELLOW,
+        colorGrade = CinemaColorGrade.WARM_1970S_ARCHIVAL,
+        captionStyle = CaptionStylePreset.TORN_PAPER_ALPHABETS,
+        primaryTransition = SceneTransitionType.TORN_PAPER_COLLAGE_BURST,
+        secondaryTransition = SceneTransitionType.TORN_PAPER_TAPE_UNPEEL,
+        defaultMotion = MotionPreset.TORN_PAPER_SLAP_DOWN,
+        paperFoleyEnabled = true
+    ),
+    DARK_MYSTERY_DOSSIER(
+        key = "dark_mystery_dossier",
+        label = "Dark Mystery Dossier",
+        theme = VoxTheme.EDITORIAL_DARK,
+        colorGrade = CinemaColorGrade.COLD_NORDIC_MYSTERY,
+        captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
+        primaryTransition = SceneTransitionType.TORN_PAPER_CENTER_RIP,
+        secondaryTransition = SceneTransitionType.TORN_PAPER_PINHOLE_TEAR,
+        defaultMotion = MotionPreset.TORN_PAPER_REVEAL,
+        paperFoleyEnabled = true
+    ),
+    SCIENCE_LAB_NOTEBOOK(
+        key = "science_lab_notebook",
+        label = "Science Lab Notebook",
+        theme = VoxTheme.COBALT_ZINE,
+        colorGrade = CinemaColorGrade.TEAL_ORANGE_CINEMA,
+        captionStyle = CaptionStylePreset.VOX_CLASSIC_BAR,
+        primaryTransition = SceneTransitionType.TORN_PAPER_PAGE_PEEL,
+        secondaryTransition = SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR,
+        defaultMotion = MotionPreset.TORN_PAPER_ACCORDION_FOLD,
+        paperFoleyEnabled = true
+    ),
+    MYTHOLOGY_PARCHMENT(
+        key = "mythology_parchment",
+        label = "Mythology Parchment",
+        theme = VoxTheme.MYTHOLOGY_GOLD,
+        colorGrade = CinemaColorGrade.WARM_1970S_ARCHIVAL,
+        captionStyle = CaptionStylePreset.HORMOZI_BOLD_POP,
+        primaryTransition = SceneTransitionType.TORN_PAPER_BURNT_PARCHMENT,
+        secondaryTransition = SceneTransitionType.TORN_PAPER_CRUMPLE,
+        defaultMotion = MotionPreset.TORN_PAPER_FLIP_IN,
+        paperFoleyEnabled = true
+    ),
+    COMIC_BOOK_POP(
+        key = "comic_book_pop",
+        label = "Comic Book Pop",
+        theme = VoxTheme.NEWSPRINT_RED,
+        colorGrade = CinemaColorGrade.VIBRANT_COMIC_POP,
+        captionStyle = CaptionStylePreset.COMIC_INK,
+        primaryTransition = SceneTransitionType.TORN_PAPER_STRIPS,
+        secondaryTransition = SceneTransitionType.TORN_PAPER_ZIGZAG_SHRED,
+        defaultMotion = MotionPreset.TORN_PAPER_CUTOUT_JITTER,
+        paperFoleyEnabled = true
+    )
+}
+
 enum class ExportQualityProfile(val label: String, val is720p: Boolean, val fps: Int, val bitrate: Int) {
     FAST_DRAFT_720P("Fast Draft (720p • 24fps)", true, 24, 4_000_000),
     YOUTUBE_STANDARD_1080P("YouTube HD (1080p • 30fps)", false, 30, 8_000_000),
