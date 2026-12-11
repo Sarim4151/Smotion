@@ -1,6 +1,8 @@
 package com.sarim.smotion
 
+import com.sarim.smotion.audio.LocalNeuralVoiceEngine
 import com.sarim.smotion.audio.OfflineNarratorDraft
+import com.sarim.smotion.audio.PhononNativeBridge
 import com.sarim.smotion.model.EpisodeStylePreset
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneTransitionType
@@ -10,6 +12,7 @@ import com.sarim.smotion.render.OfflineGeoMapRenderer
 import com.sarim.smotion.render.TornPaperMotionRenderer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -99,5 +102,16 @@ class SmotionUniversalLogicTest {
         EpisodeStylePreset.entries.forEach { preset ->
             assertTrue(TornPaperMotionRenderer.isTornTransition(preset.primaryTransition))
         }
+    }
+
+    @Test
+    fun phononTtsCatalogAndBridgeConstantsAreJvmSafe() {
+        val phononPack = LocalNeuralVoiceEngine.CATALOG.firstOrNull { it.id == "phonon_31m_en" }
+        assertNotNull(phononPack)
+        assertEquals(LocalNeuralVoiceEngine.EngineArch.PHONON_CPU, phononPack!!.arch)
+        assertEquals(4, phononPack.phononFiles.size)
+        assertTrue(phononPack.phononFiles.contains("model.q8.gguf"))
+        assertTrue(phononPack.phononFiles.contains("default-voice.safetensors"))
+        assertEquals(24_000, PhononNativeBridge.SAMPLE_RATE)
     }
 }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.sarim.smotion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 80
-        versionName = "10.36.4"
+        versionCode = 81
+        versionName = "10.37.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -95,7 +95,8 @@ dependencies {
     // On-device AI Subject Segmentation for clean Auto-PNG cutouts
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
 
-    // Built-in 100% Offline Human AI Voice Generator (Sherpa-ONNX: Kokoro-82M & Piper VITS)
+    // Built-in 100% Offline Human AI Voice Generator (Sherpa-ONNX: Kokoro-82M & Piper VITS + Gradium Phonon TTS via JNA)
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
     implementation("org.apache.commons:commons-compress:1.26.2")
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
 }

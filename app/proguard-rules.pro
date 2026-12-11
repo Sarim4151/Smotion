@@ -3,3 +3,7 @@
 -keep class com.sarim.smotion.ai.SmotionNativeLlmEngine { *; }
 -keep class com.sarim.smotion.ai.LocalScriptBrain$* { *; }
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class com.sarim.smotion.audio.PhononNativeBridge$** { *; }
+-dontwarn java.awt.**

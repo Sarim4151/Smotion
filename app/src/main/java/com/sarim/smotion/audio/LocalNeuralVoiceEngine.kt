@@ -39,7 +39,8 @@ object LocalNeuralVoiceEngine {
 
     enum class EngineArch {
         PIPER_VITS,
-        KOKORO
+        KOKORO,
+        PHONON_CPU
     }
 
     data class NeuralVoicePack(
@@ -49,7 +50,8 @@ object LocalNeuralVoiceEngine {
         val sizeLabel: String,
         val arch: EngineArch,
         val downloadUrl: String,
-        val isHindi: Boolean = false
+        val isHindi: Boolean = false,
+        val phononFiles: List<String> = emptyList()
     )
 
     data class KokoroSpeaker(val sid: Int, val label: String)
@@ -118,6 +120,15 @@ object LocalNeuralVoiceEngine {
             downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2"
         ),
         NeuralVoicePack(
+            id = "phonon_31m_en",
+            displayName = "Phonon-31M Ultra-Fast (English)",
+            subtitle = "Gradium 24 kHz neural voice • Sub-50ms CPU latency, Apache 2.0",
+            sizeLabel = "~65 MB",
+            arch = EngineArch.PHONON_CPU,
+            downloadUrl = "https://huggingface.co/gradium/phonon-31m-en/resolve/main",
+            phononFiles = listOf("config.json", "tokenizer.json", "model.q8.gguf", "default-voice.safetensors")
+        ),
+        NeuralVoicePack(
             id = "piper_hi_pratham",
             displayName = "Pratham Hindi (IN Male)",
             subtitle = "100% offline natural Hindi documentary narrator",
@@ -173,6 +184,17 @@ object LocalNeuralVoiceEngine {
     fun isPackInstalled(context: Context, packId: String): Boolean {
         val dir = packDirectory(context, packId)
         if (!dir.exists() || !dir.isDirectory) return false
+        val pack = CATALOG.firstOrNull { it.id == packId }
+        if (pack?.arch == EngineArch.PHONON_CPU) {
+            val config = File(dir, "config.json")
+            val tokenizer = File(dir, "tokenizer.json")
+            val weights = File(dir, "model.q8.gguf")
+            val voice = File(dir, "default-voice.safetensors")
+            return config.isFile && config.length() > 64L &&
+                tokenizer.isFile && tokenizer.length() > 1024L &&
+                weights.isFile && weights.length() > 20_000_000L &&
+                voice.isFile && voice.length() > 1024L
+        }
         val onnx = findFileByExtension(dir, ".onnx")
         val tokens = findFileByName(dir, "tokens.txt")
         val espeakDir = findDirectoryByName(dir, "espeak-ng-data")
@@ -232,7 +254,7 @@ object LocalNeuralVoiceEngine {
         }
         val selected = CATALOG.firstOrNull { it.id == selectedId }
         if (selected != null && isPackInstalled(context, selected.id)) return selected
-        val priority = listOf("kokoro_en_v0_19", "piper_ryan_high", "piper_lessac_medium", "piper_ryan_medium", "piper_hi_pratham")
+        val priority = listOf("kokoro_en_v0_19", "phonon_31m_en", "piper_ryan_high", "piper_lessac_medium", "piper_ryan_medium", "piper_hi_pratham")
         return priority.firstNotNullOfOrNull { id -> CATALOG.firstOrNull { it.id == id && isPackInstalled(context, it.id) } }
     }
 
@@ -245,6 +267,9 @@ object LocalNeuralVoiceEngine {
                 cachedPackId = null
             }
         }
+        if (CATALOG.firstOrNull { it.id == packId }?.arch == EngineArch.PHONON_CPU) {
+            runCatching { PhononNativeBridge.release() }
+        }
         return runCatching { packDirectory(context, packId).deleteRecursively() }.getOrDefault(false)
     }
 
@@ -254,6 +279,7 @@ object LocalNeuralVoiceEngine {
             cachedTts = null
             cachedPackId = null
         }
+        runCatching { PhononNativeBridge.release() }
     }
 
     suspend fun downloadAndInstallPack(
@@ -266,6 +292,54 @@ object LocalNeuralVoiceEngine {
             val destDir = packDirectory(context, pack.id)
             if (destDir.exists()) destDir.deleteRecursively()
             destDir.mkdirs()
+
+            if (pack.arch == EngineArch.PHONON_CPU) {
+                val baseUrl = pack.downloadUrl.trimEnd('/')
+                val files = pack.phononFiles
+                var totalDownloadedBytes = 0L
+                val estimatedTotalBytes = 65_200_000L
+                files.forEachIndexed { fIdx, fileName ->
+                    val fileUrl = "$baseUrl/$fileName"
+                    val outFile = File(destDir, fileName)
+                    onProgress(
+                        (0.04f + (totalDownloadedBytes.toFloat() / estimatedTotalBytes) * 0.90f).coerceIn(0.04f, 0.95f),
+                        "Downloading ${pack.displayName} (${fIdx + 1}/${files.size}: $fileName)..."
+                    )
+                    val conn = openRedirectedConnection(fileUrl)
+                    conn.inputStream.use { rawIn ->
+                        FileOutputStream(outFile).use { out ->
+                            val buf = ByteArray(32 * 1024)
+                            var lastReportMs = 0L
+                            while (true) {
+                                val read = rawIn.read(buf)
+                                if (read <= 0) break
+                                out.write(buf, 0, read)
+                                totalDownloadedBytes += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastReportMs > 220L) {
+                                    lastReportMs = now
+                                    val mb = totalDownloadedBytes / (1024.0 * 1024.0)
+                                    val pct = (totalDownloadedBytes.toFloat() / estimatedTotalBytes).coerceIn(0f, 1f)
+                                    onProgress(
+                                        0.04f + pct * 0.90f,
+                                        "Downloading ${pack.displayName}: ${String.format("%.1f", mb)} / ~65.0 MB ($fileName)"
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    conn.disconnect()
+                }
+                if (!isPackInstalled(context, pack.id)) {
+                    SmotionLogStore.e(TAG, "Phonon pack ${pack.id} is missing required checkpoint files!")
+                    destDir.deleteRecursively()
+                    error("Downloaded Phonon files are incomplete (expected config.json, tokenizer.json, model.q8.gguf, default-voice.safetensors).")
+                }
+                setSelectedPackId(context, pack.id)
+                SmotionLogStore.i(TAG, "Installed ${pack.displayName} successfully at ${destDir.absolutePath}")
+                onProgress(1f, "${pack.displayName} installed! Ready for ultra-fast offline voice.")
+                return@runCatching destDir
+            }
 
             val archiveFile = File(context.cacheDir, "${pack.id}.tar.bz2")
             if (archiveFile.exists()) archiveFile.delete()
@@ -361,11 +435,23 @@ object LocalNeuralVoiceEngine {
         try {
             SmotionLogStore.i(TAG, "Synthesizing with ${pack.id} (arch=${pack.arch}, speed=$speed, chars=${cleanText.length})")
             onProgress("Loading ${pack.displayName} on-device neural engine...")
-            val tts = getOrCreateTts(context, pack)
-                ?: return@withContext SynthesisResult(
-                    null,
-                    error = "Failed to initialize Sherpa-ONNX for ${pack.displayName}. Open Logs for details."
-                )
+            val isPhonon = pack.arch == EngineArch.PHONON_CPU
+            val phononDir = if (isPhonon) packDirectory(context, pack.id) else null
+            val tts = if (isPhonon) {
+                if (!PhononNativeBridge.isNativeLibraryAvailable()) {
+                    return@withContext SynthesisResult(
+                        null,
+                        error = "Phonon native library (libptts_ffi.so) is not bundled in this APK build."
+                    )
+                }
+                null
+            } else {
+                getOrCreateTts(context, pack)
+                    ?: return@withContext SynthesisResult(
+                        null,
+                        error = "Failed to initialize Sherpa-ONNX for ${pack.displayName}. Open Logs for details."
+                    )
+            }
 
             val sentences = splitIntoNaturalSentences(cleanText)
             val sid = if (pack.arch == EngineArch.KOKORO) kokoroSid.coerceIn(0, 10) else 0
@@ -377,7 +463,7 @@ object LocalNeuralVoiceEngine {
             val expr = expressiveness.coerceIn(0f, 1f)
             val allChunks = mutableListOf<FloatArray>()
             val sentenceRangesMs = mutableListOf<Triple<Long, Long, Long>>()
-            var sampleRate = 22050
+            var sampleRate = if (isPhonon) PhononNativeBridge.SAMPLE_RATE else 22050
             var cumulativeSamples = 0L
 
             SmotionLogStore.i(TAG, "Split script into ${sentences.size} sentence(s), sid=$sid, baseSpeed=$baseSpeed, emotion=${emotionMode.key}, expr=$expr")
@@ -391,31 +477,49 @@ object LocalNeuralVoiceEngine {
                 val startMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
                 var sentenceHadAudio = false
                 for ((cIdx, clause) in clauses.withIndex()) {
-                    var generated = tts.generate(
-                        text = clause,
-                        sid = sid,
-                        speed = sentSpeed
-                    )
-                    if (generated.samples.isEmpty()) {
-                        val simplified = clause.replace(Regex("""[^A-Za-z0-9\u0900-\u097F\s.,!?']"""), " ")
-                            .replace(Regex("""\s+"""), " ")
-                            .trim()
-                        SmotionLogStore.w(TAG, "Sentence ${idx + 1}.${cIdx + 1} returned 0 samples; retrying simplified: \"${simplified.take(60)}\"")
-                        if (simplified.isNotBlank()) {
-                            generated = tts.generate(
-                                text = simplified,
-                                sid = sid,
-                                speed = sentSpeed
-                            )
+                    var rawSamples: FloatArray
+                    if (isPhonon && phononDir != null) {
+                        val langCode = if (pack.isHindi) "hi" else "en"
+                        rawSamples = PhononNativeBridge.synthesizeClause(phononDir, clause, langCode)
+                        if (rawSamples.isEmpty()) {
+                            val simplified = clause.replace(Regex("""[^A-Za-z0-9\u0900-\u097F\s.,!?']"""), " ")
+                                .replace(Regex("""\s+"""), " ")
+                                .trim()
+                            SmotionLogStore.w(TAG, "Phonon sentence ${idx + 1}.${cIdx + 1} returned 0 samples; retrying simplified: \"${simplified.take(60)}\"")
+                            if (simplified.isNotBlank()) {
+                                rawSamples = PhononNativeBridge.synthesizeClause(phononDir, simplified, langCode)
+                            }
                         }
+                        sampleRate = PhononNativeBridge.SAMPLE_RATE
+                    } else {
+                        val sherpa = tts!!
+                        var generated = sherpa.generate(
+                            text = clause,
+                            sid = sid,
+                            speed = sentSpeed
+                        )
+                        if (generated.samples.isEmpty()) {
+                            val simplified = clause.replace(Regex("""[^A-Za-z0-9\u0900-\u097F\s.,!?']"""), " ")
+                                .replace(Regex("""\s+"""), " ")
+                                .trim()
+                            SmotionLogStore.w(TAG, "Sentence ${idx + 1}.${cIdx + 1} returned 0 samples; retrying simplified: \"${simplified.take(60)}\"")
+                            if (simplified.isNotBlank()) {
+                                generated = sherpa.generate(
+                                    text = simplified,
+                                    sid = sid,
+                                    speed = sentSpeed
+                                )
+                            }
+                        }
+                        if (generated.sampleRate > 0) sampleRate = generated.sampleRate
+                        rawSamples = generated.samples
                     }
-                    if (generated.sampleRate > 0) sampleRate = generated.sampleRate
-                    if (generated.samples.isNotEmpty()) {
+                    if (rawSamples.isNotEmpty()) {
                         sentenceHadAudio = true
                         var shaped = if (abs(delivery.pitchMul - 1f) > 0.004f) {
-                            shiftPitchSmooth(generated.samples, delivery.pitchMul)
+                            shiftPitchSmooth(rawSamples, delivery.pitchMul)
                         } else {
-                            generated.samples.copyOf()
+                            rawSamples.copyOf()
                         }
                         if (abs(delivery.gainMul - 1f) > 0.01f) {
                             for (i in shaped.indices) shaped[i] = (shaped[i] * delivery.gainMul).coerceIn(-0.98f, 0.98f)
@@ -546,6 +650,7 @@ object LocalNeuralVoiceEngine {
                         provider = "cpu"
                     )
                 }
+                EngineArch.PHONON_CPU -> return null
             }
 
             val config = OfflineTtsConfig(

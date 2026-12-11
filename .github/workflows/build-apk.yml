@@ -33,6 +33,50 @@ jobs:
           curl -fSL --retry 3 -o app/libs/sherpa-onnx.aar "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.21/sherpa-onnx-1.12.21.aar"
           ls -lh app/libs/sherpa-onnx.aar
 
+      - name: Cache Rust & Phonon TTS Build Artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-ndk
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            /tmp/xn-ptts-target
+          key: ${{ runner.os }}-phonon-ndk-v1
+
+      - name: Build Native Gradium Phonon TTS Library (libptts_ffi.so for arm64-v8a & x86_64)
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android x86_64-linux-android
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
+
+          # Auto-detect Android NDK installed on GitHub Actions ubuntu-latest runner
+          if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ] && [ -d "$ANDROID_NDK_LATEST_HOME" ]; then
+            export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          elif [ -n "${ANDROID_NDK_HOME:-}" ] && [ -d "$ANDROID_NDK_HOME" ]; then
+            export ANDROID_NDK_HOME="$ANDROID_NDK_HOME"
+          elif [ -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" ]; then
+            export ANDROID_NDK_HOME="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk"/* | sort -V | tail -n 1)"
+          else
+            echo "ERROR: Android NDK not found on runner!" >&2
+            exit 1
+          fi
+          echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+
+          export CARGO_TARGET_DIR=/tmp/xn-ptts-target
+          rm -rf /tmp/xn-ptts
+          git clone --depth 1 https://github.com/gradium-ai/xn-ptts.git /tmp/xn-ptts
+          cd /tmp/xn-ptts
+          chmod +x ./android/build.sh
+          ./android/build.sh
+
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs"
+          cp -r android/jniLibs/* "$GITHUB_WORKSPACE/app/src/main/jniLibs/"
+          test -s "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libptts_ffi.so"
+          ls -lh "$GITHUB_WORKSPACE/app/src/main/jniLibs"/*/libptts_ffi.so
+
       - name: Bundle Pro Documentary Fonts & Offline Neural TTS Voices (CI-Only, Zero Repo Bloat)
         run: |
           set -euo pipefail
