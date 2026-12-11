@@ -121,4 +121,21 @@ class SmotionUniversalLogicTest {
         assertTrue(phononHi.requiresHfToken)
         assertEquals(4, phononHi.phononFiles.size)
     }
+
+    @Test
+    fun longVideoAutoSegmentsIntoContiguousTwoMinuteParts() {
+        val shortSegs = com.sarim.smotion.render.VoxVideoRenderer.computeVideoSegments(90_000L, 30)
+        assertEquals(1, shortSegs.size)
+        assertEquals(0, shortSegs[0].startFrame)
+        assertEquals(2700, shortSegs[0].endFrame)
+
+        val eightMinSegs = com.sarim.smotion.render.VoxVideoRenderer.computeVideoSegments(480_000L, 30)
+        assertEquals(4, eightMinSegs.size)
+        assertEquals(0, eightMinSegs.first().startFrame)
+        assertEquals(14_400, eightMinSegs.last().endFrame)
+        for (i in 0 until eightMinSegs.lastIndex) {
+            assertEquals(eightMinSegs[i].endFrame, eightMinSegs[i + 1].startFrame)
+            assertEquals(3600, eightMinSegs[i].frameCount)
+        }
+    }
 }
