@@ -322,7 +322,7 @@ object VoxVideoRenderer {
         collageKitEnabled: Boolean,
         retentionMotion: Boolean,
         beatGrid: com.sarim.smotion.audio.BeatGrid.Grid?,
-        masterAudio: AudioMixerTranscoder.EncodedMasterAudio?,
+        masterAudio: AudioMixerTranscoder.EncodedAacTrack?,
         onProgress: (Float, String) -> Unit
     ): Boolean {
         val videoFormat = MediaFormat.createVideoFormat(
@@ -553,7 +553,7 @@ object VoxVideoRenderer {
         segments: List<VideoSegment>,
         segmentFiles: List<File>,
         renderFps: Int,
-        masterAudio: AudioMixerTranscoder.EncodedMasterAudio?
+        masterAudio: AudioMixerTranscoder.EncodedAacTrack?
     ): Boolean {
         val firstExt = MediaExtractor()
         val videoFormat: MediaFormat
