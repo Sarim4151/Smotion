@@ -408,9 +408,9 @@ object VoxVideoRenderer {
                     var subjects = 0
                     activeLayers = activeScene.assets.mapNotNull { req ->
                         val extraLayer = req.role == AssetRole.MAIN_SUBJECT && subjects++ > 0
-                        if (extraLayer && subjects > MAX_SUBJECT_LAYERS) return@mapNotNull null
                         val maxDim = when {
                             req.role == AssetRole.BACKGROUND -> min(format.width, 960)
+                            extraLayer && subjects > MAX_SUBJECT_LAYERS -> min(format.width, 420)
                             extraLayer -> min(format.width, 560)
                             else -> min(format.width, 760)
                         }

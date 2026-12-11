@@ -626,19 +626,30 @@ class VoxFramePainter(
         // 4B. Layer stack: every extra MAIN_SUBJECT layer (slot order = z-order) lands in front of the hero,
         // staggered, with its own depth parallax and bob — e.g. "Zeus vs Poseidon" or person + object.
         if (heroRect != null && mainBmp != null) {
-            val extras = layers.filter { it.role == AssetRole.MAIN_SUBJECT }.drop(1).take(MAX_SUBJECT_LAYERS - 1)
-            val spots = listOf(0.20f to 0.66f, 0.80f to 0.66f, 0.50f to 0.30f)
+            val extras = layers.filter { it.role == AssetRole.MAIN_SUBJECT }.drop(1)
+            val spots = listOf(
+                0.20f to 0.66f, 0.80f to 0.66f, 0.22f to 0.30f, 0.78f to 0.30f,
+                0.50f to 0.24f, 0.50f to 0.76f, 0.14f to 0.48f, 0.86f to 0.48f
+            )
+            val scaleFactor = when {
+                extras.size <= 2 -> 0.52f
+                extras.size <= 5 -> 0.42f
+                else -> 0.34f
+            }
             extras.forEachIndexed { i, layer ->
                 val raw = layer.frameAt(elapsed) ?: return@forEachIndexed
                 val bmp = if (useCutout) StickerCutoutProcessor.makeVoxSticker(raw, seed = scene.id * 31 + i) else raw
-                val enterAt = if (retentionMotion) RetentionMotionKit.onBeat(scene.startMs, 260L * (i + 1), beatGrid) else 260L * (i + 1)
+                val enterAt = if (retentionMotion) RetentionMotionKit.onBeat(scene.startMs, 220L * ((i % 6) + 1), beatGrid) else 220L * ((i % 6) + 1)
                 val t = ((elapsed - enterAt) / 420f).coerceIn(0f, 1f)
                 if (t <= 0f) return@forEachIndexed
                 val spring = springOvershoot(t)
                 val squash = sin(t * PI).toFloat() * 0.10f
-                val target = min(heroRect.width(), heroRect.height()) * 0.52f
+                val target = min(heroRect.width(), heroRect.height()) * scaleFactor
                 val sc = min(target / bmp.width, target / bmp.height) * spring
-                val (fx, fy) = spots[i]
+                val baseSpot = spots[i % spots.size]
+                val ring = i / spots.size
+                val fx = (baseSpot.first + (if (ring % 2 == 1) 0.06f else -0.04f) * ring).coerceIn(0.10f, 0.90f)
+                val fy = (baseSpot.second + (if (ring % 2 == 1) -0.05f else 0.05f) * ring).coerceIn(0.18f, 0.84f)
                 val depth = (progress - 0.5f) * (26f + 18f * i) * unit
                 val bob = sin(posterStep * 0.5 + i).toFloat() * 3f * unit
                 val (bx, by, br) = if (retentionMotion) RetentionMotionKit.boil(posterStep, scene.id * 7 + i + 1, unit) else Triple(0f, 0f, 0f)

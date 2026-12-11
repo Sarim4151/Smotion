@@ -637,6 +637,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSetKeyframeEnd = viewModel::setKeyframeEndFromCurrent,
                     onTouchTargetTransform = viewModel::nudgeTouchTarget,
                     onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
+                    onAiImagePromptChange = viewModel::updateAiImagePromptDraft,
+                    onEnhanceAiPrompt = viewModel::enhanceAiImagePromptWithLocalAi,
+                    onToggleAiImageOfflineOnly = viewModel::toggleAiImageOfflineOnly,
                     onApplyStyleToAll = viewModel::applyActiveSceneStyleToAll,
                     onInsertIntro = viewModel::insertCinemaIntroScene,
                     onInsertChapter = viewModel::insertChapterDividerScene,
@@ -2248,6 +2251,9 @@ private fun SceneDirectorStage(
     onSetKeyframeEnd: () -> Unit,
     onTouchTargetTransform: (String, Float, Float, Float, Float) -> Unit,
     onGenerateAiImage: () -> Unit,
+    onAiImagePromptChange: (String) -> Unit,
+    onEnhanceAiPrompt: () -> Unit,
+    onToggleAiImageOfflineOnly: (Boolean) -> Unit,
     onApplyStyleToAll: () -> Unit,
     onInsertIntro: () -> Unit,
     onInsertChapter: () -> Unit,
@@ -2592,12 +2598,48 @@ private fun SceneDirectorStage(
                     }
                 }
                 val slotCtx = LocalContext.current
+                val effectivePrompt = ui.aiImagePromptDraft.ifBlank { slot.promptToUser.ifBlank { scene.headline } }
+                OutlinedTextField(
+                    value = effectivePrompt,
+                    onValueChange = onAiImagePromptChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 4,
+                    label = { Text("Torn-Paper Image Prompt (Editable)") },
+                    placeholder = { Text("Describe any scene or topic in torn-paper style...") }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onEnhanceAiPrompt,
+                        enabled = !ui.isEnhancingAiPrompt && !ui.isGeneratingAiImage,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            if (ui.isEnhancingAiPrompt) "Enhancing..." else "🪄 Enhance (Local AI)",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    FilterChip(
+                        selected = ui.aiImageOfflineOnly,
+                        onClick = { onToggleAiImageOfflineOnly(!ui.aiImageOfflineOnly) },
+                        label = { Text(if (ui.aiImageOfflineOnly) "Offline Local AI" else "Hybrid Auto", maxLines = 1) }
+                    )
+                }
                 Button(
                     onClick = onGenerateAiImage,
-                    enabled = !ui.isGeneratingAiImage,
+                    enabled = !ui.isGeneratingAiImage && !ui.isEnhancingAiPrompt,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (ui.isGeneratingAiImage) "Generating AI Illustration..." else "✨ AI Generate Documentary Art (Free Cloudflare / Pollinations)")
+                    Text(
+                        if (ui.isGeneratingAiImage) "Generating Torn-Paper Art..."
+                        else if (ui.aiImageOfflineOnly) "✂️ Generate Offline Torn-Paper Collage (Local AI)"
+                        else "✂️ Generate Torn-Paper Art (Hybrid Auto)"
+                    )
                 }
                 OutlinedButton(
                     onClick = {

@@ -138,4 +138,22 @@ class SmotionUniversalLogicTest {
             assertEquals(3600, eightMinSegs[i].frameCount)
         }
     }
+
+    @Test
+    fun tornPaperArtStudioParsesBlueprintAndFallbackCleanly() {
+        val defaultPrompt = com.sarim.smotion.media.TornPaperArtStudio.buildDefaultTornPaperPrompt("D.B. Cooper over Washington")
+        assertTrue(defaultPrompt.contains("torn-paper", ignoreCase = true))
+
+        val fallbackBp = com.sarim.smotion.media.TornPaperArtStudio.parseCollageBlueprint(null, "D.B. Cooper Boeing 727 storm jump")
+        assertTrue(fallbackBp.layers.size >= 3)
+        assertTrue(fallbackBp.skyHex.startsWith("#"))
+
+        val jsonBp = com.sarim.smotion.media.TornPaperArtStudio.parseCollageBlueprint(
+            """{"skyHex":"#102030","paperHex":"#F5EEDB","accentHex":"#D94E34","stampTitle":"COOPER 1971","subLabel":"FLIGHT 305","layers":[{"shape":"plane","x":0.5,"y":0.3,"w":0.5,"h":0.25,"hex":"#334455","rot":-5},{"shape":"forest","x":0.5,"y":0.8,"w":0.9,"h":0.3,"hex":"#1A3322","rot":0}]}""",
+            "fallback"
+        )
+        assertEquals("COOPER 1971", jsonBp.stampTitle)
+        assertEquals(2, jsonBp.layers.size)
+        assertEquals("plane", jsonBp.layers[0].shape)
+    }
 }

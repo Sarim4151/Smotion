@@ -382,6 +382,47 @@ class LocalScriptBrain(private val context: Context) {
         return normalizeScene(scene.id, parsed)
     }
 
+    /**
+     * v10.40 Lightweight single-shot JSON/prompt helper for TornPaperArtStudio.
+     * Supports both bare-metal ARM64 GGUF and LiteRT-LM (.litertlm) models loaded in Smotion,
+     * releasing TTS before inference and unloading GGUF afterward to protect 6 GB RAM.
+     */
+    suspend fun runQuickLocalJson(
+        modelFilePath: String?,
+        systemPrompt: String,
+        userPrompt: String,
+        maxTokens: Int = 360
+    ): String? = withContext(Dispatchers.Default) {
+        if (modelFilePath.isNullOrBlank()) return@withContext null
+        if (SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
+            return@withContext try {
+                com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
+                SmotionNativeLlmEngine.generateJson(
+                    path = modelFilePath,
+                    systemPrompt = systemPrompt,
+                    userPrompt = userPrompt,
+                    maxNewTokens = maxTokens,
+                    temperature = 0.25f
+                )
+            } catch (t: Throwable) {
+                SmotionLogStore.w(TAG, "Quick local GGUF prompt failed: ${t.message}")
+                null
+            } finally {
+                SmotionNativeLlmEngine.unload()
+            }
+        }
+        val file = File(modelFilePath)
+        if (!file.exists()) return@withContext null
+        try {
+            com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
+            val active = ensureEngine(modelFilePath) ?: return@withContext null
+            runPrompt(active, systemPrompt, userPrompt).takeIf { it.isNotBlank() }
+        } catch (t: Throwable) {
+            SmotionLogStore.w(TAG, "Quick local LiteRT-LM prompt failed: ${t.message}")
+            null
+        }
+    }
+
     private suspend fun runPrompt(activeEngine: Engine, systemPrompt: String, userPrompt: String): String {
         val out = StringBuilder()
         activeEngine.createConversation(

@@ -235,6 +235,9 @@ data class SmotionUiState(
     val isPlanning: Boolean = false,
     val isFixingScene: Boolean = false,
     val isGeneratingAiImage: Boolean = false,
+    val isEnhancingAiPrompt: Boolean = false,
+    val aiImagePromptDraft: String = "",
+    val aiImageOfflineOnly: Boolean = false,
     val plannerStatus: String? = null,
     val scenes: List<SceneBeat> = emptyList(),
     val activeSceneIndex: Int = 0,
@@ -3501,9 +3504,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun selectScene(index: Int) {
         if (index !in _ui.value.scenes.indices) return
         stopPreviewPlayback()
-        val nextUnresolved = _ui.value.scenes[index].assets.indexOfFirst { !it.isResolved }.coerceAtLeast(0)
+        val targetScene = _ui.value.scenes[index]
+        val nextUnresolved = targetScene.assets.indexOfFirst { !it.isResolved }.coerceAtLeast(0)
+        val targetSlot = targetScene.assets.getOrNull(nextUnresolved)
+        val nextPrompt = targetSlot?.promptToUser?.ifBlank { "${targetScene.headline} ${targetScene.surroundings}".trim() } ?: targetScene.headline
         _ui.update {
             it.copy(
+                aiImagePromptDraft = nextPrompt,
                 activeSceneIndex = index,
                 activeAssetSlotIndex = nextUnresolved,
                 errorMessage = null
@@ -3516,7 +3523,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun selectAssetSlot(slotIndex: Int) {
         val scene = _ui.value.scenes.getOrNull(_ui.value.activeSceneIndex) ?: return
         if (slotIndex in scene.assets.indices) {
-            _ui.update { it.copy(activeAssetSlotIndex = slotIndex) }
+            val slot = scene.assets[slotIndex]
+            val defaultPrompt = slot.promptToUser.ifBlank { "${scene.headline} ${scene.surroundings}".trim() }
+            _ui.update { it.copy(activeAssetSlotIndex = slotIndex, aiImagePromptDraft = defaultPrompt) }
         }
     }
 
@@ -3687,19 +3696,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun addSubjectLayerSlot() {
         val sIdx = _ui.value.activeSceneIndex
         val scene = _ui.value.scenes.getOrNull(sIdx) ?: return
-        if (scene.assets.count { it.role == AssetRole.MAIN_SUBJECT } >= com.sarim.smotion.render.MAX_SUBJECT_LAYERS) {
-            _ui.update { it.copy(plannerStatus = "Max ${com.sarim.smotion.render.MAX_SUBJECT_LAYERS} subject layers per scene (keeps your phone from running out of memory).") }
-            return
-        }
+        val layerNum = scene.assets.count { it.role == AssetRole.MAIN_SUBJECT } + 1
         val newReq = AssetRequirement(
             assetId = "scene_${scene.id}_layer_${System.currentTimeMillis()}",
             sceneId = scene.id,
             role = AssetRole.MAIN_SUBJECT,
-            promptToUser = "Extra subject layer for Scene ${scene.id}",
+            promptToUser = "${scene.headline} — layer $layerNum".trim(),
             mediaHint = "photo or PNG cutout"
         )
         val updated = scene.assets + newReq
         updateSceneAt(sIdx, scene.copy(assets = updated), updated.lastIndex)
+        _ui.update { it.copy(aiImagePromptDraft = newReq.promptToUser) }
     }
 
     fun removeAssetSlot(slotIndex: Int) {
@@ -3907,34 +3914,85 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun updateAiImagePromptDraft(text: String) {
+        _ui.update { it.copy(aiImagePromptDraft = text) }
+    }
+
+    fun toggleAiImageOfflineOnly(enabled: Boolean) {
+        _ui.update { it.copy(aiImageOfflineOnly = enabled) }
+    }
+
+    fun enhanceAiImagePromptWithLocalAi() {
+        val state = _ui.value
+        if (state.isEnhancingAiPrompt || state.isGeneratingAiImage) return
+        val scene = state.scenes.getOrNull(state.activeSceneIndex)
+        val slot = scene?.assets?.getOrNull(state.activeAssetSlotIndex)
+        val raw = state.aiImagePromptDraft.ifBlank {
+            slot?.promptToUser?.ifBlank { "${scene?.headline ?: ""} ${scene?.surroundings ?: ""}".trim() } ?: ""
+        }
+        if (raw.isBlank()) return
+        viewModelScope.launch {
+            _ui.update { it.copy(isEnhancingAiPrompt = true, generalToolStatus = "Enhancing torn-paper prompt with Local AI...") }
+            val enhanced = runCatching {
+                com.sarim.smotion.media.TornPaperArtStudio.enhancePromptWithLocalAi(
+                    brain = brain,
+                    modelFilePath = state.localModelPath,
+                    rawTopic = raw
+                )
+            }.getOrDefault(com.sarim.smotion.media.TornPaperArtStudio.buildDefaultTornPaperPrompt(raw))
+            _ui.update {
+                it.copy(
+                    isEnhancingAiPrompt = false,
+                    aiImagePromptDraft = enhanced,
+                    generalToolStatus = "Prompt ready! Edit freely or tap Generate Torn-Paper Art."
+                )
+            }
+        }
+    }
+
     fun generateAiImageForActiveSlot() {
         val state = _ui.value
         val scene = state.scenes.getOrNull(state.activeSceneIndex) ?: return
         val slot = scene.assets.getOrNull(state.activeAssetSlotIndex) ?: return
-        val prompt = slot.promptToUser.ifBlank { "${scene.headline} ${scene.surroundings}".trim() }
+        val prompt = state.aiImagePromptDraft.trim()
+            .ifBlank { slot.promptToUser.ifBlank { "${scene.headline} ${scene.surroundings}".trim() } }
         if (state.isGeneratingAiImage) return
 
+        // Save user's edited prompt back onto the slot for future reference
+        if (prompt.isNotBlank() && prompt != slot.promptToUser) {
+            val updatedAssets = scene.assets.mapIndexed { i, a ->
+                if (i == state.activeAssetSlotIndex) a.copy(promptToUser = prompt) else a
+            }
+            updateSceneAt(state.activeSceneIndex, scene.copy(assets = updatedAssets), state.activeAssetSlotIndex)
+        }
+
         viewModelScope.launch {
-            _ui.update { it.copy(isGeneratingAiImage = true, errorMessage = null, generalToolStatus = "Generating AI illustration...") }
+            val modeLabel = if (state.aiImageOfflineOnly) "Offline Local AI Torn-Paper Collage" else "Hybrid Torn-Paper AI Art"
+            _ui.update { it.copy(isGeneratingAiImage = true, errorMessage = null, generalToolStatus = "Generating $modeLabel...") }
             try {
                 val keys = ApiKeysStore.load(getApplication())
-                val domainStyle = AiImageGenerator.styleDirectiveForDomain(
-                    ScriptSemanticDirector.analyzeWholeScript(state.scriptText).domain
-                )
-                val res = AiImageGenerator.generateDocumentaryArt(
+                val res = com.sarim.smotion.media.TornPaperArtStudio.generateTornPaperArt(
                     context = getApplication(),
+                    brain = brain,
+                    modelFilePath = state.localModelPath,
                     prompt = prompt,
+                    offlineOnly = state.aiImageOfflineOnly,
                     openRouterApiKey = keys.openRouterApiKey,
                     geminiApiKey = keys.geminiApiKey,
                     cloudflareAccountId = keys.cloudflareAccountId,
-                    cloudflareApiToken = keys.cloudflareApiToken,
-                    styleDirective = domainStyle
+                    cloudflareApiToken = keys.cloudflareApiToken
                 )
                 if (res != null) {
                     attachMediaToActiveSlot(res.uri, skipAutoConvert = true)
-                    _ui.update { it.copy(isGeneratingAiImage = false, generalToolStatus = "Generated via ${res.sourceLabel}!") }
+                    _ui.update {
+                        it.copy(
+                            isGeneratingAiImage = false,
+                            aiImagePromptDraft = prompt,
+                            generalToolStatus = "Generated via ${res.sourceLabel}!"
+                        )
+                    }
                 } else {
-                    _ui.update { it.copy(isGeneratingAiImage = false, errorMessage = "AI image generation failed. Check your Cloudflare Workers AI Account ID + Token (Free) or internet connection.") }
+                    _ui.update { it.copy(isGeneratingAiImage = false, errorMessage = "Torn-paper image generation failed. Try Offline Local AI mode.") }
                 }
             } catch (t: Throwable) {
                 _ui.update { it.copy(isGeneratingAiImage = false, errorMessage = "AI art error: ${t.message}") }
