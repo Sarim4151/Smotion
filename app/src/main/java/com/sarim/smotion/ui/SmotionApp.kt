@@ -1899,7 +1899,7 @@ private fun SetupStage(
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            "Sherpa-ONNX Kokoro & Piper • 0 API Keys • Auto-Pilot Priority #1",
+                            "Kokoro, Piper & Gradium Phonon • 0 API Keys • 100% Offline",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

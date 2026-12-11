@@ -65,9 +65,10 @@ jobs:
           fi
           echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
 
-          export CARGO_TARGET_DIR=/tmp/xn-ptts-target
+          mkdir -p /tmp/xn-ptts-target
           rm -rf /tmp/xn-ptts
           git clone --depth 1 https://github.com/gradium-ai/xn-ptts.git /tmp/xn-ptts
+          ln -sfn /tmp/xn-ptts-target /tmp/xn-ptts/target
           cd /tmp/xn-ptts
           chmod +x ./android/build.sh
           ./android/build.sh

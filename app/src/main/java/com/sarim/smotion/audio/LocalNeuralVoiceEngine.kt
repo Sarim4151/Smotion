@@ -518,6 +518,9 @@ object LocalNeuralVoiceEngine {
                                 rawSamples = PhononNativeBridge.synthesizeClause(phononDir, simplified, langCode)
                             }
                         }
+                        if (rawSamples.isNotEmpty() && abs(sentSpeed - 1f) > 0.02f) {
+                            rawSamples = timeStretchSmooth(rawSamples, sentSpeed)
+                        }
                         sampleRate = PhononNativeBridge.SAMPLE_RATE
                     } else {
                         val sherpa = tts!!
@@ -815,6 +818,37 @@ object LocalNeuralVoiceEngine {
             gainMul = lerp(1.0f, target.gainMul, expr),
             pauseMs = lerp(basePauseMs.toFloat(), target.pauseMs.toFloat(), expr).toInt()
         )
+    }
+
+    /**
+     * Smooth Hann-windowed overlap-add time-stretcher so Gradium Phonon TTS respects
+     * Smotion's Voice Speed slider and Emotion pacing without altering vocal pitch.
+     */
+    private fun timeStretchSmooth(samples: FloatArray, speed: Float): FloatArray {
+        val rate = speed.coerceIn(0.75f, 1.35f)
+        if (abs(rate - 1f) <= 0.02f || samples.size < 1024) return samples
+        val win = 512
+        val hopOut = 256
+        val hopIn = (hopOut * rate).toDouble()
+        val outLen = ((samples.size / rate).toInt()).coerceAtLeast(win)
+        val out = FloatArray(outLen)
+        val norm = FloatArray(outLen)
+        var inPos = 0.0
+        var outPos = 0
+        while (outPos + win < outLen && inPos.toInt() + win < samples.size) {
+            val baseIn = inPos.toInt()
+            for (k in 0 until win) {
+                val w = 0.5f - 0.5f * kotlin.math.cos(2.0 * Math.PI * k / win).toFloat()
+                out[outPos + k] += samples[baseIn + k] * w
+                norm[outPos + k] += w
+            }
+            outPos += hopOut
+            inPos += hopIn
+        }
+        for (i in out.indices) {
+            if (norm[i] > 0.01f) out[i] /= norm[i]
+        }
+        return out
     }
 
     /**
