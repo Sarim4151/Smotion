@@ -16,7 +16,12 @@ import com.sarim.smotion.ai.LocalScriptBrain
 import com.sarim.smotion.storage.SmotionLogStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.PI
@@ -198,25 +203,27 @@ object TornPaperArtStudio {
             val start = cleaned.indexOf('{')
             val end = cleaned.lastIndexOf('}')
             if (start < 0 || end <= start) return fallback
-            val obj = JSONObject(cleaned.substring(start, end + 1))
-            val sky = sanitizeHex(obj.optString("skyHex"), fallback.skyHex)
-            val paper = sanitizeHex(obj.optString("paperHex"), fallback.paperHex)
-            val accent = sanitizeHex(obj.optString("accentHex"), fallback.accentHex)
-            val title = obj.optString("stampTitle").trim().take(24).ifBlank { fallback.stampTitle }
-            val sub = obj.optString("subLabel").trim().take(34).ifBlank { fallback.subLabel }
+            val jsonParser = Json { isLenient = true; ignoreUnknownKeys = true }
+            val obj = jsonParser.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject
+            fun strField(key: String): String = obj[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val sky = sanitizeHex(strField("skyHex"), fallback.skyHex)
+            val paper = sanitizeHex(strField("paperHex"), fallback.paperHex)
+            val accent = sanitizeHex(strField("accentHex"), fallback.accentHex)
+            val title = strField("stampTitle").trim().take(24).ifBlank { fallback.stampTitle }
+            val sub = strField("subLabel").trim().take(34).ifBlank { fallback.subLabel }
 
-            val arr = obj.optJSONArray("layers")
+            val arr = obj["layers"]?.jsonArray
             val parsedLayers = mutableListOf<CollageLayer>()
             if (arr != null) {
-                for (i in 0 until min(arr.length(), 8)) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    val shape = item.optString("shape").trim().lowercase().ifBlank { "rect" }
-                    val x = item.optDouble("x", 0.5).toFloat().coerceIn(0.05f, 0.95f)
-                    val y = item.optDouble("y", 0.5).toFloat().coerceIn(0.05f, 0.95f)
-                    val w = item.optDouble("w", 0.35).toFloat().coerceIn(0.08f, 0.95f)
-                    val h = item.optDouble("h", 0.35).toFloat().coerceIn(0.08f, 0.95f)
-                    val hex = sanitizeHex(item.optString("hex"), fallback.accentHex)
-                    val rot = item.optDouble("rot", 0.0).toFloat().coerceIn(-45f, 45f)
+                for (i in 0 until min(arr.size, 8)) {
+                    val item = runCatching { arr[i].jsonObject }.getOrNull() ?: continue
+                    val shape = item["shape"]?.jsonPrimitive?.contentOrNull.orEmpty().trim().lowercase().ifBlank { "rect" }
+                    val x = (item["x"]?.jsonPrimitive?.doubleOrNull ?: 0.5).toFloat().coerceIn(0.05f, 0.95f)
+                    val y = (item["y"]?.jsonPrimitive?.doubleOrNull ?: 0.5).toFloat().coerceIn(0.05f, 0.95f)
+                    val w = (item["w"]?.jsonPrimitive?.doubleOrNull ?: 0.35).toFloat().coerceIn(0.08f, 0.95f)
+                    val h = (item["h"]?.jsonPrimitive?.doubleOrNull ?: 0.35).toFloat().coerceIn(0.08f, 0.95f)
+                    val hex = sanitizeHex(item["hex"]?.jsonPrimitive?.contentOrNull.orEmpty(), fallback.accentHex)
+                    val rot = (item["rot"]?.jsonPrimitive?.doubleOrNull ?: 0.0).toFloat().coerceIn(-45f, 45f)
                     parsedLayers += CollageLayer(shape, x, y, w, h, hex, rot)
                 }
             }
@@ -634,7 +641,7 @@ object TornPaperArtStudio {
             val start = cleaned.indexOf('{')
             val end = cleaned.lastIndexOf('}')
             if (start < 0 || end <= start) return null
-            JSONObject(cleaned.substring(start, end + 1)).optString(key).takeIf { it.isNotBlank() }
+            Json { isLenient = true; ignoreUnknownKeys = true }.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         }.getOrNull()
     }
 
