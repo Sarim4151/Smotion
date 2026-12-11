@@ -44,10 +44,10 @@ object TornPaperMotionRenderer {
 
     const val TORN_TRANSITION_DURATION_MS = 520L
 
-    // Cached Paints for per-frame stop-motion grain & dust pass (zero GC pressure during 1080p export)
-    private val grainDarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(18, 28, 22, 16) }
-    private val grainLightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(20, 255, 250, 238) }
-    private val ambientDustPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // Lazily cached Paints for per-frame stop-motion grain & dust pass (zero GC on Android, JVM unit-test safe)
+    private val grainDarkPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(18, 28, 22, 16) } }
+    private val grainLightPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(20, 255, 250, 238) } }
+    private val ambientDustPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG) }
 
     fun isTornTransition(transition: SceneTransitionType): Boolean = when (transition) {
         SceneTransitionType.PAPER_WIPE,
