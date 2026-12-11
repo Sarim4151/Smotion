@@ -1318,6 +1318,52 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun renameVaultAsset(id: String, newLabel: String, newRole: AssetRole? = null) {
+        val ctx = getApplication<Application>()
+        val clean = newLabel.trim()
+        if (clean.isBlank()) return
+        val updated = AssetVaultStore.renameAsset(ctx, id, clean, newRole)
+        _ui.update {
+            it.copy(
+                vaultAssets = updated,
+                plannerStatus = "Renamed asset to "$clean" — AI will now recognize it in your script!"
+            )
+        }
+    }
+
+    fun importAssetDirectlyToVault(uri: Uri, role: AssetRole = AssetRole.MAIN_SUBJECT) {
+        val ctx = getApplication<Application>()
+        val rawName = queryDisplayName(uri).orEmpty()
+        val cleanLabel = rawName
+            .substringBeforeLast('.')
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .trim()
+            .take(48)
+            .ifBlank { "Custom Asset" }
+        val mime = ctx.contentResolver.getType(uri).orEmpty().lowercase()
+        val kind = when {
+            mime.contains("gif") || rawName.lowercase().endsWith(".gif") -> MediaKind.GIF
+            mime.startsWith("video/") || rawName.lowercase().endsWith(".mp4") -> MediaKind.VIDEO_CLIP
+            else -> MediaKind.IMAGE
+        }
+        val updated = AssetVaultStore.saveAssetToVault(
+            context = ctx,
+            label = cleanLabel,
+            role = role,
+            uriString = uri.toString(),
+            mediaKind = kind,
+            promptHint = cleanLabel
+        )
+        _ui.update {
+            it.copy(
+                vaultAssets = updated,
+                vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
+                plannerStatus = "Added "$cleanLabel" to Studio Assets! Tap Rename if you want a clearer AI name."
+            )
+        }
+    }
+
     fun deleteVaultAsset(id: String) {
         val ctx = getApplication<Application>()
         val updated = AssetVaultStore.removeAsset(ctx, id)

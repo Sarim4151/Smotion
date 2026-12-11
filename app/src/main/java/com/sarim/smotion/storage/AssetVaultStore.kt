@@ -90,6 +90,29 @@ object AssetVaultStore {
         return trimmed
     }
 
+    fun renameAsset(
+        context: Context,
+        id: String,
+        newLabel: String,
+        newRole: AssetRole? = null
+    ): List<VaultAsset> {
+        val cleanLabel = newLabel.trim().take(60)
+        if (cleanLabel.isBlank()) return loadVault(context)
+        val current = loadVault(context)
+        val newTags = extractTags(cleanLabel)
+        val updated = current.map { asset ->
+            if (asset.id == id) {
+                asset.copy(
+                    label = cleanLabel,
+                    role = newRole ?: asset.role,
+                    tags = newTags
+                )
+            } else asset
+        }
+        persist(context, updated)
+        return updated
+    }
+
     fun removeAsset(context: Context, id: String): List<VaultAsset> {
         val current = loadVault(context)
         val victim = current.firstOrNull { it.id == id }
@@ -150,17 +173,30 @@ object AssetVaultStore {
         role: AssetRole,
         prompt: String
     ): VaultAsset? {
-        if (vault.isEmpty()) return null
+        if (vault.isEmpty() || prompt.isBlank()) return null
+        val promptLower = prompt.lowercase()
         val queryTags = extractTags(prompt).toSet()
-        if (queryTags.isEmpty()) return null
 
         var best: VaultAsset? = null
         var bestScore = 0
         for (asset in vault) {
             if (asset.role != role) continue
-            val overlap = asset.tags.count { it in queryTags }
-            if (overlap > bestScore) {
-                bestScore = overlap
+            var score = 0
+            val cleanLabel = asset.label.trim().lowercase()
+                .removePrefix("starter:")
+                .trim()
+            if (cleanLabel.length >= 3 && promptLower.contains(cleanLabel)) {
+                score += 4
+            }
+            for (tag in asset.tags) {
+                if (tag in queryTags) {
+                    score += 2
+                } else if (tag.length >= 4 && queryTags.any { it.contains(tag) || tag.contains(it) }) {
+                    score += 1
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score
                 best = asset
             }
         }

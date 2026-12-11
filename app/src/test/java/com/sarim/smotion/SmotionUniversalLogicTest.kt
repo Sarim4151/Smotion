@@ -3,7 +3,9 @@ package com.sarim.smotion
 import com.sarim.smotion.audio.LocalNeuralVoiceEngine
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.PhononNativeBridge
+import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.EpisodeStylePreset
+import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneTransitionType
 import com.sarim.smotion.model.VoxGraphicOverlay
@@ -155,5 +157,31 @@ class SmotionUniversalLogicTest {
         assertEquals("COOPER 1971", jsonBp.stampTitle)
         assertEquals(2, jsonBp.layers.size)
         assertEquals("plane", jsonBp.layers[0].shape)
+    }
+
+    @Test
+    fun renamedVaultAssetMatchesScriptPromptCleanly() {
+        val vault = listOf(
+            com.sarim.smotion.model.VaultAsset(
+                id = "v1",
+                label = "D.B. Cooper Sketch",
+                role = AssetRole.MAIN_SUBJECT,
+                uriString = "file:///tmp/cooper.png",
+                mediaKind = MediaKind.IMAGE,
+                tags = listOf("cooper", "sketch")
+            ),
+            com.sarim.smotion.model.VaultAsset(
+                id = "v2",
+                label = "Parachute",
+                role = AssetRole.MAIN_SUBJECT,
+                uriString = "file:///tmp/chute.png",
+                mediaKind = MediaKind.IMAGE,
+                tags = listOf("parachute")
+            )
+        )
+        val m1 = com.sarim.smotion.storage.AssetVaultStore.findBestMatch(vault, AssetRole.MAIN_SUBJECT, "FBI sketch of D.B. Cooper in sunglasses")
+        assertEquals("v1", m1?.id)
+        val m2 = com.sarim.smotion.storage.AssetVaultStore.findBestMatch(vault, AssetRole.MAIN_SUBJECT, "He strapped on the parachute and jumped")
+        assertEquals("v2", m2?.id)
     }
 }

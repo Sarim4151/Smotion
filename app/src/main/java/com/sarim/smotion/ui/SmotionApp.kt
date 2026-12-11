@@ -177,6 +177,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     }
     var showMemoryDialog by remember { mutableStateOf(false) }
     var showVaultDialog by remember { mutableStateOf(false) }
+    var renamingAsset by remember { mutableStateOf<com.sarim.smotion.model.VaultAsset?>(null) }
     var showPackSyncDialog by remember { mutableStateOf(false) }
     var showAutoPngDialog by remember { mutableStateOf(false) }
     var showProjectsDialog by remember { mutableStateOf(false) }
@@ -216,6 +217,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.attachMediaToActiveSlot(it) } }
+    val vaultImportPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importAssetDirectlyToVault(it) } }
 
     val pdfPaperPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -540,6 +544,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleCollageKit = viewModel::toggleCollageKit,
                     onToggleRetentionMotion = viewModel::toggleRetentionMotion,
                     onDownloadStarterPack = viewModel::downloadStarterPaperPack,
+                    onAddVaultAsset = { vaultImportPicker.launch(arrayOf("image/*", "video/*")) },
+                    onRenameVaultAsset = { asset -> renamingAsset = asset },
+                    onDeleteVaultAsset = viewModel::deleteVaultAsset,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -1375,6 +1382,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                             enabled = !ui.isBatchAutoFilling
                                         ) { Text("Swap") }
                                     }
+                                    TextButton(onClick = { renamingAsset = asset }) {
+                                        Text("Rename")
+                                    }
                                     IconButton(onClick = { viewModel.deleteVaultAsset(asset.id) }) {
                                         Icon(
                                             Icons.Default.Delete,
@@ -1425,6 +1435,54 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             items = ui.bakeOffItems,
             onPickPreset = viewModel::applyBakeOffPreset,
             onDismiss = viewModel::dismissStyleBakeOff
+        )
+    }
+    renamingAsset?.let { targetAsset ->
+        var nameInput by remember(targetAsset.id) { mutableStateOf(targetAsset.label) }
+        var roleInput by remember(targetAsset.id) { mutableStateOf(targetAsset.role) }
+        AlertDialog(
+            onDismissRequest = { renamingAsset = null },
+            title = { Text("Rename Asset for AI", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Give this asset a clear name matching words in your script (e.g. "D.B. Cooper Sketch", "Boeing 727", "Parachute") so the AI auto-matches it to the right scene.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("Asset Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Layer Role:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AssetRole.entries.forEach { r ->
+                            FilterChip(
+                                selected = roleInput == r,
+                                onClick = { roleInput = r },
+                                label = { Text(r.label.substringBefore(" ")) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.renameVaultAsset(targetAsset.id, nameInput, roleInput)
+                        renamingAsset = null
+                    },
+                    enabled = nameInput.trim().isNotEmpty()
+                ) {
+                    Text("Save Name")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingAsset = null }) { Text("Cancel") }
+            }
         )
     }
 }
@@ -1480,6 +1538,9 @@ private fun SetupStage(
     onToggleCollageKit: (Boolean) -> Unit,
     onToggleRetentionMotion: (Boolean) -> Unit,
     onDownloadStarterPack: () -> Unit,
+    onAddVaultAsset: () -> Unit,
+    onRenameVaultAsset: (com.sarim.smotion.model.VaultAsset) -> Unit,
+    onDeleteVaultAsset: (String) -> Unit,
     onStart: () -> Unit
 ) {
     Card(
@@ -1516,6 +1577,123 @@ private fun SetupStage(
                 shape = RoundedCornerShape(14.dp),
                 placeholder = { Text("Paste your script here. Smotion's Local AI + Vox Playbook plans scenes, boards, charts, myth/comic overlays & paper foley...") }
             )
+        }
+    }
+
+    // v10.42 Script-Page Assets Viewer & AI Renamer
+    var showScriptAssets by remember { mutableStateOf(false) }
+    var scriptAssetSearch by remember { mutableStateOf("") }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Studio Assets (${ui.vaultAssets.size})",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        "View & rename your images so AI auto-matches them to your script",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = onAddVaultAsset,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("+ Add", style = MaterialTheme.typography.labelMedium)
+                    }
+                    FilterChip(
+                        selected = showScriptAssets,
+                        onClick = { showScriptAssets = !showScriptAssets },
+                        label = { Text(if (showScriptAssets) "Hide" else "View") }
+                    )
+                }
+            }
+            if (showScriptAssets) {
+                if (ui.vaultAssets.isEmpty()) {
+                    Text(
+                        "No assets saved yet. Tap "+ Add" to import images, cutouts, or clips, then rename them so the AI knows which scene to place them in.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = scriptAssetSearch,
+                        onValueChange = { scriptAssetSearch = it },
+                        label = { Text("Filter assets by name...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val shownAssets = ui.vaultAssets.filter { asset ->
+                        val q = scriptAssetSearch.trim().lowercase()
+                        q.isBlank() || asset.label.lowercase().contains(q) || asset.tags.any { it.contains(q) }
+                    }
+                    shownAssets.take(30).forEach { asset ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                if (asset.mediaKind == MediaKind.IMAGE) {
+                                    VaultThumb(asset.uriString)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        asset.label,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${asset.role.label.substringBefore(" ")} • AI tags: ${asset.tags.take(4).joinToString(", ").ifBlank { "none" }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                TextButton(onClick = { onRenameVaultAsset(asset) }) {
+                                    Text("Rename")
+                                }
+                                IconButton(onClick = { onDeleteVaultAsset(asset.id) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Delete Asset",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (shownAssets.size > 30) {
+                        Text(
+                            "Showing first 30 of ${shownAssets.size} assets — type above to filter.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
 
