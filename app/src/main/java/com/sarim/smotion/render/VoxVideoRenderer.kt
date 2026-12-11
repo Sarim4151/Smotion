@@ -572,14 +572,8 @@ object VoxVideoRenderer {
         val finalAudioTrack = if (masterAudio != null) finalMuxer.addTrack(masterAudio.format) else -1
         finalMuxer.start()
 
-        val maxInputSize = if (videoFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
-            videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
-        } else {
-            0
-        }
-        val packetBuf = ByteBuffer.allocateDirect(maxOf(2 * 1024 * 1024, maxInputSize))
+        val packetBuf = ByteBuffer.allocateDirect(2 * 1024 * 1024)
         val info = MediaCodec.BufferInfo()
-        var lastVideoPtsUs = -1L
 
         try {
             for (i in segments.indices) {
@@ -602,14 +596,7 @@ object VoxVideoRenderer {
                         } else {
                             0
                         }
-                        val rawPtsUs = segOffsetUs + ext.sampleTime.coerceAtLeast(0L)
-                        val safePtsUs = if (lastVideoPtsUs >= 0L && rawPtsUs <= lastVideoPtsUs) {
-                            lastVideoPtsUs + 1L
-                        } else {
-                            rawPtsUs
-                        }
-                        lastVideoPtsUs = safePtsUs
-                        info.set(0, size, safePtsUs, flags)
+                        info.set(0, size, segOffsetUs + ext.sampleTime, flags)
                         finalMuxer.writeSampleData(finalVideoTrack, packetBuf, info)
                         ext.advance()
                     }
