@@ -23,6 +23,7 @@ import com.sarim.smotion.model.HostPuppetPersona
 import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.SceneTransitionType
 import com.sarim.smotion.model.ScienceDiagramType
 import com.sarim.smotion.model.VoxGraphicOverlay
 import com.sarim.smotion.model.VoxTheme

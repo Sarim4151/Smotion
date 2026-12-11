@@ -1033,10 +1033,12 @@ object TornPaperMotionRenderer {
         FrameLayoutEngine.drawWrappedCenteredText(
             canvas = canvas,
             text = label,
-            centerX = 0f,
+            cx = 0f,
             centerY = 8f * u,
             maxWidth = noteW - 30f * u,
             paint = headP,
+            idealSize = 23f * u,
+            minSize = 15f * u,
             maxLines = 2
         )
         // Small red/accent pin dot at top center
@@ -1201,9 +1203,9 @@ object TornPaperMotionRenderer {
         accentHex: Int,
         unit: Float
     ) {
-        if (scene.wordTimings.isEmpty()) return
+        if (scene.words.isEmpty()) return
         // Find most recent highlight-worthy spoken word within the last 720ms
-        val activeHit = scene.wordTimings.lastOrNull { wt ->
+        val activeHit = scene.words.lastOrNull { wt ->
             timeMs >= wt.startMs && (timeMs - wt.startMs) <= 720L && isHighlightWorthyWord(wt.word)
         } ?: return
 
