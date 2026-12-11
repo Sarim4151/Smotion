@@ -505,6 +505,14 @@ class VoxFramePainter(
                         rot = (-1.8f * (1f - t)) + sin(timeSec * 0.95).toFloat() * 0.9f
                         ty = sin(timeSec * 1.2).toFloat() * 4.5f * unit
                     }
+                    MotionPreset.TORN_PAPER_REVEAL -> {
+                        val rawT = (elapsed / 520f).coerceIn(0f, 1f)
+                        val stepT = TornPaperMotionRenderer.stopMotionEase(rawT, steps = 5)
+                        scale = baseScale * (0.72f + 0.28f * stepT) * driftScale
+                        squash = sin(stepT * PI).toFloat() * 0.065f
+                        rot = ((if (sceneIndex % 2 == 0) -6.5f else 6.5f) * (1f - stepT)) + wiggleDeg
+                        ty = (1f - stepT) * 42f * unit + sin(timeSec * 1.15).toFloat() * 3.5f * unit
+                    }
                 }
 
                 val cx = (heroRect.centerX() + effOffsetX * layout.stageRect.width() * 0.35f)
@@ -535,6 +543,16 @@ class VoxFramePainter(
                     extraBitmaps = layers.filter { it.role == AssetRole.PROP_OVERLAY }.mapNotNull { it.frameAt(elapsed) },
                     calloutText = scene.graphicCalloutText
                 )
+                if (scene.animation == MotionPreset.TORN_PAPER_REVEAL) {
+                    TornPaperMotionRenderer.drawHeroTornRevealAccent(
+                        canvas = canvas,
+                        halfW = mainBmp.width * 0.5f,
+                        halfH = mainBmp.height * 0.5f,
+                        elapsedMs = elapsed,
+                        unit = unit / scale.coerceAtLeast(0.25f),
+                        seed = scene.id + sceneIndex * 11
+                    )
+                }
                 canvas.restore()
             } else if (titleSheetHero) {
                 CollageMotionKit.drawTitleSheet(canvas, heroRect, scene.headline.ifBlank { scene.line.take(40) }, elapsed, progress, unit, customTypeface)
@@ -817,7 +835,7 @@ class VoxFramePainter(
         ProPaperMotionKit.drawAgslLensBeatPass(canvas, width, height, RetentionMotionKit.beatPulse(timeMs, beatGrid))
         ProPaperMotionKit.drawViewfinderHud(canvas, width, height, timeMs, max(totalVideoDurationMs, scene.endMs), unit)
 
-        // v9.6 Scene Cut Transitions, Global Cinema Color Grade & 2.35:1 Anamorphic Letterbox Bars
+        // v10.34 Scene Cut Transitions (including 5 stop-motion Torn-Paper rips), Global Color Grade & Letterbox
         CinemaPolishAndTransitionsRenderer.drawSceneTransition(
             canvas = canvas,
             width = width,
@@ -825,7 +843,8 @@ class VoxFramePainter(
             transition = scene.transitionType,
             elapsedMs = elapsed,
             accentHex = theme.accentHex,
-            unit = unit
+            unit = unit,
+            sceneSeed = scene.id + sceneIndex * 7
         )
         CinemaPolishAndTransitionsRenderer.applyGlobalColorGrade(canvas, width, height, colorGrade)
         CinemaPolishAndTransitionsRenderer.drawAnamorphicLetterbox(canvas, width, height, letterbox235)
@@ -881,12 +900,18 @@ class VoxFramePainter(
             }
         }
 
-        // 11. Paper-wipe transition sweep on scene entry (first 220ms)
-        if (scene.style.paperWipeTransition && sceneIndex > 0 && elapsed < 220L) {
-            val wipeT = easeOutCubic(elapsed / 220f)
-            val edgeX = width * wipeT
-            canvas.drawRect(RectF(edgeX, 0f, width.toFloat(), height.toFloat()), cardFillPaint)
-            canvas.drawRect(RectF(edgeX - 16f * unit, 0f, edgeX, height.toFloat()), accentPaint)
+        // 11. Fallback torn-paper rip when legacy paperWipeTransition flag is enabled on a HARD_CUT beat
+        if (scene.style.paperWipeTransition && sceneIndex > 0 && scene.transitionType == SceneTransitionType.HARD_CUT && elapsed < TornPaperMotionRenderer.TORN_TRANSITION_DURATION_MS) {
+            TornPaperMotionRenderer.drawTornTransition(
+                canvas = canvas,
+                width = width,
+                height = height,
+                transition = SceneTransitionType.PAPER_WIPE,
+                elapsedMs = elapsed,
+                accentHex = theme.accentHex,
+                unit = unit,
+                sceneSeed = scene.id + sceneIndex * 7
+            )
         }
     }
 

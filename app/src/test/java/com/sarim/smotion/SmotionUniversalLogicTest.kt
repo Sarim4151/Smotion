@@ -51,4 +51,24 @@ class SmotionUniversalLogicTest {
         assertTrue(pack.contains("=== PINNED COMMENT ==="))
         assertTrue(pack.contains("=== YOUTUBE TAGS ==="))
     }
+
+    @Test
+    fun tornPaperTransitionsAndStopMotionEaseWorkCorrectly() {
+        assertEquals(SceneTransitionType.TORN_PAPER_CENTER_RIP, SceneTransitionType.fromKey("torn_center_rip"))
+        assertEquals(SceneTransitionType.TORN_PAPER_STRIPS, SceneTransitionType.fromKey("torn_strips"))
+        assertEquals(SceneTransitionType.TORN_PAPER_CRUMPLE, SceneTransitionType.fromKey("torn_crumple"))
+        assertEquals(SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR, SceneTransitionType.fromKey("torn_diagonal_tear"))
+        assertEquals(MotionPreset.TORN_PAPER_REVEAL, MotionPreset.fromKey("torn_paper_reveal"))
+
+        assertTrue(TornPaperMotionRenderer.isTornTransition(SceneTransitionType.PAPER_WIPE))
+        assertTrue(TornPaperMotionRenderer.isTornTransition(SceneTransitionType.TORN_PAPER_CENTER_RIP))
+        assertTrue(TornPaperMotionRenderer.isTornTransition(SceneTransitionType.TORN_PAPER_STRIPS))
+        assertTrue(TornPaperMotionRenderer.isTornTransition(SceneTransitionType.TORN_PAPER_CRUMPLE))
+        assertTrue(TornPaperMotionRenderer.isTornTransition(SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR))
+        assertFalse(TornPaperMotionRenderer.isTornTransition(SceneTransitionType.CROSSFADE))
+
+        assertEquals(0f, TornPaperMotionRenderer.stopMotionEase(0f), 0.001f)
+        assertEquals(1f, TornPaperMotionRenderer.stopMotionEase(1f), 0.001f)
+        assertTrue(TornPaperMotionRenderer.stopMotionEase(0.5f) in 0.5f..1.0f)
+    }
 }

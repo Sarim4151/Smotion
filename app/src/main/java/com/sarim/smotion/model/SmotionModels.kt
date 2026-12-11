@@ -282,7 +282,11 @@ enum class CaptionStylePreset(val key: String, val label: String) {
 }
 
 enum class SceneTransitionType(val key: String, val label: String) {
-    PAPER_WIPE("paper_wipe", "Paper Wipe"),
+    PAPER_WIPE("paper_wipe", "Torn Paper Rip Wipe"),
+    TORN_PAPER_CENTER_RIP("torn_center_rip", "Torn Paper Center Rip"),
+    TORN_PAPER_STRIPS("torn_strips", "Torn Paper Multi-Strip"),
+    TORN_PAPER_CRUMPLE("torn_crumple", "Crumpled Paper Unfold"),
+    TORN_PAPER_DIAGONAL_TEAR("torn_diagonal_tear", "Diagonal Paper Peel"),
     CROSSFADE("crossfade", "Crossfade"),
     DIP_TO_BLACK("dip_to_black", "Dip to Black"),
     FLASH_WHITE("flash_white", "Flash White"),
@@ -518,7 +522,8 @@ enum class MotionPreset(val key: String, val label: String) {
     SLIDE_TAPE("slide_tape", "Tape Slide-In"),
     TILT_WIGGLE("tilt_wiggle", "Collage Wiggle"),
     PAPER_WIPE("paper_wipe", "Paper Wipe Cut"),
-    COLLAGE_BURST("collage_burst", "Collage Burst");
+    COLLAGE_BURST("collage_burst", "Collage Burst"),
+    TORN_PAPER_REVEAL("torn_paper_reveal", "Torn Paper Unfold");
 
     companion object {
         fun fromKey(raw: String): MotionPreset {

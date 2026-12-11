@@ -197,13 +197,22 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             index == 0 -> SceneTransitionType.DIP_TO_BLACK.key
             boardSurface != BoardSurface.NONE.key -> SceneTransitionType.PAPER_WIPE.key
             l.contains("suddenly") || l.contains("explode") || l.contains("flash") || l.contains("lightning") || l.contains("punch") -> SceneTransitionType.FLASH_WHITE.key
-            l.contains("however") || l.contains("meanwhile") || l.contains("next") -> SceneTransitionType.WHIP_PAN_SLIDE.key
+            l.contains("secret") || l.contains("truth") || l.contains("reveal") || l.contains("vanished") || l.contains("mystery") -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
+            l.contains("first") || l.contains("second") || l.contains("third") || l.contains("theory") || l.contains("step") -> SceneTransitionType.TORN_PAPER_STRIPS.key
+            l.contains("chaos") || l.contains("collapse") || l.contains("broken") || l.contains("destroyed") || l.contains("war") -> SceneTransitionType.TORN_PAPER_CRUMPLE.key
+            l.contains("however") || l.contains("meanwhile") || l.contains("next") || l.contains("journey") || l.contains("map") -> SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR.key
             l.contains("dark") || l.contains("death") || l.contains("abyss") || l.contains("night") -> SceneTransitionType.DIP_TO_BLACK.key
-            index % 3 == 0 -> SceneTransitionType.CROSSFADE.key
-            else -> SceneTransitionType.HARD_CUT.key
+            else -> when (index % 5) {
+                1 -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
+                2 -> SceneTransitionType.PAPER_WIPE.key
+                3 -> SceneTransitionType.TORN_PAPER_STRIPS.key
+                4 -> SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR.key
+                else -> SceneTransitionType.TORN_PAPER_CRUMPLE.key
+            }
         }
         return if (raw == lastTransition && raw != SceneTransitionType.HARD_CUT.key) {
-            SceneTransitionType.CROSSFADE.key
+            if (raw == SceneTransitionType.PAPER_WIPE.key) SceneTransitionType.TORN_PAPER_CENTER_RIP.key
+            else SceneTransitionType.PAPER_WIPE.key
         } else raw
     }
 

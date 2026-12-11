@@ -98,10 +98,30 @@ object PaperFoleySfxEngine {
                     gain = 0.24f,
                     seed = seed
                 )
-                scene.transitionType == SceneTransitionType.PAPER_WIPE -> PlannedPaperCue(
+                scene.transitionType == SceneTransitionType.TORN_PAPER_CRUMPLE -> PlannedPaperCue(
+                    cue = SceneSfxCue.PAPER_CRUMPLE_SNAP,
+                    offsetMs = 0L,
+                    gain = 0.26f,
+                    seed = seed
+                )
+                scene.transitionType == SceneTransitionType.TORN_PAPER_CENTER_RIP ||
+                    scene.transitionType == SceneTransitionType.TORN_PAPER_STRIPS -> PlannedPaperCue(
+                    cue = if (lastPaperCue == SceneSfxCue.PAPER_TEAR_BOARD) SceneSfxCue.PAPER_RIP else SceneSfxCue.PAPER_TEAR_BOARD,
+                    offsetMs = 0L,
+                    gain = 0.26f,
+                    seed = seed
+                )
+                scene.transitionType == SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR ||
+                    scene.transitionType == SceneTransitionType.PAPER_WIPE -> PlannedPaperCue(
                     cue = if (lastPaperCue == SceneSfxCue.PAPER_TAPE_ZIP) SceneSfxCue.PAPER_RIP else SceneSfxCue.PAPER_TAPE_ZIP,
                     offsetMs = 0L,
-                    gain = 0.23f,
+                    gain = 0.24f,
+                    seed = seed
+                )
+                scene.animation == MotionPreset.TORN_PAPER_REVEAL -> PlannedPaperCue(
+                    cue = SceneSfxCue.PAPER_UNFOLD_MAP,
+                    offsetMs = 40L,
+                    gain = 0.24f,
                     seed = seed
                 )
                 hasResolvedVisual && (scene.animation == MotionPreset.POP_IN || scene.animation == MotionPreset.COLLAGE_BURST) -> PlannedPaperCue(

@@ -60,7 +60,7 @@ object CinemaPolishAndTransitionsRenderer {
     }
 
     /**
-     * Renders scene entry cut transitions during the first 360ms of a beat.
+     * Renders scene entry cut transitions (380ms for standard cuts, 520ms for stop-motion torn-paper rips).
      */
     fun drawSceneTransition(
         canvas: Canvas,
@@ -69,12 +69,26 @@ object CinemaPolishAndTransitionsRenderer {
         transition: SceneTransitionType,
         elapsedMs: Long,
         accentHex: Int,
-        unit: Float
+        unit: Float,
+        sceneSeed: Int = 1
     ) {
+        if (TornPaperMotionRenderer.isTornTransition(transition)) {
+            TornPaperMotionRenderer.drawTornTransition(
+                canvas = canvas,
+                width = width,
+                height = height,
+                transition = transition,
+                elapsedMs = elapsedMs,
+                accentHex = accentHex,
+                unit = unit,
+                sceneSeed = sceneSeed
+            )
+            return
+        }
         if (elapsedMs < 0L || elapsedMs > 380L) return
         val w = width.toFloat()
         val h = height.toFloat()
-        if (elapsedMs <= 130L && (transition == SceneTransitionType.WHIP_PAN_SLIDE || transition == SceneTransitionType.PAPER_WIPE || transition == SceneTransitionType.HARD_CUT)) {
+        if (elapsedMs <= 130L && (transition == SceneTransitionType.WHIP_PAN_SLIDE || transition == SceneTransitionType.HARD_CUT)) {
             val blurFrac = (1f - elapsedMs / 130f).coerceIn(0f, 1f)
             val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb((44 * blurFrac).toInt(), 245, 240, 228)
@@ -115,12 +129,11 @@ object CinemaPolishAndTransitionsRenderer {
                     strokeWidth = 8f * unit
                 })
             }
-            SceneTransitionType.PAPER_WIPE -> {
-                val edgeX = w * frac
-                canvas.drawRect(0f, 0f, edgeX, h, Paint().apply {
-                    color = Color.argb((235 * frac).toInt(), 246, 239, 224)
-                })
-            }
+            SceneTransitionType.PAPER_WIPE,
+            SceneTransitionType.TORN_PAPER_CENTER_RIP,
+            SceneTransitionType.TORN_PAPER_STRIPS,
+            SceneTransitionType.TORN_PAPER_CRUMPLE,
+            SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR,
             SceneTransitionType.HARD_CUT -> Unit
         }
     }

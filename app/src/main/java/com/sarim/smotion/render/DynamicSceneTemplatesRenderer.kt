@@ -645,12 +645,18 @@ object DynamicSceneTemplatesRenderer {
                 canvas.drawPath(torn, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(115, 0, 0, 0) })
                 canvas.restore()
 
-                // Cream paper backing slightly larger than image
+                // Cream paper backing slightly larger than image + bright white raw fibrous pulp deckle edge
                 val backing = buildTornPath(
                     RectF(-halfW - 14f * strokeUnit, -halfH - 14f * strokeUnit, halfW + 14f * strokeUnit, halfH + 14f * strokeUnit),
                     seed = sceneIndex + 11, jag = 11f * strokeUnit
                 )
-                canvas.drawPath(backing, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(246, 239, 222) })
+                canvas.drawPath(backing, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(253, 250, 244)
+                    style = Paint.Style.STROKE
+                    strokeWidth = 6.5f * strokeUnit
+                    strokeJoin = Paint.Join.ROUND
+                })
+                canvas.drawPath(backing, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(244, 236, 218) })
 
                 canvas.save()
                 canvas.clipPath(torn)
