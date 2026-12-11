@@ -197,17 +197,26 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             index == 0 -> SceneTransitionType.DIP_TO_BLACK.key
             boardSurface != BoardSurface.NONE.key -> SceneTransitionType.PAPER_WIPE.key
             l.contains("suddenly") || l.contains("explode") || l.contains("flash") || l.contains("lightning") || l.contains("punch") -> SceneTransitionType.FLASH_WHITE.key
+            l.contains("fire") || l.contains("burn") || l.contains("ash") || l.contains("ancient") || l.contains("curse") -> SceneTransitionType.TORN_PAPER_BURNT_PARCHMENT.key
+            l.contains("journal") || l.contains("diary") || l.contains("letter") || l.contains("book") || l.contains("written") -> SceneTransitionType.TORN_PAPER_PAGE_PEEL.key
             l.contains("secret") || l.contains("truth") || l.contains("reveal") || l.contains("vanished") || l.contains("mystery") -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
             l.contains("first") || l.contains("second") || l.contains("third") || l.contains("theory") || l.contains("step") -> SceneTransitionType.TORN_PAPER_STRIPS.key
             l.contains("chaos") || l.contains("collapse") || l.contains("broken") || l.contains("destroyed") || l.contains("war") -> SceneTransitionType.TORN_PAPER_CRUMPLE.key
+            l.contains("evidence") || l.contains("clue") || l.contains("file") || l.contains("classified") -> SceneTransitionType.TORN_PAPER_TAPE_UNPEEL.key
+            l.contains("inside") || l.contains("hidden") || l.contains("peered") || l.contains("discovered") -> SceneTransitionType.TORN_PAPER_PINHOLE_TEAR.key
             l.contains("however") || l.contains("meanwhile") || l.contains("next") || l.contains("journey") || l.contains("map") -> SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR.key
             l.contains("dark") || l.contains("death") || l.contains("abyss") || l.contains("night") -> SceneTransitionType.DIP_TO_BLACK.key
-            else -> when (index % 5) {
+            else -> when (index % 10) {
                 1 -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
-                2 -> SceneTransitionType.PAPER_WIPE.key
+                2 -> SceneTransitionType.TORN_PAPER_COLLAGE_BURST.key
                 3 -> SceneTransitionType.TORN_PAPER_STRIPS.key
                 4 -> SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR.key
-                else -> SceneTransitionType.TORN_PAPER_CRUMPLE.key
+                5 -> SceneTransitionType.TORN_PAPER_VERTICAL_RIP.key
+                6 -> SceneTransitionType.TORN_PAPER_PAGE_PEEL.key
+                7 -> SceneTransitionType.TORN_PAPER_QUAD_SHUTTER.key
+                8 -> SceneTransitionType.TORN_PAPER_ZIGZAG_SHRED.key
+                9 -> SceneTransitionType.TORN_PAPER_PINHOLE_TEAR.key
+                else -> SceneTransitionType.PAPER_WIPE.key
             }
         }
         return if (raw == lastTransition && raw != SceneTransitionType.HARD_CUT.key) {

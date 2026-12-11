@@ -506,12 +506,40 @@ class VoxFramePainter(
                         ty = sin(timeSec * 1.2).toFloat() * 4.5f * unit
                     }
                     MotionPreset.TORN_PAPER_REVEAL -> {
-                        val rawT = (elapsed / 520f).coerceIn(0f, 1f)
-                        val stepT = TornPaperMotionRenderer.stopMotionEase(rawT, steps = 5)
+                        val stepT = TornPaperMotionRenderer.stopMotionEase((elapsed / 520f).coerceIn(0f, 1f), steps = 5)
                         scale = baseScale * (0.72f + 0.28f * stepT) * driftScale
                         squash = sin(stepT * PI).toFloat() * 0.065f
                         rot = ((if (sceneIndex % 2 == 0) -6.5f else 6.5f) * (1f - stepT)) + wiggleDeg
                         ty = (1f - stepT) * 42f * unit + sin(timeSec * 1.15).toFloat() * 3.5f * unit
+                    }
+                    MotionPreset.TORN_PAPER_SLAP_DOWN -> {
+                        val stepT = TornPaperMotionRenderer.stopMotionEase((elapsed / 320f).coerceIn(0f, 1f), steps = 4)
+                        scale = baseScale * (1.36f - 0.36f * stepT) * driftScale
+                        squash = if (elapsed in 160L..320L) -0.06f * sin(((elapsed - 160L) / 160f) * PI).toFloat() else 0f
+                        rot = ((if (sceneIndex % 2 == 0) 11f else -11f) * (1f - stepT)) + wiggleDeg * 0.6f
+                    }
+                    MotionPreset.TORN_PAPER_ACCORDION_FOLD -> {
+                        val stepT = TornPaperMotionRenderer.stopMotionEase((elapsed / 560f).coerceIn(0f, 1f), steps = 6)
+                        scale = baseScale * (0.86f + 0.14f * stepT) * driftScale
+                        squash = -(1f - stepT) * 0.58f
+                        rot = wiggleDeg * 0.7f
+                    }
+                    MotionPreset.TORN_PAPER_FLIP_IN -> {
+                        val stepT = TornPaperMotionRenderer.stopMotionEase((elapsed / 480f).coerceIn(0f, 1f), steps = 6)
+                        scale = baseScale * (0.90f + 0.10f * stepT) * driftScale
+                        val flipMag = kotlin.math.abs(stepT * 2f - 1f).coerceAtLeast(0.08f)
+                        squash = -(1f - flipMag) * 0.85f
+                        rot = (1f - stepT) * 5.5f + wiggleDeg * 0.5f
+                    }
+                    MotionPreset.TORN_PAPER_CUTOUT_JITTER -> {
+                        val step = (elapsed / 125L).toInt()
+                        val jx = TornPaperMotionRenderer.jaggedOffset(step, scene.id + 3, 5.5f * unit)
+                        val jy = TornPaperMotionRenderer.jaggedOffset(step, scene.id + 17, 4.5f * unit)
+                        val jr = TornPaperMotionRenderer.jaggedOffset(step, scene.id + 31, 2.2f)
+                        scale = baseScale * driftScale
+                        tx = jx
+                        ty = jy
+                        rot = jr
                     }
                 }
 
@@ -543,16 +571,15 @@ class VoxFramePainter(
                     extraBitmaps = layers.filter { it.role == AssetRole.PROP_OVERLAY }.mapNotNull { it.frameAt(elapsed) },
                     calloutText = scene.graphicCalloutText
                 )
-                if (scene.animation == MotionPreset.TORN_PAPER_REVEAL) {
-                    TornPaperMotionRenderer.drawHeroTornRevealAccent(
-                        canvas = canvas,
-                        halfW = mainBmp.width * 0.5f,
-                        halfH = mainBmp.height * 0.5f,
-                        elapsedMs = elapsed,
-                        unit = unit / scale.coerceAtLeast(0.25f),
-                        seed = scene.id + sceneIndex * 11
-                    )
-                }
+                TornPaperMotionRenderer.drawHeroMotionAccent(
+                    canvas = canvas,
+                    preset = scene.animation,
+                    halfW = mainBmp.width * 0.5f,
+                    halfH = mainBmp.height * 0.5f,
+                    elapsedMs = elapsed,
+                    unit = unit / scale.coerceAtLeast(0.25f),
+                    seed = scene.id + sceneIndex * 11
+                )
                 canvas.restore()
             } else if (titleSheetHero) {
                 CollageMotionKit.drawTitleSheet(canvas, heroRect, scene.headline.ifBlank { scene.line.take(40) }, elapsed, progress, unit, customTypeface)
@@ -929,6 +956,20 @@ class VoxFramePainter(
         val s = FrameLayoutEngine.slotScale(bounds, unit)
         val u = unit * s
         val label = scene.graphicCalloutText.ifBlank { scene.headline }.take(28)
+
+        if (TornPaperMotionRenderer.isTornOverlay(overlayType)) {
+            TornPaperMotionRenderer.drawOverlay(
+                canvas = canvas,
+                bounds = bounds,
+                scene = scene,
+                overlay = overlayType,
+                elapsedMs = elapsedMs,
+                accentHex = theme.accentHex,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+            return
+        }
 
         if (ComicAndMangaOverlaysRenderer.isComicOverlay(overlayType)) {
             val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()

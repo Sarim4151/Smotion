@@ -106,6 +106,8 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     SCALE_MAGNITUDE_RULER("scale_magnitude_ruler", "Scale Magnitude Ruler"),
     MAGNIFIER_LOUPE("magnifier_loupe", "Microscope / Magnifier Loupe"),
     VERDICT_STAMP_CARD("verdict_stamp_card", "Hypothesis Verdict Stamp"),
+    TORN_PAPER_LOWER_THIRD("torn_paper_lower_third", "Torn Paper Title Strip"),
+    TORN_PAPER_NOTE_STAMP("torn_paper_note_stamp", "Torn Sticky Note Callout"),
     SCIENTIST_BIO_DOSSIER("scientist_bio_dossier", "Scientist / Bio Dossier"),
     YEAR_SCRUBBER_RULER("year_scrubber_ruler", "Year / Century Scrubber"),
     ANATOMY_CALLOUT_POINTERS("anatomy_callout_pointers", "Anatomy Callout Pointers"),
@@ -287,6 +289,14 @@ enum class SceneTransitionType(val key: String, val label: String) {
     TORN_PAPER_STRIPS("torn_strips", "Torn Paper Multi-Strip"),
     TORN_PAPER_CRUMPLE("torn_crumple", "Crumpled Paper Unfold"),
     TORN_PAPER_DIAGONAL_TEAR("torn_diagonal_tear", "Diagonal Paper Peel"),
+    TORN_PAPER_VERTICAL_RIP("torn_vertical_rip", "Vertical Curtain Rip"),
+    TORN_PAPER_COLLAGE_BURST("torn_collage_burst", "Scrapbook Collage Burst"),
+    TORN_PAPER_QUAD_SHUTTER("torn_quad_shutter", "4-Corner Paper Rip"),
+    TORN_PAPER_PAGE_PEEL("torn_page_peel", "Notebook Page Curl"),
+    TORN_PAPER_ZIGZAG_SHRED("torn_zigzag_shred", "Shredded Paper Ribbons"),
+    TORN_PAPER_BURNT_PARCHMENT("torn_burnt_parchment", "Scorched Paper Burn Tear"),
+    TORN_PAPER_TAPE_UNPEEL("torn_tape_unpeel", "Masking Tape Rip-Off"),
+    TORN_PAPER_PINHOLE_TEAR("torn_pinhole_tear", "Pinhole Poke-Through Tear"),
     CROSSFADE("crossfade", "Crossfade"),
     DIP_TO_BLACK("dip_to_black", "Dip to Black"),
     FLASH_WHITE("flash_white", "Flash White"),
@@ -523,7 +533,11 @@ enum class MotionPreset(val key: String, val label: String) {
     TILT_WIGGLE("tilt_wiggle", "Collage Wiggle"),
     PAPER_WIPE("paper_wipe", "Paper Wipe Cut"),
     COLLAGE_BURST("collage_burst", "Collage Burst"),
-    TORN_PAPER_REVEAL("torn_paper_reveal", "Torn Paper Unfold");
+    TORN_PAPER_REVEAL("torn_paper_reveal", "Torn Paper Unfold"),
+    TORN_PAPER_SLAP_DOWN("torn_paper_slap", "Collage Slap & Tape"),
+    TORN_PAPER_ACCORDION_FOLD("torn_paper_accordion", "Accordion Paper Unfold"),
+    TORN_PAPER_FLIP_IN("torn_paper_flip", "Stop-Motion Card Flip"),
+    TORN_PAPER_CUTOUT_JITTER("torn_paper_jitter", "Hand-Cut Stop-Motion Boil");
 
     companion object {
         fun fromKey(raw: String): MotionPreset {

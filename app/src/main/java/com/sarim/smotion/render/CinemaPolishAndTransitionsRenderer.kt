@@ -129,12 +129,7 @@ object CinemaPolishAndTransitionsRenderer {
                     strokeWidth = 8f * unit
                 })
             }
-            SceneTransitionType.PAPER_WIPE,
-            SceneTransitionType.TORN_PAPER_CENTER_RIP,
-            SceneTransitionType.TORN_PAPER_STRIPS,
-            SceneTransitionType.TORN_PAPER_CRUMPLE,
-            SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR,
-            SceneTransitionType.HARD_CUT -> Unit
+            else -> Unit
         }
     }
 
