@@ -13,8 +13,8 @@ android {
         applicationId = "com.sarim.smotion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 78
-        versionName = "10.36.2"
+        versionCode = 79
+        versionName = "10.36.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")

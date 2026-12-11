@@ -549,7 +549,7 @@ class VoxFramePainter(
                         val stepT = TornPaperMotionRenderer.stopMotionEase((elapsed / 480f).coerceIn(0f, 1f), steps = 6)
                         scale = baseScale * (0.90f + 0.10f * stepT) * driftScale
                         val flipMag = kotlin.math.abs(stepT * 2f - 1f).coerceAtLeast(0.08f)
-                        squash = -(1f - flipMag) * 0.85f
+                        squash = -(1f - flipMag) * 0.88f
                         rot = (1f - stepT) * 5.5f + wiggleDeg * 0.5f
                     }
                     MotionPreset.TORN_PAPER_CUTOUT_JITTER -> {
@@ -577,7 +577,11 @@ class VoxFramePainter(
                 canvas.clipRect(layout.stageRect)
                 canvas.translate(cx + tx + bx, cy + ty + by)
                 canvas.rotate(rot + br + effRotDeg)
-                canvas.scale(scale * (1f + squash), scale * (1f - squash))
+                val isHorizontalOnlyFold = scene.animation == MotionPreset.TORN_PAPER_ACCORDION_FOLD ||
+                    scene.animation == MotionPreset.TORN_PAPER_FLIP_IN
+                val sx = scale * (1f + squash).coerceAtLeast(0.08f)
+                val sy = if (isHorizontalOnlyFold) scale else scale * (1f - squash).coerceAtLeast(0.5f)
+                canvas.scale(sx, sy)
                 DynamicSceneTemplatesRenderer.drawFramedHero(
                     canvas = canvas,
                     bmp = mainBmp,
@@ -883,18 +887,6 @@ class VoxFramePainter(
         ProPaperMotionKit.drawAgslLensBeatPass(canvas, width, height, RetentionMotionKit.beatPulse(timeMs, beatGrid))
         ProPaperMotionKit.drawViewfinderHud(canvas, width, height, timeMs, max(totalVideoDurationMs, scene.endMs), unit)
 
-        // v10.36 3-Second Hook Pattern Interrupt Opener on Scene 1
-        if (sceneIndex == 0 && enablePaperTearHook && elapsed < 2600L) {
-            TornPaperMotionRenderer.drawHookPatternInterrupt(
-                canvas = canvas,
-                width = width,
-                height = height,
-                elapsedMs = elapsed,
-                accentHex = theme.accentHex,
-                unit = unit
-            )
-        }
-
         // v10.34 Scene Cut Transitions (including 13 stop-motion Torn-Paper rips), Global Color Grade & Letterbox
         CinemaPolishAndTransitionsRenderer.drawSceneTransition(
             canvas = canvas,
@@ -906,6 +898,18 @@ class VoxFramePainter(
             unit = unit,
             sceneSeed = scene.id + sceneIndex * 7
         )
+
+        // v10.36.3 3-Second Hook Pattern Interrupt Opener drawn ABOVE Scene 1 cut transition so it is never hidden by DIP_TO_BLACK
+        if (sceneIndex == 0 && enablePaperTearHook && elapsed < 2600L) {
+            TornPaperMotionRenderer.drawHookPatternInterrupt(
+                canvas = canvas,
+                width = width,
+                height = height,
+                elapsedMs = elapsed,
+                accentHex = theme.accentHex,
+                unit = unit
+            )
+        }
         CinemaPolishAndTransitionsRenderer.applyGlobalColorGrade(canvas, width, height, colorGrade)
         CinemaPolishAndTransitionsRenderer.drawAnamorphicLetterbox(canvas, width, height, letterbox235)
 

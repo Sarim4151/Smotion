@@ -2076,9 +2076,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
      * Paper Foley SFX, and signature Torn-Paper Transitions & Motions across all scenes.
      */
     fun applyEpisodeStylePreset(preset: EpisodeStylePreset) {
-        val updatedScenes = _ui.value.scenes.mapIndexed { idx, s ->
+        val currentScenes = _ui.value.scenes
+        val updatedScenes = currentScenes.mapIndexed { idx, s ->
             val tr = when {
-                idx == 0 -> SceneTransitionType.DIP_TO_BLACK
+                idx == 0 -> if (_ui.value.enablePaperTearHook) preset.primaryTransition else SceneTransitionType.DIP_TO_BLACK
                 idx % 2 == 1 -> preset.primaryTransition
                 else -> preset.secondaryTransition
             }
@@ -2091,11 +2092,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 captionStyle = preset.captionStyle,
                 smartPaperFoleyEnabled = preset.paperFoleyEnabled,
                 scenes = updatedScenes,
-                generalToolStatus = "Applied 1-Tap Style Preset: ${preset.label}"
+                generalToolStatus = if (currentScenes.isEmpty())
+                    "Preset saved: ${preset.label} (generate scenes to preview)"
+                else "Applied 1-Tap Style Preset: ${preset.label}"
             )
         }
         autoSave()
-        previewActiveSceneTransition()
+        if (currentScenes.isNotEmpty()) previewActiveSceneTransition()
     }
 
     fun setActiveSceneCameraMotion(motion: CameraMotionPreset) {
@@ -4285,6 +4288,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleLivePreviewPlayback() {
+        transitionPreviewJob?.cancel()
         if (_ui.value.isPlayingPreview) {
             stopPreviewPlayback()
             return
@@ -4354,6 +4358,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updatePreviewScrub(progress: Float) {
+        transitionPreviewJob?.cancel()
         stopPreviewPlayback()
         _ui.update { it.copy(previewProgress = progress.coerceIn(0f, 1f)) }
         refreshLivePreview()

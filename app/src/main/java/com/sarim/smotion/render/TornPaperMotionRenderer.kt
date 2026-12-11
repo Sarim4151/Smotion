@@ -44,6 +44,11 @@ object TornPaperMotionRenderer {
 
     const val TORN_TRANSITION_DURATION_MS = 520L
 
+    // Cached Paints for per-frame stop-motion grain & dust pass (zero GC pressure during 1080p export)
+    private val grainDarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(18, 28, 22, 16) }
+    private val grainLightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(20, 255, 250, 238) }
+    private val ambientDustPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
     fun isTornTransition(transition: SceneTransitionType): Boolean = when (transition) {
         SceneTransitionType.PAPER_WIPE,
         SceneTransitionType.TORN_PAPER_CENTER_RIP,
@@ -1140,14 +1145,8 @@ object TornPaperMotionRenderer {
         val h = height.toFloat()
         // ~7 fps stop-motion paper boil cadence
         val boilStep = (timeMs / 145L).toInt()
-        val fiberDark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(18, 28, 22, 16)
-            strokeWidth = 1.6f * unit
-        }
-        val fiberLight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(20, 255, 250, 238)
-            strokeWidth = 1.4f * unit
-        }
+        grainDarkPaint.strokeWidth = 1.6f * unit
+        grainLightPaint.strokeWidth = 1.4f * unit
 
         // 18 tiny shifting cotton-paper fibers across the desk
         var s = (boilStep * 1103515 + seed * 7919 + 41) and 0x7fffffff
@@ -1160,12 +1159,11 @@ object TornPaperMotionRenderer {
             val ang = ((i * 47 + boilStep * 19) % 180) * (PI.toFloat() / 180f)
             val dx = cos(ang) * len
             val dy = sin(ang) * len
-            canvas.drawLine(fx, fy, fx + dx, fy + dy, if (i % 2 == 0) fiberDark else fiberLight)
+            canvas.drawLine(fx, fy, fx + dx, fy + dy, if (i % 2 == 0) grainDarkPaint else grainLightPaint)
         }
 
         // 14 soft floating ambient dust motes drifting slowly under desk lamp
         val timeSec = timeMs / 1000f
-        val dustPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         for (d in 0 until 14) {
             val bx = (((d * 173 + seed * 37) % 1000) / 1000f) * w
             val by = (((d * 281 + seed * 53) % 1000) / 1000f) * h
@@ -1173,8 +1171,8 @@ object TornPaperMotionRenderer {
             val dy = ((timeSec * (11f + (d % 3) * 5f) * unit) + d * 41f) % h
             val yPos = (by - dy + h) % h
             val alpha = (14 + (sin(timeSec * 1.8f + d) * 10f).toInt()).coerceIn(6, 28)
-            dustPaint.color = Color.argb(alpha, 255, 248, 232)
-            canvas.drawCircle((bx + dx + w) % w, yPos, (1.8f + (d % 3) * 1.1f) * unit, dustPaint)
+            ambientDustPaint.color = Color.argb(alpha, 255, 248, 232)
+            canvas.drawCircle((bx + dx + w) % w, yPos, (1.8f + (d % 3) * 1.1f) * unit, ambientDustPaint)
         }
     }
 
