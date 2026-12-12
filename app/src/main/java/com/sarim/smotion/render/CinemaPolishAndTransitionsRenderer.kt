@@ -30,31 +30,36 @@ object CinemaPolishAndTransitionsRenderer {
         width: Int,
         height: Int,
         preset: CameraMotionPreset,
-        progress: Float
+        progress: Float,
+        energyScale: Float = 1.0f
     ) {
         val w = width.toFloat()
         val h = height.toFloat()
         val p = progress.coerceIn(0f, 1f)
         val ease = p * p * (3f - 2f * p)
+        val energy = energyScale.coerceIn(0.35f, 2.0f)
         when (preset) {
             CameraMotionPreset.STATIC_LOCK -> Unit
             CameraMotionPreset.ZOOM_IN -> {
-                val sc = 1.0f + ease * 0.030f
+                val sc = 1.0f + ease * (0.030f * energy)
                 canvas.scale(sc, sc, w * 0.5f, h * 0.5f)
             }
             CameraMotionPreset.ZOOM_OUT -> {
-                val sc = 1.032f - ease * 0.032f
+                val delta = 0.032f * energy
+                val sc = (1.0f + delta) - ease * delta
                 canvas.scale(sc, sc, w * 0.5f, h * 0.5f)
             }
             CameraMotionPreset.PAN_LEFT_RIGHT -> {
-                val sc = 1.035f
+                val panFrac = 0.028f * energy
+                val sc = 1.0f + panFrac * 1.25f
                 canvas.scale(sc, sc, w * 0.5f, h * 0.5f)
-                canvas.translate((0.5f - ease) * w * 0.028f, 0f)
+                canvas.translate((0.5f - ease) * w * panFrac, 0f)
             }
             CameraMotionPreset.PAN_RIGHT_LEFT -> {
-                val sc = 1.035f
+                val panFrac = 0.028f * energy
+                val sc = 1.0f + panFrac * 1.25f
                 canvas.scale(sc, sc, w * 0.5f, h * 0.5f)
-                canvas.translate((ease - 0.5f) * w * 0.028f, 0f)
+                canvas.translate((ease - 0.5f) * w * panFrac, 0f)
             }
         }
     }

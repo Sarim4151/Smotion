@@ -179,6 +179,7 @@ object VoxVideoRenderer {
         voiceoverOffsetMs: Long = 0L,
         customIntroVideoUri: Uri? = null,
         customOutroVideoUri: Uri? = null,
+        motionEnergyScale: Float = 1.0f,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -253,6 +254,7 @@ object VoxVideoRenderer {
                 collageKitEnabled = collageKitEnabled,
                 retentionMotion = retentionMotion,
                 beatGrid = beatGrid,
+                motionEnergyScale = motionEnergyScale,
                 masterAudio = masterAudio,
                 onProgress = onProgress
             )
@@ -401,6 +403,7 @@ object VoxVideoRenderer {
         collageKitEnabled: Boolean,
         retentionMotion: Boolean,
         beatGrid: com.sarim.smotion.audio.BeatGrid.Grid?,
+        motionEnergyScale: Float = 1.0f,
         masterAudio: AudioMixerTranscoder.EncodedAacTrack?,
         onProgress: (Float, String) -> Unit
     ): Boolean {
@@ -451,7 +454,8 @@ object VoxVideoRenderer {
             enableBoardPaperTear = enableBoardPaperTear,
             collageKitEnabled = collageKitEnabled,
             retentionMotion = retentionMotion,
-            beatGrid = beatGrid
+            beatGrid = beatGrid,
+            motionEnergyScale = motionEnergyScale
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()

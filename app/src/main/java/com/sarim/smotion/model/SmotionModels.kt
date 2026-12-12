@@ -83,6 +83,20 @@ enum class MediaKind(val label: String) {
     VIDEO_CLIP("Video Clip")
 }
 
+enum class MotionEnergyPreset(val key: String, val label: String, val scale: Float) {
+    CALM_DOC("calm", "Calm Doc", 0.55f),
+    BALANCED("balanced", "Balanced", 1.0f),
+    PUNCHY("punchy", "Punchy", 1.65f);
+
+    companion object {
+        fun fromKey(raw: String?): MotionEnergyPreset =
+            entries.firstOrNull {
+                it.key.equals(raw?.trim(), ignoreCase = true) ||
+                    it.name.equals(raw?.trim(), ignoreCase = true)
+            } ?: BALANCED
+    }
+}
+
 enum class VoxGraphicOverlay(val key: String, val label: String) {
     NONE("none", "None"),
     STAT_COUNTER("stat_counter", "Rolling Stat Counter"),

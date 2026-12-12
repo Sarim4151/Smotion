@@ -7,6 +7,7 @@ import com.sarim.smotion.model.AssetRequirement
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.MediaKind
+import com.sarim.smotion.model.MotionEnergyPreset
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.CustomAnnotationOverlay
 import com.sarim.smotion.model.CustomTextOverlay
@@ -126,6 +127,7 @@ data class SavedProjectDto(
     val voiceExpressiveness: Float = 0.78f,
     val customIntroVideoUri: String? = null,
     val customOutroVideoUri: String? = null,
+    val motionEnergyName: String = MotionEnergyPreset.BALANCED.name,
     val scenes: List<SavedSceneDto> = emptyList()
 )
 

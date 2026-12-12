@@ -10,6 +10,8 @@ import android.content.Intent
 import android.view.WindowManager
 import androidx.compose.runtime.DisposableEffect
 import com.sarim.smotion.model.CameraMotionPreset
+import com.sarim.smotion.model.MotionEnergyPreset
+import com.sarim.smotion.storage.YouTubeExportHelper
 import com.sarim.smotion.model.CaptionStylePreset
 import com.sarim.smotion.model.CinemaColorGrade
 import com.sarim.smotion.model.EpisodeStylePreset
@@ -281,7 +283,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v10.52",
+                                    text = "v10.53",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -670,6 +672,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onDownloadNeuralVoicePack = viewModel::downloadNeuralVoicePack,
                     onDeleteNeuralVoicePack = viewModel::deleteNeuralVoicePack,
                     onGenerateBuiltInNeuralVoice = viewModel::generateBuiltInNeuralVoiceover,
+                    onTestVoiceSample = viewModel::testSelectedVoiceSample,
                     onSelectVoiceEmotionMode = viewModel::selectVoiceEmotionMode,
                     onVoiceExpressivenessChange = viewModel::updateVoiceExpressiveness,
                     onToggleFullAutoPilot = viewModel::toggleFullAutoPilot,
@@ -799,6 +802,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleGlobalCaptions = viewModel::toggleGlobalCaptions,
                     onToggleGlobalHeadlines = viewModel::toggleGlobalHeadlines,
                     onToggleGlobalTornEffects = viewModel::toggleGlobalTornEffects,
+                    onSetMotionEnergy = viewModel::setMotionEnergy,
+                    onFixDuplicateVisuals = viewModel::fixConsecutiveDuplicateVisuals,
                     onSwapVoiceover = { audioPicker.launch(arrayOf("audio/*")) },
                     onResyncToAudio = viewModel::resyncExistingScenesToCurrentVoiceover,
                     onClearAllCitations = viewModel::clearAllSourceCitations,
@@ -826,6 +831,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onRender = viewModel::renderFinalVideo,
                     onReframeShorts = viewModel::reframeProjectToVerticalShorts,
                     onExportChaptersSrt = viewModel::exportYouTubeChaptersAndSrt,
+                    onExportSrtOnly = viewModel::exportSrtOnly,
                     onResyncCaptions = viewModel::resyncCaptionsToSpeechEnvelope,
                     onSearchFreeSfx = viewModel::searchFreeSfxOnline,
                     onDownloadFreeSfx = viewModel::downloadFreeSfxCandidate,
@@ -1728,6 +1734,7 @@ private fun SetupStage(
     onDownloadNeuralVoicePack: (String) -> Unit,
     onDeleteNeuralVoicePack: (String) -> Unit,
     onGenerateBuiltInNeuralVoice: () -> Unit,
+    onTestVoiceSample: () -> Unit,
     onSelectVoiceEmotionMode: (LocalNeuralVoiceEngine.VoiceEmotionMode) -> Unit,
     onVoiceExpressivenessChange: (Float) -> Unit,
     onToggleFullAutoPilot: (Boolean) -> Unit,
@@ -2414,10 +2421,18 @@ private fun SetupStage(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    OutlinedButton(
+                        onClick = onTestVoiceSample,
+                        enabled = !ui.isTestingVoiceSample && !ui.isGeneratingNeuralVoice && !ui.isDownloadingNeuralVoice,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                    ) {
+                        Text(if (ui.isTestingVoiceSample) "..." else "▶ 5s Test", maxLines = 1)
+                    }
                 } else {
                     Button(
                         onClick = onGenerateBuiltInNeuralVoice,
-                        enabled = !ui.isGeneratingNeuralVoice && !ui.isDownloadingNeuralVoice,
+                        enabled = !ui.isGeneratingNeuralVoice && !ui.isDownloadingNeuralVoice && !ui.isTestingVoiceSample,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp)
                     ) {
@@ -2428,13 +2443,26 @@ private fun SetupStage(
                         } else {
                             Icon(Icons.Default.CheckCircle, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Generate Human AI Voice", fontWeight = FontWeight.Bold)
+                            Text("Generate AI Voice", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onTestVoiceSample,
+                        enabled = !ui.isTestingVoiceSample && !ui.isGeneratingNeuralVoice && !ui.isDownloadingNeuralVoice,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                    ) {
+                        if (ui.isTestingVoiceSample) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(16.dp).width(16.dp))
+                        } else {
+                            Text("▶ 5s", fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                     OutlinedButton(
                         onClick = { onDeleteNeuralVoicePack(selectedPack.id) },
-                        enabled = !ui.isGeneratingNeuralVoice && !ui.isDownloadingNeuralVoice,
-                        shape = RoundedCornerShape(14.dp)
+                        enabled = !ui.isGeneratingNeuralVoice && !ui.isDownloadingNeuralVoice && !ui.isTestingVoiceSample,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete voice pack")
                     }
@@ -2655,6 +2683,8 @@ private fun SceneDirectorStage(
     onToggleGlobalCaptions: (Boolean) -> Unit,
     onToggleGlobalHeadlines: (Boolean) -> Unit,
     onToggleGlobalTornEffects: (Boolean) -> Unit,
+    onSetMotionEnergy: (MotionEnergyPreset) -> Unit,
+    onFixDuplicateVisuals: () -> Unit,
     onSwapVoiceover: () -> Unit,
     onResyncToAudio: () -> Unit,
     onClearAllCitations: () -> Unit,
@@ -3193,6 +3223,36 @@ private fun SceneDirectorStage(
                                 selected = ui.globalCaptionsEnabled,
                                 onClick = { onToggleGlobalCaptions(!ui.globalCaptionsEnabled) },
                                 label = { Text(if (ui.globalCaptionsEnabled) "💬 Captions ON" else "🔇 Captions OFF") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = false,
+                                onClick = onFixDuplicateVisuals,
+                                label = { Text("🛡️ No-Repeat Guard") }
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "Motion:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        MotionEnergyPreset.entries.forEach { preset ->
+                            val icon = when (preset) {
+                                MotionEnergyPreset.CALM_DOC -> "🐢"
+                                MotionEnergyPreset.BALANCED -> "⚖️"
+                                MotionEnergyPreset.PUNCHY -> "⚡"
+                            }
+                            FilterChip(
+                                selected = ui.motionEnergy == preset,
+                                onClick = { onSetMotionEnergy(preset) },
+                                label = { Text("$icon ${preset.label}", maxLines = 1) }
                             )
                         }
                     }
@@ -5008,6 +5068,7 @@ private fun FinalExportStage(
     onRender: () -> Unit,
     onReframeShorts: () -> Unit,
     onExportChaptersSrt: () -> Unit,
+    onExportSrtOnly: () -> Unit,
     onResyncCaptions: () -> Unit,
     onSearchFreeSfx: (String) -> Unit,
     onDownloadFreeSfx: (FreeSfxArchiveFetcher.SfxCandidate) -> Unit,
@@ -5277,8 +5338,28 @@ private fun FinalExportStage(
                 }
             }
             val uploadPackClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onExportSrtOnly,
+                    enabled = ui.scenes.isNotEmpty(),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("📄 Export .SRT", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val chapters = ui.lastChaptersOnlyText
+                            ?: YouTubeExportHelper.buildYouTubeChaptersOnly(ui.scenes)
+                        uploadPackClipboard.setText(androidx.compose.ui.text.AnnotatedString(chapters))
+                    },
+                    enabled = ui.scenes.isNotEmpty(),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("📑 Copy Chapters", maxLines = 1)
+                }
+            }
             Button(onClick = onExportChaptersSrt, modifier = Modifier.fillMaxWidth()) {
-                Text("Export YouTube Upload Pack + .SRT Subtitles")
+                Text("Export Full YouTube Pack + .SRT Subtitles")
             }
             ui.lastSrtExportPath?.let { path ->
                 Text("Saved SRT: $path", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

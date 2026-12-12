@@ -67,7 +67,8 @@ class VoxFramePainter(
     private val collageKitEnabled: Boolean = true,
     /** Pacing punch-ins, hook slam, exits, auto map/stat/pointer, key-word captions. */
     private val retentionMotion: Boolean = true,
-    private val beatGrid: BeatGrid.Grid? = null
+    private val beatGrid: BeatGrid.Grid? = null,
+    private val motionEnergyScale: Float = 1.0f
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -201,9 +202,17 @@ class VoxFramePainter(
         if (scene.guidedComicPanelPan) {
             ComicAndMangaOverlaysRenderer.applyGuidedPanelCamera(canvas, width, height, progress)
         } else {
-            CinemaPolishAndTransitionsRenderer.applyCameraMotionPreset(canvas, width, height, scene.cameraMotion, progress)
+            CinemaPolishAndTransitionsRenderer.applyCameraMotionPreset(
+                canvas = canvas,
+                width = width,
+                height = height,
+                preset = scene.cameraMotion,
+                progress = progress,
+                energyScale = motionEnergyScale
+            )
             if (shakeDx != 0f || shakeDy != 0f || parallaxDx != 0f || parallaxDy != 0f) {
-                canvas.translate(shakeDx + parallaxDx * 0.35f, shakeDy + parallaxDy * 0.35f)
+                val pScale = 0.35f * motionEnergyScale.coerceIn(0.35f, 2.0f)
+                canvas.translate(shakeDx + parallaxDx * pScale, shakeDy + parallaxDy * pScale)
             }
         }
         if (retentionMotion) {

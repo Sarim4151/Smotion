@@ -617,6 +617,80 @@ object VoiceoverAligner {
     }
 
     /**
+     * v10.53 No-Repeat Visual Guard:
+     * Prevents consecutive scenes from showing the identical primary visual asset URI after
+     * assets.zip auto-matching or Auto-Split >10s. Swaps in an unused/different asset from the
+     * project pool when available, and always alternates camera motion if visuals would otherwise feel static.
+     */
+    fun enforceNoRepeatVisuals(
+        scenes: List<SceneBeat>,
+        poolAssets: List<com.sarim.smotion.model.VaultAsset> = emptyList(),
+        uriParser: (String) -> Uri? = { runCatching { Uri.parse(it) }.getOrNull() }
+    ): Pair<List<SceneBeat>, Int> {
+        if (scenes.size < 2) return scenes to 0
+        val camCycle = listOf(
+            com.sarim.smotion.model.CameraMotionPreset.ZOOM_IN,
+            com.sarim.smotion.model.CameraMotionPreset.PAN_LEFT_RIGHT,
+            com.sarim.smotion.model.CameraMotionPreset.ZOOM_OUT,
+            com.sarim.smotion.model.CameraMotionPreset.PAN_RIGHT_LEFT
+        )
+        val out = scenes.toMutableList()
+        var fixes = 0
+        val usedCounts = mutableMapOf<String, Int>()
+        fun primaryUriOf(scene: SceneBeat): String? {
+            val primary = scene.assets.firstOrNull { !it.skipped && it.importedUri != null && it.role == com.sarim.smotion.model.AssetRole.BACKGROUND }
+                ?: scene.assets.firstOrNull { !it.skipped && it.importedUri != null && it.role == com.sarim.smotion.model.AssetRole.MAIN_SUBJECT }
+                ?: scene.assets.firstOrNull { !it.skipped && it.importedUri != null }
+            return primary?.importedUri?.toString()
+        }
+        out.forEach { sc -> primaryUriOf(sc)?.let { u -> usedCounts[u] = (usedCounts[u] ?: 0) + 1 } }
+
+        for (i in 1 until out.size) {
+            val prev = out[i - 1]
+            val cur = out[i]
+            val prevUri = primaryUriOf(prev) ?: continue
+            val curUri = primaryUriOf(cur) ?: continue
+            if (prevUri == curUri) {
+                val targetSlotIdx = cur.assets.indexOfFirst { !it.skipped && it.importedUri?.toString() == curUri }
+                val targetRole = if (targetSlotIdx >= 0) cur.assets[targetSlotIdx].role else com.sarim.smotion.model.AssetRole.BACKGROUND
+                val nextUri = if (i + 1 < out.size) primaryUriOf(out[i + 1]) else null
+
+                val sameRolePool = poolAssets.filter { it.role == targetRole && it.uriString != prevUri && it.uriString != nextUri }
+                val anyVisualPool = poolAssets.filter { it.uriString != prevUri && it.uriString != nextUri }
+                val fallbackPool = poolAssets.filter { it.uriString != prevUri }
+                val candidatePool = when {
+                    sameRolePool.isNotEmpty() -> sameRolePool
+                    anyVisualPool.isNotEmpty() -> anyVisualPool
+                    else -> fallbackPool
+                }
+
+                val bestAlt = candidatePool.minByOrNull { usedCounts[it.uriString] ?: 0 }
+                val parsedAltUri = bestAlt?.let { uriParser(it.uriString) }
+                val altCam = if (cur.cameraMotion == prev.cameraMotion) {
+                    camCycle[(camCycle.indexOf(prev.cameraMotion).coerceAtLeast(0) + 1) % camCycle.size]
+                } else cur.cameraMotion
+
+                if (bestAlt != null && parsedAltUri != null && targetSlotIdx >= 0) {
+                    val updatedAssets = cur.assets.toMutableList()
+                    updatedAssets[targetSlotIdx] = updatedAssets[targetSlotIdx].copy(
+                        importedUri = parsedAltUri,
+                        mediaKind = bestAlt.mediaKind,
+                        fromVault = true,
+                        skipped = false
+                    )
+                    out[i] = cur.copy(assets = updatedAssets, cameraMotion = altCam)
+                    usedCounts[bestAlt.uriString] = (usedCounts[bestAlt.uriString] ?: 0) + 1
+                    fixes++
+                } else if (altCam != cur.cameraMotion) {
+                    out[i] = cur.copy(cameraMotion = altCam)
+                    fixes++
+                }
+            }
+        }
+        return out to fixes
+    }
+
+    /**
      * Re-packs scene startMs/endMs contiguously from 0 ms after reordering or duplicating scenes.
      */
     fun repackContiguousTimeline(scenes: List<SceneBeat>): List<SceneBeat> {

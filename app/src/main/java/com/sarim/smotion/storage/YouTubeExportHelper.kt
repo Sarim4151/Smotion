@@ -87,21 +87,45 @@ object YouTubeExportHelper {
         }.trim()
     }
 
-    fun buildYouTubeChaptersText(scenes: List<SceneBeat>): String {
+    /**
+     * v10.53 YouTube-Compliant Chapters Builder:
+     * Enforces YouTube Studio's 00:00 start, strictly ascending timestamps, and >=10s minimum gap
+     * between chapters so YouTube always activates clickable progress-bar chapters.
+     */
+    fun buildYouTubeChaptersOnly(scenes: List<SceneBeat>, minChapterGapMs: Long = 10_000L): String {
         if (scenes.isEmpty()) return "00:00 Intro"
         val sb = StringBuilder()
+        var lastEmittedMs = -minChapterGapMs
+        var lastStamp = ""
         scenes.forEachIndexed { idx, scene ->
-            val stamp = formatChapterTime(scene.startMs)
-            val label = scene.chapterTitle.trim().ifBlank {
+            val explicitChapter = scene.chapterTitle.trim().isNotBlank()
+            val gapOk = (scene.startMs - lastEmittedMs) >= minChapterGapMs
+            val include = idx == 0 || gapOk || (explicitChapter && scene.startMs > lastEmittedMs)
+            if (!include) return@forEachIndexed
+
+            val stamp = if (idx == 0) "00:00" else formatChapterTime(scene.startMs)
+            if (idx > 0 && stamp == lastStamp) return@forEachIndexed
+
+            val rawLabel = scene.chapterTitle.trim().ifBlank {
                 scene.headline.trim().ifBlank {
                     scene.line.trim().split(Regex("\\s+")).take(5).joinToString(" ")
                 }
-            }.take(56)
-            val prefix = if (idx == 0) "00:00" else stamp
-            sb.appendLine("$prefix $label")
+            }
+            val cleanLabel = rawLabel.replace(Regex("[\r\n\t]+"), " ").replace(Regex("\\s{2,}"), " ").trim().take(56)
+                .ifBlank { "Part ${idx + 1}" }
+            sb.appendLine("$stamp $cleanLabel")
+            lastEmittedMs = if (idx == 0) 0L else scene.startMs
+            lastStamp = stamp
         }
+        return sb.toString().trim()
+    }
+
+    fun buildYouTubeChaptersText(scenes: List<SceneBeat>, minChapterGapMs: Long = 10_000L): String {
+        val chaptersOnly = buildYouTubeChaptersOnly(scenes, minChapterGapMs)
+        val sb = StringBuilder(chaptersOnly)
         val bib = ResearchPaperAndScienceClient.formatYouTubeBibliography(scenes)
         if (bib.isNotBlank() && !bib.contains("No citations added yet")) {
+            sb.appendLine()
             sb.appendLine()
             sb.appendLine(bib)
         }
@@ -111,26 +135,34 @@ object YouTubeExportHelper {
     fun buildSrtContent(scenes: List<SceneBeat>): String {
         val sb = StringBuilder()
         var cueIndex = 1
+        var lastEndMs = 0L
         for (scene in scenes) {
             if (scene.words.isNotEmpty()) {
-                // Group 5–7 words per subtitle card for crisp YouTube readability
+                // Group 5–6 words per subtitle card with strictly monotonic non-overlapping cues
                 val chunks = scene.words.chunked(6)
                 for (chunk in chunks) {
-                    val start = chunk.first().startMs
+                    val start = chunk.first().startMs.coerceAtLeast(lastEndMs)
                     val end = chunk.last().endMs.coerceAtLeast(start + 350L)
-                    val text = chunk.joinToString(" ") { it.word }.trim()
+                    val text = chunk.joinToString(" ") { it.word }
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
                     if (text.isNotBlank()) {
                         sb.appendLine(cueIndex++)
                         sb.appendLine("${formatSrtTime(start)} --> ${formatSrtTime(end)}")
                         sb.appendLine(text)
                         sb.appendLine()
+                        lastEndMs = end
                     }
                 }
             } else if (scene.line.isNotBlank()) {
+                val start = scene.startMs.coerceAtLeast(lastEndMs)
+                val end = scene.endMs.coerceAtLeast(start + 800L)
+                val text = scene.line.replace(Regex("\\s+"), " ").trim()
                 sb.appendLine(cueIndex++)
-                sb.appendLine("${formatSrtTime(scene.startMs)} --> ${formatSrtTime(scene.endMs.coerceAtLeast(scene.startMs + 800L))}")
-                sb.appendLine(scene.line.trim())
+                sb.appendLine("${formatSrtTime(start)} --> ${formatSrtTime(end)}")
+                sb.appendLine(text)
                 sb.appendLine()
+                lastEndMs = end
             }
         }
         return sb.toString().trim() + "\n"

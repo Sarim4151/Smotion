@@ -46,6 +46,7 @@ import com.sarim.smotion.model.AssetRequirement
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.DirectorLesson
+import com.sarim.smotion.model.MotionEnergyPreset
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.CustomAnnotationOverlay
 import com.sarim.smotion.model.CustomTextOverlay
@@ -229,13 +230,16 @@ data class SmotionUiState(
     val isDownloadingNeuralVoice: Boolean = false,
     val neuralVoiceDownloadProgress: Float = 0f,
     val isGeneratingNeuralVoice: Boolean = false,
+    val isTestingVoiceSample: Boolean = false,
     val neuralVoiceStatus: String? = null,
     val phononHfToken: String = "",
     val savedApiKeys: ApiKeysStore.SavedApiKeys = ApiKeysStore.SavedApiKeys(),
     val isSearchingSfx: Boolean = false,
     val freeSfxCandidates: List<FreeSfxArchiveFetcher.SfxCandidate> = emptyList(),
     val lastChaptersText: String? = null,
+    val lastChaptersOnlyText: String? = null,
     val lastSrtExportPath: String? = null,
+    val motionEnergy: MotionEnergyPreset = MotionEnergyPreset.BALANCED,
     val autoPngErasedPoints: List<Pair<Float, Float>> = emptyList(),
     val selectedLocalVoiceName: String? = null,
     val voiceSpeed: Float = 1.00f,
@@ -1150,6 +1154,84 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * v10.53 5-Second Voice Test (Script Tab):
+     * Synthesizes only the first sentence/hook of the script (or a crisp built-in documentary line)
+     * using the currently selected neural voice (or offline draft TTS) and plays it immediately
+     * without overwriting the project's main voiceover track.
+     */
+    fun testSelectedVoiceSample() {
+        val st = _ui.value
+        if (st.isTestingVoiceSample || st.isGeneratingNeuralVoice || st.isDownloadingNeuralVoice) return
+        val sampleText = extractVoiceSampleSnippet(st.scriptText)
+        val ctx = getApplication<Application>()
+        stopPreviewPlayback()
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isTestingVoiceSample = true,
+                    errorMessage = null,
+                    neuralVoiceStatus = "Synthesizing 5s voice preview..."
+                )
+            }
+            val useNeural = st.selectedNeuralVoicePackId in st.installedNeuralVoiceIds
+            val wavUri: Uri?
+            val errMsg: String?
+            if (useNeural) {
+                val res = LocalNeuralVoiceEngine.synthesizeScriptToWav(
+                    context = ctx,
+                    scriptText = sampleText,
+                    packId = st.selectedNeuralVoicePackId,
+                    kokoroSid = st.selectedKokoroSpeakerId,
+                    speed = st.voiceSpeed.coerceIn(0.75f, 1.25f),
+                    sentencePauseMs = st.sentencePauseMs,
+                    emotionMode = st.voiceEmotionMode,
+                    expressiveness = st.voiceExpressiveness,
+                    onProgress = { msg -> _ui.update { it.copy(neuralVoiceStatus = "5s Test • $msg") } }
+                )
+                wavUri = res.uri
+                errMsg = res.error
+            } else {
+                val res = OfflineNarratorDraft.synthesizeDraftWavWithTiming(
+                    context = ctx,
+                    scriptText = sampleText,
+                    enginePackageName = st.selectedTtsEnginePkg,
+                    voiceName = st.selectedLocalVoiceName,
+                    speechRate = st.voiceSpeed,
+                    pitch = st.voicePitch,
+                    sentencePauseMs = st.sentencePauseMs
+                )
+                wavUri = res.uri
+                errMsg = if (wavUri == null) "Install a neural voice pack or enable Android TTS to test voice." else null
+            }
+
+            if (wavUri != null) {
+                val durMs = VoiceoverAligner.readAudioDurationMs(ctx, wavUri) ?: 4000L
+                previewAudioPlayer.startSlice(
+                    context = ctx,
+                    uri = wavUri,
+                    startMs = 0L,
+                    voiceGain = st.voiceGain
+                )
+                _ui.update {
+                    it.copy(
+                        isTestingVoiceSample = false,
+                        neuralVoiceStatus = "🔊 Playing ${String.format("%.1f", durMs / 1000.0)}s voice test!",
+                        plannerStatus = "🔊 Playing 5s voice test — check pacing & pauses before full generation."
+                    )
+                }
+            } else {
+                _ui.update {
+                    it.copy(
+                        isTestingVoiceSample = false,
+                        errorMessage = errMsg ?: "Voice test failed.",
+                        neuralVoiceStatus = null
+                    )
+                }
+            }
+        }
+    }
+
     fun importTalkingHeadVideo(uri: Uri) {
         val ctx = getApplication<Application>()
         try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
@@ -1641,11 +1723,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun autoSplitLongScenes() {
         val st = _ui.value
         if (st.scenes.isEmpty()) return
-        val (splitScenes, count) = VoiceoverAligner.splitLongTimelineScenes(st.scenes, maxSceneMs = 10_000L)
+        val (rawSplitScenes, count) = VoiceoverAligner.splitLongTimelineScenes(st.scenes, maxSceneMs = 10_000L)
         if (count == 0) {
             _ui.update { it.copy(plannerStatus = "All scenes are already ≤10s — pacing looks punchy!") }
             return
         }
+        val pool = (st.projectAssets + st.vaultAssets).distinctBy { it.uriString }
+        val (splitScenes, dedupFixes) = VoiceoverAligner.enforceNoRepeatVisuals(rawSplitScenes, pool)
         pushUndoSnapshot(st.scenes)
         _ui.update {
             it.copy(
@@ -1653,7 +1737,52 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 activeSceneIndex = it.activeSceneIndex.coerceIn(0, (splitScenes.size - 1).coerceAtLeast(0)),
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
-                plannerStatus = "✂️ Auto-split $count long scene(s) into ${splitScenes.size} crisp beats!"
+                plannerStatus = buildString {
+                    append("✂️ Auto-split $count long scene(s) into ${splitScenes.size} crisp beats!")
+                    if (dedupFixes > 0) append(" 🛡️ Guard swapped $dedupFixes duplicate visual(s).")
+                }
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.53 1-Tap No-Repeat Visual Guard:
+     * Scans the active timeline and replaces any back-to-back duplicate scene visuals from the
+     * project assets.zip / vault pool (or varies camera motion if only one asset exists).
+     */
+    fun fixConsecutiveDuplicateVisuals() {
+        val st = _ui.value
+        if (st.scenes.size < 2) return
+        val pool = (st.projectAssets + st.vaultAssets).distinctBy { it.uriString }
+        val (guarded, fixes) = VoiceoverAligner.enforceNoRepeatVisuals(st.scenes, pool)
+        if (fixes == 0) {
+            _ui.update { it.copy(plannerStatus = "🛡️ No back-to-back duplicate visuals found — timeline is clean!") }
+            return
+        }
+        pushUndoSnapshot(st.scenes)
+        _ui.update {
+            it.copy(
+                scenes = guarded,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "🛡️ No-Repeat Guard fixed $fixes consecutive duplicate visual(s)!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.53 1-Tap Motion Energy (Calm Doc / Balanced / Punchy):
+     * Scales camera zoom, pan, and parallax drift smoothly across preview and final MP4 export.
+     */
+    fun setMotionEnergy(preset: MotionEnergyPreset) {
+        _ui.update {
+            it.copy(
+                motionEnergy = preset,
+                plannerStatus = "Motion Energy set to ${preset.label} (${String.format("%.2fx", preset.scale)})."
             )
         }
         autoSave()
@@ -1836,6 +1965,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         voiceExpressiveness = s.voiceExpressiveness,
         customIntroVideoUri = s.customIntroVideoUri?.toString(),
         customOutroVideoUri = s.customOutroVideoUri?.toString(),
+        motionEnergyName = s.motionEnergy.name,
         scenes = s.scenes.map { storage.toDto(it) }
     )
 
@@ -1895,6 +2025,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 voiceExpressiveness = dto.voiceExpressiveness,
                 customIntroVideoUri = introUri ?: it.customIntroVideoUri,
                 customOutroVideoUri = outroUri ?: it.customOutroVideoUri,
+                motionEnergy = MotionEnergyPreset.fromKey(dto.motionEnergyName),
                 scenes = restoredScenes,
                 activeSceneIndex = dto.activeSceneIndex.coerceIn(0, (restoredScenes.size - 1).coerceAtLeast(0)),
                 activeAssetSlotIndex = 0,
@@ -2063,6 +2194,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                 } else curState.scenes
+
+                if (reboundScenes.size >= 2) {
+                    val (guardedScenes, _) = VoiceoverAligner.enforceNoRepeatVisuals(reboundScenes, res.assets)
+                    reboundScenes = guardedScenes
+                }
 
                 val bundledVoUri = res.bundledVoiceoverUri
                 val bundledVoDur = bundledVoUri?.let { VoiceoverAligner.readAudioDurationMs(ctx, it) }
@@ -4028,6 +4164,28 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         refreshLivePreview()
     }
 
+    fun exportSrtOnly() {
+        val ctx = getApplication<Application>()
+        val st = _ui.value
+        if (st.scenes.isEmpty()) {
+            _ui.update { it.copy(errorMessage = "Build scenes first before exporting .srt subtitles.") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val srtPath = YouTubeExportHelper.saveSrtToDownloads(ctx, st.projectTitle, st.scenes)
+            _ui.update {
+                it.copy(
+                    lastSrtExportPath = srtPath,
+                    plannerStatus = if (srtPath != null) {
+                        "📄 Saved YouTube .SRT subtitles to $srtPath!"
+                    } else {
+                        "Could not save .srt file to Downloads."
+                    }
+                )
+            }
+        }
+    }
+
     fun exportYouTubeChaptersAndSrt() {
         val ctx = getApplication<Application>()
         val st = _ui.value
@@ -4042,13 +4200,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 scriptText = st.scriptText,
                 scenes = st.scenes
             )
+            val chaptersOnly = YouTubeExportHelper.buildYouTubeChaptersOnly(st.scenes)
             val srtPath = YouTubeExportHelper.saveSrtToDownloads(ctx, st.projectTitle, st.scenes)
             _ui.update {
                 it.copy(
                     lastChaptersText = uploadPack,
+                    lastChaptersOnlyText = chaptersOnly,
                     lastSrtExportPath = srtPath,
                     plannerStatus = if (srtPath != null) {
-                        "Ready! Full YouTube Upload Pack (Title, Chapters, Pinned Comment, Tags) + .srt saved to $srtPath!"
+                        "Ready! Full YouTube Upload Pack (Title, 00:00 Chapters, Pinned Comment, Tags) + .srt saved to $srtPath!"
                     } else {
                         "Generated full YouTube Upload Pack! (Could not save .srt file to Downloads.)"
                     }
@@ -5706,6 +5866,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     smartPaperFoleyEnabled = state.smartPaperFoleyEnabled,
                     customIntroVideoUri = state.customIntroVideoUri,
                     customOutroVideoUri = state.customOutroVideoUri,
+                    motionEnergyScale = state.motionEnergy.scale,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
@@ -5798,6 +5959,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     voiceoverOffsetMs = slice.audioOffsetMs,
                     customIntroVideoUri = null,
                     customOutroVideoUri = null,
+                    motionEnergyScale = state.motionEnergy.scale,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = "9:16 Short • $msg") }
                     }
@@ -5916,7 +6078,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             enableBoardPaperTear = state.enableBoardPaperTear,
             collageKitEnabled = state.collageKitEnabled,
             retentionMotion = state.retentionMotionEnabled,
-            beatGrid = state.beatGrid
+            beatGrid = state.beatGrid,
+            motionEnergyScale = state.motionEnergy.scale
         )
     }
 
@@ -6042,5 +6205,28 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         cachedPreviewLayers = emptyList()
         brain.release()
         LocalNeuralVoiceEngine.release()
+    }
+
+    companion object {
+        const val DEFAULT_VOICE_TEST_LINE =
+            "In December 1872, a ship was found drifting in the Atlantic — sails set, cargo intact, and not a single soul aboard."
+
+        /**
+         * Extracts the first 1–2 sentences (up to ~180 chars) from a script for a fast ~5-second voice audition,
+         * keeping punctuation and <break .../> tags intact while falling back cleanly if blank.
+         */
+        fun extractVoiceSampleSnippet(rawScript: String): String {
+            val cleaned = rawScript.trim()
+            if (cleaned.isBlank()) return DEFAULT_VOICE_TEST_LINE
+            val paragraphs = cleaned.split(Regex("\n\\s*\n")).map { it.trim() }.filter { it.isNotBlank() }
+            val firstPara = paragraphs.firstOrNull() ?: cleaned
+            val sentenceMatch = Regex("^(.{20,180}?[.!?](?:[\"”'])?)(?:\\s|$)", RegexOption.DOT_MATCHES_ALL)
+                .find(firstPara)
+            if (sentenceMatch != null) return sentenceMatch.groupValues[1].trim()
+            if (firstPara.length <= 180) return firstPara
+            val cut = firstPara.take(180)
+            val lastSpace = cut.lastIndexOf(' ')
+            return (if (lastSpace > 40) cut.substring(0, lastSpace) else cut).trim() + "."
+        }
     }
 }

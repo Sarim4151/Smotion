@@ -396,4 +396,72 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertTrue(parsed[1].clauses.any { it.text.contains("1,701") })
         assertTrue(parsed[1].clauses.any { it.trailingPauseMs == 330 })
     }
+
+
+    @Test
+    fun youtubeChaptersEnforcesTenSecondMinimumGapAndZeroStart() {
+        val scenes = listOf(
+            SceneBeat(id = 1, line = "Hook line", headline = "HOOK", surroundings = "ocean", animation = MotionPreset.KEN_BURNS, startMs = 0L, endMs = 5000L, words = emptyList(), assets = emptyList()),
+            SceneBeat(id = 2, line = "Too close beat", headline = "SHORT BEAT", surroundings = "deck", animation = MotionPreset.KEN_BURNS, startMs = 5000L, endMs = 9500L, words = emptyList(), assets = emptyList()),
+            SceneBeat(id = 3, line = "Mystery deepens", headline = "THE MYSTERY", surroundings = "cabin", animation = MotionPreset.KEN_BURNS, startMs = 12000L, endMs = 24000L, words = emptyList(), assets = emptyList()),
+            SceneBeat(id = 4, line = "Final theory", headline = "THE VERDICT", surroundings = "map", animation = MotionPreset.KEN_BURNS, startMs = 24000L, endMs = 36000L, words = emptyList(), assets = emptyList())
+        )
+        val chapters = com.sarim.smotion.storage.YouTubeExportHelper.buildYouTubeChaptersOnly(scenes)
+        val lines = chapters.lines().filter { it.isNotBlank() }
+        assertEquals(3, lines.size)
+        assertEquals("00:00 HOOK", lines[0])
+        assertEquals("00:12 THE MYSTERY", lines[1])
+        assertEquals("00:24 THE VERDICT", lines[2])
+    }
+
+    @Test
+    fun srtExporterProducesMonotonicNonOverlappingCues() {
+        val scenes = listOf(
+            SceneBeat(
+                id = 1,
+                line = "One two",
+                headline = "S1",
+                surroundings = "sea",
+                animation = MotionPreset.KEN_BURNS,
+                startMs = 0L,
+                endMs = 2000L,
+                words = listOf(CaptionWord("One", 0L, 1200L), CaptionWord("two", 1200L, 2100L)),
+                assets = emptyList()
+            ),
+            SceneBeat(
+                id = 2,
+                line = "Three four",
+                headline = "S2",
+                surroundings = "sea",
+                animation = MotionPreset.KEN_BURNS,
+                startMs = 1900L,
+                endMs = 4000L,
+                words = listOf(CaptionWord("Three", 1900L, 3000L), CaptionWord("four", 3000L, 4000L)),
+                assets = emptyList()
+            )
+        )
+        val srt = com.sarim.smotion.storage.YouTubeExportHelper.buildSrtContent(scenes)
+        assertTrue(srt.contains("00:00:00,000 --> 00:00:02,100"))
+        assertTrue(srt.contains("00:00:02,100 --> 00:00:04,000"))
+        assertTrue(srt.contains("Three four"))
+    }
+
+    @Test
+    fun voiceSampleSnippetExtractsFirstSentenceAndFallsBackWhenBlank() {
+        val fallback = com.sarim.smotion.viewmodel.SmotionViewModel.extractVoiceSampleSnippet("   ")
+        assertTrue(fallback.contains("1872"))
+        val sample = com.sarim.smotion.viewmodel.SmotionViewModel.extractVoiceSampleSnippet(
+            "In 1872, a ghost ship drifted across the Atlantic. Then investigators found something stranger still."
+        )
+        assertEquals("In 1872, a ghost ship drifted across the Atlantic.", sample)
+    }
+
+    @Test
+    fun motionEnergyPresetParsesAndScalesCleanly() {
+        assertEquals(com.sarim.smotion.model.MotionEnergyPreset.CALM_DOC, com.sarim.smotion.model.MotionEnergyPreset.fromKey("calm"))
+        assertEquals(com.sarim.smotion.model.MotionEnergyPreset.PUNCHY, com.sarim.smotion.model.MotionEnergyPreset.fromKey("PUNCHY"))
+        assertEquals(com.sarim.smotion.model.MotionEnergyPreset.BALANCED, com.sarim.smotion.model.MotionEnergyPreset.fromKey("unknown"))
+        assertTrue(com.sarim.smotion.model.MotionEnergyPreset.CALM_DOC.scale < com.sarim.smotion.model.MotionEnergyPreset.BALANCED.scale)
+        assertTrue(com.sarim.smotion.model.MotionEnergyPreset.PUNCHY.scale > com.sarim.smotion.model.MotionEnergyPreset.BALANCED.scale)
+    }
 }
