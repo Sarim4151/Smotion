@@ -6309,7 +6309,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 if (effectiveShortBgmUri == null && state.bgmGain > 0.02f) {
                     val topicHint = "${state.projectTitle} ${auditedShort.joinToString(" ") { it.line }}"
                     val moodId = AudioPackManager.recommendTrackIdForScript(topicHint)
-                    effectiveShortBgmUri = runCatching { AudioPackManager.ensureTrackUri(ctx, moodId) }.getOrNull()
+                    val catalog = AudioPackManager.getCatalog(ctx)
+                    val track = catalog.firstOrNull { it.id == moodId } ?: catalog.first()
+                    effectiveShortBgmUri = runCatching { AudioPackManager.downloadOrGenerateTrack(ctx, track) }.getOrNull()
                 }
                 val shortTitle = "${state.projectTitle.take(18)}_Short_S${sIdx + 1}_S${eIdx + 1}"
                 val res = VoxVideoRenderer.renderVideo(
