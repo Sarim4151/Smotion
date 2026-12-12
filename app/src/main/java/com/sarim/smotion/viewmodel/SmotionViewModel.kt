@@ -70,6 +70,7 @@ import com.sarim.smotion.storage.AssetVaultStore
 import com.sarim.smotion.storage.CustomLogoManager
 import com.sarim.smotion.storage.EpisodePackImporter
 import com.sarim.smotion.storage.MultiProjectStore
+import com.sarim.smotion.storage.ProjectAssetsPackStore
 import com.sarim.smotion.render.StickerCutoutProcessor
 import com.sarim.smotion.storage.CustomFontManager
 import com.sarim.smotion.storage.ProjectStorage
@@ -110,7 +111,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 data class SmotionUiState(
-    val stage: WorkflowStage = WorkflowStage.SETUP,
+    val stage: WorkflowStage = WorkflowStage.PROJECTS,
     val scriptText: String = "",
     val projectTitle: String = "What, If and Why?",
     val localModelPath: String? = null,
@@ -170,6 +171,9 @@ data class SmotionUiState(
     val customOutroVideoName: String? = null,
     val activeProjectId: String = "proj_default",
     val savedProjects: List<MultiProjectStore.SavedProjectSummary> = emptyList(),
+    val projectAssets: List<VaultAsset> = emptyList(),
+    val projectAssetCounts: Map<String, Int> = emptyMap(),
+    val isImportingAssetsZip: Boolean = false,
     val autoPngSource: Bitmap? = null,
     val autoPngPreview: Bitmap? = null,
     val autoPngRemoveBg: Boolean = true,
@@ -295,6 +299,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             vaultStorageMb = AssetVaultStore.computeVaultStorageMb(application),
             hasChannelLogo = CustomLogoManager.hasLogo(application),
             savedProjects = MultiProjectStore.listProjects(application),
+            projectAssets = ProjectAssetsPackStore.loadProjectAssets(application, "proj_default"),
+            projectAssetCounts = MultiProjectStore.listProjects(application).associate { p ->
+                p.id to ProjectAssetsPackStore.countProjectAssets(application, p.id)
+            },
             bgmCatalog = AudioPackManager.getCatalog(application),
             savedApiKeys = ApiKeysStore.load(application),
             pexelsApiKey = ApiKeysStore.load(application).pexelsApiKey,
@@ -1819,12 +1827,161 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update { it.copy(activeProjectId = pid, savedProjects = updated, plannerStatus = "Saved '${st.projectTitle}' to Studio Projects Shelf!") }
     }
 
+    /**
+     * v10.47 Project-First Hub: Create a fresh project with its own isolated assets.zip folder.
+     */
+    fun createNewProject(title: String, openSetupStage: Boolean = true): String {
+        val ctx = getApplication<Application>()
+        val cleanTitle = title.trim().take(60).ifBlank { "Untitled Documentary" }
+        val pid = "proj_${System.currentTimeMillis()}"
+        val snapshot = org.json.JSONObject().apply {
+            put("title", cleanTitle)
+            put("script", "")
+            put("theme", _ui.value.theme.name)
+            put("aspectFormat", if (_ui.value.aspectFormat == AspectFormat.HORIZONTAL_16_9) "16:9" else "9:16")
+            put("hostPersona", _ui.value.hostPersona.name)
+            put("channelWatermark", _ui.value.channelWatermark)
+            put("scenes", org.json.JSONArray())
+        }.toString()
+        val updated = MultiProjectStore.saveProjectSnapshot(
+            context = ctx,
+            id = pid,
+            title = cleanTitle,
+            themeName = _ui.value.theme.name,
+            sceneCount = 0,
+            snapshotJson = snapshot
+        )
+        val counts = updated.associate { p -> p.id to ProjectAssetsPackStore.countProjectAssets(ctx, p.id) }
+        _ui.update {
+            it.copy(
+                activeProjectId = pid,
+                projectTitle = cleanTitle,
+                scriptText = "",
+                scenes = emptyList(),
+                activeSceneIndex = 0,
+                activeAssetSlotIndex = 0,
+                voiceoverUri = null,
+                voiceoverName = null,
+                voiceoverDurationMs = null,
+                waveformBars = emptyList(),
+                previewBitmap = null,
+                exportedVideoUri = null,
+                exportedVideoNote = null,
+                savedProjects = updated,
+                projectAssets = emptyList(),
+                projectAssetCounts = counts,
+                stage = if (openSetupStage) WorkflowStage.SETUP else WorkflowStage.PROJECTS,
+                plannerStatus = "Created project '$cleanTitle'. Now import its assets.zip or paste your script!"
+            )
+        }
+        return pid
+    }
+
+    /**
+     * v10.47 Per-Project assets.zip Importer:
+     * Unzips project-specific media into an isolated folder, parses filenames for Local AI +
+     * auto-matching, loads bundled script.txt/title.txt if present, and auto-binds onto existing scenes.
+     */
+    fun importProjectAssetsZip(uri: Uri, targetProjectId: String? = null) {
+        val ctx = getApplication<Application>()
+        val st0 = _ui.value
+        val pid = targetProjectId ?: if (st0.activeProjectId == "proj_default") {
+            createNewProject(st0.projectTitle.ifBlank { "New Episode" }, openSetupStage = false)
+        } else st0.activeProjectId
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(isImportingAssetsZip = true, errorMessage = null, plannerStatus = "Unpacking project assets.zip...") }
+            try {
+                val res = ProjectAssetsPackStore.importAssetsZipForProject(ctx, pid, uri)
+                val updatedCounts = _ui.value.projectAssetCounts.toMutableMap().apply {
+                    put(pid, res.assets.size)
+                }
+                val curState = _ui.value
+                val newTitle = res.bundledTitle?.takeIf { it.isNotBlank() } ?: curState.projectTitle
+                val newScript = res.bundledScript?.takeIf { it.isNotBlank() } ?: curState.scriptText
+
+                var autoBound = 0
+                val reboundScenes = if (pid == curState.activeProjectId && curState.scenes.isNotEmpty()) {
+                    curState.scenes.map { sc ->
+                        sc.copy(
+                            assets = sc.assets.map { req ->
+                                if (req.importedUri != null && !req.fromVault) req
+                                else {
+                                    val match = ProjectAssetsPackStore.matchProjectAssetForScene(
+                                        projectAssets = res.assets,
+                                        sceneId = sc.id,
+                                        role = req.role,
+                                        sceneLine = sc.line,
+                                        promptHint = req.promptToUser
+                                    )
+                                    if (match != null) {
+                                        autoBound++
+                                        req.copy(
+                                            importedUri = Uri.parse(match.uriString),
+                                            mediaKind = match.mediaKind,
+                                            fromVault = true,
+                                            skipped = false
+                                        )
+                                    } else req
+                                }
+                            }
+                        )
+                    }
+                } else curState.scenes
+
+                val noteParts = buildList {
+                    add("Imported ${res.importedCount} asset(s) from assets.zip (${res.assets.size} total in project)")
+                    if (res.bundledScript != null) add("loaded script.txt")
+                    if (autoBound > 0) add("auto-bound $autoBound scene slot(s)")
+                }
+
+                _ui.update {
+                    it.copy(
+                        activeProjectId = if (targetProjectId == null || targetProjectId == it.activeProjectId) pid else it.activeProjectId,
+                        projectTitle = if (pid == it.activeProjectId || targetProjectId == null) newTitle else it.projectTitle,
+                        scriptText = if (pid == it.activeProjectId || targetProjectId == null) newScript else it.scriptText,
+                        scenes = reboundScenes,
+                        projectAssets = if (pid == it.activeProjectId || targetProjectId == null) res.assets else it.projectAssets,
+                        projectAssetCounts = updatedCounts,
+                        isImportingAssetsZip = false,
+                        stage = if (it.stage == WorkflowStage.PROJECTS) WorkflowStage.SETUP else it.stage,
+                        plannerStatus = "📦 ${noteParts.joinToString(" • ")}!"
+                    )
+                }
+                if (reboundScenes.isNotEmpty()) {
+                    autoSave()
+                    refreshLivePreview()
+                } else {
+                    saveCurrentToProjectShelf()
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.e("AssetsZip", "Failed to import assets.zip", t)
+                _ui.update { it.copy(isImportingAssetsZip = false, errorMessage = "assets.zip import failed: ${t.message}") }
+            }
+        }
+    }
+
+    fun clearActiveProjectAssetsZip() {
+        val ctx = getApplication<Application>()
+        val pid = _ui.value.activeProjectId
+        ProjectAssetsPackStore.clearProjectAssets(ctx, pid)
+        val counts = _ui.value.projectAssetCounts.toMutableMap().apply { put(pid, 0) }
+        _ui.update {
+            it.copy(
+                projectAssets = emptyList(),
+                projectAssetCounts = counts,
+                plannerStatus = "Cleared imported assets.zip media for this project."
+            )
+        }
+    }
+
     fun loadProjectFromShelf(id: String) {
         val ctx = getApplication<Application>()
         viewModelScope.launch {
             val raw = MultiProjectStore.loadProjectSnapshot(ctx, id) ?: return@launch
             val result = EpisodePackImporter.importFromRawJson(ctx, raw)
-            _ui.update { it.copy(activeProjectId = id) }
+            val packAssets = ProjectAssetsPackStore.loadProjectAssets(ctx, id)
+            _ui.update { it.copy(activeProjectId = id, projectAssets = packAssets) }
             applyImportedPack(ctx, result)
         }
     }
@@ -1832,13 +1989,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun duplicateProjectInShelf(id: String) {
         val ctx = getApplication<Application>()
         val updated = MultiProjectStore.duplicateProject(ctx, id)
-        _ui.update { it.copy(savedProjects = updated, plannerStatus = "Duplicated project in Studio Shelf.") }
+        val counts = updated.associate { p -> p.id to ProjectAssetsPackStore.countProjectAssets(ctx, p.id) }
+        _ui.update { it.copy(savedProjects = updated, projectAssetCounts = counts, plannerStatus = "Duplicated project in Studio Shelf.") }
     }
 
     fun deleteProjectFromShelf(id: String) {
         val ctx = getApplication<Application>()
+        ProjectAssetsPackStore.clearProjectAssets(ctx, id)
         val updated = MultiProjectStore.deleteProject(ctx, id)
-        _ui.update { it.copy(savedProjects = updated, plannerStatus = "Deleted project from Studio Shelf.") }
+        val counts = updated.associate { p -> p.id to ProjectAssetsPackStore.countProjectAssets(ctx, p.id) }
+        _ui.update { it.copy(savedProjects = updated, projectAssetCounts = counts, plannerStatus = "Deleted project and its assets.zip pack.") }
     }
 
     // ---- Interactive Auto-PNG + Torn Paper Cutout Studio ----
@@ -4166,15 +4326,33 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 }
                 val vault = AssetVaultStore.loadVault(ctx)
                 var autoMatched = 0
+                val projectPack = ProjectAssetsPackStore.loadProjectAssets(ctx, state.activeProjectId)
                 val vaultMatched = rawAligned.map { sc ->
                     sc.copy(
                         assets = sc.assets.map { req ->
-                            val match = if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
+                            val projectMatch = if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
                                 null
-                            } else AssetVaultStore.findBestMatch(vault, req.role, req.promptToUser)
-                                ?: StarterPaperPack.matchVaultAsset(vault, req.role, "${sc.line} ${req.promptToUser}")
+                            } else ProjectAssetsPackStore.matchProjectAssetForScene(
+                                projectAssets = projectPack,
+                                sceneId = sc.id,
+                                role = req.role,
+                                sceneLine = sc.line,
+                                promptHint = req.promptToUser
+                            )
+                            val match = projectMatch
+                                ?: if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
+                                    null
+                                } else AssetVaultStore.findBestMatch(vault, req.role, req.promptToUser)
+                                    ?: StarterPaperPack.matchVaultAsset(vault, req.role, "${sc.line} ${req.promptToUser}")
                             if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
                                 req.copy(importedUri = state.talkingHeadUri, mediaKind = com.sarim.smotion.model.MediaKind.VIDEO_CLIP)
+                            } else if (projectMatch != null) {
+                                autoMatched++
+                                req.copy(
+                                    importedUri = Uri.parse(projectMatch.uriString),
+                                    mediaKind = projectMatch.mediaKind,
+                                    fromVault = true
+                                )
                             } else if (req.role == AssetRole.BACKGROUND && state.collageKitEnabled) {
                                 // Paper Collage Studio Look: the procedural paper world IS the background.
                                 req.copy(skipped = true)

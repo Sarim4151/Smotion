@@ -289,4 +289,38 @@ class SmotionUniversalLogicTest {
             assertTrue(flowed[i].transitionType != flowed[i - 1].transitionType)
         }
     }
+
+    @Test
+    fun projectAssetsZipParserAndSceneAutoMatcherBindCorrectly() {
+        val m1 = com.sarim.smotion.storage.ProjectAssetsPackStore.parseAssetFileMeta("assets/01_db_cooper_sketch.png")
+        assertTrue(m1 != null)
+        assertEquals(1, m1!!.sceneNumber)
+        assertEquals(AssetRole.MAIN_SUBJECT, m1.role)
+        assertEquals("Db Cooper Sketch", m1.label)
+
+        val m2 = com.sarim.smotion.storage.ProjectAssetsPackStore.parseAssetFileMeta("s02_bg_pacific_forest.jpg")
+        assertTrue(m2 != null)
+        assertEquals(2, m2!!.sceneNumber)
+        assertEquals(AssetRole.BACKGROUND, m2.role)
+
+        val m3 = com.sarim.smotion.storage.ProjectAssetsPackStore.parseAssetFileMeta("prop_ransom_cash_bundle.png")
+        assertTrue(m3 != null)
+        assertEquals(null, m3!!.sceneNumber)
+        assertEquals(AssetRole.PROP_OVERLAY, m3.role)
+
+        val pack = listOf(
+            com.sarim.smotion.model.VaultAsset("a1", m1.label, m1.role, "file:///1.png", MediaKind.IMAGE, m1.tags, 0L),
+            com.sarim.smotion.model.VaultAsset("a2", m2.label, m2.role, "file:///2.jpg", MediaKind.IMAGE, m2.tags, 0L),
+            com.sarim.smotion.model.VaultAsset("a3", m3.label, m3.role, "file:///3.png", MediaKind.IMAGE, m3.tags, 0L)
+        )
+        val hitScene1 = com.sarim.smotion.storage.ProjectAssetsPackStore.matchProjectAssetForScene(
+            pack, sceneId = 1, role = AssetRole.MAIN_SUBJECT, sceneLine = "He wore dark sunglasses", promptHint = "mysterious man"
+        )
+        assertEquals("a1", hitScene1?.id)
+
+        val hitByKeyword = com.sarim.smotion.storage.ProjectAssetsPackStore.matchProjectAssetForScene(
+            pack, sceneId = 5, role = AssetRole.PROP_OVERLAY, sceneLine = "He demanded a ransom cash bundle", promptHint = "money stack"
+        )
+        assertEquals("a3", hitByKeyword?.id)
+    }
 }

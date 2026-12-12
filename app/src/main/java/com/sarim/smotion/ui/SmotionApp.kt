@@ -241,6 +241,15 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.setCustomOutroVideo(it) } }
 
+    var pendingAssetsZipProjectId by remember { mutableStateOf<String?>(null) }
+    val projectAssetsZipPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val pid = pendingAssetsZipProjectId
+        pendingAssetsZipProjectId = null
+        uri?.let { viewModel.importProjectAssetsZip(it, targetProjectId = pid) }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -351,9 +360,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         val steps = listOf(
-                            Triple(WorkflowStage.SETUP, "1. Setup", true),
-                            Triple(WorkflowStage.SCENE_DIRECTOR, "2. Direct (${ui.scenes.size})", ui.scenes.isNotEmpty()),
-                            Triple(WorkflowStage.FINAL_EXPORT, "3. Export", ui.scenes.isNotEmpty())
+                            Triple(WorkflowStage.PROJECTS, "1. Projects", true),
+                            Triple(WorkflowStage.SETUP, "2. Script", true),
+                            Triple(WorkflowStage.SCENE_DIRECTOR, "3. Direct (${ui.scenes.size})", ui.scenes.isNotEmpty()),
+                            Triple(WorkflowStage.FINAL_EXPORT, "4. Export", ui.scenes.isNotEmpty())
                         )
                         steps.forEach { (stStage, label, enabled) ->
                             val active = ui.stage == stStage
@@ -516,7 +526,83 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                 }
             }
 
+            if (ui.stage == WorkflowStage.SETUP) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "📦 Project: ${ui.projectTitle.ifBlank { "Untitled" }}",
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    if (ui.projectAssets.isEmpty())
+                                        "No assets.zip loaded yet — import your episode ZIP so AI auto-detects & binds every image!"
+                                    else
+                                        "${ui.projectAssets.size} project asset(s) loaded from assets.zip (priority matched by AI)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    pendingAssetsZipProjectId = ui.activeProjectId
+                                    projectAssetsZipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                                },
+                                enabled = !ui.isImportingAssetsZip,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(if (ui.isImportingAssetsZip) "Unpacking..." else "📦 Import assets.zip")
+                            }
+                        }
+                        if (ui.projectAssets.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(ui.projectAssets) { pa ->
+                                    val roleBadge = when (pa.role) {
+                                        AssetRole.BACKGROUND -> "BG"
+                                        AssetRole.PROP_OVERLAY -> "Prop"
+                                        AssetRole.MAIN_SUBJECT -> "Hero"
+                                    }
+                                    AssistChip(
+                                        onClick = {},
+                                        label = { Text("${pa.label} • $roleBadge", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             when (ui.stage) {
+                WorkflowStage.PROJECTS -> ProjectsHubStage(
+                    ui = ui,
+                    onCreateProject = { title -> viewModel.createNewProject(title, openSetupStage = true) },
+                    onCreateAndImportZip = { title ->
+                        val pid = viewModel.createNewProject(title, openSetupStage = false)
+                        pendingAssetsZipProjectId = pid
+                        projectAssetsZipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                    },
+                    onImportZipForProject = { pid ->
+                        pendingAssetsZipProjectId = pid
+                        projectAssetsZipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                    },
+                    onOpenProject = { id -> viewModel.loadProjectFromShelf(id) },
+                    onContinueActive = { viewModel.goToStage(WorkflowStage.SETUP) },
+                    onResumeLast = viewModel::resumeSavedProject,
+                    onDuplicateProject = viewModel::duplicateProjectInShelf,
+                    onDeleteProject = viewModel::deleteProjectFromShelf,
+                    onClearActiveAssetsZip = viewModel::clearActiveProjectAssetsZip
+                )
+
                 WorkflowStage.SETUP -> SetupStage(
                     ui = ui,
                     onScriptChange = viewModel::updateScript,
@@ -5583,4 +5669,212 @@ private fun changeVsNormal(v: Float, up: String, down: String): String {
 private fun semitones(ratio: Float): String {
     val st = 12.0 * kotlin.math.ln(ratio.toDouble()) / kotlin.math.ln(2.0)
     return if (kotlin.math.abs(st) < 0.05) "0 semitones" else String.format("%+.1f semitones", st).replace("-", "−")
+}
+
+
+@Composable
+private fun ProjectsHubStage(
+    ui: SmotionUiState,
+    onCreateProject: (String) -> Unit,
+    onCreateAndImportZip: (String) -> Unit,
+    onImportZipForProject: (String) -> Unit,
+    onOpenProject: (String) -> Unit,
+    onContinueActive: () -> Unit,
+    onResumeLast: () -> Unit,
+    onDuplicateProject: (String) -> Unit,
+    onDeleteProject: (String) -> Unit,
+    onClearActiveAssetsZip: () -> Unit
+) {
+    var newTitle by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Hero Create New Project Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "🎬 Start a New Episode Project",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    "Create a dedicated project, then import its assets.zip (named to match your script). Local AI automatically detects & binds every asset to the right scene.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                )
+                OutlinedTextField(
+                    value = newTitle,
+                    onValueChange = { newTitle = it },
+                    label = { Text("Episode / Project Title (e.g. D.B. Cooper Mystery)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            onCreateAndImportZip(newTitle.ifBlank { "New Documentary" })
+                            newTitle = ""
+                        },
+                        enabled = !ui.isImportingAssetsZip,
+                        modifier = Modifier.weight(1.3f)
+                    ) {
+                        Text(if (ui.isImportingAssetsZip) "Unpacking..." else "📦 Create + Import assets.zip", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onCreateProject(newTitle.ifBlank { "New Documentary" })
+                            newTitle = ""
+                        },
+                        modifier = Modifier.weight(0.9f)
+                    ) {
+                        Text("+ Blank Project", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+
+        // Active Workspace Quick Resume + assets.zip Status
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Active Workspace", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text(ui.projectTitle.ifBlank { "Untitled Project" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${ui.scenes.size} scene(s) • ${ui.projectAssets.size} project assets.zip file(s)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FilledTonalButton(onClick = onContinueActive) {
+                        Text("Open Script →")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { onImportZipForProject(ui.activeProjectId) },
+                        enabled = !ui.isImportingAssetsZip,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("📦 Import assets.zip", maxLines = 1)
+                    }
+                    if (ui.hasSavedProject) {
+                        OutlinedButton(
+                            onClick = onResumeLast,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("↺ Resume Auto-Save", maxLines = 1)
+                        }
+                    }
+                    if (ui.projectAssets.isNotEmpty()) {
+                        TextButton(onClick = onClearActiveAssetsZip) {
+                            Text("Clear ZIP")
+                        }
+                    }
+                }
+                ui.plannerStatus?.let { st ->
+                    Text(st, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                if (ui.projectAssets.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(ui.projectAssets) { pa ->
+                            AssistChip(
+                                onClick = {},
+                                label = { Text(pa.label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Saved Projects List
+        Text(
+            "📁 Your Projects (${ui.savedProjects.size})",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        if (ui.savedProjects.isEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "No saved projects yet. Type a title above and tap 'Create + Import assets.zip' to launch your first episode!",
+                    modifier = Modifier.padding(14.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            ui.savedProjects.forEach { proj ->
+                val assetCount = ui.projectAssetCounts[proj.id] ?: 0
+                val isCurrent = proj.id == ui.activeProjectId
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    if (isCurrent) "${proj.title} (Active)" else proj.title,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    "${proj.sceneCount} scenes • $assetCount ZIP assets • ${proj.themeName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Button(
+                                onClick = { onOpenProject(proj.id) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("Open")
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { onImportZipForProject(proj.id) },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text("📦 Import assets.zip", maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                            }
+                            OutlinedButton(
+                                onClick = { onDuplicateProject(proj.id) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Clone", style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(
+                                onClick = { onDeleteProject(proj.id) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text("Delete", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

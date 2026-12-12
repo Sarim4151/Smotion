@@ -748,6 +748,7 @@ enum class HostPuppetPersona(val key: String, val label: String) {
 }
 
 enum class WorkflowStage {
+    PROJECTS,
     SETUP,
     SCENE_DIRECTOR,
     FINAL_EXPORT
