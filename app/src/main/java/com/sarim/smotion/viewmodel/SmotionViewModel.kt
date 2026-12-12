@@ -1549,53 +1549,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         refreshLivePreview()
     }
 
-    /**
-     * v10.45 1-Tap Camera Motion Bar: sets CameraMotionPreset on the active scene immediately.
-     */
-    fun setActiveSceneCameraMotion(preset: CameraMotionPreset) {
-        val st = _ui.value
-        val idx = st.activeSceneIndex
-        if (idx !in st.scenes.indices) return
-        val cur = st.scenes[idx]
-        if (cur.cameraMotion == preset) return
-        pushUndoSnapshot(st.scenes)
-        val updated = st.scenes.toMutableList()
-        updated[idx] = cur.copy(cameraMotion = preset)
-        _ui.update {
-            it.copy(
-                scenes = updated,
-                canUndo = undoStack.isNotEmpty(),
-                canRedo = redoStack.isNotEmpty(),
-                plannerStatus = "Scene ${cur.id} camera set to ${preset.label}."
-            )
-        }
-        autoSave()
-        refreshLivePreview()
-    }
 
-    /**
-     * v10.46 1-Tap Transition Quick-Bar: sets SceneTransitionType on the active scene.
-     */
-    fun setActiveSceneTransition(transition: SceneTransitionType) {
-        val st = _ui.value
-        val idx = st.activeSceneIndex
-        if (idx !in st.scenes.indices) return
-        val cur = st.scenes[idx]
-        if (cur.transitionType == transition) return
-        pushUndoSnapshot(st.scenes)
-        val updated = st.scenes.toMutableList()
-        updated[idx] = cur.copy(transitionType = transition)
-        _ui.update {
-            it.copy(
-                scenes = updated,
-                canUndo = undoStack.isNotEmpty(),
-                canRedo = redoStack.isNotEmpty(),
-                plannerStatus = "Scene ${cur.id} transition set to ${transition.label}."
-            )
-        }
-        autoSave()
-        refreshLivePreview()
-    }
 
     /**
      * v10.46 1-Tap Auto-Split All Long Scenes (>10s) for punchy YouTube retention.
@@ -1668,29 +1622,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         refreshLivePreview()
     }
 
-    /**
-     * v10.46 Duplicate Active Scene right after itself on the timeline.
-     */
-    fun duplicateActiveScene() {
-        val st = _ui.value
-        val idx = st.activeSceneIndex
-        val cur = st.scenes.getOrNull(idx) ?: return
-        pushUndoSnapshot(st.scenes)
-        val list = st.scenes.toMutableList()
-        list.add(idx + 1, cur.copy(approved = false))
-        val repacked = VoiceoverAligner.repackContiguousTimeline(list)
-        _ui.update {
-            it.copy(
-                scenes = repacked,
-                activeSceneIndex = idx + 1,
-                canUndo = undoStack.isNotEmpty(),
-                canRedo = redoStack.isNotEmpty(),
-                plannerStatus = "📋 Duplicated Scene ${cur.id} into Scene ${idx + 2}."
-            )
-        }
-        autoSave()
-        refreshLivePreview()
-    }
+
 
     /**
      * v10.46 1-Tap HD YouTube Thumbnail Frame Grabber (1280x720 PNG -> Pictures/Smotion).
@@ -1931,7 +1863,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
                 val bundledVoUri = res.bundledVoiceoverUri
                 val bundledVoDur = bundledVoUri?.let { VoiceoverAligner.readAudioDurationMs(ctx, it) }
-                val bundledWave = bundledVoUri?.let { runCatching { AudioWaveformExtractor.extractWaveform(ctx, it) }.getOrNull() }
+
                 val bundledBgmUri = res.bundledBgmUri
 
                 val noteParts = buildList {
@@ -1951,7 +1883,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         voiceoverUri = if (isTargetActive && bundledVoUri != null) bundledVoUri else it.voiceoverUri,
                         voiceoverName = if (isTargetActive && bundledVoUri != null) (res.bundledVoiceoverName ?: "ZIP Voiceover") else it.voiceoverName,
                         voiceoverDurationMs = if (isTargetActive && bundledVoDur != null) bundledVoDur else it.voiceoverDurationMs,
-                        waveformBars = if (isTargetActive && bundledWave != null) bundledWave else it.waveformBars,
+
                         bgmUri = if (isTargetActive && bundledBgmUri != null) bundledBgmUri else it.bgmUri,
                         bgmName = if (isTargetActive && bundledBgmUri != null) (res.bundledBgmName ?: "ZIP BGM") else it.bgmName,
                         scenes = reboundScenes,
@@ -1961,6 +1893,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         stage = if (it.stage == WorkflowStage.PROJECTS) WorkflowStage.SETUP else it.stage,
                         plannerStatus = "📦 ${noteParts.joinToString(" • ")}!"
                     )
+                }
+                if (bundledVoUri != null) {
+                    refreshWaveform(bundledVoUri)
                 }
                 if (reboundScenes.isNotEmpty()) {
                     autoSave()
