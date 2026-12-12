@@ -290,7 +290,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v11.2",
+                                    text = "v11.2.1",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -2861,7 +2861,8 @@ private fun SceneDirectorStage(
                     activeSceneProgress = ui.previewProgress,
                     waveformBars = ui.waveformBars,
                     onSelectScene = onSelectScene,
-                    onDragBoundary = onDragSceneBoundary
+                    onDragBoundary = onDragSceneBoundary,
+                    onScrubFraction = onScrubTimeline
                 )
             }
 
@@ -5517,6 +5518,23 @@ private fun FinalExportStage(
                 }
             }
         }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = if (ui.useMedia3GpuPipeline) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Text(
+            text = if (ui.useMedia3GpuPipeline) {
+                "⚡ Media3 GPU Turbo Pipeline: ON (Hardware H.264/AAC + GPU contrast polish)"
+            } else {
+                "Standard MediaMuxer Export (Toggle ⚡ GPU Media3 in Direct tab to enable GPU pass)"
+            },
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (ui.useMedia3GpuPipeline) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 
     Button(

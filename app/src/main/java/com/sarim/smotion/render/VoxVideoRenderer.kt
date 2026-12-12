@@ -303,6 +303,11 @@ object VoxVideoRenderer {
                 if (gpuRes.success) {
                     deliverableFile = gpuRes.outputFile
                     gpuNote = gpuRes.note
+                    if (finalFile.absolutePath != gpuOutFile.absolutePath) {
+                        runCatching { finalFile.delete() }
+                    }
+                } else {
+                    runCatching { if (gpuOutFile.exists()) gpuOutFile.delete() }
                 }
             }
             onProgress(0.98f, "Saving video to Movies/Smotion...")
@@ -400,6 +405,11 @@ object VoxVideoRenderer {
                 if (gpuRes.success) {
                     deliverableFile = gpuRes.outputFile
                     gpuNote = gpuRes.note
+                    if (finalFile.absolutePath != gpuOutFile.absolutePath) {
+                        runCatching { finalFile.delete() }
+                    }
+                } else {
+                    runCatching { if (gpuOutFile.exists()) gpuOutFile.delete() }
                 }
             }
             onProgress(0.98f, "Saving joined video to Movies/Smotion...")

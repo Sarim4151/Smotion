@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -42,14 +44,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sarim.smotion.model.SceneBeat
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
- * v11.2 CapCut-Style Visual Multi-Scene Filmstrip Timeline.
+ * v11.2.1 CapCut-Style Visual Multi-Scene Filmstrip Timeline.
  *
  * Shows proportional scene blocks with headlines, duration badges, active highlight, live playhead
- * needle, an integrated audio waveform track underneath, and draggable gold cut handles between
- * adjacent scenes so creators can visually trim cut points directly on the timeline.
+ * needle, smooth auto-scroll to the active scene, an interactive tap-to-scrub audio waveform track
+ * underneath, and draggable gold cut handles between adjacent scenes.
  */
 @Composable
 fun VisualTimelineStrip(
@@ -59,6 +62,7 @@ fun VisualTimelineStrip(
     waveformBars: List<Float>,
     onSelectScene: (Int) -> Unit,
     onDragBoundary: (boundaryIndex: Int, deltaMs: Long) -> Unit,
+    onScrubFraction: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (scenes.isEmpty()) return
@@ -76,6 +80,17 @@ fun VisualTimelineStrip(
     val handleWidthDp = 12.dp
     val totalTrackWidthDp = sceneWidths.fold(0.dp) { acc, w -> acc + w } +
         handleWidthDp * (scenes.size - 1).coerceAtLeast(0)
+
+    // Smoothly auto-scroll to keep the active scene visible when switching scenes
+    LaunchedEffect(activeSceneIndex, scenes.size) {
+        val safeIdx = activeSceneIndex.coerceIn(0, scenes.lastIndex)
+        var offsetDp = 0.dp
+        for (i in 0 until safeIdx) {
+            offsetDp += sceneWidths[i] + handleWidthDp
+        }
+        val targetPx = with(density) { (offsetDp - 36.dp).coerceAtLeast(0.dp).toPx() }.roundToInt()
+        scrollState.animateScrollTo(targetPx.coerceIn(0, scrollState.maxValue.coerceAtLeast(0)))
+    }
 
     val sceneAccents = remember {
         listOf(
@@ -147,7 +162,6 @@ fun VisualTimelineStrip(
                                 )
                                 .clickable { onSelectScene(idx) }
                         ) {
-                            // Top color accent strip
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -190,7 +204,6 @@ fun VisualTimelineStrip(
                                 )
                             }
 
-                            // Active clip border + playhead needle
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 if (isActive) {
                                     val needleX = (size.width * activeSceneProgress.coerceIn(0f, 1f))
@@ -210,7 +223,6 @@ fun VisualTimelineStrip(
                             }
                         }
 
-                        // Draggable Cut Handle between scene[idx] and scene[idx + 1]
                         if (idx < scenes.lastIndex) {
                             var pendingDragPx by remember(idx) { mutableFloatStateOf(0f) }
                             Box(
@@ -247,13 +259,19 @@ fun VisualTimelineStrip(
                     }
                 }
 
-                // Track 2: Integrated Voiceover Waveform Strip aligned under filmstrip
+                // Track 2: Interactive Tap-to-Scrub Voiceover Waveform Strip aligned under filmstrip
                 Box(
                     modifier = Modifier
                         .width(totalTrackWidthDp.coerceAtLeast(240.dp))
-                        .height(22.dp)
+                        .height(24.dp)
                         .clip(RoundedCornerShape(5.dp))
                         .background(Color(0xFF141926))
+                        .pointerInput(totalTrackWidthDp) {
+                            detectTapGestures { offset ->
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                onScrubFraction((offset.x / w).coerceIn(0f, 1f))
+                            }
+                        }
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val bars = if (waveformBars.isNotEmpty()) waveformBars else List(48) { 0.14f }

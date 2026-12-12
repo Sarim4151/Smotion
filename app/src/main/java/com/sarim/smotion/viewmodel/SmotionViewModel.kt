@@ -4116,27 +4116,39 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             _ui.update { it.copy(plannerStatus = "🎙️ Denoising studio audio & running 10ms syllable alignment...", errorMessage = null) }
             try {
                 val result = withContext(Dispatchers.Default) {
-                    val rawPcm = AudioMixerTranscoder.decodeAudioToMono44100(ctx, voUri, maxOutSamples = 44100 * 600)
-                        ?: throw IllegalStateException("Could not decode voiceover audio.")
-                    val (denoisedPcm, report) = com.sarim.smotion.audio.StudioVoicePrecisionEngine.denoiseVoicePcmSpectral(rawPcm, 44100)
+                    val sr = com.sarim.smotion.audio.AudioMixerTranscoder.SAMPLE_RATE
+                    val estDurMs = (st.voiceoverDurationMs ?: VoiceoverAligner.readAudioDurationMs(ctx, voUri) ?: 300_000L)
+                        .coerceIn(5_000L, 1_800_000L)
+                    val maxSamples = (((estDurMs + 5_000L) * sr) / 1000L).toInt().coerceIn(sr * 5, sr * 1800)
+                    val rawPcm = com.sarim.smotion.audio.AudioMixerTranscoder.decodeAudioToMono44100(
+                        context = ctx,
+                        uri = voUri,
+                        maxOutSamples = maxSamples
+                    ) ?: throw IllegalStateException("Could not decode voiceover audio.")
+                    if (rawPcm.isEmpty()) throw IllegalStateException("Decoded voiceover audio is empty.")
+                    val (denoisedPcm, report) = com.sarim.smotion.audio.StudioVoicePrecisionEngine.denoiseVoicePcmSpectral(rawPcm, sr)
                     val outWav = File(ctx.filesDir, "smotion_vo_studio_${System.currentTimeMillis()}.wav")
-                    com.sarim.smotion.audio.AudioToolsAndClipperEngine.writeMonoWav16(outWav, denoisedPcm, 44100)
+                    com.sarim.smotion.audio.AudioToolsAndClipperEngine.writeMonoWav16(outWav, denoisedPcm, sr)
                     val outUri = Uri.fromFile(outWav)
                     val alignedScenes = com.sarim.smotion.audio.StudioVoicePrecisionEngine.alignScenesWordsToVoiceover(
                         scenes = st.scenes,
                         pcmMono44100 = denoisedPcm,
-                        sampleRate = 44100
+                        sampleRate = sr
                     )
                     val wf = VoiceoverWaveformExtractor.analyzeVoiceover(ctx, outUri)
-                    Triple(Triple(outUri, outWav.name, report), alignedScenes, wf)
+                    val cleanedDurMs = (denoisedPcm.size.toLong() * 1000L) / sr.toLong()
+                    Triple(Triple(outUri, outWav.name to cleanedDurMs, report), alignedScenes, wf)
                 }
                 val (audioMeta, alignedScenes, wf) = result
-                val (newUri, newName, report) = audioMeta
+                val (newUri, nameAndDur, report) = audioMeta
+                val (newName, cleanedDurMs) = nameAndDur
+                val baseVoName = (st.voiceoverName ?: newName).removePrefix("StudioClean_")
                 pushUndoSnapshot(st.scenes)
                 _ui.update {
                     it.copy(
                         voiceoverUri = newUri,
-                        voiceoverName = "StudioClean_${st.voiceoverName ?: newName}",
+                        voiceoverName = "StudioClean_$baseVoName",
+                        voiceoverDurationMs = cleanedDurMs.coerceAtLeast(500L),
                         scenes = alignedScenes,
                         waveformBars = wf.timelineBars,
                         speechEnvelope = wf.speechEnvelope,
@@ -6293,6 +6305,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             }
             try {
                 val (auditedShort, _) = AutoVfxDirector.auditAndFixShotsBeforeRender(slice.scenes)
+                var effectiveShortBgmUri = state.bgmUri
+                if (effectiveShortBgmUri == null && state.bgmGain > 0.02f) {
+                    val topicHint = "${state.projectTitle} ${auditedShort.joinToString(" ") { it.line }}"
+                    val moodId = AudioPackManager.recommendTrackIdForScript(topicHint)
+                    effectiveShortBgmUri = runCatching { AudioPackManager.ensureTrackUri(ctx, moodId) }.getOrNull()
+                }
                 val shortTitle = "${state.projectTitle.take(18)}_Short_S${sIdx + 1}_S${eIdx + 1}"
                 val res = VoxVideoRenderer.renderVideo(
                     context = ctx,
@@ -6301,7 +6319,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     format = AspectFormat.VERTICAL_9_16,
                     theme = state.theme,
                     voiceoverUri = state.voiceoverUri,
-                    bgmUri = state.bgmUri,
+                    bgmUri = effectiveShortBgmUri,
                     enableAutoSfx = state.enableAutoSfx,
                     voiceEnhancerEnabled = state.voiceEnhancerEnabled,
                     posterize12Fps = state.posterize12Fps,
@@ -6337,6 +6355,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     customIntroVideoUri = null,
                     customOutroVideoUri = null,
                     motionEnergyScale = state.motionEnergy.scale,
+                    useMedia3GpuPipeline = state.useMedia3GpuPipeline,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = "9:16 Short • $msg") }
                     }
