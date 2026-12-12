@@ -1929,19 +1929,33 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     }
                 } else curState.scenes
 
+                val bundledVoUri = res.bundledVoiceoverUri
+                val bundledVoDur = bundledVoUri?.let { VoiceoverAligner.readAudioDurationMs(ctx, it) }
+                val bundledWave = bundledVoUri?.let { runCatching { AudioWaveformExtractor.extractWaveform(ctx, it) }.getOrNull() }
+                val bundledBgmUri = res.bundledBgmUri
+
                 val noteParts = buildList {
-                    add("Imported ${res.importedCount} asset(s) from assets.zip (${res.assets.size} total in project)")
-                    if (res.bundledScript != null) add("loaded script.txt")
-                    if (autoBound > 0) add("auto-bound $autoBound scene slot(s)")
+                    add("Imported ${res.importedCount} asset(s) from assets.zip (${res.assets.size} total)")
+                    if (res.bundledScript != null) add("script.txt")
+                    if (bundledVoUri != null) add("voiceover")
+                    if (bundledBgmUri != null) add("BGM")
+                    if (autoBound > 0) add("auto-bound $autoBound slot(s)")
                 }
 
                 _ui.update {
+                    val isTargetActive = (pid == it.activeProjectId || targetProjectId == null)
                     it.copy(
-                        activeProjectId = if (targetProjectId == null || targetProjectId == it.activeProjectId) pid else it.activeProjectId,
-                        projectTitle = if (pid == it.activeProjectId || targetProjectId == null) newTitle else it.projectTitle,
-                        scriptText = if (pid == it.activeProjectId || targetProjectId == null) newScript else it.scriptText,
+                        activeProjectId = if (isTargetActive) pid else it.activeProjectId,
+                        projectTitle = if (isTargetActive) newTitle else it.projectTitle,
+                        scriptText = if (isTargetActive) newScript else it.scriptText,
+                        voiceoverUri = if (isTargetActive && bundledVoUri != null) bundledVoUri else it.voiceoverUri,
+                        voiceoverName = if (isTargetActive && bundledVoUri != null) (res.bundledVoiceoverName ?: "ZIP Voiceover") else it.voiceoverName,
+                        voiceoverDurationMs = if (isTargetActive && bundledVoDur != null) bundledVoDur else it.voiceoverDurationMs,
+                        waveformBars = if (isTargetActive && bundledWave != null) bundledWave else it.waveformBars,
+                        bgmUri = if (isTargetActive && bundledBgmUri != null) bundledBgmUri else it.bgmUri,
+                        bgmName = if (isTargetActive && bundledBgmUri != null) (res.bundledBgmName ?: "ZIP BGM") else it.bgmName,
                         scenes = reboundScenes,
-                        projectAssets = if (pid == it.activeProjectId || targetProjectId == null) res.assets else it.projectAssets,
+                        projectAssets = if (isTargetActive) res.assets else it.projectAssets,
                         projectAssetCounts = updatedCounts,
                         isImportingAssetsZip = false,
                         stage = if (it.stage == WorkflowStage.PROJECTS) WorkflowStage.SETUP else it.stage,
@@ -1973,6 +1987,63 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 plannerStatus = "Cleared imported assets.zip media for this project."
             )
         }
+    }
+
+    /**
+     * v10.48 Rename or re-classify an asset inside the active project's assets.zip pack so AI matches it cleanly.
+     */
+    fun renameProjectAsset(assetId: String, newLabel: String, newRole: AssetRole) {
+        val ctx = getApplication<Application>()
+        val pid = _ui.value.activeProjectId
+        val updated = ProjectAssetsPackStore.renameProjectAsset(ctx, pid, assetId, newLabel, newRole)
+        _ui.update {
+            it.copy(
+                projectAssets = updated,
+                plannerStatus = "Renamed project asset to '$newLabel' (${newRole.label})."
+            )
+        }
+    }
+
+    /**
+     * v10.48 1-Tap Re-Match All Scenes from Project assets.zip without losing timeline cuts or voiceover sync.
+     */
+    fun rematchAllScenesFromProjectZip() {
+        val st = _ui.value
+        if (st.scenes.isEmpty() || st.projectAssets.isEmpty()) return
+        pushUndoSnapshot(st.scenes)
+        var matched = 0
+        val rebound = st.scenes.map { sc ->
+            sc.copy(
+                assets = sc.assets.map { req ->
+                    val hit = ProjectAssetsPackStore.matchProjectAssetForScene(
+                        projectAssets = st.projectAssets,
+                        sceneId = sc.id,
+                        role = req.role,
+                        sceneLine = sc.line,
+                        promptHint = req.promptToUser
+                    )
+                    if (hit != null) {
+                        matched++
+                        req.copy(
+                            importedUri = Uri.parse(hit.uriString),
+                            mediaKind = hit.mediaKind,
+                            fromVault = true,
+                            skipped = false
+                        )
+                    } else req
+                }
+            )
+        }
+        _ui.update {
+            it.copy(
+                scenes = rebound,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "🔄 Re-matched $matched scene slot(s) from your project's assets.zip!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
     }
 
     fun loadProjectFromShelf(id: String) {
@@ -4263,11 +4334,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     lastNeuralSentenceRangesMs = emptyList()
                 }
 
+                val projectPackForAi = ProjectAssetsPackStore.loadProjectAssets(ctx, state.activeProjectId)
+                val zipCatalogHint = ProjectAssetsPackStore.buildAssetCatalogPromptHint(projectPackForAi)
+                val enrichedLessons = if (zipCatalogHint.isNotBlank()) {
+                    listOf(DirectorLesson(ruleText = zipCatalogHint)) + state.lessons
+                } else state.lessons
                 _ui.update { it.copy(plannerStatus = if (state.fullAutoPilotEnabled) "Auto-Pilot 2/4: Directing scenes, overlays, boards & paper foley..." else "Directing scenes with Vox Motion Playbook...") }
                 val result = brain.planScript(
                     scriptText = state.scriptText,
                     modelFilePath = state.localModelPath,
-                    lessons = state.lessons,
+                    lessons = enrichedLessons,
                     geminiApiKey = keys.geminiApiKey,
                     openRouterApiKey = keys.openRouterApiKey,
                     openRouterModel = keys.openRouterModel
@@ -5694,6 +5770,56 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             delay(350L)
             runCatching { storage.save(dto) }
                 .onFailure { SmotionLogStore.w("Storage", "Background autoSave failed", it) }
+            if (s.activeProjectId != "proj_default") {
+                runCatching {
+                    val ctx = getApplication<Application>()
+                    val snapshot = org.json.JSONObject().apply {
+                        put("title", s.projectTitle)
+                        put("script", s.scriptText)
+                        put("theme", s.theme.name)
+                        put("aspectFormat", if (s.aspectFormat == AspectFormat.HORIZONTAL_16_9) "16:9" else "9:16")
+                        put("hostPersona", s.hostPersona.name)
+                        put("channelWatermark", s.channelWatermark)
+                        val arr = org.json.JSONArray()
+                        s.scenes.forEach { sc ->
+                            arr.put(org.json.JSONObject().apply {
+                                put("id", sc.id)
+                                put("line", sc.line)
+                                put("headline", sc.headline)
+                                put("surroundings", sc.surroundings)
+                                put("animation", sc.animation.key)
+                                put("graphicOverlay", sc.graphicOverlay.key)
+                                put("graphicCalloutText", sc.graphicCalloutText)
+                                put("sourceCitation", sc.sourceCitation)
+                                put("sfxCue", sc.sfxCue.key)
+                                put("boardSurface", sc.boardSurface.key)
+                                put("scienceDiagram", sc.scienceDiagram.key)
+                                put("storyAct", sc.storyAct.key)
+                                put("showActBumper", sc.showActBumper)
+                                put("boardLines", org.json.JSONArray(sc.boardLines))
+                                put("particlePreset", sc.particlePreset.key)
+                                put("vfxPreset", sc.vfxPreset.key)
+                                put("transitionType", sc.transitionType.key)
+                                put("cameraMotion", sc.cameraMotion.key)
+                                put("chapterTitle", sc.chapterTitle)
+                                put("chartDataSpec", sc.chartDataSpec)
+                                put("guidedComicPanelPan", sc.guidedComicPanelPan)
+                                put("durationMs", (sc.endMs - sc.startMs).coerceAtLeast(1500L))
+                            })
+                        }
+                        put("scenes", arr)
+                    }.toString()
+                    val updated = MultiProjectStore.saveProjectSnapshot(
+                        context = ctx,
+                        id = s.activeProjectId,
+                        title = s.projectTitle.ifBlank { "Untitled Episode" },
+                        themeName = s.theme.name,
+                        sceneCount = s.scenes.size,
+                        snapshotJson = snapshot
+                    )
+                    _ui.update { it.copy(savedProjects = updated) }
+                }
+            }
         }
     }
 

@@ -242,6 +242,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     ) { uri -> uri?.let { viewModel.setCustomOutroVideo(it) } }
 
     var pendingAssetsZipProjectId by remember { mutableStateOf<String?>(null) }
+    var renamingProjectAsset by remember { mutableStateOf<VaultAsset?>(null) }
     val projectAssetsZipPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -564,17 +565,33 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                             }
                         }
                         if (ui.projectAssets.isNotEmpty()) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(ui.projectAssets) { pa ->
                                     val roleBadge = when (pa.role) {
                                         AssetRole.BACKGROUND -> "BG"
                                         AssetRole.PROP_OVERLAY -> "Prop"
                                         AssetRole.MAIN_SUBJECT -> "Hero"
                                     }
-                                    AssistChip(
-                                        onClick = {},
-                                        label = { Text("${pa.label} • $roleBadge", style = MaterialTheme.typography.labelSmall) }
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.clickable { renamingProjectAsset = pa }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            if (pa.mediaKind == MediaKind.IMAGE) {
+                                                VaultThumb(pa.uriString)
+                                            }
+                                            Column {
+                                                Text(pa.label.take(20), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                                Text("$roleBadge • Tap to rename", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -600,7 +617,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onResumeLast = viewModel::resumeSavedProject,
                     onDuplicateProject = viewModel::duplicateProjectInShelf,
                     onDeleteProject = viewModel::deleteProjectFromShelf,
-                    onClearActiveAssetsZip = viewModel::clearActiveProjectAssetsZip
+                    onClearActiveAssetsZip = viewModel::clearActiveProjectAssetsZip,
+                    onRenameProjectAsset = { pa -> renamingProjectAsset = pa }
                 )
 
                 WorkflowStage.SETUP -> SetupStage(
@@ -784,6 +802,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onMoveScene = viewModel::moveActiveScene,
                     onDuplicateScene = viewModel::duplicateActiveScene,
                     onExportThumbnailPng = viewModel::exportActiveSceneThumbnailPng,
+                    onApplyProjectZipAsset = viewModel::applyVaultAssetToActiveSlot,
+                    onRematchProjectZip = viewModel::rematchAllScenesFromProjectZip,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
                 }
@@ -818,6 +838,50 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                 )
             }
         }
+    }
+
+    renamingProjectAsset?.let { pa ->
+        var editLabel by remember(pa.id) { mutableStateOf(pa.label) }
+        var editRole by remember(pa.id) { mutableStateOf(pa.role) }
+        AlertDialog(
+            onDismissRequest = { renamingProjectAsset = null },
+            title = { Text("Rename Project ZIP Asset for AI", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Give this asset a clear name matching your script so Local AI and Re-Match bind it to the right scene.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = editLabel,
+                        onValueChange = { editLabel = it },
+                        label = { Text("Asset Name (e.g. DB Cooper Sketch)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AssetRole.entries.forEach { roleOpt ->
+                            FilterChip(
+                                selected = editRole == roleOpt,
+                                onClick = { editRole = roleOpt },
+                                label = { Text(roleOpt.label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (editLabel.isNotBlank()) {
+                        viewModel.renameProjectAsset(pa.id, editLabel, editRole)
+                    }
+                    renamingProjectAsset = null
+                }) { Text("Save Name") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingProjectAsset = null }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showLogsDialog) {
@@ -2593,6 +2657,8 @@ private fun SceneDirectorStage(
     onMoveScene: (Int) -> Unit,
     onDuplicateScene: () -> Unit,
     onExportThumbnailPng: () -> Unit,
+    onApplyProjectZipAsset: (VaultAsset) -> Unit,
+    onRematchProjectZip: () -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2813,6 +2879,58 @@ private fun SceneDirectorStage(
                         onClick = { onSetTransition(trans) },
                         label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                     )
+                }
+            }
+
+            // v10.48 1-TAP PROJECT assets.zip VISUAL SWAP BAR (in Scene Director)
+            if (ui.projectAssets.isNotEmpty()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "📦 Project ZIP (${ui.projectAssets.size}) — Tap to Assign",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            TextButton(
+                                onClick = onRematchProjectZip,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("🔄 Re-Match All", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(ui.projectAssets) { pa ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.clickable { onApplyProjectZipAsset(pa) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (pa.mediaKind == MediaKind.IMAGE) {
+                                            VaultThumb(pa.uriString)
+                                        }
+                                        Column {
+                                            Text(pa.label.take(18), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Text("Tap → Scene ${scene.id}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -5683,7 +5801,8 @@ private fun ProjectsHubStage(
     onResumeLast: () -> Unit,
     onDuplicateProject: (String) -> Unit,
     onDeleteProject: (String) -> Unit,
-    onClearActiveAssetsZip: () -> Unit
+    onClearActiveAssetsZip: () -> Unit,
+    onRenameProjectAsset: (VaultAsset) -> Unit
 ) {
     var newTitle by remember { mutableStateOf("") }
 
@@ -5786,12 +5905,27 @@ private fun ProjectsHubStage(
                     Text(st, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
                 if (ui.projectAssets.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(ui.projectAssets) { pa ->
-                            AssistChip(
-                                onClick = {},
-                                label = { Text(pa.label, style = MaterialTheme.typography.labelSmall) }
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.clickable { onRenameProjectAsset(pa) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (pa.mediaKind == MediaKind.IMAGE) {
+                                        VaultThumb(pa.uriString)
+                                    }
+                                    Column {
+                                        Text(pa.label.take(20), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text("${pa.role.label} • Rename", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

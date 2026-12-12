@@ -322,5 +322,17 @@ class SmotionUniversalLogicTest {
             pack, sceneId = 5, role = AssetRole.PROP_OVERLAY, sceneLine = "He demanded a ransom cash bundle", promptHint = "money stack"
         )
         assertEquals("a3", hitByKeyword?.id)
+
+        assertEquals(
+            com.sarim.smotion.storage.ProjectAssetsPackStore.BundledAudioRole.VOICEOVER,
+            com.sarim.smotion.storage.ProjectAssetsPackStore.classifyBundledAudio("audio/voiceover.mp3")
+        )
+        assertEquals(
+            com.sarim.smotion.storage.ProjectAssetsPackStore.BundledAudioRole.BGM,
+            com.sarim.smotion.storage.ProjectAssetsPackStore.classifyBundledAudio("bgm_mystery_score.mp3")
+        )
+        val hint = com.sarim.smotion.storage.ProjectAssetsPackStore.buildAssetCatalogPromptHint(pack)
+        assertTrue(hint.contains("Db Cooper Sketch"))
+        assertTrue(hint.contains("Ransom Cash Bundle"))
     }
 }

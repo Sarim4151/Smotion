@@ -26,6 +26,23 @@ object ProjectAssetsPackStore {
 
     private val imageExts = setOf("png", "jpg", "jpeg", "webp")
     private val videoExts = setOf("mp4", "mov", "webm", "m4v")
+    private val audioExts = setOf("mp3", "wav", "m4a", "aac", "ogg")
+
+    enum class BundledAudioRole { VOICEOVER, BGM }
+
+    fun classifyBundledAudio(entryName: String): BundledAudioRole? {
+        val base = entryName.substringAfterLast('/').substringAfterLast('\\').trim().lowercase()
+        if (base.isBlank() || base.startsWith(".") || entryName.contains("__MACOSX")) return null
+        val dot = base.lastIndexOf('.')
+        if (dot <= 0 || dot >= base.lastIndex) return null
+        val ext = base.substring(dot + 1)
+        if (ext !in audioExts) return null
+        val stem = base.substring(0, dot)
+        return if (
+            stem.contains("bgm") || stem.contains("music") || stem.contains("score") ||
+            stem.contains("ambient") || stem.contains("bed") || stem.contains("soundtrack")
+        ) BundledAudioRole.BGM else BundledAudioRole.VOICEOVER
+    }
     private val stopWords = setOf(
         "the", "and", "for", "with", "that", "this", "from", "into", "over", "under",
         "img", "image", "photo", "pic", "picture", "asset", "file", "final", "v1", "v2",
@@ -57,7 +74,11 @@ object ProjectAssetsPackStore {
         val assets: List<VaultAsset>,
         val importedCount: Int,
         val bundledScript: String? = null,
-        val bundledTitle: String? = null
+        val bundledTitle: String? = null,
+        val bundledVoiceoverUri: Uri? = null,
+        val bundledVoiceoverName: String? = null,
+        val bundledBgmUri: Uri? = null,
+        val bundledBgmName: String? = null
     )
 
     /**
@@ -241,6 +262,10 @@ object ProjectAssetsPackStore {
         var importedCount = 0
         var bundledScript: String? = null
         var bundledTitle: String? = null
+        var bundledVoiceoverUri: Uri? = null
+        var bundledVoiceoverName: String? = null
+        var bundledBgmUri: Uri? = null
+        var bundledBgmName: String? = null
 
         context.contentResolver.openInputStream(zipUri)?.use { rawIn ->
             ZipInputStream(rawIn.buffered()).use { zis ->
@@ -257,6 +282,23 @@ object ProjectAssetsPackStore {
                             baseLower == "title.txt" -> {
                                 val text = zis.readBytes().toString(Charsets.UTF_8).trim()
                                 if (text.isNotBlank()) bundledTitle = text.take(80)
+                            }
+                            classifyBundledAudio(name) != null -> {
+                                val audioRole = classifyBundledAudio(name)
+                                val base = name.substringAfterLast('/').substringAfterLast('\\')
+                                val safeFileName = base.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                val outFile = File(dir, safeFileName)
+                                FileOutputStream(outFile).use { fos ->
+                                    zis.copyTo(fos, bufferSize = 32 * 1024)
+                                }
+                                val fileUri = Uri.fromFile(outFile)
+                                if (audioRole == BundledAudioRole.BGM && bundledBgmUri == null) {
+                                    bundledBgmUri = fileUri
+                                    bundledBgmName = base
+                                } else if (audioRole == BundledAudioRole.VOICEOVER && bundledVoiceoverUri == null) {
+                                    bundledVoiceoverUri = fileUri
+                                    bundledVoiceoverName = base
+                                }
                             }
                             else -> {
                                 val meta = parseAssetFileMeta(name)
@@ -295,7 +337,11 @@ object ProjectAssetsPackStore {
             assets = existing,
             importedCount = importedCount,
             bundledScript = bundledScript,
-            bundledTitle = bundledTitle
+            bundledTitle = bundledTitle,
+            bundledVoiceoverUri = bundledVoiceoverUri,
+            bundledVoiceoverName = bundledVoiceoverName,
+            bundledBgmUri = bundledBgmUri,
+            bundledBgmName = bundledBgmName
         )
     }
 
