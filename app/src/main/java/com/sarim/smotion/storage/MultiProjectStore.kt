@@ -83,14 +83,22 @@ object MultiProjectStore {
         val raw = loadProjectSnapshot(context, id) ?: return listProjects(context)
         val orig = listProjects(context).firstOrNull { it.id == id } ?: return listProjects(context)
         val newId = "proj_${System.currentTimeMillis()}"
+        val copyTitle = "${orig.title} (Copy)"
         runCatching { ProjectAssetsPackStore.copyProjectAssets(context, id, newId) }
+        val safeOldId = id.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "proj_default" }
+        val rewrittenRaw = runCatching {
+            val rebased = raw.replace("project_packs/$safeOldId/", "project_packs/$newId/")
+            val obj = JSONObject(rebased)
+            obj.put("title", copyTitle)
+            obj.toString()
+        }.getOrDefault(raw.replace("project_packs/$safeOldId/", "project_packs/$newId/"))
         return saveProjectSnapshot(
             context = context,
             id = newId,
-            title = "${orig.title} (Copy)",
+            title = copyTitle,
             themeName = orig.themeName,
             sceneCount = orig.sceneCount,
-            snapshotJson = raw
+            snapshotJson = rewrittenRaw
         )
     }
 

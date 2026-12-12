@@ -132,7 +132,7 @@ data class SavedProjectDto(
 class ProjectStorage(context: Context) {
 
     private val file = File(context.filesDir, "smotion_autosave_v3.json")
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true; prettyPrint = true }
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; prettyPrint = true; encodeDefaults = true }
 
     fun hasSavedProject(): Boolean = file.exists() && file.length() > 10L
 
