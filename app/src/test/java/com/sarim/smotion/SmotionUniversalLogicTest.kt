@@ -490,18 +490,16 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         // Simulate hardware encoder outputting only 100 frames instead of 150 frames (33% dropped)
         val totalOutputFrames = 100
         val firstPts = com.sarim.smotion.render.VoxVideoRenderer.computeNormalizedSegmentPtsUs(
-            frameIndex = 0,
-            totalFrames = totalOutputFrames,
-            expectedSegmentDurationUs = expectedDurationUs,
-            segmentStartOffsetUs = 10_000_000L,
-            fps = 30
+            sampleIndex = 0,
+            totalSamples = totalOutputFrames,
+            expectedDurationUs = expectedDurationUs,
+            segOffsetUs = 10_000_000L
         )
         val lastPts = com.sarim.smotion.render.VoxVideoRenderer.computeNormalizedSegmentPtsUs(
-            frameIndex = totalOutputFrames - 1,
-            totalFrames = totalOutputFrames,
-            expectedSegmentDurationUs = expectedDurationUs,
-            segmentStartOffsetUs = 10_000_000L,
-            fps = 30
+            sampleIndex = totalOutputFrames - 1,
+            totalSamples = totalOutputFrames,
+            expectedDurationUs = expectedDurationUs,
+            segOffsetUs = 10_000_000L
         )
         assertEquals(10_000_000L, firstPts)
         // Last frame must land right near 15.0s minus 1 frame (not 13.3s!), preventing sped-up video
@@ -512,11 +510,10 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         var prev = -1L
         for (i in 0 until totalOutputFrames) {
             val pts = com.sarim.smotion.render.VoxVideoRenderer.computeNormalizedSegmentPtsUs(
-                frameIndex = i,
-                totalFrames = totalOutputFrames,
-                expectedSegmentDurationUs = expectedDurationUs,
-                segmentStartOffsetUs = 0L,
-                fps = 30
+                sampleIndex = i,
+                totalSamples = totalOutputFrames,
+                expectedDurationUs = expectedDurationUs,
+                segOffsetUs = 0L
             )
             assertTrue("PTS must strictly increase at frame $i", pts > prev)
             prev = pts
@@ -589,7 +586,7 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
     fun studioVoicePrecisionAlignerAndSpectralDenoiserWorkCleanly() {
         assertEquals(1, com.sarim.smotion.audio.StudioVoicePrecisionEngine.countSyllables("time"))
         assertEquals(2, com.sarim.smotion.audio.StudioVoicePrecisionEngine.countSyllables("table"))
-        assertEquals(4, com.sarim.smotion.audio.StudioVoicePrecisionEngine.countSyllables("documentary"))
+        assertEquals(5, com.sarim.smotion.audio.StudioVoicePrecisionEngine.countSyllables("documentary"))
         assertEquals(4, com.sarim.smotion.audio.StudioVoicePrecisionEngine.countSyllables("1872"))
 
         val sr = 44100
