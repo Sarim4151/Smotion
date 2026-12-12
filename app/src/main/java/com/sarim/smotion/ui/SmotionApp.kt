@@ -675,6 +675,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSwapVoiceover = { audioPicker.launch(arrayOf("audio/*")) },
                     onResyncToAudio = viewModel::resyncExistingScenesToCurrentVoiceover,
                     onClearAllCitations = viewModel::clearAllSourceCitations,
+                    onToggleAutoSfx = viewModel::toggleAutoSfx,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
                 }
@@ -2471,6 +2472,7 @@ private fun SceneDirectorStage(
     onSwapVoiceover: () -> Unit,
     onResyncToAudio: () -> Unit,
     onClearAllCitations: () -> Unit,
+    onToggleAutoSfx: (Boolean) -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2597,6 +2599,18 @@ private fun SceneDirectorStage(
                         activeSceneProgress = ui.previewProgress,
                         onScrubFraction = onScrubTimeline
                     )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        itemsIndexed(ui.scenes) { idx, sc ->
+                            val durSec = (sc.endMs - sc.startMs).coerceAtLeast(500L) / 1000.0
+                            val isLong = durSec > 10.0
+                            val chipLabel = if (isLong) "S${sc.id} ${String.format("%.1f", durSec)}s!" else "S${sc.id} ${String.format("%.1f", durSec)}s"
+                            FilterChip(
+                                selected = idx == ui.activeSceneIndex,
+                                onClick = { onSelectScene(idx) },
+                                label = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -2737,6 +2751,11 @@ private fun SceneDirectorStage(
                         OutlinedButton(onClick = onClearAllCitations, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
                             Text("🏷️ Hide Sources")
                         }
+                        FilterChip(
+                            selected = ui.enableAutoSfx,
+                            onClick = { onToggleAutoSfx(!ui.enableAutoSfx) },
+                            label = { Text(if (ui.enableAutoSfx) "🔊 SFX ON" else "🔇 SFX OFF") }
+                        )
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
