@@ -481,7 +481,7 @@ object LocalNeuralVoiceEngine {
                     )
             }
 
-            val sentences = splitIntoNaturalSentences(cleanText)
+            val expressiveSentences = parseScriptIntoExpressiveSentences(scriptText, sentencePauseMs)
             val sid = if (pack.arch == EngineArch.KOKORO) kokoroSid.coerceIn(0, 10) else 0
             val baseSpeed = if (pack.arch == EngineArch.PIPER_VITS) {
                 (speed * 1.03f).coerceIn(0.88f, 1.25f)
@@ -494,17 +494,27 @@ object LocalNeuralVoiceEngine {
             var sampleRate = if (isPhonon) PhononNativeBridge.SAMPLE_RATE else 22050
             var cumulativeSamples = 0L
 
-            SmotionLogStore.i(TAG, "Split script into ${sentences.size} sentence(s), sid=$sid, baseSpeed=$baseSpeed, emotion=${emotionMode.key}, expr=$expr")
+            SmotionLogStore.i(TAG, "Split script into ${expressiveSentences.size} expressive sentence(s), sid=$sid, baseSpeed=$baseSpeed, emotion=${emotionMode.key}, expr=$expr")
 
-            for ((idx, sentence) in sentences.withIndex()) {
-                val mood = resolveSentenceMood(sentence, idx, sentences.size, emotionMode)
+            for ((idx, expSent) in expressiveSentences.withIndex()) {
+                val sentence = expSent.rawSentence
+                val mood = resolveSentenceMood(sentence, idx, expressiveSentences.size, emotionMode)
                 val delivery = moodDelivery(mood, expr, sentencePauseMs)
                 val sentSpeed = (baseSpeed * delivery.speedMul).coerceIn(0.84f, 1.26f)
-                onProgress("Synthesizing ${mood.name.lowercase()} delivery (${idx + 1}/${sentences.size})...")
-                val clauses = splitLongSentenceClauses(OfflineNarratorDraft.normalizeForSpeech(sentence))
+                onProgress("Synthesizing ${mood.name.lowercase()} delivery (${idx + 1}/${expressiveSentences.size})...")
+                val clauses = expSent.clauses
                 val startMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
                 var sentenceHadAudio = false
-                for ((cIdx, clause) in clauses.withIndex()) {
+                for ((cIdx, clauseObj) in clauses.withIndex()) {
+                    val clause = OfflineNarratorDraft.normalizeForSpeech(clauseObj.text)
+                    if (clause.isBlank()) {
+                        if (clauseObj.trailingPauseMs > 0) {
+                            val pSamples = (clauseObj.trailingPauseMs.coerceIn(80, 3000) * sampleRate) / 1000
+                            allChunks += buildNaturalRoomPause(pSamples, idx * 17 + cIdx)
+                            cumulativeSamples += pSamples
+                        }
+                        continue
+                    }
                     var rawSamples: FloatArray
                     if (isPhonon && phononDir != null) {
                         val langCode = if (pack.isHindi) "hi" else "en"
@@ -555,21 +565,23 @@ object LocalNeuralVoiceEngine {
                         if (abs(delivery.gainMul - 1f) > 0.01f) {
                             for (i in shaped.indices) shaped[i] = (shaped[i] * delivery.gainMul).coerceIn(-0.98f, 0.98f)
                         }
-                        applyEdgeCosineFade(shaped, (sampleRate * 0.016f).toInt())
+                        applyEdgeCosineFade(shaped, (sampleRate * 0.014f).toInt())
                         allChunks += shaped
                         cumulativeSamples += shaped.size
-                        if (cIdx < clauses.lastIndex) {
-                            val breathSamples = (110 * sampleRate) / 1000
+                        // Real punctuation / <break> pause after each clause (comma, colon, dash, ellipsis, or explicit break)
+                        val clausePauseMs = clauseObj.trailingPauseMs
+                        if (cIdx < clauses.lastIndex && clausePauseMs > 0) {
+                            val breathSamples = (clausePauseMs.coerceIn(100, 3000) * sampleRate) / 1000
                             allChunks += buildNaturalRoomPause(breathSamples, idx * 13 + cIdx)
                             cumulativeSamples += breathSamples
                         }
                     }
                 }
-                SmotionLogStore.i(TAG, "Sentence ${idx + 1}/${sentences.size} [$mood, ${clauses.size} clause(s)]: speed=$sentSpeed, pitch=${delivery.pitchMul}")
+                SmotionLogStore.i(TAG, "Sentence ${idx + 1}/${expressiveSentences.size} [$mood, ${clauses.size} clause(s), pause=${expSent.trailingSentencePauseMs}ms]: speed=$sentSpeed, pitch=${delivery.pitchMul}")
                 val spokenEndMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
-                if (sentenceHadAudio && idx < sentences.lastIndex) {
-                    val extraPause = if (sentence.endsWith("?") || sentence.endsWith("!")) 90 else 0
-                    val pauseSamples = ((delivery.pauseMs + extraPause).coerceIn(130, 700) * sampleRate) / 1000
+                if (sentenceHadAudio && idx < expressiveSentences.lastIndex) {
+                    val effectivePauseMs = max(delivery.pauseMs, expSent.trailingSentencePauseMs).coerceIn(180, 3000)
+                    val pauseSamples = (effectivePauseMs * sampleRate) / 1000
                     allChunks += buildNaturalRoomPause(pauseSamples, idx)
                     cumulativeSamples += pauseSamples
                 }
@@ -698,8 +710,150 @@ object LocalNeuralVoiceEngine {
         }
     }
 
+    data class ExpressiveClause(
+        val text: String,
+        val trailingPauseMs: Int
+    )
+
+    data class ExpressiveSentence(
+        val rawSentence: String,
+        val clauses: List<ExpressiveClause>,
+        val trailingSentencePauseMs: Int
+    )
+
+    /**
+     * v10.51 Expressive Script Pause & Punctuation Parser (100% JVM unit-testable):
+     * - Understands commas (210ms), semicolons/colons (290ms), em-dashes (330ms), ellipses (460ms),
+     *   question/exclamation hooks (+160ms), blank-line paragraph/scene breaks (+360ms),
+     *   and explicit ElevenLabs `<break time="0.8s" />` or `[pause 500ms]` tags (never spoken aloud!).
+     * - Protects numbers with commas (e.g. `1,701`) and times (e.g. `3:30`) from false splits.
+     */
+    fun parseScriptIntoExpressiveSentences(
+        rawScript: String,
+        baseSentencePauseMs: Int = 340
+    ): List<ExpressiveSentence> {
+        val basePause = baseSentencePauseMs.coerceIn(220, 1200)
+        // 1. Normalize line endings & convert explicit <break time="..."/> and [pause ...] tags into tokens
+        val breakRegex = Regex(
+            """<break\s+time\s*=\s*["']?(\d+(?:\.\d+)?)\s*(ms|s)["']?\s*/?>|\[pause(?:\s+|=)(\d+(?:\.\d+)?)\s*(ms|s)?\]""",
+            RegexOption.IGNORE_CASE
+        )
+        var text = rawScript.replace("\r\n", "\n").replace("\r", "\n")
+        text = breakRegex.replace(text) { m ->
+            val numStr = m.groupValues[1].ifBlank { m.groupValues[3] }
+            val unit = m.groupValues[2].ifBlank { m.groupValues[4].ifBlank { "s" } }.lowercase()
+            val v = numStr.toDoubleOrNull() ?: 0.5
+            val ms = (if (unit == "ms") v else v * 1000.0).toInt().coerceIn(80, 3000)
+            " ⟦BRK:$ms⟧ "
+        }
+
+        // 2. Split by paragraph blocks (blank lines add +360ms scene-change breath!)
+        val paragraphs = text.split(Regex("\n\s*\n+"))
+            .map { it.replace("\n", " ").trim() }
+            .filter { it.isNotBlank() }
+
+        val out = mutableListOf<ExpressiveSentence>()
+        for ((pIdx, para) in paragraphs.withIndex()) {
+            // Protect ellipses and em-dashes before sentence splitting
+            val protectedPara = para
+                .replace("...", " ⟦ELLIP⟧ ")
+                .replace("…", " ⟦ELLIP⟧ ")
+                .replace("—", " ⟦DASH⟧ ")
+                .replace("–", " ⟦DASH⟧ ")
+                .replace(" -- ", " ⟦DASH⟧ ")
+
+            val rawSents = protectedPara.split(Regex("(?<=[.!?।])\s+(?!⟦BRK:)"))
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+
+            for ((sIdx, rawSent) in rawSents.withIndex()) {
+                val isParaEnd = (sIdx == rawSents.lastIndex && pIdx < paragraphs.lastIndex)
+                val clauses = splitSentenceIntoExpressiveClauses(rawSent)
+                val lastTrailing = clauses.lastOrNull()?.trailingPauseMs ?: 0
+                val cleanDisplay = sanitizeTextForSpeech(
+                    rawSent.replace(Regex("⟦(?:BRK:\d+|ELLIP|DASH)⟧"), " ")
+                )
+                val hookBonus = if (cleanDisplay.endsWith("?") || cleanDisplay.endsWith("!")) 160 else 0
+                val paraBonus = if (isParaEnd) 360 else 0
+                val computedSentPause = if (lastTrailing >= 400) {
+                    max(lastTrailing, basePause + hookBonus)
+                } else {
+                    (basePause + hookBonus + paraBonus).coerceIn(220, 3000)
+                }
+                if (clauses.isNotEmpty()) {
+                    out += ExpressiveSentence(
+                        rawSentence = cleanDisplay,
+                        clauses = clauses,
+                        trailingSentencePauseMs = computedSentPause
+                    )
+                }
+            }
+        }
+        return out
+    }
+
+    private fun splitSentenceIntoExpressiveClauses(protectedSent: String): List<ExpressiveClause> {
+        val result = mutableListOf<ExpressiveClause>()
+        val tokenRegex = Regex("⟦BRK:(\d+)⟧|⟦ELLIP⟧|⟦DASH⟧|(?<!\d),(?!\d)|(?<!\d)[;:](?!\d)")
+        var cursor = 0
+        val pendingText = StringBuilder()
+
+        fun flushClause(pauseMs: Int) {
+            val cleaned = sanitizeTextForSpeech(pendingText.toString())
+            pendingText.clear()
+            if (cleaned.isNotBlank()) {
+                result += ExpressiveClause(text = cleaned, trailingPauseMs = pauseMs)
+            } else if (result.isNotEmpty() && pauseMs > 0) {
+                val prev = result.last()
+                result[result.lastIndex] = prev.copy(trailingPauseMs = max(prev.trailingPauseMs, pauseMs))
+            }
+        }
+
+        for (m in tokenRegex.findAll(protectedSent)) {
+            val before = protectedSent.substring(cursor, m.range.first)
+            val tok = m.value
+            cursor = m.range.last + 1
+
+            when {
+                tok.startsWith("⟦BRK:") -> {
+                    pendingText.append(before)
+                    val ms = m.groupValues[1].toIntOrNull()?.coerceIn(80, 3000) ?: 500
+                    flushClause(ms)
+                }
+                tok == "⟦ELLIP⟧" -> {
+                    pendingText.append(before)
+                    flushClause(460)
+                }
+                tok == "⟦DASH⟧" -> {
+                    pendingText.append(before)
+                    flushClause(330)
+                }
+                tok == ";" || tok == ":" -> {
+                    pendingText.append(before).append(tok)
+                    val wc = pendingText.toString().trim().split(Regex("\s+")).count { it.isNotBlank() }
+                    if (wc >= 2) flushClause(290)
+                }
+                tok == "," -> {
+                    pendingText.append(before).append(",")
+                    val wc = pendingText.toString().trim().split(Regex("\s+")).count { it.isNotBlank() }
+                    // Pause at every meaningful comma clause (>= 3 words) so speech breathes naturally
+                    if (wc >= 3) flushClause(210)
+                }
+            }
+        }
+        if (cursor < protectedSent.length) {
+            pendingText.append(protectedSent.substring(cursor))
+        }
+        val tail = sanitizeTextForSpeech(pendingText.toString())
+        if (tail.isNotBlank()) {
+            result += ExpressiveClause(text = tail, trailingPauseMs = 0)
+        }
+        return result
+    }
+
     private fun sanitizeTextForSpeech(raw: String): String {
         return raw
+            .replace(Regex("""<break\s+[^>]*/>|\[pause[^\]]*\]""", RegexOption.IGNORE_CASE), " ")
             .replace("\r\n", "\n")
             .replace("—", ", ")
             .replace("–", ", ")

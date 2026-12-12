@@ -378,4 +378,22 @@ class SmotionUniversalLogicTest {
         assertEquals("hero_01.png", f2)
         assertTrue(f1 != f2)
     }
+
+    @Test
+    fun voicePauseParserUnderstandsCommasDashesEllipsesParagraphsAndBreakTags() {
+        val script = """On December 4, 1872, a wooden ship drifted silently... <break time="0.8s" /> with zero crew on board.
+
+Below deck sat 1,701 oak barrels—and nine were empty!"""
+        val parsed = LocalNeuralVoiceEngine.parseScriptIntoExpressiveSentences(script, baseSentencePauseMs = 340)
+        assertEquals(2, parsed.size)
+        // Sentence 1: splits at comma, ellipsis/break tag, and never speaks "<break"
+        assertTrue(parsed[0].clauses.size >= 3)
+        assertTrue(parsed[0].clauses.none { it.text.contains("break", ignoreCase = true) })
+        assertTrue(parsed[0].clauses.any { it.trailingPauseMs == 800 })
+        // Paragraph break adds extra scene-change breath
+        assertTrue(parsed[0].trailingSentencePauseMs >= 650)
+        // Sentence 2: protects 1,701 from comma split, splits at em-dash with 330ms beat
+        assertTrue(parsed[1].clauses.any { it.text.contains("1,701") })
+        assertTrue(parsed[1].clauses.any { it.trailingPauseMs == 330 })
+    }
 }

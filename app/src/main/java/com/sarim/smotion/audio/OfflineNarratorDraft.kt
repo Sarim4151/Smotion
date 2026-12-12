@@ -169,12 +169,8 @@ object OfflineNarratorDraft {
         sentencePauseMs: Int = 520,
         languageTag: String = "en"
     ): DraftTtsResult = withContext(Dispatchers.IO) {
-        val sentences = scriptText
-            .replace("\r\n", "\n")
-            .split(Regex("(?<=[.!?])\\s+|\\n+"))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        if (sentences.isEmpty()) return@withContext DraftTtsResult(null)
+        val expressiveSentences = LocalNeuralVoiceEngine.parseScriptIntoExpressiveSentences(scriptText, sentencePauseMs)
+        if (expressiveSentences.isEmpty()) return@withContext DraftTtsResult(null)
 
         val engine = initTtsEngine(context, enginePackageName) ?: return@withContext DraftTtsResult(null)
         val tempFiles = mutableListOf<File>()
@@ -207,41 +203,48 @@ object OfflineNarratorDraft {
                 return if (bytesPerSec > 0L) (bytes * 1000L) / bytesPerSec else 0L
             }
 
-            sentences.forEachIndexed { idx, sentence ->
-                val tmp = File(context.cacheDir, "smotion_sent_${System.currentTimeMillis()}_$idx.wav")
-                tempFiles.add(tmp)
-                val spokenSentence = normalizeForSpeech(sentence)
-                val ok = synthesizeSingleUtterance(engine, spokenSentence, tmp, "smotion_s_$idx")
-                if (ok && tmp.exists() && tmp.length() > 64L) {
-                    val parsed = readWavPcm(tmp)
-                    if (parsed != null && parsed.pcm.isNotEmpty()) {
-                        if (!leadInWritten) {
-                            sampleRate = parsed.sampleRate
-                            channels = parsed.channels
-                            // Clean 200ms lead-in breath using the engine's actual sample rate
-                            val beforeLead = pcmOut.size()
-                            appendSilence(pcmOut, sampleRate, channels, 200)
-                            cumulativeBytes += (pcmOut.size() - beforeLead).toLong()
-                            leadInWritten = true
+            expressiveSentences.forEachIndexed { idx, expSent ->
+                val sentStartMs = bytesToMs(cumulativeBytes)
+                var sentHadAudio = false
+                expSent.clauses.forEachIndexed { cIdx, clauseObj ->
+                    val spokenClause = normalizeForSpeech(clauseObj.text)
+                    if (spokenClause.isBlank()) return@forEachIndexed
+                    val tmp = File(context.cacheDir, "smotion_sent_${System.currentTimeMillis()}_${idx}_$cIdx.wav")
+                    tempFiles.add(tmp)
+                    val ok = synthesizeSingleUtterance(engine, spokenClause, tmp, "smotion_s_${idx}_$cIdx")
+                    if (ok && tmp.exists() && tmp.length() > 64L) {
+                        val parsed = readWavPcm(tmp)
+                        if (parsed != null && parsed.pcm.isNotEmpty()) {
+                            if (!leadInWritten) {
+                                sampleRate = parsed.sampleRate
+                                channels = parsed.channels
+                                val beforeLead = pcmOut.size()
+                                appendSilence(pcmOut, sampleRate, channels, 200)
+                                cumulativeBytes += (pcmOut.size() - beforeLead).toLong()
+                                leadInWritten = true
+                            }
+                            sentHadAudio = true
+                            val trimmed = trimSilenceEdges(parsed.pcm)
+                            pcmOut.write(trimmed)
+                            cumulativeBytes += trimmed.size.toLong()
+                            if (cIdx < expSent.clauses.lastIndex && clauseObj.trailingPauseMs > 0) {
+                                val beforeClausePause = pcmOut.size()
+                                appendSilence(pcmOut, sampleRate, channels, clauseObj.trailingPauseMs.coerceIn(100, 3000))
+                                cumulativeBytes += (pcmOut.size() - beforeClausePause).toLong()
+                            }
                         }
-                        val trimmed = trimSilenceEdges(parsed.pcm)
-                        val startMs = bytesToMs(cumulativeBytes)
-                        pcmOut.write(trimmed)
-                        cumulativeBytes += trimmed.size.toLong()
-                        val spokenEndMs = bytesToMs(cumulativeBytes)
-
-                        // Insert natural documentary breath pause after every sentence
-                        val extraHookPause = if (sentence.endsWith("?")) 220 else 0
-                        val pause = (sentencePauseMs.coerceIn(200, 1200) + extraHookPause)
-                        val beforePause = pcmOut.size()
-                        appendSilence(pcmOut, sampleRate, channels, pause)
-                        cumulativeBytes += (pcmOut.size() - beforePause).toLong()
-                        val slotEndMs = bytesToMs(cumulativeBytes)
-
-                        sentenceRangesMs.add(
-                            Triple(startMs, kotlin.math.max(startMs + 220L, spokenEndMs), kotlin.math.max(startMs + 220L, slotEndMs))
-                        )
                     }
+                }
+                if (sentHadAudio) {
+                    val spokenEndMs = bytesToMs(cumulativeBytes)
+                    val pause = expSent.trailingSentencePauseMs.coerceIn(200, 3000)
+                    val beforePause = pcmOut.size()
+                    appendSilence(pcmOut, sampleRate, channels, pause)
+                    cumulativeBytes += (pcmOut.size() - beforePause).toLong()
+                    val slotEndMs = bytesToMs(cumulativeBytes)
+                    sentenceRangesMs.add(
+                        Triple(sentStartMs, kotlin.math.max(sentStartMs + 220L, spokenEndMs), kotlin.math.max(sentStartMs + 220L, slotEndMs))
+                    )
                 }
             }
 
