@@ -168,7 +168,8 @@ class SmotionUniversalLogicTest {
                 role = AssetRole.MAIN_SUBJECT,
                 uriString = "file:///tmp/cooper.png",
                 mediaKind = MediaKind.IMAGE,
-                tags = listOf("cooper", "sketch")
+                tags = listOf("cooper", "sketch"),
+                addedAtMs = 0L
             ),
             com.sarim.smotion.model.VaultAsset(
                 id = "v2",
@@ -176,7 +177,8 @@ class SmotionUniversalLogicTest {
                 role = AssetRole.MAIN_SUBJECT,
                 uriString = "file:///tmp/chute.png",
                 mediaKind = MediaKind.IMAGE,
-                tags = listOf("parachute")
+                tags = listOf("parachute"),
+                addedAtMs = 0L
             )
         )
         val m1 = com.sarim.smotion.storage.AssetVaultStore.findBestMatch(vault, AssetRole.MAIN_SUBJECT, "FBI sketch of D.B. Cooper in sunglasses")
