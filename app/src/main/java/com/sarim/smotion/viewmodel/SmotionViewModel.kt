@@ -5474,10 +5474,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         _ui.update { it.copy(isPlayingPreview = true) }
 
+        val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
+        val startFrac = if (state.previewProgress >= 0.98f) 0f else state.previewProgress.coerceIn(0f, 1f)
+        val startOffsetMs = (durMs * startFrac).toLong().coerceIn(0L, (durMs - 50L).coerceAtLeast(0L))
+
         previewAudioPlayer.startSlice(
             context = ctx,
             uri = state.voiceoverUri,
-            startMs = scene.startMs,
+            startMs = scene.startMs + startOffsetMs,
             voiceGain = state.voiceGain,
             bgmUri = state.bgmUri,
             bgmGain = state.bgmGain
@@ -5485,8 +5489,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         previewPlayJob = viewModelScope.launch(Dispatchers.Default) {
             val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 405 else 640
             val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 360
-            val durMs = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
-            var tMs = 0L
+            var tMs = startOffsetMs
             try {
                 while (isActive && _ui.value.isPlayingPreview) {
                     val bmp = previewMutex.withLock {

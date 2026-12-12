@@ -257,7 +257,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             Column(
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.surface)
-                    .padding(bottom = 10.dp)
+                    .padding(bottom = 6.dp)
             ) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -265,106 +265,112 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         titleContentColor = MaterialTheme.colorScheme.onSurface
                     ),
                     title = {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Smotion",
+                                fontWeight = FontWeight.Black,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "Smotion",
-                                    fontWeight = FontWeight.Black,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "v10.50",
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = RoundedCornerShape(6.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-                                ) {
-                                    Text(
-                                        text = "v10.17",
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
                             }
-                            Text(
-                                text = ui.channelWatermark.ifBlank { "What, If and Why?" },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     },
                     actions = {
                         if (ui.stage == WorkflowStage.SCENE_DIRECTOR) {
-                            TextButton(
+                            IconButton(
                                 onClick = viewModel::undoScenes,
-                                enabled = ui.canUndo
+                                enabled = ui.canUndo,
+                                modifier = Modifier.size(34.dp)
                             ) {
-                                Text("↶", fontWeight = FontWeight.Black)
+                                Text(
+                                    "↶",
+                                    fontWeight = FontWeight.Black,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (ui.canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                )
                             }
-                            TextButton(
+                            IconButton(
                                 onClick = viewModel::redoScenes,
-                                enabled = ui.canRedo
+                                enabled = ui.canRedo,
+                                modifier = Modifier.size(34.dp)
                             ) {
-                                Text("↷", fontWeight = FontWeight.Black)
+                                Text(
+                                    "↷",
+                                    fontWeight = FontWeight.Black,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (ui.canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                )
                             }
                         }
-                        IconButton(onClick = { showApiVaultDialog = true }) {
+                        IconButton(onClick = { showApiVaultDialog = true }, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 Icons.Default.VpnKey,
                                 contentDescription = "API Keys Vault",
+                                modifier = Modifier.size(19.dp),
                                 tint = if (ui.savedApiKeys.configuredCount() > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
                             )
                         }
-                        IconButton(onClick = { showProjectsDialog = true }) {
+                        IconButton(onClick = { showProjectsDialog = true }, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 Icons.Default.LibraryBooks,
                                 contentDescription = "Projects Shelf",
+                                modifier = Modifier.size(19.dp),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        IconButton(onClick = { showMemoryDialog = true }) {
+                        IconButton(onClick = { showMemoryDialog = true }, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 Icons.Default.Psychology,
                                 contentDescription = "AI Learned Memory",
+                                modifier = Modifier.size(19.dp),
                                 tint = MaterialTheme.colorScheme.secondary
                             )
                         }
-                        IconButton(onClick = { showLogsDialog = true }) {
+                        IconButton(onClick = { showLogsDialog = true }, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 Icons.Default.Terminal,
                                 contentDescription = "Live Diagnostic Logs",
+                                modifier = Modifier.size(19.dp),
                                 tint = if (diagnosticLogs.any { it.level == SmotionLogStore.Level.ERROR }) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 )
-                // Sleek Segmented Pill Stepper
+                // Compact Segmented Pill Stepper (zero text truncation)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp),
-                    shape = RoundedCornerShape(14.dp),
+                        .padding(horizontal = 10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.background,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         val steps = listOf(
-                            Triple(WorkflowStage.PROJECTS, "1. Projects", true),
-                            Triple(WorkflowStage.SETUP, "2. Script", true),
-                            Triple(WorkflowStage.SCENE_DIRECTOR, "3. Direct (${ui.scenes.size})", ui.scenes.isNotEmpty()),
-                            Triple(WorkflowStage.FINAL_EXPORT, "4. Export", ui.scenes.isNotEmpty())
+                            Triple(WorkflowStage.PROJECTS, "Projects", true),
+                            Triple(WorkflowStage.SETUP, "Script", true),
+                            Triple(WorkflowStage.SCENE_DIRECTOR, if (ui.scenes.isNotEmpty()) "Direct (${ui.scenes.size})" else "Direct", ui.scenes.isNotEmpty()),
+                            Triple(WorkflowStage.FINAL_EXPORT, "Export", ui.scenes.isNotEmpty())
                         )
                         steps.forEach { (stStage, label, enabled) ->
                             val active = ui.stage == stStage
@@ -372,18 +378,18 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 modifier = Modifier
                                     .weight(1f)
                                     .clickable(enabled = enabled) { viewModel.goToStage(stStage) },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(9.dp),
                                 color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent
                             ) {
                                 Text(
                                     text = label,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                                        .padding(vertical = 6.dp, horizontal = 3.dp),
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     color = if (active) MaterialTheme.colorScheme.onPrimary
                                     else if (enabled) MaterialTheme.colorScheme.onSurface
@@ -2666,7 +2672,8 @@ private fun SceneDirectorStage(
     var saveAsLesson by remember { mutableStateOf(true) }
     var showManualEditor by remember { mutableStateOf(false) }
     var touchTarget by remember(scene.id) { mutableStateOf("SUBJECT") }
-    var compactPinnedPreview by remember { mutableStateOf(false) }
+    // 0 = Sleek Default (gives ~55%+ height to editing options below), 1 = Mini (~72% for options), 2 = Tall Preview
+    var previewSizeMode by remember { mutableStateOf(0) }
     var rippleEditMode by remember { mutableStateOf(false) }
 
     val sceneDurSec = (scene.endMs - scene.startMs).coerceAtLeast(500L) / 1000.0
@@ -2675,40 +2682,85 @@ private fun SceneDirectorStage(
 
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // v10.41 ALWAYS-VISIBLE STICKY LIVE PREVIEW DOCK (stays pinned while scrolling settings below)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // v10.50 SLEEK PRO-EDITOR PINNED PREVIEW DOCK (compact by default so 2x+ options stay visible below!)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "S${scene.id}/${ui.scenes.size} • ${String.format("%.1f", scene.startMs / 1000.0)}s–${String.format("%.1f", scene.endMs / 1000.0)}s (${String.format("%.1f", sceneDurSec)}s)",
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.clickable(enabled = ui.activeSceneIndex > 0) {
+                                onSelectScene((ui.activeSceneIndex - 1).coerceAtLeast(0))
+                            }
+                        ) {
+                            Text(
+                                "◀",
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (ui.activeSceneIndex > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                            )
+                        }
+                        Text(
+                            "S${scene.id}/${ui.scenes.size} • ${String.format("%.1f", sceneDurSec)}s",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.clickable(enabled = ui.activeSceneIndex < ui.scenes.lastIndex) {
+                                onSelectScene((ui.activeSceneIndex + 1).coerceAtMost(ui.scenes.lastIndex))
+                            }
+                        ) {
+                            Text(
+                                "▶",
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (ui.activeSceneIndex < ui.scenes.lastIndex) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             playheadLabel,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
-                        FilterChip(
-                            selected = compactPinnedPreview,
-                            onClick = { compactPinnedPreview = !compactPinnedPreview },
-                            label = { Text(if (compactPinnedPreview) "Expand" else "Compact") }
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (previewSizeMode == 1) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.clickable { previewSizeMode = (previewSizeMode + 1) % 3 }
+                        ) {
+                            Text(
+                                text = when (previewSizeMode) {
+                                    1 -> "Expand"
+                                    2 -> "Normal"
+                                    else -> "Mini"
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (previewSizeMode == 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
-                val previewHeight = when {
-                    compactPinnedPreview && ui.aspectFormat == AspectFormat.VERTICAL_9_16 -> 165.dp
-                    compactPinnedPreview -> 132.dp
-                    ui.aspectFormat == AspectFormat.VERTICAL_9_16 -> 250.dp
-                    else -> 185.dp
+                val previewHeight = when (previewSizeMode) {
+                    1 -> if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 104.dp else 92.dp
+                    2 -> if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 232.dp else 184.dp
+                    else -> if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 156.dp else 134.dp
                 }
                 Box(
                     modifier = Modifier
@@ -2737,7 +2789,7 @@ private fun SceneDirectorStage(
                             contentScale = ContentScale.Fit
                         )
                     } else {
-                        Text("Rendering preview...")
+                        Text("Rendering preview...", style = MaterialTheme.typography.labelSmall)
                     }
 
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -2762,11 +2814,15 @@ private fun SceneDirectorStage(
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onTogglePlayPreview, modifier = Modifier.size(36.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    IconButton(onClick = onTogglePlayPreview, modifier = Modifier.size(34.dp)) {
                         Icon(
                             if (ui.isPlayingPreview) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Play/Pause Live Preview"
+                            contentDescription = "Play/Pause Live Preview",
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     Slider(
@@ -2775,7 +2831,7 @@ private fun SceneDirectorStage(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (ui.scenes.isNotEmpty() && !compactPinnedPreview) {
+                if (ui.scenes.isNotEmpty() && previewSizeMode != 1) {
                     WaveformTimelineBar(
                         bars = ui.waveformBars,
                         scenes = ui.scenes,
@@ -2783,38 +2839,40 @@ private fun SceneDirectorStage(
                         activeSceneProgress = ui.previewProgress,
                         onScrubFraction = onScrubTimeline
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                        itemsIndexed(ui.scenes) { idx, sc ->
-                            val durSec = (sc.endMs - sc.startMs).coerceAtLeast(500L) / 1000.0
-                            val isLong = durSec > 10.0
-                            val chipLabel = if (isLong) "S${sc.id} ${String.format("%.1f", durSec)}s!" else "S${sc.id} ${String.format("%.1f", durSec)}s"
-                            FilterChip(
-                                selected = idx == ui.activeSceneIndex,
-                                onClick = { onSelectScene(idx) },
-                                label = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                    }
                 }
             }
         }
 
-        // v10.41 SCROLLABLE DIRECTOR WORKSPACE (preview above stays visible at all times!)
+        // v10.50 SCROLLABLE DIRECTOR WORKSPACE (2x+ vertical space for editing controls!)
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(ui.scenes) { idx, s ->
-                    val label = if (s.approved) "Scene ${s.id} ✓" else "Scene ${s.id}"
-                    FilterChip(
-                        selected = idx == ui.activeSceneIndex,
-                        onClick = { onSelectScene(idx) },
-                        label = { Text(label) }
-                    )
+            // Single compact Scene Picker Strip (no duplicate scene row!)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                itemsIndexed(ui.scenes) { idx, sc ->
+                    val durSec = (sc.endMs - sc.startMs).coerceAtLeast(500L) / 1000.0
+                    val isLong = durSec > 10.0
+                    val mark = if (sc.approved) "✓" else if (isLong) "!" else ""
+                    val chipLabel = "S${sc.id} ${String.format("%.1f", durSec)}s$mark"
+                    val isSel = idx == ui.activeSceneIndex
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, if (isLong && !isSel) MaterialTheme.colorScheme.error.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.clickable { onSelectScene(idx) }
+                    ) {
+                        Text(
+                            text = chipLabel,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
 
@@ -5583,8 +5641,8 @@ private fun WaveformTimelineBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(66.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .height(38.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(Color(0xFF0F172A))
             .pointerInput(scenes.size, totalMs) {
                 detectTapGestures { offset ->
