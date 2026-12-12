@@ -1446,7 +1446,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Give this asset a clear name matching words in your script (e.g. "D.B. Cooper Sketch", "Boeing 727", "Parachute") so the AI auto-matches it to the right scene.",
+                        "Give this asset a clear name matching words in your script (e.g. 'D.B. Cooper Sketch', 'Boeing 727', 'Parachute') so the AI auto-matches it to the right scene.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1624,7 +1624,7 @@ private fun SetupStage(
             if (showScriptAssets) {
                 if (ui.vaultAssets.isEmpty()) {
                     Text(
-                        "No assets saved yet. Tap "+ Add" to import images, cutouts, or clips, then rename them so the AI knows which scene to place them in.",
+                        "No assets saved yet. Tap '+ Add' to import images, cutouts, or clips, then rename them so the AI knows which scene to place them in.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

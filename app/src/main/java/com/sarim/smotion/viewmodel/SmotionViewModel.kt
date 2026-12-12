@@ -1326,7 +1326,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update {
             it.copy(
                 vaultAssets = updated,
-                plannerStatus = "Renamed asset to "$clean" — AI will now recognize it in your script!"
+                plannerStatus = "Renamed asset to '$clean' — AI will now recognize it in your script!"
             )
         }
     }
@@ -1359,7 +1359,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 vaultAssets = updated,
                 vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
-                plannerStatus = "Added "$cleanLabel" to Studio Assets! Tap Rename if you want a clearer AI name."
+                plannerStatus = "Added '$cleanLabel' to Studio Assets! Tap Rename if you want a clearer AI name."
             )
         }
     }
