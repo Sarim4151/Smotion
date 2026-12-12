@@ -4,8 +4,8 @@ import com.sarim.smotion.audio.LocalNeuralVoiceEngine
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.PhononNativeBridge
 import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.SceneBeat
-import com.sarim.smotion.model.WordTiming
 import com.sarim.smotion.render.VoxVideoRenderer
 import com.sarim.smotion.model.EpisodeStylePreset
 import com.sarim.smotion.model.MediaKind
@@ -233,24 +233,38 @@ class SmotionUniversalLogicTest {
     @Test
     fun shortsClipperSlicesScenesAndOffsetsAudioCleanly() {
         val scenes = listOf(
-            SceneBeat(id = 1, line = "Intro line", headline = "INTRO", surroundings = "desk", startMs = 0L, endMs = 5000L),
+            SceneBeat(
+                id = 1,
+                line = "Intro line",
+                headline = "INTRO",
+                surroundings = "desk",
+                animation = MotionPreset.KEN_BURNS,
+                startMs = 0L,
+                endMs = 5000L,
+                words = emptyList(),
+                assets = emptyList()
+            ),
             SceneBeat(
                 id = 2,
                 line = "Hook beat",
                 headline = "HOOK",
                 surroundings = "plane",
+                animation = MotionPreset.KEN_BURNS,
                 startMs = 5000L,
                 endMs = 11000L,
-                words = listOf(WordTiming("Hook", 5200L, 5800L), WordTiming("beat", 5900L, 6400L))
+                words = listOf(CaptionWord("Hook", 5200L, 5800L), CaptionWord("beat", 5900L, 6400L)),
+                assets = emptyList()
             ),
             SceneBeat(
                 id = 3,
                 line = "Twist beat",
                 headline = "TWIST",
                 surroundings = "forest",
+                animation = MotionPreset.KEN_BURNS,
                 startMs = 11000L,
                 endMs = 18500L,
-                words = listOf(WordTiming("Twist", 11200L, 11900L))
+                words = listOf(CaptionWord("Twist", 11200L, 11900L)),
+                assets = emptyList()
             )
         )
         val slice = VoxVideoRenderer.sliceScenesForShort(scenes, startIdx = 1, endIdx = 2)
@@ -269,14 +283,27 @@ class SmotionUniversalLogicTest {
     @Test
     fun autoSplitLongScenesAndVarietyFlowEnsurePunchyRhythm() {
         val scenes = listOf(
-            SceneBeat(id = 1, line = "Short hook line", headline = "HOOK", surroundings = "desk", startMs = 0L, endMs = 4000L),
+            SceneBeat(
+                id = 1,
+                line = "Short hook line",
+                headline = "HOOK",
+                surroundings = "desk",
+                animation = MotionPreset.KEN_BURNS,
+                startMs = 0L,
+                endMs = 4000L,
+                words = emptyList(),
+                assets = emptyList()
+            ),
             SceneBeat(
                 id = 2,
                 line = "This is a very long documentary scene explaining every single forensic detail of the hijack across fourteen seconds of narration.",
                 headline = "LONG SCENE",
                 surroundings = "plane",
+                animation = MotionPreset.KEN_BURNS,
                 startMs = 4000L,
-                endMs = 18000L
+                endMs = 18000L,
+                words = emptyList(),
+                assets = emptyList()
             )
         )
         val (split, count) = com.sarim.smotion.audio.VoiceoverAligner.splitLongTimelineScenes(scenes, maxSceneMs = 10_000L)
