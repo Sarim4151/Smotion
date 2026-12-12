@@ -164,6 +164,8 @@ data class SmotionUiState(
     val enablePaperTearHook: Boolean = true,
     val showSubscribeStamp: Boolean = true,
     val globalCaptionsEnabled: Boolean = true,
+    val globalHeadlinesEnabled: Boolean = true,
+    val globalTornEffectsEnabled: Boolean = true,
     val hideSourceCitationsByDefault: Boolean = false,
     val customIntroVideoUri: Uri? = null,
     val customIntroVideoName: String? = null,
@@ -1493,6 +1495,89 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
                 plannerStatus = if (enabled) "Captions turned ON for all ${updatedScenes.size} scenes." else "Captions turned OFF for all ${updatedScenes.size} scenes."
+            )
+        }
+        if (updatedScenes.isNotEmpty()) {
+            autoSave()
+            refreshLivePreview()
+        }
+    }
+
+    fun toggleGlobalHeadlines(enabled: Boolean) {
+        val st = _ui.value
+        if (st.scenes.isNotEmpty()) {
+            pushUndoSnapshot(st.scenes)
+        }
+        val updatedScenes = st.scenes.map { sc ->
+            sc.copy(style = sc.style.copy(showHeadline = enabled))
+        }
+        _ui.update {
+            it.copy(
+                globalHeadlinesEnabled = enabled,
+                scenes = updatedScenes,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = if (enabled) "Headlines turned ON for all ${updatedScenes.size} scenes." else "Headlines turned OFF for all ${updatedScenes.size} scenes."
+            )
+        }
+        if (updatedScenes.isNotEmpty()) {
+            autoSave()
+            refreshLivePreview()
+        }
+    }
+
+    fun toggleGlobalTornEffects(enabled: Boolean) {
+        val st = _ui.value
+        if (st.scenes.isNotEmpty()) {
+            pushUndoSnapshot(st.scenes)
+        }
+        val updatedScenes = st.scenes.map { sc ->
+            val updatedAssets = sc.assets.map { req ->
+                req.copy(
+                    useStickerCutout = enabled,
+                    removeLightBackground = if (enabled) req.removeLightBackground else false
+                )
+            }
+            val updatedTransition = if (enabled) {
+                if (sc.transitionType == SceneTransitionType.CROSSFADE || sc.transitionType == SceneTransitionType.HARD_CUT) {
+                    SceneTransitionType.TORN_PAPER_CENTER_RIP
+                } else sc.transitionType
+            } else {
+                if (com.sarim.smotion.render.TornPaperMotionRenderer.isTornTransition(sc.transitionType)) {
+                    SceneTransitionType.CROSSFADE
+                } else sc.transitionType
+            }
+            val updatedOverlay = if (!enabled && com.sarim.smotion.render.TornPaperMotionRenderer.isTornOverlay(sc.graphicOverlay)) {
+                VoxGraphicOverlay.NONE
+            } else sc.graphicOverlay
+            val updatedAnim = if (!enabled && sc.animation.key.startsWith("torn_paper")) {
+                MotionPreset.KEN_BURNS
+            } else sc.animation
+
+            sc.copy(
+                animation = updatedAnim,
+                graphicOverlay = updatedOverlay,
+                transitionType = updatedTransition,
+                assets = updatedAssets,
+                style = sc.style.copy(paperWipeTransition = enabled)
+            )
+        }
+        _ui.update {
+            it.copy(
+                globalTornEffectsEnabled = enabled,
+                enablePaperTearHook = enabled,
+                enableBoardPaperTear = enabled,
+                collageKitEnabled = enabled,
+                applyTornPaperToVideoGif = enabled,
+                autoConvertImportsToTornPng = enabled,
+                scenes = updatedScenes,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = if (enabled) {
+                    "Torn-paper effects restored ON for all ${updatedScenes.size} scenes."
+                } else {
+                    "Removed torn-paper borders, cutouts & rip transitions from all ${updatedScenes.size} scenes!"
+                }
             )
         }
         if (updatedScenes.isNotEmpty()) {
@@ -5848,6 +5933,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 append(a.assetId).append(':')
                 append(a.importedUri?.toString() ?: "none").append(':')
                 append(a.mediaKind.name).append(':')
+                append(a.useStickerCutout).append(':')
+                append(a.removeLightBackground).append(':')
                 append(a.skipped).append(';')
             }
         }

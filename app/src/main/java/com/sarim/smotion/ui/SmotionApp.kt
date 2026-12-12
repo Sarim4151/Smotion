@@ -281,7 +281,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v10.51",
+                                    text = "v10.52",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -797,6 +797,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onNudgeAudioBoundary = viewModel::nudgeActiveSceneAudioBoundary,
                     onSnapEdgeToPlayhead = viewModel::snapActiveSceneEdgeToPlayhead,
                     onToggleGlobalCaptions = viewModel::toggleGlobalCaptions,
+                    onToggleGlobalHeadlines = viewModel::toggleGlobalHeadlines,
+                    onToggleGlobalTornEffects = viewModel::toggleGlobalTornEffects,
                     onSwapVoiceover = { audioPicker.launch(arrayOf("audio/*")) },
                     onResyncToAudio = viewModel::resyncExistingScenesToCurrentVoiceover,
                     onClearAllCitations = viewModel::clearAllSourceCitations,
@@ -2651,6 +2653,8 @@ private fun SceneDirectorStage(
     onNudgeAudioBoundary: (Long, Long, Boolean) -> Unit,
     onSnapEdgeToPlayhead: (Boolean) -> Unit,
     onToggleGlobalCaptions: (Boolean) -> Unit,
+    onToggleGlobalHeadlines: (Boolean) -> Unit,
+    onToggleGlobalTornEffects: (Boolean) -> Unit,
     onSwapVoiceover: () -> Unit,
     onResyncToAudio: () -> Unit,
     onClearAllCitations: () -> Unit,
@@ -3169,12 +3173,30 @@ private fun SceneDirectorStage(
                         )
                     }
 
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        item {
+                            FilterChip(
+                                selected = ui.globalHeadlinesEnabled,
+                                onClick = { onToggleGlobalHeadlines(!ui.globalHeadlinesEnabled) },
+                                label = { Text(if (ui.globalHeadlinesEnabled) "📰 Headlines ON" else "🚫 Headlines OFF") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = !ui.globalTornEffectsEnabled,
+                                onClick = { onToggleGlobalTornEffects(!ui.globalTornEffectsEnabled) },
+                                label = { Text(if (ui.globalTornEffectsEnabled) "🧹 Remove Torn FX" else "✂️ Restore Torn FX") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = ui.globalCaptionsEnabled,
+                                onClick = { onToggleGlobalCaptions(!ui.globalCaptionsEnabled) },
+                                label = { Text(if (ui.globalCaptionsEnabled) "💬 Captions ON" else "🔇 Captions OFF") }
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(
-                            selected = ui.globalCaptionsEnabled,
-                            onClick = { onToggleGlobalCaptions(!ui.globalCaptionsEnabled) },
-                            label = { Text(if (ui.globalCaptionsEnabled) "💬 All Captions ON" else "🔇 All Captions OFF") }
-                        )
                         OutlinedButton(onClick = onUndoEdit, enabled = ui.canUndo, modifier = Modifier.weight(1f)) { Text("↩ Undo") }
                         OutlinedButton(onClick = onRedoEdit, enabled = ui.canRedo, modifier = Modifier.weight(1f)) { Text("↪ Redo") }
                     }
