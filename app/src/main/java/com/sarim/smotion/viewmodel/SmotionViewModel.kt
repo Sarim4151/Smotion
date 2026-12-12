@@ -1566,6 +1566,178 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
+     * v10.46 1-Tap Transition Quick-Bar: sets SceneTransitionType on the active scene.
+     */
+    fun setActiveSceneTransition(transition: SceneTransitionType) {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        if (idx !in st.scenes.indices) return
+        val cur = st.scenes[idx]
+        if (cur.transitionType == transition) return
+        pushUndoSnapshot(st.scenes)
+        val updated = st.scenes.toMutableList()
+        updated[idx] = cur.copy(transitionType = transition)
+        _ui.update {
+            it.copy(
+                scenes = updated,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "Scene ${cur.id} transition set to ${transition.label}."
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.46 1-Tap Auto-Split All Long Scenes (>10s) for punchy YouTube retention.
+     */
+    fun autoSplitLongScenes() {
+        val st = _ui.value
+        if (st.scenes.isEmpty()) return
+        val (splitScenes, count) = VoiceoverAligner.splitLongTimelineScenes(st.scenes, maxSceneMs = 10_000L)
+        if (count == 0) {
+            _ui.update { it.copy(plannerStatus = "All scenes are already ≤10s — pacing looks punchy!") }
+            return
+        }
+        pushUndoSnapshot(st.scenes)
+        _ui.update {
+            it.copy(
+                scenes = splitScenes,
+                activeSceneIndex = it.activeSceneIndex.coerceIn(0, (splitScenes.size - 1).coerceAtLeast(0)),
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "✂️ Auto-split $count long scene(s) into ${splitScenes.size} crisp beats!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.46 1-Tap Auto-Direct Flow: alternates camera motions & torn-paper transitions across all scenes.
+     */
+    fun autoDirectVarietyFlow() {
+        val st = _ui.value
+        if (st.scenes.isEmpty()) return
+        pushUndoSnapshot(st.scenes)
+        val flowed = VoiceoverAligner.applyVarietyFlow(st.scenes)
+        _ui.update {
+            it.copy(
+                scenes = flowed,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "🎲 Auto-Directed varied camera & torn-paper flow across ${flowed.size} scenes!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.46 Move Active Scene Left (-1) or Right (+1) and repack contiguous timeline.
+     */
+    fun moveActiveScene(delta: Int) {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        val target = idx + delta
+        if (idx !in st.scenes.indices || target !in st.scenes.indices) return
+        pushUndoSnapshot(st.scenes)
+        val list = st.scenes.toMutableList()
+        val moved = list.removeAt(idx)
+        list.add(target, moved)
+        val repacked = VoiceoverAligner.repackContiguousTimeline(list)
+        _ui.update {
+            it.copy(
+                scenes = repacked,
+                activeSceneIndex = target,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "Moved scene to position #${target + 1}."
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.46 Duplicate Active Scene right after itself on the timeline.
+     */
+    fun duplicateActiveScene() {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        val cur = st.scenes.getOrNull(idx) ?: return
+        pushUndoSnapshot(st.scenes)
+        val list = st.scenes.toMutableList()
+        list.add(idx + 1, cur.copy(approved = false))
+        val repacked = VoiceoverAligner.repackContiguousTimeline(list)
+        _ui.update {
+            it.copy(
+                scenes = repacked,
+                activeSceneIndex = idx + 1,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "📋 Duplicated Scene ${cur.id} into Scene ${idx + 2}."
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.46 1-Tap HD YouTube Thumbnail Frame Grabber (1280x720 PNG -> Pictures/Smotion).
+     */
+    fun exportActiveSceneThumbnailPng() {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        val scene = st.scenes.getOrNull(idx) ?: return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val thumbW = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 1280
+                val thumbH = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 1280 else 720
+                val bmp = previewMutex.withLock {
+                    val layers = getOrLoadPreviewLayersLocked(ctx, scene, st)
+                    val painter = buildPreviewPainter(ctx, st)
+                    val out = Bitmap.createBitmap(thumbW, thumbH, Bitmap.Config.ARGB_8888)
+                    val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * st.previewProgress.coerceIn(0f, 1f)).toLong()
+                    painter.drawFrame(
+                        canvas = Canvas(out),
+                        width = thumbW,
+                        height = thumbH,
+                        timeMs = sampleTime,
+                        scene = scene,
+                        sceneIndex = idx,
+                        totalScenes = st.scenes.size,
+                        layers = layers
+                    )
+                    out
+                }
+                val safeTitle = st.projectTitle.replace(Regex("[^A-Za-z0-9_-]"), "_").take(20).ifBlank { "Smotion" }
+                val fileName = "${safeTitle}_Thumb_S${scene.id}_${System.currentTimeMillis()}.png"
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_PICTURES}/Smotion")
+                    }
+                }
+                val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    ctx.contentResolver.openOutputStream(uri)?.use { os ->
+                        bmp.compress(Bitmap.CompressFormat.PNG, 100, os)
+                    }
+                }
+                bmp.recycle()
+                _ui.update { it.copy(plannerStatus = "📸 Saved ${thumbW}×${thumbH} Thumbnail PNG to Pictures/Smotion/$fileName") }
+            } catch (t: Throwable) {
+                SmotionLogStore.e("Thumbnail", "Failed to save thumbnail PNG", t)
+                _ui.update { it.copy(errorMessage = "Thumbnail save failed: ${t.message}") }
+            }
+        }
+    }
+
+    /**
      * v10.45 Custom Intro & Outro Video Clip Stitcher pickers.
      */
     fun setCustomIntroVideo(uri: Uri?) {

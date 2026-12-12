@@ -262,4 +262,31 @@ class SmotionUniversalLogicTest {
         assertEquals(6000L, slice.scenes[1].startMs)
         assertEquals(13500L, slice.scenes[1].endMs)
     }
+
+    @Test
+    fun autoSplitLongScenesAndVarietyFlowEnsurePunchyRhythm() {
+        val scenes = listOf(
+            SceneBeat(id = 1, line = "Short hook line", headline = "HOOK", surroundings = "desk", startMs = 0L, endMs = 4000L),
+            SceneBeat(
+                id = 2,
+                line = "This is a very long documentary scene explaining every single forensic detail of the hijack across fourteen seconds of narration.",
+                headline = "LONG SCENE",
+                surroundings = "plane",
+                startMs = 4000L,
+                endMs = 18000L
+            )
+        )
+        val (split, count) = com.sarim.smotion.audio.VoiceoverAligner.splitLongTimelineScenes(scenes, maxSceneMs = 10_000L)
+        assertEquals(1, count)
+        assertEquals(3, split.size)
+        assertEquals(0L, split.first().startMs)
+        assertEquals(18000L, split.last().endMs)
+        assertTrue(split.all { (it.endMs - it.startMs) <= 10_000L })
+
+        val flowed = com.sarim.smotion.audio.VoiceoverAligner.applyVarietyFlow(split)
+        for (i in 1 until flowed.size) {
+            assertTrue(flowed[i].cameraMotion != flowed[i - 1].cameraMotion)
+            assertTrue(flowed[i].transitionType != flowed[i - 1].transitionType)
+        }
+    }
 }

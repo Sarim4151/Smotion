@@ -535,4 +535,104 @@ object VoiceoverAligner {
         }
     }
 
+    /**
+     * v10.46 1-Tap Auto-Split Long Scenes (>10s):
+     * Splits any scene exceeding maxSceneMs into punchy 2-3 part beats while keeping
+     * total timeline duration and voiceover sync untouched.
+     */
+    fun splitLongTimelineScenes(
+        scenes: List<SceneBeat>,
+        maxSceneMs: Long = 10_000L
+    ): Pair<List<SceneBeat>, Int> {
+        if (scenes.isEmpty()) return scenes to 0
+        val out = mutableListOf<SceneBeat>()
+        var splitCount = 0
+        val camCycle = listOf(
+            com.sarim.smotion.model.CameraMotionPreset.ZOOM_IN,
+            com.sarim.smotion.model.CameraMotionPreset.PAN_LEFT_RIGHT,
+            com.sarim.smotion.model.CameraMotionPreset.ZOOM_OUT,
+            com.sarim.smotion.model.CameraMotionPreset.PAN_RIGHT_LEFT
+        )
+        scenes.forEach { sc ->
+            val dur = (sc.endMs - sc.startMs).coerceAtLeast(500L)
+            if (dur <= maxSceneMs) {
+                out += sc
+            } else {
+                val parts = ((dur + maxSceneMs - 1L) / maxSceneMs).toInt().coerceIn(2, 4)
+                splitCount++
+                val words = sc.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                val stepMs = dur / parts
+                for (p in 0 until parts) {
+                    val pStart = sc.startMs + stepMs * p
+                    val pEnd = if (p == parts - 1) sc.endMs else (sc.startMs + stepMs * (p + 1)).coerceAtLeast(pStart + 500L)
+                    val wStart = (words.size * p) / parts
+                    val wEnd = if (p == parts - 1) words.size else ((words.size * (p + 1)) / parts).coerceAtLeast(wStart)
+                    val pLine = if (words.size >= parts && wEnd > wStart) {
+                        words.subList(wStart, wEnd).joinToString(" ")
+                    } else sc.line
+                    val pWords = buildWordTimings(pLine, pStart, pEnd)
+                    val altCam = if (p == 0) sc.cameraMotion else camCycle[(sc.id + p) % camCycle.size]
+                    out += sc.copy(
+                        line = pLine,
+                        startMs = pStart,
+                        endMs = pEnd,
+                        words = pWords,
+                        cameraMotion = altCam,
+                        approved = false
+                    )
+                }
+            }
+        }
+        val renumbered = out.mapIndexed { idx, s -> s.copy(id = idx + 1) }
+        return renumbered to splitCount
+    }
+
+    /**
+     * v10.46 1-Tap Auto-Direct Flow:
+     * Sequences varied camera motion & tactile torn-paper transitions across all scenes
+     * so no two consecutive scenes repeat the same camera move or transition.
+     */
+    fun applyVarietyFlow(scenes: List<SceneBeat>): List<SceneBeat> {
+        if (scenes.isEmpty()) return scenes
+        val cams = listOf(
+            com.sarim.smotion.model.CameraMotionPreset.ZOOM_IN,
+            com.sarim.smotion.model.CameraMotionPreset.PAN_LEFT_RIGHT,
+            com.sarim.smotion.model.CameraMotionPreset.ZOOM_OUT,
+            com.sarim.smotion.model.CameraMotionPreset.PAN_RIGHT_LEFT
+        )
+        val transitions = listOf(
+            com.sarim.smotion.model.SceneTransitionType.TORN_PAPER_CENTER_RIP,
+            com.sarim.smotion.model.SceneTransitionType.PAPER_WIPE,
+            com.sarim.smotion.model.SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR,
+            com.sarim.smotion.model.SceneTransitionType.WHIP_PAN_SLIDE,
+            com.sarim.smotion.model.SceneTransitionType.TORN_PAPER_PAGE_PEEL,
+            com.sarim.smotion.model.SceneTransitionType.TORN_PAPER_COLLAGE_BURST
+        )
+        return scenes.mapIndexed { idx, sc ->
+            sc.copy(
+                cameraMotion = cams[idx % cams.size],
+                transitionType = transitions[idx % transitions.size]
+            )
+        }
+    }
+
+    /**
+     * Re-packs scene startMs/endMs contiguously from 0 ms after reordering or duplicating scenes.
+     */
+    fun repackContiguousTimeline(scenes: List<SceneBeat>): List<SceneBeat> {
+        var cursor = 0L
+        return scenes.mapIndexed { idx, sc ->
+            val dur = (sc.endMs - sc.startMs).coerceAtLeast(1000L)
+            val newStart = cursor
+            val newEnd = cursor + dur
+            cursor = newEnd
+            sc.copy(
+                id = idx + 1,
+                startMs = newStart,
+                endMs = newEnd,
+                words = buildWordTimings(sc.line, newStart, newEnd)
+            )
+        }
+    }
+
 }

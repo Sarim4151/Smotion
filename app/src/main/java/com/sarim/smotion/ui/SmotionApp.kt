@@ -692,6 +692,12 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onClearAllCitations = viewModel::clearAllSourceCitations,
                     onToggleAutoSfx = viewModel::toggleAutoSfx,
                     onSetCameraMotion = viewModel::setActiveSceneCameraMotion,
+                    onSetTransition = viewModel::setActiveSceneTransition,
+                    onAutoSplitLongScenes = viewModel::autoSplitLongScenes,
+                    onAutoDirectFlow = viewModel::autoDirectVarietyFlow,
+                    onMoveScene = viewModel::moveActiveScene,
+                    onDuplicateScene = viewModel::duplicateActiveScene,
+                    onExportThumbnailPng = viewModel::exportActiveSceneThumbnailPng,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
                 }
@@ -2495,6 +2501,12 @@ private fun SceneDirectorStage(
     onClearAllCitations: () -> Unit,
     onToggleAutoSfx: (Boolean) -> Unit,
     onSetCameraMotion: (CameraMotionPreset) -> Unit,
+    onSetTransition: (SceneTransitionType) -> Unit,
+    onAutoSplitLongScenes: () -> Unit,
+    onAutoDirectFlow: () -> Unit,
+    onMoveScene: (Int) -> Unit,
+    onDuplicateScene: () -> Unit,
+    onExportThumbnailPng: () -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2686,6 +2698,38 @@ private fun SceneDirectorStage(
                 }
             }
 
+            // v10.46 1-TAP TRANSITION QUICK-BAR (right under Camera bar)
+            val quickTransitions = listOf(
+                SceneTransitionType.TORN_PAPER_CENTER_RIP to "Center Rip",
+                SceneTransitionType.PAPER_WIPE to "Paper Rip",
+                SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR to "Diagonal Peel",
+                SceneTransitionType.TORN_PAPER_PAGE_PEEL to "Page Curl",
+                SceneTransitionType.WHIP_PAN_SLIDE to "Whip Pan",
+                SceneTransitionType.CROSSFADE to "Crossfade",
+                SceneTransitionType.HARD_CUT to "Hard Cut"
+            )
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item {
+                    Text(
+                        "🎞️ Cut:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                items(quickTransitions) { (trans, label) ->
+                    FilterChip(
+                        selected = scene.transitionType == trans,
+                        onClick = { onSetTransition(trans) },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
             // v10.41 PRO NLE TIMELINE, CUT & AUDIO-SYNC EDITOR
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2741,6 +2785,61 @@ private fun SceneDirectorStage(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text("🗑 Delete")
+                        }
+                        OutlinedButton(
+                            onClick = { onMoveScene(-1) },
+                            enabled = ui.activeSceneIndex > 0,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("◀ Move")
+                        }
+                        OutlinedButton(
+                            onClick = { onMoveScene(1) },
+                            enabled = ui.activeSceneIndex + 1 < ui.scenes.size,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("Move ▶")
+                        }
+                        OutlinedButton(
+                            onClick = onDuplicateScene,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("📋 Clone")
+                        }
+                    }
+
+                    // v10.46 LIVE PACING READOUT + 1-TAP PRO STUDIO ADDONS
+                    val avgSec = if (ui.scenes.isNotEmpty()) {
+                        ui.scenes.map { (it.endMs - it.startMs).coerceAtLeast(500L) / 1000.0 }.average()
+                    } else 0.0
+                    val longSceneCount = ui.scenes.count { (it.endMs - it.startMs) > 10_000L }
+                    val hookSec = ui.scenes.firstOrNull()?.let { (it.endMs - it.startMs) / 1000.0 } ?: 0.0
+                    Text(
+                        "⏱ Pace: Avg ${String.format("%.1f", avgSec)}s/scene • Hook ${String.format("%.1f", hookSec)}s • " +
+                            if (longSceneCount > 0) "$longSceneCount scene(s) >10s ⚠️" else "All scenes ≤10s ✓",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (longSceneCount > 0) Color(0xFFD84315) else MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(
+                            onClick = onAutoSplitLongScenes,
+                            enabled = longSceneCount > 0,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("✂️ Split All >10s ($longSceneCount)")
+                        }
+                        FilledTonalButton(
+                            onClick = onAutoDirectFlow,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("🎲 Auto-Direct Flow")
+                        }
+                        OutlinedButton(
+                            onClick = onExportThumbnailPng,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("📸 Save Thumbnail PNG")
                         }
                     }
 
