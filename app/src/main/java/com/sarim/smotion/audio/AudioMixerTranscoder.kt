@@ -107,7 +107,7 @@ object AudioMixerTranscoder {
                 val moodMul = if (sceneCursor in sceneMoodMuls.indices) sceneMoodMuls[sceneCursor] else 1.00f
                 val vAbs = if (voicePcm != null && i < voiceLen) abs(voicePcm[i]) else 0f
                 env = env * 0.995f + vAbs * 0.005f
-                val targetDuck = if (env > 0.022f) 0.14f else 0.34f
+                val targetDuck = if (env > 0.022f) 0.22f else 0.44f
                 smoothDuck += (targetDuck - smoothDuck) * 0.0015f
                 mix[i] += bgmPcm[i % bgmLen] * (smoothDuck * moodMul * bgmUserGain)
             }
@@ -140,7 +140,7 @@ object AudioMixerTranscoder {
 
                 val fadeIn = (i.toFloat() / fadeInSamples).coerceIn(0f, 1f)
                 val fadeOut = ((totalSamples - 1 - i).toFloat() / fadeOutSamples).coerceIn(0f, 1f)
-                val bedSample = (drone * 0.038f + lpNoise * 0.014f) * smoothDuck * bgmUser * fadeIn * fadeOut
+                val bedSample = (drone * 0.12f + lpNoise * 0.022f) * smoothDuck * bgmUser * fadeIn * fadeOut
                 mix[i] += bedSample
             }
         }

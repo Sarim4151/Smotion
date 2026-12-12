@@ -290,7 +290,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v11.0",
+                                    text = "v11.1",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -2626,6 +2626,7 @@ private fun SceneDirectorStage(
     onExtractVideoAudio: () -> Unit,
     onBeatSyncCuts: () -> Unit,
     onAutoClipViralShort: () -> Unit,
+    onAutoPickTopicBgm: () -> Unit,
     onClearAllCitations: () -> Unit,
     onToggleAutoSfx: (Boolean) -> Unit,
     onSetCameraMotion: (CameraMotionPreset) -> Unit,
@@ -3152,8 +3153,14 @@ private fun SceneDirectorStage(
                         )
                     }
 
-                    // Row 5b: v11.0 Universal Creator Power Tools (Silence Trim, Video->Audio, Beat-Sync, Auto-Shorts)
+                    // Row 5b: v11.1 Universal Creator Power Tools (Auto BGM, Silence Trim, Video->Audio, Beat-Sync, Auto-Shorts)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        item {
+                            FilledTonalButton(
+                                onClick = onAutoPickTopicBgm,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("🎵 Auto-Pick BGM", style = MaterialTheme.typography.labelSmall) }
+                        }
                         item {
                             OutlinedButton(
                                 onClick = onTrimVoiceoverSilence,
@@ -6305,6 +6312,7 @@ private fun SceneDirectorStageHost(
                     onExtractVideoAudio = onExtractVideoAudio,
                     onBeatSyncCuts = viewModel::snapScenesToBgmBeats,
                     onAutoClipViralShort = viewModel::autoClipBestViralShort,
+                    onAutoPickTopicBgm = viewModel::autoPickTopicBgm,
                     onClearAllCitations = viewModel::clearAllSourceCitations,
                     onToggleAutoSfx = viewModel::toggleAutoSfx,
                     onSetCameraMotion = viewModel::setActiveSceneCameraMotion,

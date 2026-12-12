@@ -572,4 +572,16 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertEquals(0L, shortScenes.first().startMs)
         assertTrue(offsetMs >= 0L)
     }
+
+    @Test
+    fun autoBgmRecommendsDistinctMoodsAcrossAllCreatorTopics() {
+        assertEquals("mystery_pulse", com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript("The 1872 mystery of the Mary Celeste where 10 people vanished"))
+        assertEquals("tech_cyber_beat", com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript("How Nvidia AI chips and new smartphone software changed coding"))
+        assertEquals("finance_momentum", com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript("How this startup made 4 billion dollars on Wall Street"))
+        assertEquals("gaming_anime_hype", com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript("Top anime boss fight in manga and gaming history"))
+        assertEquals("dark_horror_tension", com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript("Inside the cursed underworld of Tartarus and dark mythology"))
+        assertEquals("cosmic_space", com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript("What happens inside a black hole in deep space"))
+        assertEquals("chill_lofi_story", com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript("A late night Reddit storytime and podcast advice"))
+        assertEquals("viral_shorts_hook", com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript("Top 10 facts you never knew in 60 seconds"))
+    }
 }

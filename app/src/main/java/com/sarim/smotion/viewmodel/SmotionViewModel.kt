@@ -4600,6 +4600,39 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         autoSave()
     }
 
+    /**
+     * v11.1: 1-tap automatic topic-matched BGM picker (covers all 10 creator genres offline).
+     */
+    fun autoPickTopicBgm() {
+        val state = _ui.value
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(generalToolStatus = "Picking hooking background music for your topic...") }
+            val ctx = getApplication<Application>()
+            val topicText = "${state.projectTitle} ${state.scriptText} ${state.scenes.take(5).joinToString(" ") { it.line }}"
+            val moodId = AudioPackManager.recommendTrackIdForScript(topicText)
+            val catalog = AudioPackManager.getCatalog(ctx)
+            val track = catalog.firstOrNull { it.id == moodId } ?: catalog.first()
+            val uri = runCatching { AudioPackManager.downloadOrGenerateTrack(ctx, track) }.getOrNull()
+            if (uri == null) {
+                _ui.update { it.copy(generalToolStatus = "Could not generate topic BGM.") }
+                return@launch
+            }
+            val refreshedCatalog = AudioPackManager.getCatalog(ctx)
+            withContext(Dispatchers.Main) {
+                _ui.update {
+                    it.copy(
+                        bgmUri = uri,
+                        bgmName = "Auto BGM: ${track.title}",
+                        bgmCatalog = refreshedCatalog,
+                        bgmGain = if (it.bgmGain < 0.25f) 1.0f else it.bgmGain,
+                        generalToolStatus = "🎵 Auto-picked '${track.title}' (${track.mood})!"
+                    )
+                }
+                autoSave()
+            }
+        }
+    }
+
     fun toggleAutoSyncOnVoiceoverImport(enabled: Boolean) {
         _ui.update {
             it.copy(
@@ -5002,9 +5035,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
                 var activeBgmUri = state.bgmUri
                 var activeBgmName = state.bgmName
-                if (state.fullAutoPilotEnabled && activeBgmUri == null) {
-                    // Mood-matched track; downloadOrGenerateTrack never fails (offline synth fallback).
-                    val moodId = AudioPackManager.recommendTrackIdForScript(state.scriptText)
+                if (activeBgmUri == null && state.bgmGain > 0.02f) {
+                    // Always attach topic-matched hooking BGM (10 genres, offline-guaranteed).
+                    val moodId = AudioPackManager.recommendTrackIdForScript("${result.plan.title} ${state.scriptText}")
                     val catalog = AudioPackManager.getCatalog(ctx)
                     val track = catalog.firstOrNull { it.id == moodId } ?: catalog.first()
                     runCatching { AudioPackManager.downloadOrGenerateTrack(ctx, track) }
@@ -6043,7 +6076,20 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 if (auditFixes.isNotEmpty()) {
                     SmotionLogStore.i("ShotAudit", "Pre-export self-audit applied ${auditFixes.size} fix(es): ${auditFixes.joinToString("; ")}")
                 }
-                SmotionLogStore.i("Render", "Starting render: ${auditedScenes.size} scenes, format=${state.aspectFormat.name}, profile=${state.exportProfile.name}, voice=${state.voiceoverName ?: "none"}")
+                var effectiveBgmUri = state.bgmUri
+                if (effectiveBgmUri == null && state.bgmGain > 0.02f) {
+                    val topicHint = "${state.projectTitle} ${state.scriptText} ${auditedScenes.take(4).joinToString(" ") { it.line }}"
+                    val moodId = AudioPackManager.recommendTrackIdForScript(topicHint)
+                    val catalog = AudioPackManager.getCatalog(ctx)
+                    val track = catalog.firstOrNull { it.id == moodId } ?: catalog.first()
+                    effectiveBgmUri = runCatching { AudioPackManager.downloadOrGenerateTrack(ctx, track) }.getOrNull()
+                    if (effectiveBgmUri != null) {
+                        val pickedUri = effectiveBgmUri
+                        _ui.update { it.copy(bgmUri = pickedUri, bgmName = "Auto BGM: ${track.title}") }
+                        SmotionLogStore.i("Render", "Auto-selected topic BGM for render: ${track.title}")
+                    }
+                }
+                SmotionLogStore.i("Render", "Starting render: ${auditedScenes.size} scenes, format=${state.aspectFormat.name}, profile=${state.exportProfile.name}, voice=${state.voiceoverName ?: "none"}, bgm=${effectiveBgmUri != null}")
                 val res = VoxVideoRenderer.renderVideo(
                     context = ctx,
                     title = state.projectTitle,
@@ -6052,7 +6098,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     format = state.aspectFormat,
                     theme = state.theme,
                     voiceoverUri = state.voiceoverUri,
-                    bgmUri = state.bgmUri,
+                    bgmUri = effectiveBgmUri,
                     enableAutoSfx = state.enableAutoSfx,
                     voiceEnhancerEnabled = state.voiceEnhancerEnabled,
                     posterize12Fps = state.posterize12Fps,
