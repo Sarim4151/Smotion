@@ -40,7 +40,17 @@ object BrandKitAndBackupStore {
         val bgmGain: Float,
         val sfxGain: Float,
         val exportProfileName: String,
-        val letterbox235: Boolean
+        val letterbox235: Boolean,
+        val globalCaptionsEnabled: Boolean = true,
+        val hideSourceCitationsByDefault: Boolean = false,
+        val enableAutoSfx: Boolean = true,
+        val posterize12Fps: Boolean = true,
+        val filmGrainVignette: Boolean = true,
+        val showRetentionBar: Boolean = true,
+        val showSubscribeStamp: Boolean = true,
+        val enablePaperTearHook: Boolean = true,
+        val customIntroVideoUri: String? = null,
+        val customOutroVideoUri: String? = null
     )
 
     fun saveBrandKit(context: Context, kit: SavedBrandKit) {
@@ -54,6 +64,16 @@ object BrandKitAndBackupStore {
             .putFloat("sfxGain", kit.sfxGain)
             .putString("exportProfileName", kit.exportProfileName)
             .putBoolean("letterbox235", kit.letterbox235)
+            .putBoolean("globalCaptionsEnabled", kit.globalCaptionsEnabled)
+            .putBoolean("hideSourceCitationsByDefault", kit.hideSourceCitationsByDefault)
+            .putBoolean("enableAutoSfx", kit.enableAutoSfx)
+            .putBoolean("posterize12Fps", kit.posterize12Fps)
+            .putBoolean("filmGrainVignette", kit.filmGrainVignette)
+            .putBoolean("showRetentionBar", kit.showRetentionBar)
+            .putBoolean("showSubscribeStamp", kit.showSubscribeStamp)
+            .putBoolean("enablePaperTearHook", kit.enablePaperTearHook)
+            .putString("customIntroVideoUri", kit.customIntroVideoUri)
+            .putString("customOutroVideoUri", kit.customOutroVideoUri)
             .apply()
     }
 
@@ -69,7 +89,17 @@ object BrandKitAndBackupStore {
             bgmGain = sp.getFloat("bgmGain", 1.0f),
             sfxGain = sp.getFloat("sfxGain", 1.0f),
             exportProfileName = sp.getString("exportProfileName", "YOUTUBE_STANDARD_1080P") ?: "YOUTUBE_STANDARD_1080P",
-            letterbox235 = sp.getBoolean("letterbox235", false)
+            letterbox235 = sp.getBoolean("letterbox235", false),
+            globalCaptionsEnabled = sp.getBoolean("globalCaptionsEnabled", true),
+            hideSourceCitationsByDefault = sp.getBoolean("hideSourceCitationsByDefault", false),
+            enableAutoSfx = sp.getBoolean("enableAutoSfx", true),
+            posterize12Fps = sp.getBoolean("posterize12Fps", true),
+            filmGrainVignette = sp.getBoolean("filmGrainVignette", true),
+            showRetentionBar = sp.getBoolean("showRetentionBar", true),
+            showSubscribeStamp = sp.getBoolean("showSubscribeStamp", true),
+            enablePaperTearHook = sp.getBoolean("enablePaperTearHook", true),
+            customIntroVideoUri = sp.getString("customIntroVideoUri", null),
+            customOutroVideoUri = sp.getString("customOutroVideoUri", null)
         )
     }
 

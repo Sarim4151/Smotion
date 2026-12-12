@@ -226,4 +226,40 @@ class SmotionUniversalLogicTest {
         assertFalse(CinemaEditorialKit.isStaticIdentifierOrDate(200_000L, "$200,000", "RANSOM CASH"))
         assertFalse(CinemaEditorialKit.isStaticIdentifierOrDate(800L, "800+", "SUSPECTS INVESTIGATED"))
     }
+
+    @Test
+    fun shortsClipperSlicesScenesAndOffsetsAudioCleanly() {
+        val scenes = listOf(
+            SceneBeat(id = 1, line = "Intro line", headline = "INTRO", surroundings = "desk", startMs = 0L, endMs = 5000L),
+            SceneBeat(
+                id = 2,
+                line = "Hook beat",
+                headline = "HOOK",
+                surroundings = "plane",
+                startMs = 5000L,
+                endMs = 11000L,
+                words = listOf(WordTiming("Hook", 5200L, 5800L), WordTiming("beat", 5900L, 6400L))
+            ),
+            SceneBeat(
+                id = 3,
+                line = "Twist beat",
+                headline = "TWIST",
+                surroundings = "forest",
+                startMs = 11000L,
+                endMs = 18500L,
+                words = listOf(WordTiming("Twist", 11200L, 11900L))
+            )
+        )
+        val slice = VoxVideoRenderer.sliceScenesForShort(scenes, startIdx = 1, endIdx = 2)
+        assertEquals(2, slice.scenes.size)
+        assertEquals(5000L, slice.audioOffsetMs)
+        assertEquals(13500L, slice.durationMs)
+        assertEquals(1, slice.scenes[0].id)
+        assertEquals(0L, slice.scenes[0].startMs)
+        assertEquals(6000L, slice.scenes[0].endMs)
+        assertEquals(200L, slice.scenes[0].words[0].startMs)
+        assertEquals(2, slice.scenes[1].id)
+        assertEquals(6000L, slice.scenes[1].startMs)
+        assertEquals(13500L, slice.scenes[1].endMs)
+    }
 }

@@ -3,7 +3,11 @@ package com.sarim.smotion.render
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Typeface
+import android.media.MediaMetadataRetriever
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -87,6 +91,52 @@ object VoxVideoRenderer {
         return segments
     }
 
+    data class ShortsClipSlice(
+        val scenes: List<SceneBeat>,
+        val audioOffsetMs: Long,
+        val durationMs: Long
+    )
+
+    /**
+     * v10.45 1-Tap YouTube Shorts Clipper helper:
+     * Slices scenes[startIdx..endIdx] to begin at 0 ms and returns the matching
+     * voiceover audio offset so vertical 9:16 highlight Shorts stay 100% in sync.
+     */
+    fun sliceScenesForShort(
+        scenes: List<SceneBeat>,
+        startIdx: Int,
+        endIdx: Int
+    ): ShortsClipSlice {
+        require(scenes.isNotEmpty()) { "At least one scene is required." }
+        val s = startIdx.coerceIn(0, scenes.lastIndex)
+        val e = endIdx.coerceIn(s, scenes.lastIndex)
+        val baseMs = scenes[s].startMs.coerceAtLeast(0L)
+        var cursorMs = 0L
+        val sliced = (s..e).mapIndexed { idx, srcIdx ->
+            val sc = scenes[srcIdx]
+            val dur = (sc.endMs - sc.startMs).coerceAtLeast(500L)
+            val newStart = (sc.startMs - baseMs).coerceAtLeast(cursorMs)
+            val newEnd = (newStart + dur).coerceAtLeast(newStart + 500L)
+            val shiftedWords = sc.words.map { w ->
+                val ws = (w.startMs - baseMs).coerceIn(newStart, newEnd)
+                val we = (w.endMs - baseMs).coerceIn(ws + 40L, newEnd)
+                w.copy(startMs = ws, endMs = we)
+            }
+            cursorMs = newEnd
+            sc.copy(
+                id = idx + 1,
+                startMs = newStart,
+                endMs = newEnd,
+                words = shiftedWords
+            )
+        }
+        return ShortsClipSlice(
+            scenes = sliced,
+            audioOffsetMs = baseMs,
+            durationMs = sliced.lastOrNull()?.endMs ?: 1000L
+        )
+    }
+
     suspend fun renderVideo(
         context: Context,
         title: String,
@@ -126,6 +176,9 @@ object VoxVideoRenderer {
         retentionMotion: Boolean = true,
         beatGrid: com.sarim.smotion.audio.BeatGrid.Grid? = null,
         smartPaperFoleyEnabled: Boolean = true,
+        voiceoverOffsetMs: Long = 0L,
+        customIntroVideoUri: Uri? = null,
+        customOutroVideoUri: Uri? = null,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -135,7 +188,7 @@ object VoxVideoRenderer {
         val renderW = if (exportProfile.is720p) (format.width * 2 / 3) else format.width
         val renderH = if (exportProfile.is720p) (format.height * 2 / 3) else format.height
 
-        val voiceDurMs = voiceoverUri?.let { com.sarim.smotion.audio.VoiceoverAligner.readAudioDurationMs(context, it) } ?: 0L
+        val voiceDurMs = if (voiceoverOffsetMs > 0L) 0L else (voiceoverUri?.let { com.sarim.smotion.audio.VoiceoverAligner.readAudioDurationMs(context, it) } ?: 0L)
         val totalDurationMs = maxOf(scenes.maxOf { it.endMs }, voiceDurMs).coerceAtLeast(1000L)
         val segments = computeVideoSegments(totalDurationMs, renderFps)
         val totalFrames = segments.last().endFrame
@@ -157,6 +210,7 @@ object VoxVideoRenderer {
             retentionMotion = retentionMotion,
             collageKitEnabled = collageKitEnabled,
             beatGrid = beatGrid,
+            voiceoverOffsetMs = voiceoverOffsetMs,
             onStatus = { msg -> onProgress(0.08f, msg) }
         )
 
@@ -202,11 +256,23 @@ object VoxVideoRenderer {
                 masterAudio = masterAudio,
                 onProgress = onProgress
             )
+            val (finalFile, stitchNote) = maybeStitchIntroOutro(
+                context = context,
+                mainDocFile = outFile,
+                customIntroVideoUri = customIntroVideoUri,
+                customOutroVideoUri = customOutroVideoUri,
+                renderW = renderW,
+                renderH = renderH,
+                renderFps = renderFps,
+                renderBitrate = renderBitrate,
+                onProgress = onProgress
+            )
             onProgress(0.98f, "Saving video to Movies/Smotion...")
-            val galleryUri = saveToGallery(context, outFile, title)
+            val galleryUri = saveToGallery(context, finalFile, title)
             onProgress(1f, "Done!")
             val audioNote = buildAudioNote(audioMuxed, bgmUri != null, enableAutoSfx)
-            return@withContext RenderResult(galleryUri, outFile.absolutePath, audioMuxed, audioNote)
+            val fullNote = if (stitchNote.isNotBlank()) "$stitchNote • $audioNote" else audioNote
+            return@withContext RenderResult(galleryUri, finalFile.absolutePath, audioMuxed, fullNote)
         }
 
         SmotionLogStore.i(
@@ -270,15 +336,27 @@ object VoxVideoRenderer {
                 masterAudio = masterAudio
             )
 
+            val (finalFile, stitchNote) = maybeStitchIntroOutro(
+                context = context,
+                mainDocFile = outFile,
+                customIntroVideoUri = customIntroVideoUri,
+                customOutroVideoUri = customOutroVideoUri,
+                renderW = renderW,
+                renderH = renderH,
+                renderFps = renderFps,
+                renderBitrate = renderBitrate,
+                onProgress = onProgress
+            )
             onProgress(0.98f, "Saving joined video to Movies/Smotion...")
-            val galleryUri = saveToGallery(context, outFile, title)
+            val galleryUri = saveToGallery(context, finalFile, title)
             onProgress(1f, "Done!")
             val audioNote = buildAudioNote(audioMuxed, bgmUri != null, enableAutoSfx)
+            val stitchPrefix = if (stitchNote.isNotBlank()) "$stitchNote • " else ""
             return@withContext RenderResult(
                 savedUri = galleryUri,
-                localFilePath = outFile.absolutePath,
+                localFilePath = finalFile.absolutePath,
                 hasAudioMuxed = audioMuxed,
-                note = "Joined ${segments.size} × 2-min segments losslessly • $audioNote"
+                note = "${stitchPrefix}Joined ${segments.size} × 2-min segments losslessly • $audioNote"
             )
         } finally {
             segmentFiles.forEach { runCatching { it.delete() } }
@@ -635,6 +713,299 @@ object VoxVideoRenderer {
             return audioMuxed
         } finally {
             runCatching { finalMuxer.release() }
+        }
+    }
+
+    private fun maybeStitchIntroOutro(
+        context: Context,
+        mainDocFile: File,
+        customIntroVideoUri: Uri?,
+        customOutroVideoUri: Uri?,
+        renderW: Int,
+        renderH: Int,
+        renderFps: Int,
+        renderBitrate: Int,
+        onProgress: (Float, String) -> Unit
+    ): Pair<File, String> {
+        if (customIntroVideoUri == null && customOutroVideoUri == null) {
+            return mainDocFile to ""
+        }
+        val clips = mutableListOf<File>()
+        val tempFiles = mutableListOf<File>()
+        val tags = mutableListOf<String>()
+        try {
+            if (customIntroVideoUri != null) {
+                onProgress(0.94f, "Transcoding custom Intro MP4 to match project format...")
+                val introFile = File(context.cacheDir, "smotion_intro_${System.currentTimeMillis()}.mp4")
+                if (transcodeExternalClipToSegment(context, customIntroVideoUri, introFile, renderW, renderH, renderFps, renderBitrate)) {
+                    clips += introFile
+                    tempFiles += introFile
+                    tags += "Intro"
+                }
+            }
+            clips += mainDocFile
+            if (customOutroVideoUri != null) {
+                onProgress(0.96f, "Transcoding custom Outro MP4 to match project format...")
+                val outroFile = File(context.cacheDir, "smotion_outro_${System.currentTimeMillis()}.mp4")
+                if (transcodeExternalClipToSegment(context, customOutroVideoUri, outroFile, renderW, renderH, renderFps, renderBitrate)) {
+                    clips += outroFile
+                    tempFiles += outroFile
+                    tags += "Outro"
+                }
+            }
+            if (clips.size <= 1) return mainDocFile to ""
+            onProgress(0.97f, "Stitching ${tags.joinToString(" + ")} seamlessly...")
+            val stitchedFile = File(context.cacheDir, "Smotion_stitched_${System.currentTimeMillis()}.mp4")
+            joinMp4ClipsWithAudio(clips, stitchedFile, renderFps)
+            runCatching { mainDocFile.delete() }
+            return stitchedFile to "Stitched custom ${tags.joinToString(" & ")}"
+        } catch (t: Throwable) {
+            SmotionLogStore.e(TAG, "Intro/Outro stitch failed, falling back to main documentary", t)
+            return mainDocFile to ""
+        } finally {
+            tempFiles.forEach { runCatching { it.delete() } }
+        }
+    }
+
+    private fun transcodeExternalClipToSegment(
+        context: Context,
+        clipUri: Uri,
+        outFile: File,
+        renderW: Int,
+        renderH: Int,
+        renderFps: Int,
+        renderBitrate: Int,
+        maxDurationMs: Long = 15_000L
+    ): Boolean {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, clipUri)
+            val rawDurMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val clipDurMs = rawDurMs.coerceIn(500L, maxDurationMs)
+            val totalFrames = ((clipDurMs * renderFps) / 1000L).toInt().coerceAtLeast(1)
+
+            val totalSamples = ((clipDurMs * AudioMixerTranscoder.SAMPLE_RATE) / 1000L).toInt().coerceAtLeast(1024)
+            val decodedAudio = AudioMixerTranscoder.decodeAudioToMono44100(context, clipUri, totalSamples)
+            val audioPcm = if (decodedAudio != null && decodedAudio.isNotEmpty()) {
+                FloatArray(totalSamples) { i -> if (i < decodedAudio.size) decodedAudio[i] else 0f }
+            } else {
+                FloatArray(totalSamples)
+            }
+            val clipAac = AudioMixerTranscoder.encodeFloatPcmToAac(audioPcm)
+
+            val videoFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, renderW, renderH).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, renderBitrate)
+                setInteger(MediaFormat.KEY_FRAME_RATE, renderFps)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            }
+            val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            encoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val inputSurface = encoder.createInputSurface()
+            encoder.start()
+
+            val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            var videoTrackIndex = -1
+            var audioTrackIndex = -1
+            var muxerStarted = false
+            var encodedFrameCount = 0L
+            val bufferInfo = MediaCodec.BufferInfo()
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            var lastBmp: Bitmap? = null
+            // Sample source frames at ~15 fps (step=2 for 30fps, step=4 for 60fps) for fast mobile transcode
+            val sampleStep = (renderFps / 15).coerceAtLeast(1)
+
+            try {
+                for (f in 0 until totalFrames) {
+                    if (f % sampleStep == 0 || lastBmp == null) {
+                        val timeUs = (f.toLong() * 1_000_000L) / renderFps
+                        val fresh = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                        if (fresh != null) {
+                            lastBmp?.recycle()
+                            lastBmp = fresh
+                        }
+                    }
+                    val canvas = inputSurface.lockCanvas(null)
+                    try {
+                        canvas.drawColor(Color.BLACK)
+                        val bmp = lastBmp
+                        if (bmp != null && !bmp.isRecycled) {
+                            val srcAspect = bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()
+                            val dstAspect = renderW.toFloat() / renderH.coerceAtLeast(1).toFloat()
+                            val dstRect = if (srcAspect > dstAspect) {
+                                val scaledW = (renderH * srcAspect).toInt()
+                                val dx = (renderW - scaledW) / 2
+                                Rect(dx, 0, dx + scaledW, renderH)
+                            } else {
+                                val scaledH = (renderW / srcAspect).toInt()
+                                val dy = (renderH - scaledH) / 2
+                                Rect(0, dy, renderW, dy + scaledH)
+                            }
+                            canvas.drawBitmap(bmp, null, dstRect, paint)
+                        }
+                    } finally {
+                        inputSurface.unlockCanvasAndPost(canvas)
+                    }
+                    drainEncoder(
+                        encoder = encoder,
+                        muxer = muxer,
+                        bufferInfo = bufferInfo,
+                        endOfStream = false,
+                        onFormatReady = { fmt ->
+                            if (!muxerStarted) {
+                                videoTrackIndex = muxer.addTrack(fmt)
+                                if (clipAac != null) {
+                                    audioTrackIndex = muxer.addTrack(clipAac.format)
+                                }
+                                muxer.start()
+                                muxerStarted = true
+                            }
+                        },
+                        isMuxerStarted = { muxerStarted },
+                        videoTrackIndex = { videoTrackIndex },
+                        nextPtsUs = { (encodedFrameCount++ * 1_000_000L) / renderFps }
+                    )
+                }
+                encoder.signalEndOfInputStream()
+                drainEncoder(
+                    encoder = encoder,
+                    muxer = muxer,
+                    bufferInfo = bufferInfo,
+                    endOfStream = true,
+                    onFormatReady = { fmt ->
+                        if (!muxerStarted) {
+                            videoTrackIndex = muxer.addTrack(fmt)
+                            if (clipAac != null) {
+                                audioTrackIndex = muxer.addTrack(clipAac.format)
+                            }
+                            muxer.start()
+                            muxerStarted = true
+                        }
+                    },
+                    isMuxerStarted = { muxerStarted },
+                    videoTrackIndex = { videoTrackIndex },
+                    nextPtsUs = { (encodedFrameCount++ * 1_000_000L) / renderFps }
+                )
+                if (muxerStarted && audioTrackIndex >= 0 && clipAac != null) {
+                    val aInfo = MediaCodec.BufferInfo()
+                    for (sample in clipAac.samples) {
+                        aInfo.set(0, sample.data.size, sample.presentationTimeUs, sample.flags)
+                        muxer.writeSampleData(audioTrackIndex, ByteBuffer.wrap(sample.data), aInfo)
+                    }
+                }
+                muxerStarted
+            } finally {
+                lastBmp?.recycle()
+                runCatching { encoder.stop() }
+                runCatching { encoder.release() }
+                runCatching { inputSurface.release() }
+                if (muxerStarted) runCatching { muxer.stop() }
+                runCatching { muxer.release() }
+            }
+        } catch (t: Throwable) {
+            SmotionLogStore.e(TAG, "Failed transcoding external clip", t)
+            false
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun joinMp4ClipsWithAudio(
+        clipFiles: List<File>,
+        outFile: File,
+        renderFps: Int
+    ) {
+        var videoFormat: MediaFormat? = null
+        var audioFormat: MediaFormat? = null
+        val probe = MediaExtractor()
+        try {
+            probe.setDataSource(clipFiles.first().absolutePath)
+            for (i in 0 until probe.trackCount) {
+                val f = probe.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("video/") && videoFormat == null) videoFormat = f
+                if (mime.startsWith("audio/") && audioFormat == null) audioFormat = f
+            }
+        } finally {
+            runCatching { probe.release() }
+        }
+        val vFmt = videoFormat ?: error("First clip missing video track.")
+        val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val outVTrack = muxer.addTrack(vFmt)
+        val outATrack = if (audioFormat != null) muxer.addTrack(audioFormat) else -1
+        muxer.start()
+
+        val frameDurUs = 1_000_000L / renderFps.coerceAtLeast(1)
+        val buf = ByteBuffer.allocateDirect(2 * 1024 * 1024)
+        val info = MediaCodec.BufferInfo()
+        var clipOffsetUs = 0L
+        var lastVideoPtsUs = -1L
+        var lastAudioPtsUs = -1L
+
+        try {
+            for (clip in clipFiles) {
+                var clipMaxPtsUs = 0L
+                // Copy video track
+                val vExt = MediaExtractor()
+                try {
+                    vExt.setDataSource(clip.absolutePath)
+                    val vTrack = (0 until vExt.trackCount).firstOrNull {
+                        vExt.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+                    }
+                    if (vTrack != null) {
+                        vExt.selectTrack(vTrack)
+                        while (true) {
+                            buf.clear()
+                            val sz = vExt.readSampleData(buf, 0)
+                            if (sz < 0) break
+                            val sampleUs = vExt.sampleTime.coerceAtLeast(0L)
+                            if (sampleUs > clipMaxPtsUs) clipMaxPtsUs = sampleUs
+                            val rawPts = clipOffsetUs + sampleUs
+                            val safePts = if (lastVideoPtsUs >= 0L && rawPts <= lastVideoPtsUs) lastVideoPtsUs + 1L else rawPts
+                            lastVideoPtsUs = safePts
+                            val flags = if ((vExt.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                            info.set(0, sz, safePts, flags)
+                            muxer.writeSampleData(outVTrack, buf, info)
+                            vExt.advance()
+                        }
+                    }
+                } finally {
+                    runCatching { vExt.release() }
+                }
+
+                // Copy audio track
+                if (outATrack >= 0) {
+                    val aExt = MediaExtractor()
+                    try {
+                        aExt.setDataSource(clip.absolutePath)
+                        val aTrack = (0 until aExt.trackCount).firstOrNull {
+                            aExt.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+                        }
+                        if (aTrack != null) {
+                            aExt.selectTrack(aTrack)
+                            while (true) {
+                                buf.clear()
+                                val sz = aExt.readSampleData(buf, 0)
+                                if (sz < 0) break
+                                val sampleUs = aExt.sampleTime.coerceAtLeast(0L)
+                                if (sampleUs > clipMaxPtsUs) clipMaxPtsUs = sampleUs
+                                val rawPts = clipOffsetUs + sampleUs
+                                val safePts = if (lastAudioPtsUs >= 0L && rawPts <= lastAudioPtsUs) lastAudioPtsUs + 1L else rawPts
+                                lastAudioPtsUs = safePts
+                                info.set(0, sz, safePts, 0)
+                                muxer.writeSampleData(outATrack, buf, info)
+                                aExt.advance()
+                            }
+                        }
+                    } finally {
+                        runCatching { aExt.release() }
+                    }
+                }
+                clipOffsetUs += clipMaxPtsUs + frameDurUs
+            }
+            muxer.stop()
+        } finally {
+            runCatching { muxer.release() }
         }
     }
 

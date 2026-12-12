@@ -163,6 +163,11 @@ data class SmotionUiState(
     val enablePaperTearHook: Boolean = true,
     val showSubscribeStamp: Boolean = true,
     val globalCaptionsEnabled: Boolean = true,
+    val hideSourceCitationsByDefault: Boolean = false,
+    val customIntroVideoUri: Uri? = null,
+    val customIntroVideoName: String? = null,
+    val customOutroVideoUri: Uri? = null,
+    val customOutroVideoName: String? = null,
     val activeProjectId: String = "proj_default",
     val savedProjects: List<MultiProjectStore.SavedProjectSummary> = emptyList(),
     val autoPngSource: Bitmap? = null,
@@ -330,6 +335,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             val savedGrade = CinemaColorGrade.entries.firstOrNull { it.name == kit.colorGradeName } ?: CinemaColorGrade.ORIGINAL
             val savedCap = CaptionStylePreset.entries.firstOrNull { it.name == kit.captionStyleName } ?: CaptionStylePreset.VOX_CLASSIC_BAR
             val savedProfile = ExportQualityProfile.entries.firstOrNull { it.name == kit.exportProfileName } ?: ExportQualityProfile.YOUTUBE_STANDARD_1080P
+            val introUri = kit.customIntroVideoUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            val outroUri = kit.customOutroVideoUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
             _ui.update {
                 it.copy(
                     channelWatermark = kit.channelWatermark,
@@ -340,7 +347,19 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     bgmGain = kit.bgmGain.coerceIn(0f, 2f),
                     sfxGain = kit.sfxGain.coerceIn(0f, 2f),
                     exportProfile = savedProfile,
-                    letterbox235 = kit.letterbox235
+                    letterbox235 = kit.letterbox235,
+                    globalCaptionsEnabled = kit.globalCaptionsEnabled,
+                    hideSourceCitationsByDefault = kit.hideSourceCitationsByDefault,
+                    enableAutoSfx = kit.enableAutoSfx,
+                    posterize12Fps = kit.posterize12Fps,
+                    filmGrainVignette = kit.filmGrainVignette,
+                    showRetentionBar = kit.showRetentionBar,
+                    showSubscribeStamp = kit.showSubscribeStamp,
+                    enablePaperTearHook = kit.enablePaperTearHook,
+                    customIntroVideoUri = introUri,
+                    customIntroVideoName = introUri?.let { u -> queryDisplayName(u).orEmpty().ifBlank { "Saved Intro.mp4" } },
+                    customOutroVideoUri = outroUri,
+                    customOutroVideoName = outroUri?.let { u -> queryDisplayName(u).orEmpty().ifBlank { "Saved Outro.mp4" } }
                 )
             }
         }
@@ -1503,12 +1522,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun clearAllSourceCitations() {
         val st = _ui.value
-        if (st.scenes.isEmpty()) return
+        if (st.scenes.isEmpty()) {
+            _ui.update { it.copy(hideSourceCitationsByDefault = true) }
+            return
+        }
         pushUndoSnapshot(st.scenes)
         val cleaned = st.scenes.map { sc -> sc.copy(sourceCitation = "") }
         _ui.update {
             it.copy(
                 scenes = cleaned,
+                hideSourceCitationsByDefault = true,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
                 plannerStatus = "Cleared source badges from all ${cleaned.size} scenes."
@@ -1516,6 +1539,55 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
         autoSave()
         refreshLivePreview()
+    }
+
+    /**
+     * v10.45 1-Tap Camera Motion Bar: sets CameraMotionPreset on the active scene immediately.
+     */
+    fun setActiveSceneCameraMotion(preset: CameraMotionPreset) {
+        val st = _ui.value
+        val idx = st.activeSceneIndex
+        if (idx !in st.scenes.indices) return
+        val cur = st.scenes[idx]
+        if (cur.cameraMotion == preset) return
+        pushUndoSnapshot(st.scenes)
+        val updated = st.scenes.toMutableList()
+        updated[idx] = cur.copy(cameraMotion = preset)
+        _ui.update {
+            it.copy(
+                scenes = updated,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "Scene ${cur.id} camera set to ${preset.label}."
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v10.45 Custom Intro & Outro Video Clip Stitcher pickers.
+     */
+    fun setCustomIntroVideo(uri: Uri?) {
+        if (uri == null) {
+            _ui.update { it.copy(customIntroVideoUri = null, customIntroVideoName = null, generalToolStatus = "Cleared custom Intro clip.") }
+            return
+        }
+        val ctx = getApplication<Application>()
+        runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val name = queryDisplayName(uri).orEmpty().ifBlank { "Intro.mp4" }
+        _ui.update { it.copy(customIntroVideoUri = uri, customIntroVideoName = name, generalToolStatus = "Attached custom Intro: $name") }
+    }
+
+    fun setCustomOutroVideo(uri: Uri?) {
+        if (uri == null) {
+            _ui.update { it.copy(customOutroVideoUri = null, customOutroVideoName = null, generalToolStatus = "Cleared custom Outro clip.") }
+            return
+        }
+        val ctx = getApplication<Application>()
+        runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val name = queryDisplayName(uri).orEmpty().ifBlank { "Outro.mp4" }
+        _ui.update { it.copy(customOutroVideoUri = uri, customOutroVideoName = name, generalToolStatus = "Attached custom Outro: $name") }
     }
 
     fun toggleSubscribeStamp(enabled: Boolean) {
@@ -2697,10 +2769,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 bgmGain = st.bgmGain,
                 sfxGain = st.sfxGain,
                 exportProfileName = st.exportProfile.name,
-                letterbox235 = st.letterbox235
+                letterbox235 = st.letterbox235,
+                globalCaptionsEnabled = st.globalCaptionsEnabled,
+                hideSourceCitationsByDefault = st.hideSourceCitationsByDefault,
+                enableAutoSfx = st.enableAutoSfx,
+                posterize12Fps = st.posterize12Fps,
+                filmGrainVignette = st.filmGrainVignette,
+                showRetentionBar = st.showRetentionBar,
+                showSubscribeStamp = st.showSubscribeStamp,
+                enablePaperTearHook = st.enablePaperTearHook,
+                customIntroVideoUri = st.customIntroVideoUri?.toString(),
+                customOutroVideoUri = st.customOutroVideoUri?.toString()
             )
         )
-        _ui.update { it.copy(generalToolStatus = "Saved Brand Kit defaults! Auto-loads on next launch.") }
+        _ui.update {
+            it.copy(
+                generalToolStatus = "🔒 Channel Preset locked! Captions, SFX, visuals & intro/outro auto-load on every launch.",
+                plannerStatus = "🔒 Channel Preset saved!"
+            )
+        }
     }
 
     fun importProjectBackupUri(uri: Uri) {
@@ -3969,7 +4056,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 } else {
                     layered
                 }.map { sc ->
-                    if (!state.globalCaptionsEnabled) sc.copy(style = sc.style.copy(showCaptions = false)) else sc
+                    val s1 = if (!state.globalCaptionsEnabled) sc.copy(style = sc.style.copy(showCaptions = false)) else sc
+                    if (state.hideSourceCitationsByDefault) s1.copy(sourceCitation = "") else s1
                 }
 
                 val statusSummary = buildString {
@@ -5052,6 +5140,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     retentionMotion = state.retentionMotionEnabled,
                     beatGrid = state.beatGrid,
                     smartPaperFoleyEnabled = state.smartPaperFoleyEnabled,
+                    customIntroVideoUri = state.customIntroVideoUri,
+                    customOutroVideoUri = state.customOutroVideoUri,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }
@@ -5070,6 +5160,98 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 SmotionLogStore.e("Render", "Video render failed", t)
                 _ui.update {
                     it.copy(isRendering = false, errorMessage = "Video render failed: ${t.message}")
+                }
+            }
+        }
+    }
+
+    /**
+     * v10.45 1-Tap YouTube Shorts Clipper (9:16 Highlight Export):
+     * Renders scenes[startIdx..endIdx] as a standalone vertical 9:16 Short with matching
+     * voiceover audio window without modifying the main 16:9 documentary project.
+     */
+    fun renderShortsHighlightClip(startIdx: Int, endIdx: Int) {
+        stopPreviewPlayback()
+        val state = _ui.value
+        if (state.isRendering || state.scenes.isEmpty()) return
+        val sIdx = startIdx.coerceIn(0, state.scenes.lastIndex)
+        val eIdx = endIdx.coerceIn(sIdx, state.scenes.lastIndex)
+        val slice = VoxVideoRenderer.sliceScenesForShort(state.scenes, sIdx, eIdx)
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isRendering = true,
+                    renderProgress = 0.01f,
+                    renderStatus = "Rendering 9:16 Short (Scenes ${sIdx + 1}–${eIdx + 1}, ${String.format("%.1f", slice.durationMs / 1000.0)}s)...",
+                    exportedVideoUri = null,
+                    exportedVideoNote = null,
+                    errorMessage = null
+                )
+            }
+            try {
+                val (auditedShort, _) = AutoVfxDirector.auditAndFixShotsBeforeRender(slice.scenes)
+                val shortTitle = "${state.projectTitle.take(18)}_Short_S${sIdx + 1}_S${eIdx + 1}"
+                val res = VoxVideoRenderer.renderVideo(
+                    context = ctx,
+                    title = shortTitle,
+                    scenes = auditedShort,
+                    format = AspectFormat.VERTICAL_9_16,
+                    theme = state.theme,
+                    voiceoverUri = state.voiceoverUri,
+                    bgmUri = state.bgmUri,
+                    enableAutoSfx = state.enableAutoSfx,
+                    voiceEnhancerEnabled = state.voiceEnhancerEnabled,
+                    posterize12Fps = state.posterize12Fps,
+                    filmGrainVignette = state.filmGrainVignette,
+                    channelWatermark = state.channelWatermark,
+                    showChannelWatermark = state.showChannelWatermark,
+                    customTypeface = CustomFontManager.loadSavedTypeface(ctx),
+                    hostPersona = state.hostPersona,
+                    speechEnvelope = state.speechEnvelope,
+                    envelopeBinMs = state.envelopeBinMs,
+                    channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
+                    showRetentionBar = state.showRetentionBar,
+                    enablePaperTearHook = false,
+                    showSubscribeStamp = state.showSubscribeStamp,
+                    applyTornPaperToVideoGif = state.applyTornPaperToVideoGif,
+                    grainIntensity = state.mediaGrainIntensity,
+                    autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
+                    enableEndScreenOutro = false,
+                    colorGrade = state.colorGrade,
+                    captionStyle = state.captionStyle,
+                    captionVerticalPos = state.captionVerticalPos,
+                    letterbox235 = false,
+                    exportProfile = state.exportProfile,
+                    voiceGain = state.voiceGain,
+                    bgmGain = state.bgmGain,
+                    sfxGain = state.sfxGain,
+                    enableBoardPaperTear = state.enableBoardPaperTear,
+                    collageKitEnabled = state.collageKitEnabled,
+                    retentionMotion = state.retentionMotionEnabled,
+                    beatGrid = state.beatGrid,
+                    smartPaperFoleyEnabled = state.smartPaperFoleyEnabled,
+                    voiceoverOffsetMs = slice.audioOffsetMs,
+                    customIntroVideoUri = null,
+                    customOutroVideoUri = null,
+                    onProgress = { pct, msg ->
+                        _ui.update { it.copy(renderProgress = pct, renderStatus = "9:16 Short • $msg") }
+                    }
+                )
+                SmotionLogStore.i("ShortsExport", "Exported 9:16 Short S${sIdx + 1}–S${eIdx + 1}: ${res.note}")
+                _ui.update {
+                    it.copy(
+                        isRendering = false,
+                        renderProgress = 1f,
+                        renderStatus = "9:16 Short exported to Movies/Smotion!",
+                        exportedVideoUri = res.savedUri,
+                        exportedVideoNote = "9:16 Short (Scenes ${sIdx + 1}–${eIdx + 1}) • ${res.note}"
+                    )
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.e("ShortsExport", "Shorts export failed", t)
+                _ui.update {
+                    it.copy(isRendering = false, errorMessage = "Shorts export failed: ${t.message}")
                 }
             }
         }

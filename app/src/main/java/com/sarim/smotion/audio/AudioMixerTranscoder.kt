@@ -59,6 +59,7 @@ object AudioMixerTranscoder {
         retentionMotion: Boolean = false,
         collageKitEnabled: Boolean = true,
         beatGrid: BeatGrid.Grid? = null,
+        voiceoverOffsetMs: Long = 0L,
         onStatus: (String) -> Unit = {}
     ): EncodedAacTrack? {
         if (voiceoverUri == null && bgmUri == null && !enableAutoSfx) return null
@@ -69,7 +70,7 @@ object AudioMixerTranscoder {
         val mix = FloatArray(totalSamples)
 
         onStatus("Audio 1/4: Decoding voiceover track...")
-        val voicePcm = voiceoverUri?.let { decodeAudioToMono44100(context, it, totalSamples) }
+        val voicePcm = voiceoverUri?.let { decodeAudioToMono44100(context, it, totalSamples, startOffsetMs = voiceoverOffsetMs) }
         if (voicePcm != null) {
             val processedVoice = if (voiceEnhancerEnabled) enhanceDocumentaryVoice(voicePcm) else voicePcm
             val n = min(totalSamples, processedVoice.size)
@@ -717,7 +718,12 @@ object AudioMixerTranscoder {
         }
     }
 
-    private fun decodeAudioToMono44100(context: Context, uri: Uri, maxOutSamples: Int): FloatArray? {
+    internal fun decodeAudioToMono44100(
+        context: Context,
+        uri: Uri,
+        maxOutSamples: Int,
+        startOffsetMs: Long = 0L
+    ): FloatArray? {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         return try {
@@ -734,6 +740,10 @@ object AudioMixerTranscoder {
             }
             if (track < 0 || format == null) return null
             extractor.selectTrack(track)
+            val offsetUs = startOffsetMs.coerceAtLeast(0L) * 1000L
+            if (offsetUs > 0L) {
+                extractor.seekTo(offsetUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            }
 
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
             var srcRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
@@ -786,7 +796,7 @@ object AudioMixerTranscoder {
                         outIdx >= 0 -> {
                             drainedAny = true
                             val outBuf = decoder.getOutputBuffer(outIdx)
-                            if (outBuf != null && info.size > 0) {
+                            if (outBuf != null && info.size > 0 && (offsetUs <= 0L || info.presentationTimeUs >= offsetUs)) {
                                 outBuf.position(info.offset)
                                 outBuf.limit(info.offset + info.size)
                                 val sb = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
@@ -829,7 +839,14 @@ object AudioMixerTranscoder {
         }
     }
 
-    private fun encodeMonoPcmToAac(pcm: ShortArray): EncodedAacTrack? {
+    internal fun encodeFloatPcmToAac(pcm: FloatArray): EncodedAacTrack? {
+        val shorts = ShortArray(pcm.size) { i ->
+            (pcm[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+        }
+        return encodeMonoPcmToAac(shorts)
+    }
+
+    internal fun encodeMonoPcmToAac(pcm: ShortArray): EncodedAacTrack? {
         var encoder: MediaCodec? = null
         return try {
             val format = MediaFormat.createAudioFormat(

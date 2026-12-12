@@ -233,6 +233,14 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importProjectBackupUri(it) } }
 
+    val customIntroPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.setCustomIntroVideo(it) } }
+
+    val customOutroPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.setCustomOutroVideo(it) } }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -488,6 +496,13 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                             label = { Text(if (ui.globalCaptionsEnabled) "Captions ON" else "Captions OFF") }
                         )
                     }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = viewModel::saveBrandKitDefaults,
+                            label = { Text("🔒 Save Preset") }
+                        )
+                    }
                     if (ui.hasSavedProject) {
                         item {
                             FilterChip(
@@ -676,6 +691,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onResyncToAudio = viewModel::resyncExistingScenesToCurrentVoiceover,
                     onClearAllCitations = viewModel::clearAllSourceCitations,
                     onToggleAutoSfx = viewModel::toggleAutoSfx,
+                    onSetCameraMotion = viewModel::setActiveSceneCameraMotion,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
                 }
@@ -701,7 +717,12 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onAudioMixChange = viewModel::setAudioMixGains,
                     onSaveBrandKit = viewModel::saveBrandKitDefaults,
                     onExportProjectBackup = viewModel::exportProjectBackupJson,
-                    onImportProjectBackup = { backupJsonPicker.launch(arrayOf("application/json", "*/*")) }
+                    onImportProjectBackup = { backupJsonPicker.launch(arrayOf("application/json", "*/*")) },
+                    onPickCustomIntro = { customIntroPicker.launch(arrayOf("video/*")) },
+                    onClearCustomIntro = { viewModel.setCustomIntroVideo(null) },
+                    onPickCustomOutro = { customOutroPicker.launch(arrayOf("video/*")) },
+                    onClearCustomOutro = { viewModel.setCustomOutroVideo(null) },
+                    onExportShortsClip = viewModel::renderShortsHighlightClip
                 )
             }
         }
@@ -2473,6 +2494,7 @@ private fun SceneDirectorStage(
     onResyncToAudio: () -> Unit,
     onClearAllCitations: () -> Unit,
     onToggleAutoSfx: (Boolean) -> Unit,
+    onSetCameraMotion: (CameraMotionPreset) -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2630,6 +2652,36 @@ private fun SceneDirectorStage(
                         selected = idx == ui.activeSceneIndex,
                         onClick = { onSelectScene(idx) },
                         label = { Text(label) }
+                    )
+                }
+            }
+
+            // v10.45 1-TAP CAMERA MOTION BAR (right under the pinned live preview)
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item {
+                    Text(
+                        "🎥 Camera:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                items(CameraMotionPreset.entries) { cam ->
+                    val shortLabel = when (cam) {
+                        CameraMotionPreset.ZOOM_IN -> "Zoom In"
+                        CameraMotionPreset.ZOOM_OUT -> "Zoom Out"
+                        CameraMotionPreset.PAN_LEFT_RIGHT -> "Pan L→R"
+                        CameraMotionPreset.PAN_RIGHT_LEFT -> "Pan R→L"
+                        CameraMotionPreset.STATIC_LOCK -> "Static Lock"
+                    }
+                    FilterChip(
+                        selected = scene.cameraMotion == cam,
+                        onClick = { onSetCameraMotion(cam) },
+                        label = { Text(shortLabel, style = MaterialTheme.typography.labelSmall) }
                     )
                 }
             }
@@ -4585,7 +4637,12 @@ private fun FinalExportStage(
     onAudioMixChange: (Float, Float, Float) -> Unit,
     onSaveBrandKit: () -> Unit,
     onExportProjectBackup: () -> Unit,
-    onImportProjectBackup: () -> Unit
+    onImportProjectBackup: () -> Unit,
+    onPickCustomIntro: () -> Unit,
+    onClearCustomIntro: () -> Unit,
+    onPickCustomOutro: () -> Unit,
+    onClearCustomOutro: () -> Unit,
+    onExportShortsClip: (Int, Int) -> Unit
 ) {
     val context = LocalContext.current
     var sfxQuery by remember { mutableStateOf("thunder") }
@@ -4639,7 +4696,7 @@ private fun FinalExportStage(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = onSaveBrandKit, modifier = Modifier.weight(1f)) {
-                    Text("Save Brand Kit", maxLines = 1)
+                    Text("🔒 Save Preset", maxLines = 1)
                 }
                 OutlinedButton(onClick = onExportProjectBackup, modifier = Modifier.weight(1f)) {
                     Text("Backup JSON", maxLines = 1)
@@ -4654,6 +4711,117 @@ private fun FinalExportStage(
             )
             ui.generalToolStatus?.let { status ->
                 Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+
+    // v10.45 CUSTOM INTRO & OUTRO VIDEO CLIP STITCHER
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("🎬 Custom Intro & Outro Stitcher (MP4)", fontWeight = FontWeight.Bold)
+            Text(
+                "Attach your channel Intro or Outro MP4 (up to 15s each). Smotion auto-matches resolution, fps & audio and stitches them seamlessly on export.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onPickCustomIntro, modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (ui.customIntroVideoName != null) "Intro: ${ui.customIntroVideoName.take(18)}" else "+ Attach Intro MP4",
+                        maxLines = 1
+                    )
+                }
+                if (ui.customIntroVideoUri != null) {
+                    TextButton(onClick = onClearCustomIntro) { Text("Clear") }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onPickCustomOutro, modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (ui.customOutroVideoName != null) "Outro: ${ui.customOutroVideoName.take(18)}" else "+ Attach Outro MP4",
+                        maxLines = 1
+                    )
+                }
+                if (ui.customOutroVideoUri != null) {
+                    TextButton(onClick = onClearCustomOutro) { Text("Clear") }
+                }
+            }
+        }
+    }
+
+    // v10.45 1-TAP YOUTUBE SHORTS CLIPPER (9:16 HIGHLIGHT EXPORT)
+    if (ui.scenes.isNotEmpty()) {
+        val maxIdx = (ui.scenes.size - 1).coerceAtLeast(0)
+        var shortStartIdx by remember(ui.scenes.size) { mutableStateOf(0) }
+        var shortEndIdx by remember(ui.scenes.size) { mutableStateOf(minOf(2, maxIdx)) }
+        val safeStart = shortStartIdx.coerceIn(0, maxIdx)
+        val safeEnd = shortEndIdx.coerceIn(safeStart, maxIdx)
+        val clipDurSec = ((ui.scenes[safeEnd].endMs - ui.scenes[safeStart].startMs).coerceAtLeast(500L)) / 1000.0
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("📱 1-Tap YouTube Shorts Clipper (9:16)", fontWeight = FontWeight.Bold)
+                Text(
+                    "Export a vertical 9:16 highlight Short from any scene range with synced voiceover — your main 16:9 documentary stays untouched.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Start: Scene ${safeStart + 1}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedButton(
+                                onClick = { shortStartIdx = (safeStart - 1).coerceAtLeast(0) },
+                                enabled = safeStart > 0
+                            ) { Text("−") }
+                            OutlinedButton(
+                                onClick = {
+                                    val next = (safeStart + 1).coerceAtMost(maxIdx)
+                                    shortStartIdx = next
+                                    if (shortEndIdx < next) shortEndIdx = next
+                                },
+                                enabled = safeStart < maxIdx
+                            ) { Text("+") }
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("End: Scene ${safeEnd + 1}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedButton(
+                                onClick = { shortEndIdx = (safeEnd - 1).coerceAtLeast(safeStart) },
+                                enabled = safeEnd > safeStart
+                            ) { Text("−") }
+                            OutlinedButton(
+                                onClick = { shortEndIdx = (safeEnd + 1).coerceAtMost(maxIdx) },
+                                enabled = safeEnd < maxIdx
+                            ) { Text("+") }
+                        }
+                    }
+                }
+                val durHint = if (clipDurSec <= 59.0) "Ideal for YouTube Shorts (<60s)" else "Over 60s — trim 1 scene for Shorts"
+                Text(
+                    "Selected: Scenes ${safeStart + 1}–${safeEnd + 1} • ${String.format("%.1f", clipDurSec)}s ($durHint)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (clipDurSec <= 59.0) MaterialTheme.colorScheme.primary else Color(0xFFD84315),
+                    fontWeight = FontWeight.SemiBold
+                )
+                Button(
+                    onClick = { onExportShortsClip(safeStart, safeEnd) },
+                    enabled = !ui.isRendering,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (ui.isRendering) "Rendering..." else "Export 9:16 Short to Movies/Smotion")
+                }
             }
         }
     }
