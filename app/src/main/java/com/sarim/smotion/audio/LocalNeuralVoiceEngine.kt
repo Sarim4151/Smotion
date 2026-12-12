@@ -591,7 +591,7 @@ object LocalNeuralVoiceEngine {
 
             val totalSamples = allChunks.sumOf { it.size }
             if (totalSamples <= 0) {
-                SmotionLogStore.e(TAG, "Neural TTS produced 0 total audio samples for ${pack.id} across ${sentences.size} sentences!")
+                SmotionLogStore.e(TAG, "Neural TTS produced 0 total audio samples for ${pack.id} across ${expressiveSentences.size} sentences!")
                 return@withContext SynthesisResult(
                     null,
                     error = "Neural TTS produced 0 audio samples for ${pack.displayName}. Tap Logs to inspect espeak-ng-data & model paths."
@@ -748,7 +748,7 @@ object LocalNeuralVoiceEngine {
         }
 
         // 2. Split by paragraph blocks (blank lines add +360ms scene-change breath!)
-        val paragraphs = text.split(Regex("\n\s*\n+"))
+        val paragraphs = text.split(Regex("""\n\s*\n+"""))
             .map { it.replace("\n", " ").trim() }
             .filter { it.isNotBlank() }
 
@@ -762,7 +762,7 @@ object LocalNeuralVoiceEngine {
                 .replace("–", " ⟦DASH⟧ ")
                 .replace(" -- ", " ⟦DASH⟧ ")
 
-            val rawSents = protectedPara.split(Regex("(?<=[.!?।])\s+(?!⟦BRK:)"))
+            val rawSents = protectedPara.split(Regex("""(?<=[.!?।]["”']?)\s+(?!⟦BRK:)"""))
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
 
@@ -771,12 +771,12 @@ object LocalNeuralVoiceEngine {
                 val clauses = splitSentenceIntoExpressiveClauses(rawSent)
                 val lastTrailing = clauses.lastOrNull()?.trailingPauseMs ?: 0
                 val cleanDisplay = sanitizeTextForSpeech(
-                    rawSent.replace(Regex("⟦(?:BRK:\d+|ELLIP|DASH)⟧"), " ")
+                    rawSent.replace(Regex("""⟦(?:BRK:\d+|ELLIP|DASH)⟧"""), " ")
                 )
                 val hookBonus = if (cleanDisplay.endsWith("?") || cleanDisplay.endsWith("!")) 160 else 0
                 val paraBonus = if (isParaEnd) 360 else 0
                 val computedSentPause = if (lastTrailing >= 400) {
-                    max(lastTrailing, basePause + hookBonus)
+                    max(lastTrailing, basePause + hookBonus + paraBonus).coerceIn(220, 3000)
                 } else {
                     (basePause + hookBonus + paraBonus).coerceIn(220, 3000)
                 }
@@ -794,7 +794,7 @@ object LocalNeuralVoiceEngine {
 
     private fun splitSentenceIntoExpressiveClauses(protectedSent: String): List<ExpressiveClause> {
         val result = mutableListOf<ExpressiveClause>()
-        val tokenRegex = Regex("⟦BRK:(\d+)⟧|⟦ELLIP⟧|⟦DASH⟧|(?<!\d),(?!\d)|(?<!\d)[;:](?!\d)")
+        val tokenRegex = Regex("""⟦BRK:(\d+)⟧|⟦ELLIP⟧|⟦DASH⟧|(?<!\d),(?!\d)|(?<!\d)[;:](?!\d)""")
         var cursor = 0
         val pendingText = StringBuilder()
 
@@ -830,12 +830,12 @@ object LocalNeuralVoiceEngine {
                 }
                 tok == ";" || tok == ":" -> {
                     pendingText.append(before).append(tok)
-                    val wc = pendingText.toString().trim().split(Regex("\s+")).count { it.isNotBlank() }
+                    val wc = pendingText.toString().trim().split(Regex("""\s+""")).count { it.isNotBlank() }
                     if (wc >= 2) flushClause(290)
                 }
                 tok == "," -> {
                     pendingText.append(before).append(",")
-                    val wc = pendingText.toString().trim().split(Regex("\s+")).count { it.isNotBlank() }
+                    val wc = pendingText.toString().trim().split(Regex("""\s+""")).count { it.isNotBlank() }
                     // Pause at every meaningful comma clause (>= 3 words) so speech breathes naturally
                     if (wc >= 3) flushClause(210)
                 }

@@ -3233,17 +3233,20 @@ private fun SceneDirectorStage(
                             )
                         }
                     }
-                    Row(
+                    LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            "Motion:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        MotionEnergyPreset.entries.forEach { preset ->
+                        item {
+                            Text(
+                                "Motion:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        items(MotionEnergyPreset.entries.size) { mIdx ->
+                            val preset = MotionEnergyPreset.entries[mIdx]
                             val icon = when (preset) {
                                 MotionEnergyPreset.CALM_DOC -> "🐢"
                                 MotionEnergyPreset.BALANCED -> "⚖️"
