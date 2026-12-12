@@ -83,6 +83,7 @@ object MultiProjectStore {
         val raw = loadProjectSnapshot(context, id) ?: return listProjects(context)
         val orig = listProjects(context).firstOrNull { it.id == id } ?: return listProjects(context)
         val newId = "proj_${System.currentTimeMillis()}"
+        runCatching { ProjectAssetsPackStore.copyProjectAssets(context, id, newId) }
         return saveProjectSnapshot(
             context = context,
             id = newId,

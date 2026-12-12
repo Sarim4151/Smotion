@@ -270,10 +270,12 @@ object ProjectAssetsPackStore {
         context.contentResolver.openInputStream(zipUri)?.use { rawIn ->
             ZipInputStream(rawIn.buffered()).use { zis ->
                 var entry = zis.nextEntry
+                val usedFileNames = mutableSetOf<String>()
                 while (entry != null) {
                     val name = entry.name
-                    if (!entry.isDirectory && !name.contains("__MACOSX") && !name.substringAfterLast('/').startsWith(".")) {
-                        val baseLower = name.substringAfterLast('/').lowercase()
+                    val baseName = name.substringAfterLast('/').substringAfterLast('\\').trim()
+                    if (!entry.isDirectory && !name.contains("__MACOSX") && baseName.isNotBlank() && !baseName.startsWith(".")) {
+                        val baseLower = baseName.lowercase()
                         when {
                             baseLower == "script.txt" || baseLower == "narration.txt" -> {
                                 val text = zis.readBytes().toString(Charsets.UTF_8).trim()
@@ -285,8 +287,7 @@ object ProjectAssetsPackStore {
                             }
                             classifyBundledAudio(name) != null -> {
                                 val audioRole = classifyBundledAudio(name)
-                                val base = name.substringAfterLast('/').substringAfterLast('\\')
-                                val safeFileName = base.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                val safeFileName = buildUniqueSafeFileName(name, usedFileNames)
                                 val outFile = File(dir, safeFileName)
                                 FileOutputStream(outFile).use { fos ->
                                     zis.copyTo(fos, bufferSize = 32 * 1024)
@@ -294,17 +295,16 @@ object ProjectAssetsPackStore {
                                 val fileUri = Uri.fromFile(outFile)
                                 if (audioRole == BundledAudioRole.BGM && bundledBgmUri == null) {
                                     bundledBgmUri = fileUri
-                                    bundledBgmName = base
+                                    bundledBgmName = baseName
                                 } else if (audioRole == BundledAudioRole.VOICEOVER && bundledVoiceoverUri == null) {
                                     bundledVoiceoverUri = fileUri
-                                    bundledVoiceoverName = base
+                                    bundledVoiceoverName = baseName
                                 }
                             }
                             else -> {
                                 val meta = parseAssetFileMeta(name)
                                 if (meta != null) {
-                                    val base = name.substringAfterLast('/').substringAfterLast('\\')
-                                    val safeFileName = base.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                    val safeFileName = buildUniqueSafeFileName(name, usedFileNames)
                                     val outFile = File(dir, safeFileName)
                                     FileOutputStream(outFile).use { fos ->
                                         zis.copyTo(fos, bufferSize = 32 * 1024)
@@ -362,7 +362,7 @@ object ProjectAssetsPackStore {
             .distinct()
         val updated = loadProjectAssets(context, projectId).map { a ->
             if (a.id == assetId) {
-                val keepSceneTags = a.tags.filter { it.startsWith("s") && it.drop(1).all(Char::isDigit) || it.startsWith("scene_") }
+                val keepSceneTags = a.tags.filter { (it.length >= 2 && it.startsWith("s") && it.drop(1).all(Char::isDigit)) || it.startsWith("scene_") }
                 a.copy(
                     label = clean,
                     role = newRole ?: a.role,
@@ -372,6 +372,49 @@ object ProjectAssetsPackStore {
         }
         persist(dir, updated)
         return updated
+    }
+
+    internal fun buildUniqueSafeFileName(entryName: String, usedNames: MutableSet<String>): String {
+        val normalized = entryName.replace('\\', '/').trim('/')
+        val base = normalized.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "asset.bin" }
+        if (usedNames.add(base.lowercase())) return base
+        val parentPrefix = normalized.substringBeforeLast('/', "")
+            .substringAfterLast('/')
+            .replace(Regex("[^A-Za-z0-9_-]"), "_")
+            .take(24)
+        val dot = base.lastIndexOf('.')
+        val stem = if (dot > 0) base.substring(0, dot) else base
+        val ext = if (dot > 0) base.substring(dot) else ""
+        val prefixed = if (parentPrefix.isNotBlank()) "${parentPrefix}_${stem}${ext}" else "${stem}_${usedNames.size + 1}${ext}"
+        if (usedNames.add(prefixed.lowercase())) return prefixed
+        var idx = 2
+        while (true) {
+            val candidate = "${stem}_${idx}${ext}"
+            if (usedNames.add(candidate.lowercase())) return candidate
+            idx++
+        }
+    }
+
+    fun copyProjectAssets(context: Context, fromProjectId: String, toProjectId: String): Int {
+        val srcDir = projectDir(context, fromProjectId)
+        val srcAssets = loadProjectAssets(context, fromProjectId)
+        if (srcAssets.isEmpty() && (srcDir.listFiles()?.isEmpty() != false)) return 0
+        val dstDir = projectDir(context, toProjectId)
+        srcDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name != INDEX_FILE) {
+                runCatching { f.copyTo(File(dstDir, f.name), overwrite = true) }
+            }
+        }
+        val copiedAssets = srcAssets.map { a ->
+            val fileName = a.uriString.substringAfterLast('/')
+            val dstFile = File(dstDir, fileName)
+            a.copy(
+                id = "pa_${toProjectId}_${fileName.hashCode()}",
+                uriString = Uri.fromFile(dstFile).toString()
+            )
+        }
+        persist(dstDir, copiedAssets)
+        return copiedAssets.size
     }
 
     fun clearProjectAssets(context: Context, projectId: String): List<VaultAsset> {

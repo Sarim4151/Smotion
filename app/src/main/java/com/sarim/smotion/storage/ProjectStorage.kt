@@ -124,6 +124,8 @@ data class SavedProjectDto(
     val sentencePauseMs: Int = 280,
     val voiceEmotionMode: String = "auto",
     val voiceExpressiveness: Float = 0.78f,
+    val customIntroVideoUri: String? = null,
+    val customOutroVideoUri: String? = null,
     val scenes: List<SavedSceneDto> = emptyList()
 )
 
@@ -145,6 +147,23 @@ class ProjectStorage(context: Context) {
         if (!file.exists()) return null
         return try {
             json.decodeFromString<SavedProjectDto>(file.readText(Charsets.UTF_8))
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun delete() {
+        runCatching { file.delete() }
+    }
+
+    fun encodeProjectDto(dto: SavedProjectDto): String = json.encodeToString(dto)
+
+    fun decodeProjectDto(raw: String): SavedProjectDto? {
+        if (!raw.contains("\"scriptText\"") && !raw.contains("\"aspectName\"") && !raw.contains("\"voiceGain\"")) {
+            return null
+        }
+        return try {
+            json.decodeFromString<SavedProjectDto>(raw)
         } catch (_: Throwable) {
             null
         }

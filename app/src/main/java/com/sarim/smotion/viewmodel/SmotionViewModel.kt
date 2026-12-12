@@ -1417,8 +1417,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteSavedProject() {
-        val ctx = getApplication<Application>()
-        runCatching { java.io.File(ctx.filesDir, "smotion_autosave_v4.json").delete() }
+        storage.delete()
         _ui.update {
             it.copy(
                 hasSavedProject = false,
@@ -1708,46 +1707,128 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // ---- Multi-Project Studio Shelf ----
+    private fun buildCurrentProjectDto(s: SmotionUiState): SavedProjectDto = SavedProjectDto(
+        title = s.projectTitle,
+        scriptText = s.scriptText,
+        voiceoverUri = s.voiceoverUri?.toString(),
+        voiceoverName = s.voiceoverName,
+        voiceoverDurationMs = s.voiceoverDurationMs,
+        bgmUri = s.bgmUri?.toString(),
+        bgmName = s.bgmName,
+        enableAutoSfx = s.enableAutoSfx,
+        aspectName = s.aspectFormat.name,
+        themeName = s.theme.name,
+        stylePresetName = s.stylePreset.name,
+        posterize12Fps = s.posterize12Fps,
+        filmGrainVignette = s.filmGrainVignette,
+        channelWatermark = s.channelWatermark,
+        showChannelWatermark = s.showChannelWatermark,
+        voiceEnhancerEnabled = s.voiceEnhancerEnabled,
+        activeSceneIndex = s.activeSceneIndex,
+        colorGradeName = s.colorGrade.name,
+        captionStyleName = s.captionStyle.name,
+        captionVerticalPos = s.captionVerticalPos,
+        letterbox235 = s.letterbox235,
+        exportProfileName = s.exportProfile.name,
+        voiceGain = s.voiceGain,
+        bgmGain = s.bgmGain,
+        sfxGain = s.sfxGain,
+        enableBoardPaperTear = s.enableBoardPaperTear,
+        collageKitEnabled = s.collageKitEnabled,
+        retentionMotionEnabled = s.retentionMotionEnabled,
+        smartPaperFoleyEnabled = s.smartPaperFoleyEnabled,
+        autoVfxDirectorEnabled = s.autoVfxDirectorEnabled,
+        showRetentionBar = s.showRetentionBar,
+        enablePaperTearHook = s.enablePaperTearHook,
+        showSubscribeStamp = s.showSubscribeStamp,
+        enableEndScreenOutro = s.enableEndScreenOutro,
+        hostPersonaName = s.hostPersona.name,
+        fullAutoPilotEnabled = s.fullAutoPilotEnabled,
+        voiceSpeed = s.voiceSpeed,
+        voicePitch = s.voicePitch,
+        sentencePauseMs = s.sentencePauseMs,
+        voiceEmotionMode = s.voiceEmotionMode.key,
+        voiceExpressiveness = s.voiceExpressiveness,
+        customIntroVideoUri = s.customIntroVideoUri?.toString(),
+        customOutroVideoUri = s.customOutroVideoUri?.toString(),
+        scenes = s.scenes.map { storage.toDto(it) }
+    )
+
+    private fun applySavedProjectDto(
+        dto: SavedProjectDto,
+        targetProjectId: String? = null,
+        packAssets: List<VaultAsset>? = null,
+        statusMessage: String? = null
+    ) {
+        val restoredScenes = dto.scenes.map { storage.fromDto(it) }
+        val voUri = dto.voiceoverUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val bgmUri = dto.bgmUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val introUri = dto.customIntroVideoUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val outroUri = dto.customOutroVideoUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        _ui.update {
+            it.copy(
+                activeProjectId = targetProjectId ?: it.activeProjectId,
+                projectAssets = packAssets ?: it.projectAssets,
+                projectTitle = dto.title,
+                scriptText = dto.scriptText,
+                voiceoverUri = voUri,
+                voiceoverName = dto.voiceoverName,
+                voiceoverDurationMs = dto.voiceoverDurationMs,
+                bgmUri = bgmUri,
+                bgmName = dto.bgmName,
+                enableAutoSfx = dto.enableAutoSfx,
+                aspectFormat = AspectFormat.entries.firstOrNull { f -> f.name == dto.aspectName } ?: AspectFormat.VERTICAL_9_16,
+                theme = VoxTheme.entries.firstOrNull { t -> t.name == dto.themeName } ?: VoxTheme.EDITORIAL_DARK,
+                stylePreset = CreatorStylePreset.entries.firstOrNull { p -> p.name == dto.stylePresetName } ?: CreatorStylePreset.WHAT_IF_AND_WHY,
+                posterize12Fps = dto.posterize12Fps,
+                filmGrainVignette = dto.filmGrainVignette,
+                channelWatermark = dto.channelWatermark,
+                showChannelWatermark = dto.showChannelWatermark,
+                voiceEnhancerEnabled = dto.voiceEnhancerEnabled,
+                colorGrade = CinemaColorGrade.entries.firstOrNull { c -> c.name == dto.colorGradeName } ?: CinemaColorGrade.ORIGINAL,
+                captionStyle = CaptionStylePreset.entries.firstOrNull { c -> c.name == dto.captionStyleName } ?: CaptionStylePreset.VOX_CLASSIC_BAR,
+                captionVerticalPos = dto.captionVerticalPos.coerceIn(0f, 1f),
+                letterbox235 = dto.letterbox235,
+                exportProfile = ExportQualityProfile.entries.firstOrNull { p -> p.name == dto.exportProfileName } ?: ExportQualityProfile.YOUTUBE_STANDARD_1080P,
+                voiceGain = dto.voiceGain.coerceIn(0f, 2f),
+                bgmGain = dto.bgmGain.coerceIn(0f, 2f),
+                sfxGain = dto.sfxGain.coerceIn(0f, 2f),
+                enableBoardPaperTear = dto.enableBoardPaperTear,
+                collageKitEnabled = dto.collageKitEnabled,
+                retentionMotionEnabled = dto.retentionMotionEnabled,
+                smartPaperFoleyEnabled = dto.smartPaperFoleyEnabled,
+                autoVfxDirectorEnabled = dto.autoVfxDirectorEnabled,
+                showRetentionBar = dto.showRetentionBar,
+                enablePaperTearHook = dto.enablePaperTearHook,
+                showSubscribeStamp = dto.showSubscribeStamp,
+                enableEndScreenOutro = dto.enableEndScreenOutro,
+                hostPersona = HostPuppetPersona.entries.firstOrNull { h -> h.name == dto.hostPersonaName } ?: HostPuppetPersona.NONE,
+                fullAutoPilotEnabled = dto.fullAutoPilotEnabled,
+                voiceSpeed = if (dto.voiceSpeed == 0.84f && dto.sentencePauseMs == 520) 1.00f else dto.voiceSpeed,
+                sentencePauseMs = if (dto.voiceSpeed == 0.84f && dto.sentencePauseMs == 520) 280 else dto.sentencePauseMs,
+                voiceEmotionMode = LocalNeuralVoiceEngine.VoiceEmotionMode.fromKey(dto.voiceEmotionMode),
+                voiceExpressiveness = dto.voiceExpressiveness,
+                customIntroVideoUri = introUri ?: it.customIntroVideoUri,
+                customOutroVideoUri = outroUri ?: it.customOutroVideoUri,
+                scenes = restoredScenes,
+                activeSceneIndex = dto.activeSceneIndex.coerceIn(0, (restoredScenes.size - 1).coerceAtLeast(0)),
+                activeAssetSlotIndex = 0,
+                stage = if (restoredScenes.isNotEmpty()) WorkflowStage.SCENE_DIRECTOR else WorkflowStage.SETUP,
+                plannerStatus = statusMessage ?: "Loaded '${dto.title}' (${restoredScenes.size} scenes)."
+            )
+        }
+        refreshWaveform(voUri)
+        if (restoredScenes.isNotEmpty()) {
+            refreshLivePreview()
+        }
+    }
+
     fun saveCurrentToProjectShelf() {
         val ctx = getApplication<Application>()
         val st = _ui.value
         val pid = if (st.activeProjectId == "proj_default") "proj_${System.currentTimeMillis()}" else st.activeProjectId
-        val snapshot = org.json.JSONObject().apply {
-            put("title", st.projectTitle)
-            put("script", st.scriptText)
-            put("theme", st.theme.name)
-            put("aspectFormat", if (st.aspectFormat == AspectFormat.HORIZONTAL_16_9) "16:9" else "9:16")
-            put("hostPersona", st.hostPersona.name)
-            put("channelWatermark", st.channelWatermark)
-            val arr = org.json.JSONArray()
-            st.scenes.forEach { sc ->
-                arr.put(org.json.JSONObject().apply {
-                    put("id", sc.id)
-                    put("line", sc.line)
-                    put("headline", sc.headline)
-                    put("surroundings", sc.surroundings)
-                    put("animation", sc.animation.key)
-                    put("graphicOverlay", sc.graphicOverlay.key)
-                    put("graphicCalloutText", sc.graphicCalloutText)
-                    put("sourceCitation", sc.sourceCitation)
-                    put("sfxCue", sc.sfxCue.key)
-                    put("boardSurface", sc.boardSurface.key)
-                    put("scienceDiagram", sc.scienceDiagram.key)
-                    put("storyAct", sc.storyAct.key)
-                    put("showActBumper", sc.showActBumper)
-                    put("boardLines", org.json.JSONArray(sc.boardLines))
-                    put("particlePreset", sc.particlePreset.key)
-                    put("vfxPreset", sc.vfxPreset.key)
-                    put("transitionType", sc.transitionType.key)
-                    put("cameraMotion", sc.cameraMotion.key)
-                    put("chapterTitle", sc.chapterTitle)
-                    put("chartDataSpec", sc.chartDataSpec)
-                    put("guidedComicPanelPan", sc.guidedComicPanelPan)
-                    put("durationMs", (sc.endMs - sc.startMs).coerceAtLeast(1500L))
-                })
-            }
-            put("scenes", arr)
-        }.toString()
+        val dto = buildCurrentProjectDto(st)
+        val snapshot = storage.encodeProjectDto(dto)
         val updated = MultiProjectStore.saveProjectSnapshot(
             context = ctx,
             id = pid,
@@ -1766,15 +1847,21 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         val cleanTitle = title.trim().take(60).ifBlank { "Untitled Documentary" }
         val pid = "proj_${System.currentTimeMillis()}"
-        val snapshot = org.json.JSONObject().apply {
-            put("title", cleanTitle)
-            put("script", "")
-            put("theme", _ui.value.theme.name)
-            put("aspectFormat", if (_ui.value.aspectFormat == AspectFormat.HORIZONTAL_16_9) "16:9" else "9:16")
-            put("hostPersona", _ui.value.hostPersona.name)
-            put("channelWatermark", _ui.value.channelWatermark)
-            put("scenes", org.json.JSONArray())
-        }.toString()
+        val snapshot = storage.encodeProjectDto(
+            buildCurrentProjectDto(
+                _ui.value.copy(
+                    projectTitle = cleanTitle,
+                    scriptText = "",
+                    scenes = emptyList(),
+                    voiceoverUri = null,
+                    voiceoverName = null,
+                    voiceoverDurationMs = null,
+                    bgmUri = null,
+                    bgmName = null,
+                    activeSceneIndex = 0
+                )
+            )
+        )
         val updated = MultiProjectStore.saveProjectSnapshot(
             context = ctx,
             id = pid,
@@ -1824,6 +1911,37 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             _ui.update { it.copy(isImportingAssetsZip = true, errorMessage = null, plannerStatus = "Unpacking project assets.zip...") }
             try {
+                if (pid != _ui.value.activeProjectId) {
+                    val raw = MultiProjectStore.loadProjectSnapshot(ctx, pid)
+                    val loadedDto = raw?.let { storage.decodeProjectDto(it) }
+                    if (loadedDto != null) {
+                        applySavedProjectDto(
+                            dto = loadedDto,
+                            targetProjectId = pid,
+                            packAssets = ProjectAssetsPackStore.loadProjectAssets(ctx, pid),
+                            statusMessage = "Switched to '${loadedDto.title}' & unpacking assets.zip..."
+                        )
+                    } else {
+                        val summaryTitle = MultiProjectStore.listProjects(ctx).firstOrNull { it.id == pid }?.title
+                            ?: _ui.value.projectTitle
+                        _ui.update {
+                            it.copy(
+                                activeProjectId = pid,
+                                projectTitle = summaryTitle,
+                                scriptText = "",
+                                scenes = emptyList(),
+                                voiceoverUri = null,
+                                voiceoverName = null,
+                                voiceoverDurationMs = null,
+                                bgmUri = null,
+                                bgmName = null,
+                                activeSceneIndex = 0,
+                                projectAssets = ProjectAssetsPackStore.loadProjectAssets(ctx, pid)
+                            )
+                        }
+                    }
+                }
+
                 val res = ProjectAssetsPackStore.importAssetsZipForProject(ctx, pid, uri)
                 val updatedCounts = _ui.value.projectAssetCounts.toMutableMap().apply {
                     put(pid, res.assets.size)
@@ -1833,7 +1951,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val newScript = res.bundledScript?.takeIf { it.isNotBlank() } ?: curState.scriptText
 
                 var autoBound = 0
-                val reboundScenes = if (pid == curState.activeProjectId && curState.scenes.isNotEmpty()) {
+                var reboundScenes = if (curState.scenes.isNotEmpty()) {
                     curState.scenes.map { sc ->
                         sc.copy(
                             assets = sc.assets.map { req ->
@@ -1863,31 +1981,34 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
                 val bundledVoUri = res.bundledVoiceoverUri
                 val bundledVoDur = bundledVoUri?.let { VoiceoverAligner.readAudioDurationMs(ctx, it) }
+                var voiceSynced = false
+                if (bundledVoUri != null && reboundScenes.isNotEmpty()) {
+                    reboundScenes = VoiceoverAligner.realignExistingScenesToVoiceover(ctx, reboundScenes, bundledVoUri)
+                    voiceSynced = true
+                }
 
                 val bundledBgmUri = res.bundledBgmUri
 
                 val noteParts = buildList {
                     add("Imported ${res.importedCount} asset(s) from assets.zip (${res.assets.size} total)")
                     if (res.bundledScript != null) add("script.txt")
-                    if (bundledVoUri != null) add("voiceover")
+                    if (bundledVoUri != null) add(if (voiceSynced) "voiceover (auto-synced)" else "voiceover")
                     if (bundledBgmUri != null) add("BGM")
                     if (autoBound > 0) add("auto-bound $autoBound slot(s)")
                 }
 
                 _ui.update {
-                    val isTargetActive = (pid == it.activeProjectId || targetProjectId == null)
                     it.copy(
-                        activeProjectId = if (isTargetActive) pid else it.activeProjectId,
-                        projectTitle = if (isTargetActive) newTitle else it.projectTitle,
-                        scriptText = if (isTargetActive) newScript else it.scriptText,
-                        voiceoverUri = if (isTargetActive && bundledVoUri != null) bundledVoUri else it.voiceoverUri,
-                        voiceoverName = if (isTargetActive && bundledVoUri != null) (res.bundledVoiceoverName ?: "ZIP Voiceover") else it.voiceoverName,
-                        voiceoverDurationMs = if (isTargetActive && bundledVoDur != null) bundledVoDur else it.voiceoverDurationMs,
-
-                        bgmUri = if (isTargetActive && bundledBgmUri != null) bundledBgmUri else it.bgmUri,
-                        bgmName = if (isTargetActive && bundledBgmUri != null) (res.bundledBgmName ?: "ZIP BGM") else it.bgmName,
+                        activeProjectId = pid,
+                        projectTitle = newTitle,
+                        scriptText = newScript,
+                        voiceoverUri = bundledVoUri ?: it.voiceoverUri,
+                        voiceoverName = if (bundledVoUri != null) (res.bundledVoiceoverName ?: "ZIP Voiceover") else it.voiceoverName,
+                        voiceoverDurationMs = bundledVoDur ?: it.voiceoverDurationMs,
+                        bgmUri = bundledBgmUri ?: it.bgmUri,
+                        bgmName = if (bundledBgmUri != null) (res.bundledBgmName ?: "ZIP BGM") else it.bgmName,
                         scenes = reboundScenes,
-                        projectAssets = if (isTargetActive) res.assets else it.projectAssets,
+                        projectAssets = res.assets,
                         projectAssetCounts = updatedCounts,
                         isImportingAssetsZip = false,
                         stage = if (it.stage == WorkflowStage.PROJECTS) WorkflowStage.SETUP else it.stage,
@@ -1985,10 +2106,20 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         viewModelScope.launch {
             val raw = MultiProjectStore.loadProjectSnapshot(ctx, id) ?: return@launch
-            val result = EpisodePackImporter.importFromRawJson(ctx, raw)
             val packAssets = ProjectAssetsPackStore.loadProjectAssets(ctx, id)
-            _ui.update { it.copy(activeProjectId = id, projectAssets = packAssets) }
-            applyImportedPack(ctx, result)
+            val fullDto = storage.decodeProjectDto(raw)
+            if (fullDto != null) {
+                applySavedProjectDto(
+                    dto = fullDto,
+                    targetProjectId = id,
+                    packAssets = packAssets,
+                    statusMessage = "Opened '${fullDto.title}' (${fullDto.scenes.size} scenes, ${packAssets.size} ZIP assets)."
+                )
+            } else {
+                val result = EpisodePackImporter.importFromRawJson(ctx, raw)
+                _ui.update { it.copy(activeProjectId = id, projectAssets = packAssets) }
+                applyImportedPack(ctx, result)
+            }
         }
     }
 
@@ -1996,7 +2127,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         val updated = MultiProjectStore.duplicateProject(ctx, id)
         val counts = updated.associate { p -> p.id to ProjectAssetsPackStore.countProjectAssets(ctx, p.id) }
-        _ui.update { it.copy(savedProjects = updated, projectAssetCounts = counts, plannerStatus = "Duplicated project in Studio Shelf.") }
+        _ui.update { it.copy(savedProjects = updated, projectAssetCounts = counts, plannerStatus = "Duplicated project and its assets.zip pack in Studio Shelf.") }
     }
 
     fun deleteProjectFromShelf(id: String) {
@@ -2004,7 +2135,37 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         ProjectAssetsPackStore.clearProjectAssets(ctx, id)
         val updated = MultiProjectStore.deleteProject(ctx, id)
         val counts = updated.associate { p -> p.id to ProjectAssetsPackStore.countProjectAssets(ctx, p.id) }
-        _ui.update { it.copy(savedProjects = updated, projectAssetCounts = counts, plannerStatus = "Deleted project and its assets.zip pack.") }
+        _ui.update { st ->
+            val deletedActive = st.activeProjectId == id
+            if (deletedActive) {
+                st.copy(
+                    activeProjectId = "proj_default",
+                    projectTitle = "What, If and Why? Documentary",
+                    scriptText = "",
+                    scenes = emptyList(),
+                    activeSceneIndex = 0,
+                    activeAssetSlotIndex = 0,
+                    voiceoverUri = null,
+                    voiceoverName = null,
+                    voiceoverDurationMs = null,
+                    bgmUri = null,
+                    bgmName = null,
+                    waveformBars = emptyList(),
+                    previewBitmap = null,
+                    projectAssets = emptyList(),
+                    savedProjects = updated,
+                    projectAssetCounts = counts,
+                    stage = WorkflowStage.PROJECTS,
+                    plannerStatus = "Deleted active project and its assets.zip pack."
+                )
+            } else {
+                st.copy(
+                    savedProjects = updated,
+                    projectAssetCounts = counts,
+                    plannerStatus = "Deleted project and its assets.zip pack."
+                )
+            }
+        }
     }
 
     // ---- Interactive Auto-PNG + Torn Paper Cutout Studio ----
@@ -4081,56 +4242,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun resumeSavedProject() {
         val dto = storage.load() ?: return
-        val restoredScenes = dto.scenes.map { storage.fromDto(it) }
-        _ui.update {
-            it.copy(
-                projectTitle = dto.title,
-                scriptText = dto.scriptText,
-                voiceoverUri = dto.voiceoverUri?.let { u -> Uri.parse(u) },
-                voiceoverName = dto.voiceoverName,
-                voiceoverDurationMs = dto.voiceoverDurationMs,
-                bgmUri = dto.bgmUri?.let { u -> Uri.parse(u) },
-                bgmName = dto.bgmName,
-                enableAutoSfx = dto.enableAutoSfx,
-                aspectFormat = AspectFormat.entries.firstOrNull { f -> f.name == dto.aspectName } ?: AspectFormat.VERTICAL_9_16,
-                theme = VoxTheme.entries.firstOrNull { t -> t.name == dto.themeName } ?: VoxTheme.EDITORIAL_DARK,
-                stylePreset = CreatorStylePreset.entries.firstOrNull { p -> p.name == dto.stylePresetName } ?: CreatorStylePreset.WHAT_IF_AND_WHY,
-                posterize12Fps = dto.posterize12Fps,
-                filmGrainVignette = dto.filmGrainVignette,
-                channelWatermark = dto.channelWatermark,
-                showChannelWatermark = dto.showChannelWatermark,
-                voiceEnhancerEnabled = dto.voiceEnhancerEnabled,
-                colorGrade = CinemaColorGrade.entries.firstOrNull { c -> c.name == dto.colorGradeName } ?: CinemaColorGrade.ORIGINAL,
-                captionStyle = CaptionStylePreset.entries.firstOrNull { c -> c.name == dto.captionStyleName } ?: CaptionStylePreset.VOX_CLASSIC_BAR,
-                captionVerticalPos = dto.captionVerticalPos.coerceIn(0f, 1f),
-                letterbox235 = dto.letterbox235,
-                exportProfile = ExportQualityProfile.entries.firstOrNull { p -> p.name == dto.exportProfileName } ?: ExportQualityProfile.YOUTUBE_STANDARD_1080P,
-                voiceGain = dto.voiceGain.coerceIn(0f, 2f),
-                bgmGain = dto.bgmGain.coerceIn(0f, 2f),
-                sfxGain = dto.sfxGain.coerceIn(0f, 2f),
-                enableBoardPaperTear = dto.enableBoardPaperTear,
-                collageKitEnabled = dto.collageKitEnabled,
-                retentionMotionEnabled = dto.retentionMotionEnabled,
-                smartPaperFoleyEnabled = dto.smartPaperFoleyEnabled,
-                autoVfxDirectorEnabled = dto.autoVfxDirectorEnabled,
-                showRetentionBar = dto.showRetentionBar,
-                enablePaperTearHook = dto.enablePaperTearHook,
-                showSubscribeStamp = dto.showSubscribeStamp,
-                enableEndScreenOutro = dto.enableEndScreenOutro,
-                hostPersona = HostPuppetPersona.entries.firstOrNull { h -> h.name == dto.hostPersonaName } ?: HostPuppetPersona.NONE,
-                fullAutoPilotEnabled = dto.fullAutoPilotEnabled,
-                voiceSpeed = if (dto.voiceSpeed == 0.84f && dto.sentencePauseMs == 520) 1.00f else dto.voiceSpeed,
-                sentencePauseMs = if (dto.voiceSpeed == 0.84f && dto.sentencePauseMs == 520) 280 else dto.sentencePauseMs,
-                voiceEmotionMode = LocalNeuralVoiceEngine.VoiceEmotionMode.fromKey(dto.voiceEmotionMode),
-                voiceExpressiveness = dto.voiceExpressiveness,
-                scenes = restoredScenes,
-                activeSceneIndex = dto.activeSceneIndex.coerceIn(0, (restoredScenes.size - 1).coerceAtLeast(0)),
-                stage = if (restoredScenes.isNotEmpty()) WorkflowStage.SCENE_DIRECTOR else WorkflowStage.SETUP,
-                plannerStatus = "Resumed saved project (${restoredScenes.size} scenes)."
-            )
-        }
-        refreshWaveform(dto.voiceoverUri?.let { Uri.parse(it) })
-        refreshLivePreview()
+        applySavedProjectDto(
+            dto = dto,
+            statusMessage = "Resumed saved project (${dto.scenes.size} scenes)."
+        )
     }
 
     fun analyzeScriptAndBeginSceneByScene() {
@@ -5655,50 +5770,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private fun autoSave() {
         val s = _ui.value
         if (s.scenes.isEmpty() && s.scriptText.isBlank()) return
-        val dto = SavedProjectDto(
-            title = s.projectTitle,
-            scriptText = s.scriptText,
-            voiceoverUri = s.voiceoverUri?.toString(),
-            voiceoverName = s.voiceoverName,
-            voiceoverDurationMs = s.voiceoverDurationMs,
-            bgmUri = s.bgmUri?.toString(),
-            bgmName = s.bgmName,
-            enableAutoSfx = s.enableAutoSfx,
-            aspectName = s.aspectFormat.name,
-            themeName = s.theme.name,
-            stylePresetName = s.stylePreset.name,
-            posterize12Fps = s.posterize12Fps,
-            filmGrainVignette = s.filmGrainVignette,
-            channelWatermark = s.channelWatermark,
-            showChannelWatermark = s.showChannelWatermark,
-            voiceEnhancerEnabled = s.voiceEnhancerEnabled,
-            activeSceneIndex = s.activeSceneIndex,
-            colorGradeName = s.colorGrade.name,
-            captionStyleName = s.captionStyle.name,
-            captionVerticalPos = s.captionVerticalPos,
-            letterbox235 = s.letterbox235,
-            exportProfileName = s.exportProfile.name,
-            voiceGain = s.voiceGain,
-            bgmGain = s.bgmGain,
-            sfxGain = s.sfxGain,
-            enableBoardPaperTear = s.enableBoardPaperTear,
-            collageKitEnabled = s.collageKitEnabled,
-            retentionMotionEnabled = s.retentionMotionEnabled,
-            smartPaperFoleyEnabled = s.smartPaperFoleyEnabled,
-            autoVfxDirectorEnabled = s.autoVfxDirectorEnabled,
-            showRetentionBar = s.showRetentionBar,
-            enablePaperTearHook = s.enablePaperTearHook,
-            showSubscribeStamp = s.showSubscribeStamp,
-            enableEndScreenOutro = s.enableEndScreenOutro,
-            hostPersonaName = s.hostPersona.name,
-            fullAutoPilotEnabled = s.fullAutoPilotEnabled,
-            voiceSpeed = s.voiceSpeed,
-            voicePitch = s.voicePitch,
-            sentencePauseMs = s.sentencePauseMs,
-            voiceEmotionMode = s.voiceEmotionMode.key,
-            voiceExpressiveness = s.voiceExpressiveness,
-            scenes = s.scenes.map { storage.toDto(it) }
-        )
+        val dto = buildCurrentProjectDto(s)
         _ui.update { it.copy(hasSavedProject = true) }
         autoSaveJob?.cancel()
         autoSaveJob = viewModelScope.launch(Dispatchers.IO) {
@@ -5708,42 +5780,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             if (s.activeProjectId != "proj_default") {
                 runCatching {
                     val ctx = getApplication<Application>()
-                    val snapshot = org.json.JSONObject().apply {
-                        put("title", s.projectTitle)
-                        put("script", s.scriptText)
-                        put("theme", s.theme.name)
-                        put("aspectFormat", if (s.aspectFormat == AspectFormat.HORIZONTAL_16_9) "16:9" else "9:16")
-                        put("hostPersona", s.hostPersona.name)
-                        put("channelWatermark", s.channelWatermark)
-                        val arr = org.json.JSONArray()
-                        s.scenes.forEach { sc ->
-                            arr.put(org.json.JSONObject().apply {
-                                put("id", sc.id)
-                                put("line", sc.line)
-                                put("headline", sc.headline)
-                                put("surroundings", sc.surroundings)
-                                put("animation", sc.animation.key)
-                                put("graphicOverlay", sc.graphicOverlay.key)
-                                put("graphicCalloutText", sc.graphicCalloutText)
-                                put("sourceCitation", sc.sourceCitation)
-                                put("sfxCue", sc.sfxCue.key)
-                                put("boardSurface", sc.boardSurface.key)
-                                put("scienceDiagram", sc.scienceDiagram.key)
-                                put("storyAct", sc.storyAct.key)
-                                put("showActBumper", sc.showActBumper)
-                                put("boardLines", org.json.JSONArray(sc.boardLines))
-                                put("particlePreset", sc.particlePreset.key)
-                                put("vfxPreset", sc.vfxPreset.key)
-                                put("transitionType", sc.transitionType.key)
-                                put("cameraMotion", sc.cameraMotion.key)
-                                put("chapterTitle", sc.chapterTitle)
-                                put("chartDataSpec", sc.chartDataSpec)
-                                put("guidedComicPanelPan", sc.guidedComicPanelPan)
-                                put("durationMs", (sc.endMs - sc.startMs).coerceAtLeast(1500L))
-                            })
-                        }
-                        put("scenes", arr)
-                    }.toString()
+                    val snapshot = storage.encodeProjectDto(dto)
                     val updated = MultiProjectStore.saveProjectSnapshot(
                         context = ctx,
                         id = s.activeProjectId,

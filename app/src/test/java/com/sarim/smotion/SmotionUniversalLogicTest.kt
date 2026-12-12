@@ -364,5 +364,18 @@ class SmotionUniversalLogicTest {
         val hint = com.sarim.smotion.storage.ProjectAssetsPackStore.buildAssetCatalogPromptHint(pack)
         assertTrue(hint.contains("Db Cooper Sketch"))
         assertTrue(hint.contains("Ransom Cash Bundle"))
+
+        // v10.49 Windows backslash path & subfolder filename collision safety
+        val winMeta = com.sarim.smotion.storage.ProjectAssetsPackStore.parseAssetFileMeta("episode\\bg\\02_rainy_forest.jpg")
+        assertNotNull(winMeta)
+        assertEquals(2, winMeta!!.sceneNumber)
+        assertEquals(AssetRole.BACKGROUND, winMeta.role)
+
+        val used = mutableSetOf<String>()
+        val f1 = com.sarim.smotion.storage.ProjectAssetsPackStore.buildUniqueSafeFileName("bg/01.png", used)
+        val f2 = com.sarim.smotion.storage.ProjectAssetsPackStore.buildUniqueSafeFileName("hero/01.png", used)
+        assertEquals("01.png", f1)
+        assertEquals("hero_01.png", f2)
+        assertTrue(f1 != f2)
     }
 }
