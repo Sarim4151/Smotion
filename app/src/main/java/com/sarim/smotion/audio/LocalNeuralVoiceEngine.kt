@@ -794,7 +794,7 @@ object LocalNeuralVoiceEngine {
 
     private fun splitSentenceIntoExpressiveClauses(protectedSent: String): List<ExpressiveClause> {
         val result = mutableListOf<ExpressiveClause>()
-        val tokenRegex = Regex("""⟦BRK:(\d+)⟧|⟦ELLIP⟧|⟦DASH⟧|(?<!\d),(?!\d)|(?<!\d)[;:](?!\d)""")
+        val tokenRegex = Regex("""⟦BRK:(\d+)⟧|⟦ELLIP⟧|⟦DASH⟧|,(?!\d)|[;:](?!\d)""")
         var cursor = 0
         val pendingText = StringBuilder()
 
