@@ -4639,19 +4639,19 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 }
                 val aligned = VoiceoverAligner.realignExistingScenesToVoiceover(ctx, existingScenes, uri)
                 val wf = withContext(Dispatchers.IO) {
-                    runCatching { VoiceoverWaveformExtractor.extractWaveform(ctx, uri) }.getOrNull()
+                    runCatching { VoiceoverWaveformExtractor.analyzeVoiceover(ctx, uri) }.getOrNull()
                 }
                 val finalScenes = if (wf != null && wf.speechEnvelope.isNotEmpty()) {
-                    VoiceoverAligner.refineWordTimingsWithSpeechEnvelope(aligned, wf.speechEnvelope, wf.envelopeBinMs)
+                    VoiceoverAligner.refineWordTimingsWithSpeechEnvelope(aligned, wf.speechEnvelope, wf.binMs)
                 } else {
                     aligned
                 }
                 _ui.update {
                     it.copy(
                         scenes = finalScenes,
-                        waveformBars = wf?.bars ?: it.waveformBars,
+                        waveformBars = wf?.timelineBars ?: it.waveformBars,
                         speechEnvelope = wf?.speechEnvelope ?: it.speechEnvelope,
-                        envelopeBinMs = wf?.envelopeBinMs ?: it.envelopeBinMs,
+                        envelopeBinMs = wf?.binMs ?: it.envelopeBinMs,
                         canUndo = undoStack.isNotEmpty(),
                         canRedo = redoStack.isNotEmpty(),
                         plannerStatus = "🎙️ Imported '$name' & auto-arranged ${finalScenes.size} scenes + word timings!"

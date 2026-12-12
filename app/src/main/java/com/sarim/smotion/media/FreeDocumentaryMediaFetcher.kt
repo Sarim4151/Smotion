@@ -339,9 +339,8 @@ object FreeDocumentaryMediaFetcher {
                         id = "si_${page.optString("pageid")}",
                         title = title.substringBeforeLast(".").take(64),
                         sourceName = "Smithsonian CC0",
-                        thumbnailUrl = thumb,
-                        downloadUrl = thumb,
-                        license = "CC0 / Public Domain"
+                        licenseLabel = "CC0 / Public Domain",
+                        downloadUrl = thumb
                     )
                 )
             }
