@@ -125,13 +125,13 @@ object CinemaEditorialKit {
             val cleanNum = m.value.replace(",", "").toLongOrNull()
             if (cleanNum != null && cleanNum in 5..999_999_999L) {
                 val isYear = isLikelyCalendarYear(cleanNum, heroRaw, subRaw)
-                val formatted = if (isYear) {
-                    val startYear = (cleanNum - 14L).coerceAtLeast(1L)
-                    val curYear = startYear + ((cleanNum - startYear) * countT).toLong()
-                    curYear.toString()
-                } else {
-                    val cur = (cleanNum * countT).toLong().coerceAtLeast(1L)
-                    if (cleanNum >= 1000L || m.value.contains(",")) String.format(java.util.Locale.US, "%,d", cur) else cur.toString()
+                val isStaticId = isStaticIdentifierOrDate(cleanNum, heroRaw, subRaw)
+                val formatted = when {
+                    isYear || isStaticId -> cleanNum.toString()
+                    else -> {
+                        val cur = (cleanNum * countT).toLong().coerceAtLeast(1L)
+                        if (cleanNum >= 1000L || m.value.contains(",")) String.format(java.util.Locale.US, "%,d", cur) else cur.toString()
+                    }
                 }
                 heroRaw.replaceRange(m.range, formatted)
             } else heroRaw
@@ -661,6 +661,22 @@ object CinemaEditorialKit {
             return true
         }
         return !quantityUnits.containsMatchIn(combined)
+    }
+
+    /**
+     * v10.44 Prevents flight numbers (Flight 305), aircraft models (Boeing 727), calendar dates (Nov 24),
+     * and case/file numbers from counting up awkwardly like stat counters.
+     */
+    fun isStaticIdentifierOrDate(num: Long, heroText: String, contextText: String = ""): Boolean {
+        val combined = "$heroText $contextText".lowercase()
+        if (heroText.contains("$") || heroText.contains("€") || heroText.contains("£") || heroText.contains("₹") || heroText.contains("%") || heroText.contains("+")) {
+            return false
+        }
+        val idPatterns = Regex(
+            "\\b(flight|boeing|airbus|jet|plane|model|case|file|archive|chapter|part|act|room|seat|gate|route|highway|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\\b"
+        )
+        if (idPatterns.containsMatchIn(combined)) return true
+        return false
     }
 
     /** Trims text cleanly at a word boundary without slicing words in half. */

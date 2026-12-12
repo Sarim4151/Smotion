@@ -148,6 +148,7 @@ object AudioMixerTranscoder {
         if (enableAutoSfx && sfxGainMultiplier > 0.02f) {
             val sfxMult = sfxGainMultiplier.coerceIn(0f, 2f)
             val smartPlan = if (smartPaperFoleyEnabled) PaperFoleySfxEngine.planSmartAutoFoley(scenes) else emptyMap()
+            var lastAutoTransitionSfxMs = -999_999L
 
             scenes.forEachIndexed { idx, scene ->
                 // v10.22 Synced micro-foley for user-added text labels, hand-drawn annotations & emphasized words
@@ -185,10 +186,22 @@ object AudioMixerTranscoder {
                 }
 
                 val planned = if (scene.sfxCue == SceneSfxCue.AUTO) smartPlan[idx] else null
-                val cue = when {
+                val rawCue = when {
                     scene.sfxCue != SceneSfxCue.AUTO -> scene.sfxCue
                     smartPaperFoleyEnabled -> planned?.cue ?: SceneSfxCue.NONE
                     else -> if (idx == 0) SceneSfxCue.NONE else SceneSfxCue.PAPER_RIP
+                }
+                // v10.44 Anti-Repetition Foley Cooldown: space auto transition SFX at least 9.5s apart
+                val cue = if (scene.sfxCue == SceneSfxCue.AUTO && idx > 0 && rawCue != SceneSfxCue.NONE) {
+                    if (scene.startMs - lastAutoTransitionSfxMs < 9500L) {
+                        SceneSfxCue.NONE
+                    } else {
+                        lastAutoTransitionSfxMs = scene.startMs
+                        rawCue
+                    }
+                } else {
+                    if (rawCue != SceneSfxCue.NONE) lastAutoTransitionSfxMs = scene.startMs
+                    rawCue
                 }
                 val cueStartSample = startSample + (((planned?.offsetMs ?: 0L) * SAMPLE_RATE) / 1000L).toInt()
 

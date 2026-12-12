@@ -1475,6 +1475,49 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun resyncExistingScenesToCurrentVoiceover() {
+        val st = _ui.value
+        val uri = st.voiceoverUri
+        if (uri == null || st.scenes.isEmpty()) {
+            _ui.update { it.copy(plannerStatus = "Import a voiceover first to auto-sync scenes.") }
+            return
+        }
+        val ctx = getApplication<Application>()
+        pushUndoSnapshot(st.scenes)
+        viewModelScope.launch {
+            _ui.update { it.copy(plannerStatus = "Re-syncing ${st.scenes.size} scenes to voiceover pauses...") }
+            val synced = VoiceoverAligner.realignExistingScenesToVoiceover(ctx, st.scenes, uri)
+            _ui.update {
+                it.copy(
+                    scenes = synced,
+                    canUndo = undoStack.isNotEmpty(),
+                    canRedo = redoStack.isNotEmpty(),
+                    plannerStatus = "Auto-synced all ${synced.size} scenes to voiceover!"
+                )
+            }
+            refreshWaveform(uri)
+            autoSave()
+            refreshLivePreview()
+        }
+    }
+
+    fun clearAllSourceCitations() {
+        val st = _ui.value
+        if (st.scenes.isEmpty()) return
+        pushUndoSnapshot(st.scenes)
+        val cleaned = st.scenes.map { sc -> sc.copy(sourceCitation = "") }
+        _ui.update {
+            it.copy(
+                scenes = cleaned,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "Cleared source badges from all ${cleaned.size} scenes."
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
     fun toggleSubscribeStamp(enabled: Boolean) {
         _ui.update { it.copy(showSubscribeStamp = enabled) }
         refreshLivePreview()
@@ -3558,16 +3601,43 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             val duration = withContext(Dispatchers.IO) {
                 VoiceoverAligner.readAudioDurationMs(ctx, uri)
             }
-            _ui.update {
-                it.copy(
-                    voiceoverUri = uri,
-                    voiceoverName = name,
-                    voiceoverDurationMs = duration,
-                    errorMessage = null
-                )
+            val existingScenes = _ui.value.scenes
+            if (existingScenes.isNotEmpty()) {
+                pushUndoSnapshot(existingScenes)
+                _ui.update {
+                    it.copy(
+                        voiceoverUri = uri,
+                        voiceoverName = name,
+                        voiceoverDurationMs = duration,
+                        errorMessage = null,
+                        plannerStatus = "Syncing ${existingScenes.size} scenes to '$name'..."
+                    )
+                }
+                val syncedScenes = VoiceoverAligner.realignExistingScenesToVoiceover(ctx, existingScenes, uri)
+                _ui.update {
+                    it.copy(
+                        scenes = syncedScenes,
+                        canUndo = undoStack.isNotEmpty(),
+                        canRedo = redoStack.isNotEmpty(),
+                        plannerStatus = "Imported '$name' & auto-synced ${syncedScenes.size} scenes to new voiceover!"
+                    )
+                }
+                refreshWaveform(uri)
+                autoSave()
+                refreshLivePreview()
+            } else {
+                _ui.update {
+                    it.copy(
+                        voiceoverUri = uri,
+                        voiceoverName = name,
+                        voiceoverDurationMs = duration,
+                        errorMessage = null,
+                        plannerStatus = "Loaded voiceover '$name'."
+                    )
+                }
+                refreshWaveform(uri)
+                autoSave()
             }
-            refreshWaveform(uri)
-            autoSave()
         }
     }
 

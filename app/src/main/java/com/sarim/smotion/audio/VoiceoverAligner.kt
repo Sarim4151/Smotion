@@ -496,4 +496,43 @@ object VoiceoverAligner {
         }
     }
 
+    /**
+     * v10.44 Auto-Resync Existing Scenes to a Newly Imported Voiceover:
+     * Re-computes every scene's startMs, endMs, and word timings to match a swapped/imported
+     * voiceover (e.g. ElevenLabs MP3/WAV) WITHOUT losing any images, layers, styles, or edits.
+     */
+    suspend fun realignExistingScenesToVoiceover(
+        context: Context,
+        scenes: List<SceneBeat>,
+        audioUri: Uri
+    ): List<SceneBeat> = withContext(Dispatchers.Default) {
+        if (scenes.isEmpty()) return@withContext scenes
+        val totalDurationMs = readAudioDurationMs(context, audioUri)
+            ?: scenes.maxOfOrNull { it.endMs }?.coerceAtLeast(3000L)
+            ?: return@withContext scenes
+        val profile = detectSpeechProfile(context, audioUri, totalDurationMs)
+        val weights = scenes.map { scene ->
+            scene.line.split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .sumOf { spokenWeight(it) }
+                .coerceAtLeast(10.0)
+        }
+        val boundaries = computeProgressivePauseBoundaries(
+            weights = weights,
+            pauses = profile.pauses,
+            startAnchorMs = profile.firstSpeechMs,
+            endAnchorMs = profile.lastSpeechMs,
+            totalDurationMs = totalDurationMs
+        )
+        scenes.mapIndexed { idx, scene ->
+            val startMs = boundaries[idx]
+            val endMs = boundaries[idx + 1].coerceAtLeast(startMs + 500L)
+            scene.copy(
+                startMs = startMs,
+                endMs = endMs,
+                words = buildWordTimings(scene.line, startMs, endMs)
+            )
+        }
+    }
+
 }

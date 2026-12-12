@@ -672,6 +672,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onNudgeAudioBoundary = viewModel::nudgeActiveSceneAudioBoundary,
                     onSnapEdgeToPlayhead = viewModel::snapActiveSceneEdgeToPlayhead,
                     onToggleGlobalCaptions = viewModel::toggleGlobalCaptions,
+                    onSwapVoiceover = { audioPicker.launch(arrayOf("audio/*")) },
+                    onResyncToAudio = viewModel::resyncExistingScenesToCurrentVoiceover,
+                    onClearAllCitations = viewModel::clearAllSourceCitations,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
                 }
@@ -2465,6 +2468,9 @@ private fun SceneDirectorStage(
     onNudgeAudioBoundary: (Long, Long, Boolean) -> Unit,
     onSnapEdgeToPlayhead: (Boolean) -> Unit,
     onToggleGlobalCaptions: (Boolean) -> Unit,
+    onSwapVoiceover: () -> Unit,
+    onResyncToAudio: () -> Unit,
+    onClearAllCitations: () -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2714,6 +2720,23 @@ private fun SceneDirectorStage(
                         OutlinedButton(onClick = { onNudgeAudioBoundary(250L, 0L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("In +0.25s", style = MaterialTheme.typography.labelSmall) }
                         OutlinedButton(onClick = { onNudgeAudioBoundary(0L, -250L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Out -0.25s", style = MaterialTheme.typography.labelSmall) }
                         OutlinedButton(onClick = { onNudgeAudioBoundary(0L, 250L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Out +0.25s", style = MaterialTheme.typography.labelSmall) }
+                    }
+
+                    // Row 5: Swap Voiceover (Auto-Syncs All Scenes!) + Re-Sync + Hide Source Badges
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(onClick = onSwapVoiceover, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text("🎙 Swap Voiceover")
+                        }
+                        OutlinedButton(
+                            onClick = onResyncToAudio,
+                            enabled = ui.voiceoverUri != null,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("🔄 Auto-Sync Audio")
+                        }
+                        OutlinedButton(onClick = onClearAllCitations, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text("🏷️ Hide Sources")
+                        }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -5118,9 +5141,17 @@ private fun WaveformTimelineBar(
                 )
             }
 
-            // Scene cut pins (yellow) & SFX cue dots (cyan)
+            // Scene cut pins (yellow), >10s long-scene top highlight (amber), & SFX cue dots (cyan)
             scenes.forEachIndexed { idx, sc ->
                 val sx = (sc.startMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) * w
+                val ex = (sc.endMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f) * w
+                if (sc.endMs - sc.startMs > 10_000L) {
+                    drawRect(
+                        color = Color(0xCCFB923C),
+                        topLeft = Offset(sx, 0f),
+                        size = Size((ex - sx).coerceAtLeast(3f), 4f)
+                    )
+                }
                 if (idx > 0) {
                     drawLine(
                         color = Color(0xCCFFE135),

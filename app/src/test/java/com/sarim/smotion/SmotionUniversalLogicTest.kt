@@ -217,4 +217,13 @@ class SmotionUniversalLogicTest {
         assertTrue(split[0].line.contains("microscope"))
         assertTrue(split[1].line.contains("aviation"))
     }
+
+    @Test
+    fun staticIdentifierDetectionStopsFlightAndModelCountups() {
+        assertTrue(CinemaEditorialKit.isStaticIdentifierOrDate(305L, "305", "FLIGHT 305"))
+        assertTrue(CinemaEditorialKit.isStaticIdentifierOrDate(727L, "727", "BOEING 727"))
+        assertTrue(CinemaEditorialKit.isStaticIdentifierOrDate(24L, "24", "ON NOVEMBER 24, 1971"))
+        assertFalse(CinemaEditorialKit.isStaticIdentifierOrDate(200_000L, "$200,000", "RANSOM CASH"))
+        assertFalse(CinemaEditorialKit.isStaticIdentifierOrDate(800L, "800+", "SUSPECTS INVESTIGATED"))
+    }
 }
