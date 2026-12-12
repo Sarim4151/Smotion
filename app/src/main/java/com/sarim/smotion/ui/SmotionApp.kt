@@ -63,8 +63,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -77,6 +79,7 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -283,7 +286,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v10.54",
+                                    text = "v10.55",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -805,6 +808,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSetMotionEnergy = viewModel::setMotionEnergy,
                     onFixDuplicateVisuals = viewModel::fixConsecutiveDuplicateVisuals,
                     onSwapVoiceover = { audioPicker.launch(arrayOf("audio/*")) },
+                    onToggleAutoSyncOnVoImport = viewModel::toggleAutoSyncOnVoiceoverImport,
                     onResyncToAudio = viewModel::resyncExistingScenesToCurrentVoiceover,
                     onClearAllCitations = viewModel::clearAllSourceCitations,
                     onToggleAutoSfx = viewModel::toggleAutoSfx,
@@ -1500,9 +1504,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             },
             text = {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(
@@ -1510,20 +1512,31 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         onValueChange = { vaultSearch = it },
                         label = { Text("Search stored assets by name or tag...") },
                         singleLine = true,
+                        trailingIcon = if (vaultSearch.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { vaultSearch = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        } else null,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = vaultFilterRole == null,
-                            onClick = { vaultFilterRole = null },
-                            label = { Text("All") }
-                        )
-                        FilterChip(
-                            selected = starterOnly,
-                            onClick = { starterOnly = !starterOnly },
-                            label = { Text("Starter Pack review") }
-                        )
-                        AssetRole.entries.forEach { r ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        item {
+                            FilterChip(
+                                selected = vaultFilterRole == null,
+                                onClick = { vaultFilterRole = null },
+                                label = { Text("All") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = starterOnly,
+                                onClick = { starterOnly = !starterOnly },
+                                label = { Text("Starter Pack") }
+                            )
+                        }
+                        items(AssetRole.entries) { r ->
                             FilterChip(
                                 selected = vaultFilterRole == r,
                                 onClick = { vaultFilterRole = r },
@@ -1548,51 +1561,88 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        filteredVault.forEach { asset ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(filteredVault, key = { it.id }) { asset ->
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                                 ) {
-                                    if (asset.mediaKind == MediaKind.IMAGE) {
-                                        VaultThumb(asset.uriString)
-                                        Spacer(Modifier.width(8.dp))
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(asset.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                                        Text(
-                                            "${asset.role.label} • ${asset.mediaKind.label}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (ui.stage == WorkflowStage.SCENE_DIRECTOR) {
-                                        TextButton(onClick = {
-                                            viewModel.applyVaultAssetToActiveSlot(asset)
-                                            showVaultDialog = false
-                                        }) { Text("Use") }
-                                    }
-                                    if (asset.label.startsWith(com.sarim.smotion.media.StarterPaperPack.LABEL_PREFIX)) {
-                                        TextButton(
-                                            onClick = { viewModel.swapStarterAsset(asset) },
-                                            enabled = !ui.isBatchAutoFilling
-                                        ) { Text("Swap") }
-                                    }
-                                    TextButton(onClick = { renamingAsset = asset }) {
-                                        Text("Rename")
-                                    }
-                                    IconButton(onClick = { viewModel.deleteVaultAsset(asset.id) }) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = "Delete Asset",
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            if (asset.mediaKind == MediaKind.IMAGE) {
+                                                VaultThumb(asset.uriString)
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = asset.label,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${asset.role.label} • ${asset.mediaKind.label}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.End
+                                        ) {
+                                            if (ui.stage == WorkflowStage.SCENE_DIRECTOR) {
+                                                FilledTonalButton(
+                                                    onClick = {
+                                                        viewModel.applyVaultAssetToActiveSlot(asset)
+                                                        showVaultDialog = false
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                                ) { Text("Use", style = MaterialTheme.typography.labelMedium) }
+                                                Spacer(Modifier.width(6.dp))
+                                            }
+                                            if (asset.label.startsWith(com.sarim.smotion.media.StarterPaperPack.LABEL_PREFIX)) {
+                                                TextButton(
+                                                    onClick = { viewModel.swapStarterAsset(asset) },
+                                                    enabled = !ui.isBatchAutoFilling,
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                                ) { Text("Swap", style = MaterialTheme.typography.labelMedium) }
+                                            }
+                                            TextButton(
+                                                onClick = { renamingAsset = asset },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                            ) {
+                                                Text("Rename", style = MaterialTheme.typography.labelMedium)
+                                            }
+                                            IconButton(
+                                                onClick = { viewModel.deleteVaultAsset(asset.id) },
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Delete,
+                                                    contentDescription = "Delete Asset",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2686,6 +2736,7 @@ private fun SceneDirectorStage(
     onSetMotionEnergy: (MotionEnergyPreset) -> Unit,
     onFixDuplicateVisuals: () -> Unit,
     onSwapVoiceover: () -> Unit,
+    onToggleAutoSyncOnVoImport: (Boolean) -> Unit,
     onResyncToAudio: () -> Unit,
     onClearAllCitations: () -> Unit,
     onToggleAutoSfx: (Boolean) -> Unit,
@@ -3181,17 +3232,27 @@ private fun SceneDirectorStage(
                         OutlinedButton(onClick = { onNudgeAudioBoundary(0L, 250L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Out +0.25s", style = MaterialTheme.typography.labelSmall) }
                     }
 
-                    // Row 5: Swap Voiceover (Auto-Syncs All Scenes!) + Re-Sync + Hide Source Badges
+                    // Row 5: Import/Swap Voiceover + Auto-Arrange Toggle + Re-Sync + Hide Source Badges
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilledTonalButton(onClick = onSwapVoiceover, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                            Text("🎙 Swap Voiceover")
+                            Text("🎙 Import / Swap VO")
                         }
+                        FilterChip(
+                            selected = ui.autoSyncScenesOnVoiceoverImport,
+                            onClick = { onToggleAutoSyncOnVoImport(!ui.autoSyncScenesOnVoiceoverImport) },
+                            label = {
+                                Text(
+                                    if (ui.autoSyncScenesOnVoiceoverImport) "⚡ Auto-Arrange VO: ON" else "⚡ Auto-Arrange VO: OFF",
+                                    maxLines = 1
+                                )
+                            }
+                        )
                         OutlinedButton(
                             onClick = onResyncToAudio,
                             enabled = ui.voiceoverUri != null,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Text("🔄 Auto-Sync Audio")
+                            Text("🔄 Re-Sync Now")
                         }
                         OutlinedButton(onClick = onClearAllCitations, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
                             Text("🏷️ Hide Sources")
@@ -3486,15 +3547,28 @@ private fun SceneDirectorStage(
                     }
                 }
                 val slotCtx = LocalContext.current
-                val effectivePrompt = ui.aiImagePromptDraft.ifBlank { slot.promptToUser.ifBlank { scene.headline } }
+                val defaultSlotHint = slot.promptToUser.ifBlank { scene.headline }
                 OutlinedTextField(
-                    value = effectivePrompt,
+                    value = ui.aiImagePromptDraft,
                     onValueChange = onAiImagePromptChange,
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 4,
                     label = { Text("Torn-Paper Image Prompt (Editable)") },
-                    placeholder = { Text("Describe any scene or topic in torn-paper style...") }
+                    placeholder = {
+                        Text(
+                            text = defaultSlotHint.ifBlank { "Describe any scene or topic in torn-paper style..." },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    trailingIcon = if (ui.aiImagePromptDraft.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { onAiImagePromptChange("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear prompt")
+                            }
+                        }
+                    } else null
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3531,7 +3605,7 @@ private fun SceneDirectorStage(
                 }
                 OutlinedButton(
                     onClick = {
-                        val subject = slot.promptToUser.ifBlank { scene.headline }.trim()
+                        val subject = ui.aiImagePromptDraft.ifBlank { slot.promptToUser.ifBlank { scene.headline } }.trim()
                         val geminiPrompt = "Generate a vintage documentary paper-collage editorial illustration, warm archival parchment tones, crisp ink etching details, clean composition, no text, no watermark: $subject"
                         val cm = slotCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                         cm?.setPrimaryClip(android.content.ClipData.newPlainText("Smotion Gemini Prompt", geminiPrompt))

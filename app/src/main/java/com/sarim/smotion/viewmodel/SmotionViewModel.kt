@@ -168,6 +168,7 @@ data class SmotionUiState(
     val globalCaptionsEnabled: Boolean = true,
     val globalHeadlinesEnabled: Boolean = true,
     val globalTornEffectsEnabled: Boolean = true,
+    val autoSyncScenesOnVoiceoverImport: Boolean = true,
     val hideSourceCitationsByDefault: Boolean = false,
     val customIntroVideoUri: Uri? = null,
     val customIntroVideoName: String? = null,
@@ -4485,8 +4486,22 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun toggleAutoSyncOnVoiceoverImport(enabled: Boolean) {
+        _ui.update {
+            it.copy(
+                autoSyncScenesOnVoiceoverImport = enabled,
+                plannerStatus = if (enabled) {
+                    "Auto-Arrange Scenes on VO Import: ON — importing audio will auto-align all scenes."
+                } else {
+                    "Auto-Arrange Scenes on VO Import: OFF — importing audio will keep current scene timestamps."
+                }
+            )
+        }
+    }
+
     fun importVoiceover(uri: Uri) {
         lastNeuralSentenceRangesMs = emptyList()
+        stopPreviewPlayback()
         val ctx = getApplication<Application>()
         try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
         viewModelScope.launch {
@@ -4495,27 +4510,40 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 VoiceoverAligner.readAudioDurationMs(ctx, uri)
             }
             val existingScenes = _ui.value.scenes
-            if (existingScenes.isNotEmpty()) {
+            val shouldAutoArrange = _ui.value.autoSyncScenesOnVoiceoverImport
+            if (existingScenes.isNotEmpty() && shouldAutoArrange) {
                 pushUndoSnapshot(existingScenes)
                 _ui.update {
                     it.copy(
                         voiceoverUri = uri,
                         voiceoverName = name,
                         voiceoverDurationMs = duration,
+                        previewProgress = 0f,
                         errorMessage = null,
-                        plannerStatus = "Syncing ${existingScenes.size} scenes to '$name'..."
+                        plannerStatus = "Auto-arranging ${existingScenes.size} scenes to '$name'..."
                     )
                 }
-                val syncedScenes = VoiceoverAligner.realignExistingScenesToVoiceover(ctx, existingScenes, uri)
+                val aligned = VoiceoverAligner.realignExistingScenesToVoiceover(ctx, existingScenes, uri)
+                val wf = withContext(Dispatchers.IO) {
+                    runCatching { VoiceoverWaveformExtractor.extractWaveform(ctx, uri) }.getOrNull()
+                }
+                val finalScenes = if (wf != null && wf.speechEnvelope.isNotEmpty()) {
+                    VoiceoverAligner.refineWordTimingsWithSpeechEnvelope(aligned, wf.speechEnvelope, wf.envelopeBinMs)
+                } else {
+                    aligned
+                }
                 _ui.update {
                     it.copy(
-                        scenes = syncedScenes,
+                        scenes = finalScenes,
+                        waveformBars = wf?.bars ?: it.waveformBars,
+                        speechEnvelope = wf?.speechEnvelope ?: it.speechEnvelope,
+                        envelopeBinMs = wf?.envelopeBinMs ?: it.envelopeBinMs,
                         canUndo = undoStack.isNotEmpty(),
                         canRedo = redoStack.isNotEmpty(),
-                        plannerStatus = "Imported '$name' & auto-synced ${syncedScenes.size} scenes to new voiceover!"
+                        plannerStatus = "🎙️ Imported '$name' & auto-arranged ${finalScenes.size} scenes + word timings!"
                     )
                 }
-                refreshWaveform(uri)
+                if (wf == null) refreshWaveform(uri)
                 autoSave()
                 refreshLivePreview()
             } else {
@@ -4524,8 +4552,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         voiceoverUri = uri,
                         voiceoverName = name,
                         voiceoverDurationMs = duration,
+                        previewProgress = 0f,
                         errorMessage = null,
-                        plannerStatus = "Loaded voiceover '$name'."
+                        plannerStatus = if (existingScenes.isNotEmpty()) {
+                            "Loaded voiceover '$name' (Auto-Arrange OFF — tap Auto-Sync Audio anytime)."
+                        } else {
+                            "Loaded voiceover '$name'."
+                        }
                     )
                 }
                 refreshWaveform(uri)

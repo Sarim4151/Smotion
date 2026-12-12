@@ -483,4 +483,43 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertFalse(dto.globalTornEffectsEnabled)
         assertEquals("PUNCHY", dto.motionEnergyName)
     }
+
+    @Test
+    fun segmentPtsNormalizerPreventsFastPlaybackWhenHardwareEncoderDropsFrames() {
+        val expectedDurationUs = 5_000_000L // 5.0 seconds
+        // Simulate hardware encoder outputting only 100 frames instead of 150 frames (33% dropped)
+        val totalOutputFrames = 100
+        val firstPts = com.sarim.smotion.render.VoxVideoRenderer.computeNormalizedSegmentPtsUs(
+            frameIndex = 0,
+            totalFrames = totalOutputFrames,
+            expectedSegmentDurationUs = expectedDurationUs,
+            segmentStartOffsetUs = 10_000_000L,
+            fps = 30
+        )
+        val lastPts = com.sarim.smotion.render.VoxVideoRenderer.computeNormalizedSegmentPtsUs(
+            frameIndex = totalOutputFrames - 1,
+            totalFrames = totalOutputFrames,
+            expectedSegmentDurationUs = expectedDurationUs,
+            segmentStartOffsetUs = 10_000_000L,
+            fps = 30
+        )
+        assertEquals(10_000_000L, firstPts)
+        // Last frame must land right near 15.0s minus 1 frame (not 13.3s!), preventing sped-up video
+        val oneFrameUs = 1_000_000L / 30L
+        assertTrue(lastPts >= 15_000_000L - (oneFrameUs * 2L))
+        assertTrue(lastPts < 15_000_000L)
+        // Strictly monotonic across all frames
+        var prev = -1L
+        for (i in 0 until totalOutputFrames) {
+            val pts = com.sarim.smotion.render.VoxVideoRenderer.computeNormalizedSegmentPtsUs(
+                frameIndex = i,
+                totalFrames = totalOutputFrames,
+                expectedSegmentDurationUs = expectedDurationUs,
+                segmentStartOffsetUs = 0L,
+                fps = 30
+            )
+            assertTrue("PTS must strictly increase at frame $i", pts > prev)
+            prev = pts
+        }
+    }
 }

@@ -102,6 +102,24 @@ object VoxVideoRenderer {
      * Slices scenes[startIdx..endIdx] to begin at 0 ms and returns the matching
      * voiceover audio offset so vertical 9:16 highlight Shorts stay 100% in sync.
      */
+    /**
+     * v10.55 Exact-Duration PTS Normalizer (JVM unit-testable):
+     * Maps sample index 0 until totalSamples uniformly across expectedDurationUs starting at segOffsetUs,
+     * guaranteeing scenes NEVER play too fast or desync from voiceover audio even if an OEM hardware
+     * encoder drops or coalesces Surface frames.
+     */
+    fun computeNormalizedSegmentPtsUs(
+        sampleIndex: Int,
+        totalSamples: Int,
+        expectedDurationUs: Long,
+        segOffsetUs: Long
+    ): Long {
+        if (totalSamples <= 1 || expectedDurationUs <= 0L) return segOffsetUs
+        val clampedIdx = sampleIndex.coerceIn(0, totalSamples - 1).toLong()
+        val relUs = (clampedIdx * expectedDurationUs) / totalSamples.toLong()
+        return segOffsetUs + relUs
+    }
+
     fun sliceScenesForShort(
         scenes: List<SceneBeat>,
         startIdx: Int,
@@ -416,6 +434,9 @@ object VoxVideoRenderer {
             setInteger(MediaFormat.KEY_BIT_RATE, renderBitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, renderFps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            }
         }
 
         val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -428,6 +449,7 @@ object VoxVideoRenderer {
         var audioTrackIndex = -1
         var muxerStarted = false
         var encodedFrameCount = 0L
+        var submittedFrameCount = 0L
 
         val bufferInfo = MediaCodec.BufferInfo()
         val painter = VoxFramePainter(
@@ -524,25 +546,34 @@ object VoxVideoRenderer {
                     )
                 } finally {
                     inputSurface.unlockCanvasAndPost(canvas)
+                    submittedFrameCount++
                 }
 
-                drainEncoder(
-                    encoder = encoder,
-                    muxer = muxer,
-                    bufferInfo = bufferInfo,
-                    endOfStream = false,
-                    onFormatReady = { outFormat ->
-                        videoTrackIndex = muxer.addTrack(outFormat)
-                        if (masterAudio != null) {
-                            audioTrackIndex = muxer.addTrack(masterAudio.format)
-                        }
-                        muxer.start()
-                        muxerStarted = true
-                    },
-                    isMuxerStarted = { muxerStarted },
-                    videoTrackIndex = { videoTrackIndex },
-                    nextPtsUs = { (encodedFrameCount++ * 1_000_000L) / renderFps }
-                )
+                // v10.55 Surface Back-Pressure: keep <= 3 frames in flight so MediaTek/OEM Surface BufferQueue
+                // never overwrites or drops frames during fast render loops (prevents sped-up scenes / A/V desync).
+                var backPressureTries = 0
+                do {
+                    val waitUs = if ((submittedFrameCount - encodedFrameCount) > 3L) 10_000L else 0L
+                    drainEncoder(
+                        encoder = encoder,
+                        muxer = muxer,
+                        bufferInfo = bufferInfo,
+                        endOfStream = false,
+                        dequeueTimeoutUs = waitUs,
+                        onFormatReady = { outFormat ->
+                            videoTrackIndex = muxer.addTrack(outFormat)
+                            if (masterAudio != null) {
+                                audioTrackIndex = muxer.addTrack(masterAudio.format)
+                            }
+                            muxer.start()
+                            muxerStarted = true
+                        },
+                        isMuxerStarted = { muxerStarted },
+                        videoTrackIndex = { videoTrackIndex },
+                        nextPtsUs = { (encodedFrameCount++ * 1_000_000L) / renderFps }
+                    )
+                    backPressureTries++
+                } while ((submittedFrameCount - encodedFrameCount) > 3L && backPressureTries < 12)
 
                 if (frameIdx % 10 == 0 || frameIdx == segment.endFrame - 1) {
                     val maxRenderPct = if (totalSegments > 1) 0.77f else 0.78f
@@ -668,7 +699,30 @@ object VoxVideoRenderer {
             for (i in segments.indices) {
                 val seg = segments[i]
                 val segFile = segmentFiles[i]
+                val expectedFrames = (seg.endFrame - seg.startFrame).coerceAtLeast(1)
+                val expectedDurationUs = (expectedFrames.toLong() * 1_000_000L) / renderFps
                 val segOffsetUs = (seg.startFrame.toLong() * 1_000_000L) / renderFps
+
+                // Fast pass: count actual encoded video frames in this segment to detect any OEM dropped frames
+                var segSampleCount = 0
+                val countExt = MediaExtractor()
+                try {
+                    countExt.setDataSource(segFile.absolutePath)
+                    val vt = (0 until countExt.trackCount).firstOrNull {
+                        countExt.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+                    }
+                    if (vt != null) {
+                        countExt.selectTrack(vt)
+                        while (countExt.sampleTime >= 0L) {
+                            segSampleCount++
+                            if (!countExt.advance()) break
+                        }
+                    }
+                } finally {
+                    runCatching { countExt.release() }
+                }
+                val needsPtsNormalization = segSampleCount > 1 && kotlin.math.abs(segSampleCount - expectedFrames) > 1
+
                 val ext = MediaExtractor()
                 try {
                     ext.setDataSource(segFile.absolutePath)
@@ -676,6 +730,7 @@ object VoxVideoRenderer {
                         ext.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
                     } ?: continue
                     ext.selectTrack(vTrack)
+                    var sampleIdx = 0
                     while (true) {
                         packetBuf.clear()
                         val size = ext.readSampleData(packetBuf, 0)
@@ -685,7 +740,12 @@ object VoxVideoRenderer {
                         } else {
                             0
                         }
-                        val rawPtsUs = segOffsetUs + ext.sampleTime.coerceAtLeast(0L)
+                        val rawPtsUs = if (needsPtsNormalization) {
+                            computeNormalizedSegmentPtsUs(sampleIdx, segSampleCount, expectedDurationUs, segOffsetUs)
+                        } else {
+                            segOffsetUs + ext.sampleTime.coerceAtLeast(0L)
+                        }
+                        sampleIdx++
                         val safePtsUs = if (lastVideoPtsUs >= 0L && rawPtsUs <= lastVideoPtsUs) {
                             lastVideoPtsUs + 1L
                         } else {
@@ -1027,12 +1087,13 @@ object VoxVideoRenderer {
         muxer: MediaMuxer,
         bufferInfo: MediaCodec.BufferInfo,
         endOfStream: Boolean,
+        dequeueTimeoutUs: Long = 0L,
         onFormatReady: (MediaFormat) -> Unit,
         isMuxerStarted: () -> Boolean,
         videoTrackIndex: () -> Int,
         nextPtsUs: () -> Long
     ) {
-        val timeoutUs = if (endOfStream) 10_000L else 0L
+        val timeoutUs = if (endOfStream) 10_000L else dequeueTimeoutUs
         while (true) {
             val outIndex = encoder.dequeueOutputBuffer(bufferInfo, timeoutUs)
             when {
