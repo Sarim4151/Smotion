@@ -265,6 +265,7 @@ data class SmotionUiState(
     val previewBitmap: Bitmap? = null,
     val hasSavedProject: Boolean = false,
     val lessons: List<DirectorLesson> = emptyList(),
+    val useMedia3GpuPipeline: Boolean = true,
     val isRendering: Boolean = false,
     val renderProgress: Float = 0f,
     val renderStatus: String? = null,
@@ -4043,6 +4044,115 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
      *   there are never gaps/overlaps and every other scene remains locked to the master voiceover.
      * - When rippleFollowing = true (Ripple Edit): expands/shrinks this scene and shifts all following scenes.
      */
+    /**
+     * v11.2 Toggle Jetpack Media3 Hardware-Accelerated GPU Export Pipeline.
+     */
+    fun toggleMedia3GpuPipeline(enabled: Boolean) {
+        _ui.update {
+            it.copy(
+                useMedia3GpuPipeline = enabled,
+                plannerStatus = if (enabled) {
+                    "⚡ Media3 GPU Turbo Export ON (hardware H.264/AAC + GPU contrast polish)"
+                } else {
+                    "Media3 GPU Turbo Export OFF (direct MediaMuxer export)"
+                }
+            )
+        }
+        autoSave()
+    }
+
+    /**
+     * v11.2 CapCut-Style Visual Timeline Cut-Handle Drag:
+     * Moves the cut boundary between scenes[boundaryIndex] and scenes[boundaryIndex + 1]
+     * in real time while clamping both scenes to >= 600ms and refreshing word timings.
+     */
+    fun dragSceneBoundary(boundaryIndex: Int, deltaMs: Long) {
+        val st = _ui.value
+        if (boundaryIndex < 0 || boundaryIndex >= st.scenes.lastIndex || deltaMs == 0L) return
+        val now = System.currentTimeMillis()
+        if (now - lastContinuousUndoMs > 900L) {
+            pushUndoSnapshot(st.scenes)
+            lastContinuousUndoMs = now
+        }
+        val mutable = st.scenes.toMutableList()
+        val left = mutable[boundaryIndex]
+        val right = mutable[boundaryIndex + 1]
+        val minBoundary = left.startMs + 600L
+        val maxBoundary = (right.endMs - 600L).coerceAtLeast(minBoundary)
+        val newBoundary = (left.endMs + deltaMs).coerceIn(minBoundary, maxBoundary)
+        if (newBoundary == left.endMs) return
+
+        mutable[boundaryIndex] = left.copy(
+            endMs = newBoundary,
+            words = VoiceoverAligner.buildWordTimings(left.line, left.startMs, newBoundary)
+        )
+        mutable[boundaryIndex + 1] = right.copy(
+            startMs = newBoundary,
+            words = VoiceoverAligner.buildWordTimings(right.line, newBoundary, right.endMs)
+        )
+        _ui.update {
+            it.copy(
+                scenes = mutable,
+                plannerStatus = "🎞️ Trimmed cut S${left.id}┃S${right.id} -> ${String.format(java.util.Locale.US, "%.1fs", (newBoundary - left.startMs) / 1000.0)} / ${String.format(java.util.Locale.US, "%.1fs", (right.endMs - newBoundary) / 1000.0)}"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    /**
+     * v11.2 1-Tap Studio Voice Denoiser + 10ms Syllable-Exact Forced Alignment (100% Offline):
+     * Cleans AC hum, fan/room hiss, and applies broadcast presence + soft-knee limiter, then
+     * locks every caption word across all scenes onto exact 10ms spoken syllable bursts.
+     */
+    fun denoiseAndPrecisionAlignVoiceover() {
+        val st = _ui.value
+        val voUri = st.voiceoverUri ?: run {
+            _ui.update { it.copy(errorMessage = "Import or record a voiceover first to denoise & exact-sync.") }
+            return
+        }
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(plannerStatus = "🎙️ Denoising studio audio & running 10ms syllable alignment...", errorMessage = null) }
+            try {
+                val result = withContext(Dispatchers.Default) {
+                    val rawPcm = AudioMixerTranscoder.decodeAudioToMono44100(ctx, voUri, maxOutSamples = 44100 * 600)
+                        ?: throw IllegalStateException("Could not decode voiceover audio.")
+                    val (denoisedPcm, report) = com.sarim.smotion.audio.StudioVoicePrecisionEngine.denoiseVoicePcmSpectral(rawPcm, 44100)
+                    val outWav = File(ctx.filesDir, "smotion_vo_studio_${System.currentTimeMillis()}.wav")
+                    com.sarim.smotion.audio.AudioToolsAndClipperEngine.writeMonoWav16(outWav, denoisedPcm, 44100)
+                    val outUri = Uri.fromFile(outWav)
+                    val alignedScenes = com.sarim.smotion.audio.StudioVoicePrecisionEngine.alignScenesWordsToVoiceover(
+                        scenes = st.scenes,
+                        pcmMono44100 = denoisedPcm,
+                        sampleRate = 44100
+                    )
+                    val wf = VoiceoverWaveformExtractor.analyzeVoiceover(ctx, outUri)
+                    Triple(Triple(outUri, outWav.name, report), alignedScenes, wf)
+                }
+                val (audioMeta, alignedScenes, wf) = result
+                val (newUri, newName, report) = audioMeta
+                pushUndoSnapshot(st.scenes)
+                _ui.update {
+                    it.copy(
+                        voiceoverUri = newUri,
+                        voiceoverName = "StudioClean_${st.voiceoverName ?: newName}",
+                        scenes = alignedScenes,
+                        waveformBars = wf.timelineBars,
+                        speechEnvelope = wf.speechEnvelope,
+                        envelopeBinMs = wf.binMs,
+                        plannerStatus = "🎙️ Studio Denoised (-${report.estimatedReductionDb.toInt()} dB noise) + 10ms syllable-locked ${alignedScenes.sumOf { s -> s.words.size }} words!"
+                    )
+                }
+                autoSave()
+                refreshLivePreview()
+            } catch (t: Throwable) {
+                SmotionLogStore.e("StudioVoice", "Denoise & syllable sync failed", t)
+                _ui.update { it.copy(errorMessage = "Studio denoise/sync failed: ${t.message}") }
+            }
+        }
+    }
+
     fun nudgeActiveSceneAudioBoundary(
         deltaStartMs: Long,
         deltaEndMs: Long,
@@ -6133,6 +6243,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     customIntroVideoUri = state.customIntroVideoUri,
                     customOutroVideoUri = state.customOutroVideoUri,
                     motionEnergyScale = state.motionEnergy.scale,
+                    useMedia3GpuPipeline = state.useMedia3GpuPipeline,
                     onProgress = { pct, msg ->
                         _ui.update { it.copy(renderProgress = pct, renderStatus = msg) }
                     }

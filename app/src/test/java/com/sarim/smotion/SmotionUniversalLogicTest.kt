@@ -584,4 +584,37 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertEquals("chill_lofi_story", com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript("A late night Reddit storytime and podcast advice"))
         assertEquals("viral_shorts_hook", com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript("Top 10 facts you never knew in 60 seconds"))
     }
+
+    @Test
+    fun studioVoicePrecisionAlignerAndSpectralDenoiserWorkCleanly() {
+        assertEquals(1, com.sarim.smotion.audio.StudioVoicePrecisionEngine.countSyllables("time"))
+        assertEquals(2, com.sarim.smotion.audio.StudioVoicePrecisionEngine.countSyllables("table"))
+        assertEquals(4, com.sarim.smotion.audio.StudioVoicePrecisionEngine.countSyllables("documentary"))
+        assertEquals(4, com.sarim.smotion.audio.StudioVoicePrecisionEngine.countSyllables("1872"))
+
+        val sr = 44100
+        val pcm = FloatArray(sr * 2) { i ->
+            val t = i.toDouble() / sr.toDouble()
+            val hiss = (((i * 37) % 120) - 60).toFloat() / 32768f
+            val voice = if (t in 0.30..1.60) (kotlin.math.sin(2.0 * kotlin.math.PI * 210.0 * t) * 0.28).toFloat() else 0f
+            (voice + hiss).coerceIn(-0.99f, 0.99f)
+        }
+        val (denoised, report) = com.sarim.smotion.audio.StudioVoicePrecisionEngine.denoiseVoicePcmSpectral(pcm, sr)
+        assertEquals(pcm.size, denoised.size)
+        assertTrue("Expected positive noise reduction", report.estimatedReductionDb >= 3f)
+
+        val aligned = com.sarim.smotion.audio.StudioVoicePrecisionEngine.alignWordsWithSyllableBursts(
+            words = listOf("Why", "did", "everything", "vanish?"),
+            windowStartMs = 0L,
+            windowEndMs = 2000L,
+            pcmMono44100 = denoised,
+            sampleRate = sr
+        )
+        assertEquals(4, aligned.size)
+        assertTrue("Expected onset trimmed near 300ms speech start", aligned.first().startMs >= 200L)
+        assertTrue("Expected offset trimmed near 1600ms speech end", aligned.last().endMs <= 1800L)
+        for (i in 1 until aligned.size) {
+            assertTrue("Expected monotonic word boundaries", aligned[i].startMs >= aligned[i - 1].endMs - 1L)
+        }
+    }
 }

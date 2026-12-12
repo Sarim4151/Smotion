@@ -290,7 +290,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v11.1",
+                                    text = "v11.2",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -2627,6 +2627,9 @@ private fun SceneDirectorStage(
     onBeatSyncCuts: () -> Unit,
     onAutoClipViralShort: () -> Unit,
     onAutoPickTopicBgm: () -> Unit,
+    onDragSceneBoundary: (Int, Long) -> Unit,
+    onDenoiseAndPrecisionAlignVoiceover: () -> Unit,
+    onToggleMedia3GpuPipeline: (Boolean) -> Unit,
     onClearAllCitations: () -> Unit,
     onToggleAutoSfx: (Boolean) -> Unit,
     onSetCameraMotion: (CameraMotionPreset) -> Unit,
@@ -2848,6 +2851,18 @@ private fun SceneDirectorStage(
                         )
                     }
                 }
+            }
+
+            // v11.2 CapCut-Style Visual Multi-Scene Filmstrip Timeline + Draggable Cut Handles
+            if (ui.scenes.isNotEmpty()) {
+                VisualTimelineStrip(
+                    scenes = ui.scenes,
+                    activeSceneIndex = ui.activeSceneIndex,
+                    activeSceneProgress = ui.previewProgress,
+                    waveformBars = ui.waveformBars,
+                    onSelectScene = onSelectScene,
+                    onDragBoundary = onDragSceneBoundary
+                )
             }
 
             // v10.45 1-TAP CAMERA MOTION BAR (right under the pinned live preview)
@@ -3180,6 +3195,25 @@ private fun SceneDirectorStage(
                                 enabled = ui.bgmUri != null && ui.scenes.size >= 2,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                             ) { Text("🥁 Beat-Sync Cuts", style = MaterialTheme.typography.labelSmall) }
+                        }
+                        item {
+                            FilledTonalButton(
+                                onClick = onDenoiseAndPrecisionAlignVoiceover,
+                                enabled = ui.voiceoverUri != null,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("🎙️ Denoise & Exact Sync", style = MaterialTheme.typography.labelSmall) }
+                        }
+                        item {
+                            FilterChip(
+                                selected = ui.useMedia3GpuPipeline,
+                                onClick = { onToggleMedia3GpuPipeline(!ui.useMedia3GpuPipeline) },
+                                label = {
+                                    Text(
+                                        if (ui.useMedia3GpuPipeline) "⚡ GPU Media3: ON" else "⚡ GPU Media3: OFF",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
                         }
                         item {
                             OutlinedButton(
@@ -6313,6 +6347,9 @@ private fun SceneDirectorStageHost(
                     onBeatSyncCuts = viewModel::snapScenesToBgmBeats,
                     onAutoClipViralShort = viewModel::autoClipBestViralShort,
                     onAutoPickTopicBgm = viewModel::autoPickTopicBgm,
+                    onDragSceneBoundary = viewModel::dragSceneBoundary,
+                    onDenoiseAndPrecisionAlignVoiceover = viewModel::denoiseAndPrecisionAlignVoiceover,
+                    onToggleMedia3GpuPipeline = viewModel::toggleMedia3GpuPipeline,
                     onClearAllCitations = viewModel::clearAllSourceCitations,
                     onToggleAutoSfx = viewModel::toggleAutoSfx,
                     onSetCameraMotion = viewModel::setActiveSceneCameraMotion,

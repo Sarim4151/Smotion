@@ -198,6 +198,7 @@ object VoxVideoRenderer {
         customIntroVideoUri: Uri? = null,
         customOutroVideoUri: Uri? = null,
         motionEnergyScale: Float = 1.0f,
+        useMedia3GpuPipeline: Boolean = true,
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -287,12 +288,29 @@ object VoxVideoRenderer {
                 renderBitrate = renderBitrate,
                 onProgress = onProgress
             )
+            var deliverableFile = finalFile
+            var gpuNote = ""
+            if (useMedia3GpuPipeline) {
+                onProgress(0.95f, "⚡ Running Media3 GPU H.264/AAC polish...")
+                val gpuOutFile = File(context.cacheDir, "Smotion_gpu_${System.currentTimeMillis()}.mp4")
+                val gpuRes = Media3GpuExportPipeline.optimizeVideoWithMedia3Gpu(
+                    context = context,
+                    inputFile = finalFile,
+                    outputFile = gpuOutFile,
+                    applyEditorialContrastPolish = true,
+                    onProgress = { pct -> onProgress(0.95f + pct * 0.03f, "⚡ Media3 GPU pass ${(pct * 100).toInt()}%...") }
+                )
+                if (gpuRes.success) {
+                    deliverableFile = gpuRes.outputFile
+                    gpuNote = gpuRes.note
+                }
+            }
             onProgress(0.98f, "Saving video to Movies/Smotion...")
-            val galleryUri = saveToGallery(context, finalFile, title)
+            val galleryUri = saveToGallery(context, deliverableFile, title)
             onProgress(1f, "Done!")
             val audioNote = buildAudioNote(audioMuxed, bgmUri != null, enableAutoSfx)
-            val fullNote = if (stitchNote.isNotBlank()) "$stitchNote • $audioNote" else audioNote
-            return@withContext RenderResult(galleryUri, finalFile.absolutePath, audioMuxed, fullNote)
+            val fullNote = listOf(stitchNote, gpuNote, audioNote).filter { it.isNotBlank() }.joinToString(" • ")
+            return@withContext RenderResult(galleryUri, deliverableFile.absolutePath, audioMuxed, fullNote)
         }
 
         SmotionLogStore.i(
@@ -367,16 +385,38 @@ object VoxVideoRenderer {
                 renderBitrate = renderBitrate,
                 onProgress = onProgress
             )
+            var deliverableFile = finalFile
+            var gpuNote = ""
+            if (useMedia3GpuPipeline) {
+                onProgress(0.95f, "⚡ Running Media3 GPU H.264/AAC polish...")
+                val gpuOutFile = File(context.cacheDir, "Smotion_gpu_${System.currentTimeMillis()}.mp4")
+                val gpuRes = Media3GpuExportPipeline.optimizeVideoWithMedia3Gpu(
+                    context = context,
+                    inputFile = finalFile,
+                    outputFile = gpuOutFile,
+                    applyEditorialContrastPolish = true,
+                    onProgress = { pct -> onProgress(0.95f + pct * 0.03f, "⚡ Media3 GPU pass ${(pct * 100).toInt()}%...") }
+                )
+                if (gpuRes.success) {
+                    deliverableFile = gpuRes.outputFile
+                    gpuNote = gpuRes.note
+                }
+            }
             onProgress(0.98f, "Saving joined video to Movies/Smotion...")
-            val galleryUri = saveToGallery(context, finalFile, title)
+            val galleryUri = saveToGallery(context, deliverableFile, title)
             onProgress(1f, "Done!")
             val audioNote = buildAudioNote(audioMuxed, bgmUri != null, enableAutoSfx)
-            val stitchPrefix = if (stitchNote.isNotBlank()) "$stitchNote • " else ""
+            val fullNote = listOf(
+                stitchNote,
+                "Joined ${segments.size} × 2-min segments losslessly",
+                gpuNote,
+                audioNote
+            ).filter { it.isNotBlank() }.joinToString(" • ")
             return@withContext RenderResult(
                 savedUri = galleryUri,
-                localFilePath = finalFile.absolutePath,
+                localFilePath = deliverableFile.absolutePath,
                 hasAudioMuxed = audioMuxed,
-                note = "${stitchPrefix}Joined ${segments.size} × 2-min segments losslessly • $audioNote"
+                note = fullNote
             )
         } finally {
             segmentFiles.forEach { runCatching { it.delete() } }

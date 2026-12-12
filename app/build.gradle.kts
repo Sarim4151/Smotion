@@ -13,8 +13,8 @@ android {
         applicationId = "com.sarim.smotion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 117
-        versionName = "11.1.0"
+        versionCode = 118
+        versionName = "11.2.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -88,6 +88,11 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+
+    // v11.2 Jetpack Media3 Hardware-Accelerated GPU Transformer Export Pipeline
+    implementation("androidx.media3:media3-transformer:1.5.1")
+    implementation("androidx.media3:media3-effect:1.5.1")
+    implementation("androidx.media3:media3-common:1.5.1")
 
     // On-device LiteRT-LM for free local .litertlm script understanding
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
