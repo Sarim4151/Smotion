@@ -481,6 +481,13 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                             label = { Text("Subscribe Stamp") }
                         )
                     }
+                    item {
+                        FilterChip(
+                            selected = ui.globalCaptionsEnabled,
+                            onClick = { viewModel.toggleGlobalCaptions(!ui.globalCaptionsEnabled) },
+                            label = { Text(if (ui.globalCaptionsEnabled) "Captions ON" else "Captions OFF") }
+                        )
+                    }
                     if (ui.hasSavedProject) {
                         item {
                             FilterChip(
@@ -664,6 +671,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onMergeWithNext = viewModel::mergeActiveSceneWithNext,
                     onNudgeAudioBoundary = viewModel::nudgeActiveSceneAudioBoundary,
                     onSnapEdgeToPlayhead = viewModel::snapActiveSceneEdgeToPlayhead,
+                    onToggleGlobalCaptions = viewModel::toggleGlobalCaptions,
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
                 }
@@ -2456,6 +2464,7 @@ private fun SceneDirectorStage(
     onMergeWithNext: () -> Unit,
     onNudgeAudioBoundary: (Long, Long, Boolean) -> Unit,
     onSnapEdgeToPlayhead: (Boolean) -> Unit,
+    onToggleGlobalCaptions: (Boolean) -> Unit,
     onBackSetup: () -> Unit
 ) {
     val scene = ui.scenes.getOrNull(ui.activeSceneIndex) ?: return
@@ -2707,7 +2716,12 @@ private fun SceneDirectorStage(
                         OutlinedButton(onClick = { onNudgeAudioBoundary(0L, 250L, rippleEditMode) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Out +0.25s", style = MaterialTheme.typography.labelSmall) }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(
+                            selected = ui.globalCaptionsEnabled,
+                            onClick = { onToggleGlobalCaptions(!ui.globalCaptionsEnabled) },
+                            label = { Text(if (ui.globalCaptionsEnabled) "💬 All Captions ON" else "🔇 All Captions OFF") }
+                        )
                         OutlinedButton(onClick = onUndoEdit, enabled = ui.canUndo, modifier = Modifier.weight(1f)) { Text("↩ Undo") }
                         OutlinedButton(onClick = onRedoEdit, enabled = ui.canRedo, modifier = Modifier.weight(1f)) { Text("↪ Redo") }
                     }

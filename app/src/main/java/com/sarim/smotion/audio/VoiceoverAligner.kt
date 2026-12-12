@@ -10,6 +10,7 @@ import com.sarim.smotion.model.AssetRequirement
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.LlmPlanPayload
+import com.sarim.smotion.model.LlmScenePayload
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.BoardSurface
@@ -30,6 +31,118 @@ import kotlin.math.sqrt
 
 object VoiceoverAligner {
 
+    data class SpeechPause(val centerMs: Long, val durationMs: Long)
+    data class SpeechProfile(
+        val pauses: List<SpeechPause>,
+        val firstSpeechMs: Long,
+        val lastSpeechMs: Long
+    )
+
+    /**
+     * v10.43 Auto-Split Overly Long Scenes:
+     * Prevents any single scene from stretching 15-20s by splitting multi-sentence scenes (> 22 words)
+     * cleanly at their middle sentence boundary before audio alignment.
+     */
+    fun splitOversizedPlanScenes(scenes: List<LlmScenePayload>): List<LlmScenePayload> {
+        val out = mutableListOf<LlmScenePayload>()
+        for (scene in scenes) {
+            val words = scene.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (words.size <= 22) {
+                out += scene
+                continue
+            }
+            val sentences = scene.line.trim()
+                .split(Regex("(?<=[.!?])\\s+"))
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            if (sentences.size < 2) {
+                out += scene
+                continue
+            }
+            // Split sentences into two balanced halves by word count
+            val halfWords = words.size / 2
+            var acc = 0
+            var splitIdx = 1
+            for (i in 0 until sentences.lastIndex) {
+                acc += sentences[i].split(Regex("\\s+")).count { it.isNotBlank() }
+                splitIdx = i + 1
+                if (acc >= halfWords) break
+            }
+            val part1 = sentences.take(splitIdx).joinToString(" ")
+            val part2 = sentences.drop(splitIdx).joinToString(" ")
+            if (part1.isBlank() || part2.isBlank()) {
+                out += scene
+            } else {
+                out += scene.copy(line = part1)
+                out += scene.copy(
+                    headline = scene.headline,
+                    line = part2
+                )
+            }
+        }
+        return out.mapIndexed { i, sc -> sc.copy(id = i + 1) }
+    }
+
+    /**
+     * v10.43 Progressive Drift-Free Pause Alignment:
+     * After each scene cut snaps to a real silence valley (weighted by closeness + pause length),
+     * remaining scenes re-anchor across the remaining active speech window so drift never compounds.
+     */
+    fun computeProgressivePauseBoundaries(
+        weights: List<Double>,
+        pauses: List<SpeechPause>,
+        startAnchorMs: Long,
+        endAnchorMs: Long,
+        totalDurationMs: Long
+    ): List<Long> {
+        if (weights.isEmpty()) return listOf(0L, totalDurationMs)
+        val n = weights.size
+        val boundaries = mutableListOf<Long>()
+        boundaries.add(0L)
+        val effectiveEnd = endAnchorMs.coerceIn((startAnchorMs + n * 550L).coerceAtMost(totalDurationMs), totalDurationMs)
+        var currentAnchorMs = startAnchorMs.coerceIn(0L, effectiveEnd)
+        var remainingWeight = weights.sum().coerceAtLeast(1.0)
+
+        for (i in 0 until n - 1) {
+            val w = weights[i].coerceAtLeast(1.0)
+            val frac = (w / remainingWeight).coerceIn(0.0, 1.0)
+            val remainingAudioMs = (effectiveEnd - currentAnchorMs).coerceAtLeast(550L)
+            val targetMs = currentAnchorMs + (remainingAudioMs * frac).toLong()
+            val windowMs = (remainingAudioMs * frac * 0.45).toLong().coerceIn(900L, 2200L)
+            val snappedMs = snapToBestPause(targetMs, pauses, windowMs)
+
+            val prev = boundaries.last()
+            val minAllowed = prev + 550L
+            val maxAllowed = (effectiveEnd - (n - 1 - i) * 550L).coerceAtLeast(minAllowed)
+            val chosen = snappedMs.coerceIn(minAllowed, maxAllowed)
+            boundaries.add(chosen)
+
+            currentAnchorMs = chosen
+            remainingWeight = (remainingWeight - w).coerceAtLeast(1.0)
+        }
+        boundaries.add(totalDurationMs)
+        return boundaries
+    }
+
+    private fun snapToBestPause(targetMs: Long, pauses: List<SpeechPause>, windowMs: Long): Long {
+        if (pauses.isEmpty()) return targetMs
+        var bestMs = targetMs
+        var bestScore = Double.NEGATIVE_INFINITY
+        for (p in pauses) {
+            val dist = abs(p.centerMs - targetMs)
+            if (dist <= windowMs) {
+                val closeness = 1.0 - (dist.toDouble() / windowMs.toDouble())
+                val durBonus = (p.durationMs.coerceAtMost(900L) / 900.0) * 0.45
+                val score = closeness + durBonus
+                if (score > bestScore) {
+                    bestScore = score
+                    bestMs = p.centerMs
+                }
+            }
+        }
+        return bestMs
+    }
+
     suspend fun alignScenesToVoiceover(
         context: Context,
         plan: LlmPlanPayload,
@@ -38,43 +151,38 @@ object VoiceoverAligner {
     ): List<SceneBeat> = withContext(Dispatchers.Default) {
         if (plan.scenes.isEmpty()) return@withContext emptyList()
 
+        val useExactRanges = exactSentenceRangesMs.size == plan.scenes.size
+        val balancedScenes = if (useExactRanges) plan.scenes else splitOversizedPlanScenes(plan.scenes)
+        val effectivePlan = plan.copy(scenes = balancedScenes)
+
         val totalDurationMs = if (audioUri != null) {
-            readAudioDurationMs(context, audioUri) ?: estimateDurationMs(plan)
+            readAudioDurationMs(context, audioUri) ?: estimateDurationMs(effectivePlan)
         } else {
-            estimateDurationMs(plan)
+            estimateDurationMs(effectivePlan)
         }
 
-        val pauseTimestampsMs = if (audioUri != null) {
-            detectSpeechPausesMs(context, audioUri, totalDurationMs)
+        val profile = if (audioUri != null) {
+            detectSpeechProfile(context, audioUri, totalDurationMs)
         } else {
-            emptyList()
+            SpeechProfile(emptyList(), 0L, totalDurationMs)
         }
 
-        val weights = plan.scenes.map { scene ->
+        val weights = balancedScenes.map { scene ->
             scene.line.split(Regex("\\s+"))
                 .filter { it.isNotBlank() }
                 .sumOf { spokenWeight(it) }
-                .toInt()
-                .coerceAtLeast(10)
+                .coerceAtLeast(10.0)
         }
-        val totalWeight = weights.sum().toDouble().coerceAtLeast(1.0)
 
-        val boundaries = mutableListOf<Long>()
-        boundaries.add(0L)
-        var cumulative = 0.0
-        for (i in 0 until plan.scenes.size - 1) {
-            cumulative += weights[i]
-            val targetMs = ((cumulative / totalWeight) * totalDurationMs).toLong()
-            val snappedMs = snapToNearestPause(targetMs, pauseTimestampsMs, windowMs = 900L)
-            val prev = boundaries.last()
-            val minAllowed = prev + 600L
-            val maxAllowed = (totalDurationMs - (plan.scenes.size - 1 - i) * 600L).coerceAtLeast(minAllowed)
-            boundaries.add(snappedMs.coerceIn(minAllowed, maxAllowed))
-        }
-        boundaries.add(totalDurationMs)
+        val boundaries = computeProgressivePauseBoundaries(
+            weights = weights,
+            pauses = profile.pauses,
+            startAnchorMs = profile.firstSpeechMs,
+            endAnchorMs = profile.lastSpeechMs,
+            totalDurationMs = totalDurationMs
+        )
 
-        val useExactRanges = exactSentenceRangesMs.size == plan.scenes.size
-        plan.scenes.mapIndexed { idx, scene ->
+        balancedScenes.mapIndexed { idx, scene ->
             val startMs = if (useExactRanges) exactSentenceRangesMs[idx].first else boundaries[idx]
             val spokenEndMs = if (useExactRanges) exactSentenceRangesMs[idx].second else boundaries[idx + 1]
             val endMs = if (useExactRanges) exactSentenceRangesMs[idx].third else boundaries[idx + 1]
@@ -129,18 +237,25 @@ object VoiceoverAligner {
      */
     private fun spokenWeight(word: String): Double {
         val clean = word.trim().trimEnd('.', ',', ';', ':', '!', '?', '"', '\'', ')').trimStart('(', '"', '\'')
-        val digitsOnly = clean.replace(",", "").replace("$", "").replace("€", "").replace("£", "").replace("₹", "").replace("%", "")
+        val hasCurrency = clean.contains('$') || clean.contains('€') || clean.contains('£') || clean.contains('₹')
+        val isClockTime = Regex("^\\d{1,2}:\\d{2}$").matches(clean)
+        val digitsOnly = clean.replace(",", "").replace("$", "").replace("€", "").replace("£", "").replace("₹", "").replace("%", "").replace("+", "")
         val numVal = digitsOnly.toLongOrNull()
         val base = when {
-            numVal != null && numVal in 1000L..2099L -> 15.5 // "fifteen eighty seven"
-            numVal != null && numVal >= 100L -> 13.5 // "one hundred fifteen"
-            numVal != null && numVal >= 20L -> 8.5 // "twenty five"
+            isClockTime -> 14.5 // "eight eleven", "five thirty nine"
+            numVal != null && numVal >= 1_000_000L -> 28.0
+            numVal != null && numVal >= 100_000L -> 22.0 // "two hundred thousand"
+            numVal != null && numVal >= 10_000L -> 18.0
+            numVal != null && numVal in 1000L..2099L && !hasCurrency -> 15.5 // "nineteen seventy one"
+            numVal != null && numVal >= 1000L -> 17.5 // "five thousand eight hundred"
+            numVal != null && numVal >= 100L -> 14.5 // "seven twenty seven"
+            numVal != null && numVal >= 20L -> 8.5
             numVal != null -> 5.5
             else -> max(2.8, clean.length.toDouble())
-        }
+        } + (if (hasCurrency) 4.5 else 0.0)
         val punctPause = when {
-            word.endsWith(".") || word.endsWith("?") || word.endsWith("!") -> 4.2
-            word.endsWith(",") || word.endsWith(";") || word.endsWith(":") || word.endsWith("—") -> 2.8
+            word.endsWith(".") || word.endsWith("?") || word.endsWith("!") -> 6.0
+            word.endsWith(",") || word.endsWith(";") || word.endsWith(":") || word.endsWith("—") -> 3.0
             else -> 0.0
         }
         return base + punctPause
@@ -207,11 +322,11 @@ object VoiceoverAligner {
         return best
     }
 
-    private fun detectSpeechPausesMs(
+    private fun detectSpeechProfile(
         context: Context,
         uri: Uri,
         totalDurationMs: Long
-    ): List<Long> {
+    ): SpeechProfile {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         return try {
@@ -227,10 +342,10 @@ object VoiceoverAligner {
                     break
                 }
             }
-            if (audioTrack < 0 || format == null) return emptyList()
+            if (audioTrack < 0 || format == null) return SpeechProfile(emptyList(), 0L, totalDurationMs)
             extractor.selectTrack(audioTrack)
 
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return emptyList()
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return SpeechProfile(emptyList(), 0L, totalDurationMs)
             val sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                 format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             } else 44100
@@ -304,22 +419,36 @@ object VoiceoverAligner {
             val avgRms = rms.average().coerceAtLeast(0.01)
             val silenceThreshold = avgRms * 0.35
 
-            val pauses = mutableListOf<Long>()
+            var firstSpeechIdx = rms.indexOfFirst { it >= silenceThreshold }
+            if (firstSpeechIdx < 0) firstSpeechIdx = 0
+            var lastSpeechIdx = rms.indexOfLast { it >= silenceThreshold }
+            if (lastSpeechIdx <= firstSpeechIdx) lastSpeechIdx = rms.lastIndex
+
+            val pauses = mutableListOf<SpeechPause>()
             var runStart = -1
-            for (i in rms.indices) {
+            for (i in firstSpeechIdx..lastSpeechIdx) {
                 if (rms[i] < silenceThreshold) {
                     if (runStart == -1) runStart = i
                 } else if (runStart != -1) {
                     val runLen = i - runStart
                     if (runLen >= 2) {
-                        pauses.add((runStart + runLen / 2) * 100L)
+                        pauses.add(
+                            SpeechPause(
+                                centerMs = (runStart + runLen / 2) * 100L,
+                                durationMs = runLen * 100L
+                            )
+                        )
                     }
                     runStart = -1
                 }
             }
-            pauses
+            SpeechProfile(
+                pauses = pauses,
+                firstSpeechMs = (firstSpeechIdx * 100L).coerceAtLeast(0L),
+                lastSpeechMs = ((lastSpeechIdx + 1) * 100L).coerceAtMost(totalDurationMs)
+            )
         } catch (_: Throwable) {
-            emptyList()
+            SpeechProfile(emptyList(), 0L, totalDurationMs)
         } finally {
             try {
                 codec?.stop()

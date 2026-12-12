@@ -186,4 +186,35 @@ class SmotionUniversalLogicTest {
         val m2 = com.sarim.smotion.storage.AssetVaultStore.findBestMatch(vault, AssetRole.MAIN_SUBJECT, "He strapped on the parachute and jumped")
         assertEquals("v2", m2?.id)
     }
+
+    @Test
+    fun voiceoverAlignerProgressivePauseSnappingAndLongSceneSplit() {
+        val pauses = listOf(
+            com.sarim.smotion.audio.VoiceoverAligner.SpeechPause(centerMs = 4200L, durationMs = 700L),
+            com.sarim.smotion.audio.VoiceoverAligner.SpeechPause(centerMs = 8600L, durationMs = 800L)
+        )
+        val bounds = com.sarim.smotion.audio.VoiceoverAligner.computeProgressivePauseBoundaries(
+            weights = listOf(30.0, 30.0, 30.0),
+            pauses = pauses,
+            startAnchorMs = 200L,
+            endAnchorMs = 12800L,
+            totalDurationMs = 13500L
+        )
+        assertEquals(4, bounds.size)
+        assertEquals(0L, bounds.first())
+        assertEquals(4200L, bounds[1])
+        assertEquals(8600L, bounds[2])
+        assertEquals(13500L, bounds.last())
+
+        val longScene = com.sarim.smotion.model.LlmScenePayload(
+            id = 1,
+            line = "Decades later citizen scientists examined that tie under an electron microscope and discovered over one hundred thousand particles. That single clue narrowed the mystery down to someone who worked inside aviation.",
+            headline = "THE TIE CLUE",
+            surroundings = "forensic lab"
+        )
+        val split = com.sarim.smotion.audio.VoiceoverAligner.splitOversizedPlanScenes(listOf(longScene))
+        assertEquals(2, split.size)
+        assertTrue(split[0].line.contains("microscope"))
+        assertTrue(split[1].line.contains("aviation"))
+    }
 }

@@ -162,6 +162,7 @@ data class SmotionUiState(
     val showRetentionBar: Boolean = true,
     val enablePaperTearHook: Boolean = true,
     val showSubscribeStamp: Boolean = true,
+    val globalCaptionsEnabled: Boolean = true,
     val activeProjectId: String = "proj_default",
     val savedProjects: List<MultiProjectStore.SavedProjectSummary> = emptyList(),
     val autoPngSource: Bitmap? = null,
@@ -1449,6 +1450,29 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun togglePaperTearHook(enabled: Boolean) {
         _ui.update { it.copy(enablePaperTearHook = enabled) }
         refreshLivePreview()
+    }
+
+    fun toggleGlobalCaptions(enabled: Boolean) {
+        val st = _ui.value
+        if (st.scenes.isNotEmpty()) {
+            pushUndoSnapshot(st.scenes)
+        }
+        val updatedScenes = st.scenes.map { sc ->
+            sc.copy(style = sc.style.copy(showCaptions = enabled))
+        }
+        _ui.update {
+            it.copy(
+                globalCaptionsEnabled = enabled,
+                scenes = updatedScenes,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = if (enabled) "Captions turned ON for all ${updatedScenes.size} scenes." else "Captions turned OFF for all ${updatedScenes.size} scenes."
+            )
+        }
+        if (updatedScenes.isNotEmpty()) {
+            autoSave()
+            refreshLivePreview()
+        }
     }
 
     fun toggleSubscribeStamp(enabled: Boolean) {
@@ -3874,6 +3898,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     filled
                 } else {
                     layered
+                }.map { sc ->
+                    if (!state.globalCaptionsEnabled) sc.copy(style = sc.style.copy(showCaptions = false)) else sc
                 }
 
                 val statusSummary = buildString {
