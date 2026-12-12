@@ -147,7 +147,17 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     COMIC_ARC_TIMELINE("comic_arc_timeline", "Comic Reading-Order Arc"),
     COMIC_PAGE_LAYOUT_PREVIEW("comic_page_layout_preview", "4-Panel Motion-Comic Grid"),
     CINEMA_DASH_BULLETS("cinema_dash_bullets", "Cinema Dash Bullets (— List)"),
-    CINEMA_THEORY_CARDS("cinema_theory_cards", "Cinema 3-Card Theory Row");
+    CINEMA_THEORY_CARDS("cinema_theory_cards", "Cinema 3-Card Theory Row"),
+    YELLOW_HIGHLIGHTER_SWEEP("yellow_highlighter_sweep", "Vox Yellow Highlighter Sweep"),
+    SOCIAL_POST_CARD("social_post_card", "Social Post Card (X / Reddit)"),
+    CHAT_BUBBLE_THREAD("chat_bubble_thread", "Chat Bubble Thread (iMessage)"),
+    DEVICE_MOCKUP_CURSOR("device_mockup_cursor", "3D Phone / Browser + Cursor Zoom"),
+    TYPING_CODE_TERMINAL("typing_code_terminal", "Live Typing Code / AI Terminal"),
+    FINANCE_CANDLESTICK_TICKER("finance_candlestick_ticker", "Finance Chart & Revenue Ticker"),
+    BEFORE_AFTER_WIPE("before_after_wipe", "Before vs After Wipe Card"),
+    AUDIO_SPECTRUM_PULSE("audio_spectrum_pulse", "Live Audio Spectrum Visualizer"),
+    PNGTUBER_TALKING_AVATAR("pngtuber_talking_avatar", "PNGTuber Reactive Host Avatar"),
+    WHITEBOARD_FLOWCHART("whiteboard_flowchart", "Whiteboard Step Flowchart");
 
     companion object {
         fun fromKey(raw: String): VoxGraphicOverlay {

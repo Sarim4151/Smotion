@@ -4486,6 +4486,120 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * v11.0: Trims long dead-air silences (>650ms) from the current voiceover into crisp 220ms breaths
+     * and automatically re-syncs scene timings to the tightened audio.
+     */
+    fun trimVoiceoverDeadAir() {
+        val state = _ui.value
+        val voUri = state.voiceoverUri ?: run {
+            _ui.update { it.copy(generalToolStatus = "Import or generate a voiceover first to trim silence.") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(generalToolStatus = "Trimming dead-air silences from voiceover...") }
+            val app = getApplication<Application>()
+            val durMs = (state.voiceoverDurationMs ?: 120_000L).coerceIn(2_000L, 600_000L)
+            val maxSamples = ((durMs * com.sarim.smotion.audio.AudioMixerTranscoder.SAMPLE_RATE) / 1000L).toInt()
+            val pcm = com.sarim.smotion.audio.AudioMixerTranscoder.decodeAudioToMono44100(app, voUri, maxSamples)
+            if (pcm == null || pcm.isEmpty()) {
+                _ui.update { it.copy(generalToolStatus = "Could not decode voiceover audio for silence trimming.") }
+                return@launch
+            }
+            val trimmed = com.sarim.smotion.audio.AudioToolsAndClipperEngine.trimDeadAirPcm(pcm)
+            val savedMs = ((pcm.size - trimmed.size).coerceAtLeast(0).toLong() * 1000L) / com.sarim.smotion.audio.AudioMixerTranscoder.SAMPLE_RATE
+            val outFile = java.io.File(app.filesDir, "smotion_vo_trimmed_${System.currentTimeMillis()}.wav")
+            com.sarim.smotion.audio.AudioToolsAndClipperEngine.writeMonoWav16(outFile, trimmed)
+            val newUri = Uri.fromFile(outFile)
+            withContext(Dispatchers.Main) {
+                importVoiceover(newUri)
+                _ui.update {
+                    it.copy(generalToolStatus = "✂️ Trimmed ${"%.1f".format(savedMs / 1000.0)}s of dead air & synced scenes!")
+                }
+            }
+        }
+    }
+
+    /**
+     * v11.0: Extracts the audio track from any selected video file (.mp4/.mov) and imports it as the voiceover.
+     */
+    fun extractAudioFromVideoUri(videoUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(generalToolStatus = "Extracting audio track from video...") }
+            val app = getApplication<Application>()
+            val outFile = com.sarim.smotion.audio.AudioToolsAndClipperEngine.extractAudioFromVideo(app, videoUri)
+            if (outFile == null || !outFile.exists()) {
+                _ui.update { it.copy(generalToolStatus = "No audio track found in selected video.") }
+                return@launch
+            }
+            val uri = Uri.fromFile(outFile)
+            withContext(Dispatchers.Main) {
+                importVoiceover(uri)
+                _ui.update { it.copy(generalToolStatus = "🎬 Extracted audio from video & loaded as voiceover!") }
+            }
+        }
+    }
+
+    /**
+     * v11.0: Analyzes the current BGM track for beat onsets and snaps scene cuts to the nearest beat.
+     */
+    fun snapScenesToBgmBeats() {
+        val state = _ui.value
+        val bgm = state.bgmUri ?: run {
+            _ui.update { it.copy(generalToolStatus = "Import background music (BGM) first to beat-sync cuts.") }
+            return
+        }
+        if (state.scenes.size < 2) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(generalToolStatus = "Detecting music beats...") }
+            val grid = com.sarim.smotion.audio.BeatGrid.analyze(getApplication(), bgm)
+            if (grid == null) {
+                _ui.update { it.copy(generalToolStatus = "No steady beat detected in this BGM track.") }
+                return@launch
+            }
+            val totalMs = state.scenes.last().endMs
+            val beats = mutableListOf<Long>()
+            var t = grid.phaseMs
+            while (t <= totalMs) {
+                beats.add(t)
+                t += grid.periodMs
+            }
+            val snapped = com.sarim.smotion.audio.AudioToolsAndClipperEngine.snapScenesToBeats(state.scenes, beats)
+            withContext(Dispatchers.Main) {
+                pushUndoSnapshot(state.scenes)
+                _ui.update {
+                    it.copy(
+                        scenes = snapped,
+                        generalToolStatus = "🥁 Beat-synced ${snapped.size} scenes to ${grid.bpm} BPM!"
+                    )
+                }
+                autoSave()
+            }
+        }
+    }
+
+    /**
+     * v11.0: 1-tap Viral Shorts Auto-Clipper — extracts the highest-retention 20–55s window
+     * and switches the project cleanly to 9:16 Vertical Shorts format.
+     */
+    fun autoClipBestViralShort() {
+        val state = _ui.value
+        if (state.scenes.size < 2) return
+        val (clipped, _) = com.sarim.smotion.audio.AudioToolsAndClipperEngine.extractBestViralShortWindow(state.scenes)
+        if (clipped.isEmpty()) return
+        pushUndoSnapshot(state.scenes)
+        val durSec = ((clipped.last().endMs - clipped.first().startMs) / 1000.0)
+        _ui.update {
+            it.copy(
+                scenes = clipped,
+                activeSceneIndex = 0,
+                aspectFormat = AspectFormat.VERTICAL_9_16,
+                generalToolStatus = "⚡ Auto-Clipped ${clipped.size} high-retention scenes (${"%.1f".format(durSec)}s) in 9:16 Shorts!"
+            )
+        }
+        autoSave()
+    }
+
     fun toggleAutoSyncOnVoiceoverImport(enabled: Boolean) {
         _ui.update {
             it.copy(

@@ -522,4 +522,54 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             prev = pts
         }
     }
+
+    @Test
+    fun allGenreOverlaysParseAndDispatchCleanly() {
+        val keys = listOf(
+            "yellow_highlighter_sweep",
+            "social_post_card",
+            "chat_bubble_thread",
+            "device_mockup_cursor",
+            "typing_code_terminal",
+            "finance_candlestick_ticker",
+            "before_after_wipe",
+            "audio_spectrum_pulse",
+            "pngtuber_talking_avatar",
+            "whiteboard_flowchart"
+        )
+        for (k in keys) {
+            val parsed = VoxGraphicOverlay.fromKey(k)
+            assertEquals(k, parsed.key)
+            assertTrue(com.sarim.smotion.render.AllGenreMotionOverlaysRenderer.isAllGenreOverlay(parsed))
+        }
+    }
+
+    @Test
+    fun deadAirTrimmerCompressesLongSilencesWhilePreservingSpeech() {
+        val sr = 44100
+        val pcm = FloatArray((sr * 2.5).toInt()) { i ->
+            if (i < sr / 2 || i >= sr * 2) 0.4f else 0.0f
+        }
+        val trimmed = com.sarim.smotion.audio.AudioToolsAndClipperEngine.trimDeadAirPcm(pcm, sampleRate = sr)
+        assertTrue("Expected trimmed PCM to be shorter than 1.6s", trimmed.size < (sr * 1.6).toInt())
+        assertTrue("Expected speech segments preserved (>1.0s)", trimmed.size > sr)
+    }
+
+    @Test
+    fun beatSyncAndViralShortAutoClipperWorkCleanly() {
+        val scenes = listOf(
+            SceneBeat(id = 1, line = "Normal intro line.", headline = "INTRO", surroundings = "desk", animation = MotionPreset.KEN_BURNS, startMs = 0L, endMs = 10_000L, words = emptyList(), assets = emptyList()),
+            SceneBeat(id = 2, line = "Why did 10 people vanish in 1872?!", headline = "MYSTERY", surroundings = "ocean", animation = MotionPreset.KEN_BURNS, startMs = 10_000L, endMs = 22_000L, words = emptyList(), assets = emptyList()),
+            SceneBeat(id = 3, line = "Suddenly the truth shocked millions!", headline = "TRUTH", surroundings = "cabin", animation = MotionPreset.KEN_BURNS, startMs = 22_000L, endMs = 36_000L, words = emptyList(), assets = emptyList())
+        )
+        val snapped = com.sarim.smotion.audio.AudioToolsAndClipperEngine.snapScenesToBeats(scenes, listOf(9_800L, 22_250L))
+        assertEquals(9_800L, snapped[0].endMs)
+        assertEquals(9_800L, snapped[1].startMs)
+        assertEquals(22_250L, snapped[1].endMs)
+
+        val (shortScenes, offsetMs) = com.sarim.smotion.audio.AudioToolsAndClipperEngine.extractBestViralShortWindow(scenes)
+        assertTrue(shortScenes.isNotEmpty())
+        assertEquals(0L, shortScenes.first().startMs)
+        assertTrue(offsetMs >= 0L)
+    }
 }

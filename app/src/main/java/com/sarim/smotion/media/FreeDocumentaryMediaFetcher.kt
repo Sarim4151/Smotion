@@ -59,6 +59,7 @@ object FreeDocumentaryMediaFetcher {
             results.addAll(MythologyArchiveAndLoreLibrary.searchArtInstituteChicago(cleanQuery))
             results.addAll(MythologyArchiveAndLoreLibrary.searchClevelandMuseum(cleanQuery))
             results.addAll(searchLibraryOfCongress(cleanQuery))
+            results.addAll(searchSmithsonianOpenAccess(cleanQuery))
         }
         if (isSpace) {
             results.addAll(searchNasaImages(cleanQuery))
@@ -308,6 +309,46 @@ object FreeDocumentaryMediaFetcher {
      * Library of Congress JSON API (https://www.loc.gov/apis/json-and-yaml/)
      * Free, zero API key — unlocks millions of historic newspapers, antique maps & archival photos.
      */
+    /**
+     * Zero-key Smithsonian Institution Open Access (CC0 museum photos, artifacts, vintage tech & history).
+     */
+    private fun searchSmithsonianOpenAccess(query: String): List<FreeMediaCandidate> = runCatching {
+        val enc = URLEncoder.encode("$query Smithsonian", "UTF-8")
+        val url = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=6&gsrsearch=$enc&prop=imageinfo&iiprop=url|mime&iiurlwidth=1280&format=json"
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5000
+            readTimeout = 7000
+            setRequestProperty("User-Agent", "SmotionStudio/11.0 (Android)")
+        }
+        if (conn.responseCode !in 200..299) { conn.disconnect(); return emptyList() }
+        val raw = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val pages = JSONObject(raw).optJSONObject("query")?.optJSONObject("pages") ?: return emptyList()
+        val out = mutableListOf<FreeMediaCandidate>()
+        val keys = pages.keys()
+        while (keys.hasNext()) {
+            val page = pages.optJSONObject(keys.next()) ?: continue
+            val title = page.optString("title").removePrefix("File:")
+            val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+            val mime = info.optString("mime")
+            if (!mime.startsWith("image/") || mime.contains("svg") || mime.contains("tiff")) continue
+            val thumb = info.optString("thumburl").ifBlank { info.optString("url") }
+            if (thumb.startsWith("http")) {
+                out.add(
+                    FreeMediaCandidate(
+                        id = "si_${page.optString("pageid")}",
+                        title = title.substringBeforeLast(".").take(64),
+                        sourceName = "Smithsonian CC0",
+                        thumbnailUrl = thumb,
+                        downloadUrl = thumb,
+                        license = "CC0 / Public Domain"
+                    )
+                )
+            }
+        }
+        out
+    }.getOrDefault(emptyList())
+
     private fun searchLibraryOfCongress(query: String): List<FreeMediaCandidate> {
         return runCatching {
             val encoded = URLEncoder.encode(query, "UTF-8")

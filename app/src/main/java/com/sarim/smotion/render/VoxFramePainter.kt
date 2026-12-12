@@ -1076,6 +1076,27 @@ class VoxFramePainter(
             return
         }
 
+        if (AllGenreMotionOverlaysRenderer.isAllGenreOverlay(overlayType)) {
+            val sceneDurMs = max(1L, scene.endMs - scene.startMs).toFloat()
+            val ovProgress = (elapsedMs / sceneDurMs).coerceIn(0f, 1f)
+            val absMs = scene.startMs + elapsedMs
+            val binIdx = (absMs / max(1, envelopeBinMs)).toInt()
+            val envEnergy = speechEnvelope.getOrNull(binIdx) ?: (0.35f + 0.35f * kotlin.math.abs(kotlin.math.sin(elapsedMs / 160.0)).toFloat())
+            AllGenreMotionOverlaysRenderer.drawOverlay(
+                canvas = canvas,
+                bounds = bounds,
+                scene = scene,
+                overlay = overlayType,
+                elapsedMs = elapsedMs,
+                progress = ovProgress,
+                accentHex = theme.accentHex,
+                unit = unit,
+                speechEnergy = envEnergy,
+                customTypeface = customTypeface
+            )
+            return
+        }
+
         when (overlayType) {
             VoxGraphicOverlay.NONE -> Unit
 

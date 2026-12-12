@@ -206,73 +206,20 @@ object DynamicSceneTemplatesRenderer {
                 }
             }
             SceneVisualTemplate.MAP_ROUTE_JOURNEY -> {
-                val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(26, 224, 198, 148)
-                    strokeWidth = 1.2f * unit
-                }
-                val step = 64f * unit
-                var gx = step
-                while (gx < w) { canvas.drawLine(gx, 0f, gx, h, gridPaint); gx += step }
-                var gy = step
-                while (gy < h) { canvas.drawLine(0f, gy, w, gy, gridPaint); gy += step }
-
-                val spec = scene.style.mapRouteSpec.trim()
-                val parts = when {
-                    spec.contains("->") -> spec.split("->")
-                    spec.contains(" to ", ignoreCase = true) -> spec.split(Regex("(?i) to "))
-                    else -> listOf("ORIGIN", "DESTINATION")
-                }.map { it.trim().uppercase() }.filter { it.isNotEmpty() }
-                val originLabel = parts.getOrElse(0) { "ORIGIN" }.take(20)
-                val destLabel = parts.getOrElse(1) { "DESTINATION" }.take(20)
-
-                val p0x = w * 0.14f
-                val p0y = h * 0.72f
-                val p1x = w * 0.86f
-                val p1y = h * 0.28f
-                val ctrlX = w * 0.48f
-                val ctrlY = h * 0.18f
-
-                val routePath = Path().apply {
-                    moveTo(p0x, p0y)
-                    quadTo(ctrlX, ctrlY, p1x, p1y)
-                }
-                val pm = PathMeasure(routePath, false)
-                val drawnPath = Path()
-                val routeProg = easeOutCubic((progress * 1.15f).coerceIn(0f, 1f))
-                pm.getSegment(0f, pm.length * routeProg, drawnPath, true)
-
-                val dashRoute = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 5.5f * unit
-                    strokeCap = Paint.Cap.ROUND
-                    color = Color.argb(225, 198, 40, 40)
-                    pathEffect = DashPathEffect(floatArrayOf(14f * unit, 10f * unit), 0f)
-                }
-                canvas.drawPath(drawnPath, dashRoute)
-
-                val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(206, 42, 42) }
-                val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 2.4f * unit
-                    color = Color.argb(180, 245, 224, 178)
-                }
-                val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(248, 240, 220)
-                    textSize = 20f * unit
-                    typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
-                }
-                canvas.drawCircle(p0x, p0y, 11f * unit, pinPaint)
-                canvas.drawCircle(p0x, p0y, (16f + sin(timeSec * 3.0).toFloat() * 3f) * unit, ringPaint)
-                canvas.drawText(originLabel, p0x, p0y + 34f * unit, lblPaint)
-                if (routeProg > 0.72f) {
-                    val destAlpha = (((routeProg - 0.72f) / 0.28f).coerceIn(0f, 1f) * 255).toInt()
-                    pinPaint.alpha = destAlpha
-                    lblPaint.alpha = destAlpha
-                    canvas.drawCircle(p1x, p1y, 12f * unit, pinPaint)
-                    canvas.drawCircle(p1x, p1y, (18f + sin(timeSec * 3.5).toFloat() * 3.5f) * unit, ringPaint)
-                    canvas.drawText(destLabel, p1x, p1y - 22f * unit, lblPaint)
-                }
+                val routeCallout = scene.style.mapRouteSpec.trim()
+                    .ifBlank { scene.graphicCalloutText.trim() }
+                    .ifBlank { OfflineGeoMapRenderer.detectRouteBetweenPlaces("${scene.headline} ${scene.line}") ?: "New York -> Azores -> Gibraltar" }
+                val mapBounds = RectF(w * 0.05f, h * 0.10f, w * 0.95f, h * 0.84f)
+                OfflineGeoMapRenderer.drawRealWorldMap(
+                    canvas = canvas,
+                    bounds = mapBounds,
+                    calloutText = routeCallout,
+                    elapsedMs = (timeSec * 1000.0).toLong(),
+                    progress = progress.coerceIn(0f, 1f),
+                    unit = unit,
+                    accentHex = theme.accentHex,
+                    customTypeface = customTypeface
+                )
             }
             SceneVisualTemplate.HISTORICAL_TIMELINE -> {
                 val rawSpec = scene.style.timelineSpec.trim().ifBlank {

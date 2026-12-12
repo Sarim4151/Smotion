@@ -211,6 +211,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importVoiceover(it) } }
 
+    val videoAudioExtractPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.extractAudioFromVideoUri(it) } }
+
     val bgmPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importBgm(it) } }
@@ -286,7 +290,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v10.55",
+                                    text = "v11.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -810,6 +814,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSwapVoiceover = { audioPicker.launch(arrayOf("audio/*")) },
                     onToggleAutoSyncOnVoImport = viewModel::toggleAutoSyncOnVoiceoverImport,
                     onResyncToAudio = viewModel::resyncExistingScenesToCurrentVoiceover,
+                    onTrimVoiceoverSilence = viewModel::trimVoiceoverDeadAir,
+                    onExtractVideoAudio = { videoAudioExtractPicker.launch(arrayOf("video/*")) },
+                    onBeatSyncCuts = viewModel::snapScenesToBgmBeats,
+                    onAutoClipViralShort = viewModel::autoClipBestViralShort,
                     onClearAllCitations = viewModel::clearAllSourceCitations,
                     onToggleAutoSfx = viewModel::toggleAutoSfx,
                     onSetCameraMotion = viewModel::setActiveSceneCameraMotion,
@@ -2738,6 +2746,10 @@ private fun SceneDirectorStage(
     onSwapVoiceover: () -> Unit,
     onToggleAutoSyncOnVoImport: (Boolean) -> Unit,
     onResyncToAudio: () -> Unit,
+    onTrimVoiceoverSilence: () -> Unit,
+    onExtractVideoAudio: () -> Unit,
+    onBeatSyncCuts: () -> Unit,
+    onAutoClipViralShort: () -> Unit,
     onClearAllCitations: () -> Unit,
     onToggleAutoSfx: (Boolean) -> Unit,
     onSetCameraMotion: (CameraMotionPreset) -> Unit,
@@ -3262,6 +3274,37 @@ private fun SceneDirectorStage(
                             onClick = { onToggleAutoSfx(!ui.enableAutoSfx) },
                             label = { Text(if (ui.enableAutoSfx) "🔊 SFX ON" else "🔇 SFX OFF") }
                         )
+                    }
+
+                    // Row 5b: v11.0 Universal Creator Power Tools (Silence Trim, Video->Audio, Beat-Sync, Auto-Shorts)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        item {
+                            OutlinedButton(
+                                onClick = onTrimVoiceoverSilence,
+                                enabled = ui.voiceoverUri != null,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("✂️ Trim Silence", style = MaterialTheme.typography.labelSmall) }
+                        }
+                        item {
+                            OutlinedButton(
+                                onClick = onExtractVideoAudio,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("🎬 Extract Video Audio", style = MaterialTheme.typography.labelSmall) }
+                        }
+                        item {
+                            OutlinedButton(
+                                onClick = onBeatSyncCuts,
+                                enabled = ui.bgmUri != null && ui.scenes.size >= 2,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("🥁 Beat-Sync Cuts", style = MaterialTheme.typography.labelSmall) }
+                        }
+                        item {
+                            OutlinedButton(
+                                onClick = onAutoClipViralShort,
+                                enabled = ui.scenes.size >= 2,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("⚡ Auto-Clip Short", style = MaterialTheme.typography.labelSmall) }
+                        }
                     }
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
