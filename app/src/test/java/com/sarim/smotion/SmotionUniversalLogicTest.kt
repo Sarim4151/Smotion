@@ -464,4 +464,23 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertTrue(com.sarim.smotion.model.MotionEnergyPreset.CALM_DOC.scale < com.sarim.smotion.model.MotionEnergyPreset.BALANCED.scale)
         assertTrue(com.sarim.smotion.model.MotionEnergyPreset.PUNCHY.scale > com.sarim.smotion.model.MotionEnergyPreset.BALANCED.scale)
     }
+
+
+    @Test
+    fun savedProjectDtoPreservesGlobalTogglesPitchAndMotionEnergy() {
+        val dto = com.sarim.smotion.storage.SavedProjectDto(
+            title = "Mary Celeste",
+            scriptText = "Hook line.",
+            voicePitch = 0.88f,
+            globalCaptionsEnabled = false,
+            globalHeadlinesEnabled = false,
+            globalTornEffectsEnabled = false,
+            motionEnergyName = com.sarim.smotion.model.MotionEnergyPreset.PUNCHY.name
+        )
+        assertEquals(0.88f, dto.voicePitch, 0.001f)
+        assertFalse(dto.globalCaptionsEnabled)
+        assertFalse(dto.globalHeadlinesEnabled)
+        assertFalse(dto.globalTornEffectsEnabled)
+        assertEquals("PUNCHY", dto.motionEnergyName)
+    }
 }

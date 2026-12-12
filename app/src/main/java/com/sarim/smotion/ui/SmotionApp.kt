@@ -283,7 +283,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v10.53",
+                                    text = "v10.54",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -5341,6 +5341,7 @@ private fun FinalExportStage(
                 }
             }
             val uploadPackClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            var chaptersCopied by remember { mutableStateOf(false) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = onExportSrtOnly,
@@ -5354,11 +5355,12 @@ private fun FinalExportStage(
                         val chapters = ui.lastChaptersOnlyText
                             ?: YouTubeExportHelper.buildYouTubeChaptersOnly(ui.scenes)
                         uploadPackClipboard.setText(androidx.compose.ui.text.AnnotatedString(chapters))
+                        chaptersCopied = true
                     },
                     enabled = ui.scenes.isNotEmpty(),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("📑 Copy Chapters", maxLines = 1)
+                    Text(if (chaptersCopied) "✓ Copied!" else "📑 Copy Chapters", maxLines = 1)
                 }
             }
             Button(onClick = onExportChaptersSrt, modifier = Modifier.fillMaxWidth()) {

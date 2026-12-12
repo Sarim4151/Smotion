@@ -126,7 +126,14 @@ data class SavedProjectDto(
     val voiceEmotionMode: String = "auto",
     val voiceExpressiveness: Float = 0.78f,
     val customIntroVideoUri: String? = null,
+    val customIntroVideoName: String? = null,
     val customOutroVideoUri: String? = null,
+    val customOutroVideoName: String? = null,
+    val globalCaptionsEnabled: Boolean = true,
+    val globalHeadlinesEnabled: Boolean = true,
+    val globalTornEffectsEnabled: Boolean = true,
+    val applyTornPaperToVideoGif: Boolean = true,
+    val autoConvertImportsToTornPng: Boolean = true,
     val motionEnergyName: String = MotionEnergyPreset.BALANCED.name,
     val scenes: List<SavedSceneDto> = emptyList()
 )

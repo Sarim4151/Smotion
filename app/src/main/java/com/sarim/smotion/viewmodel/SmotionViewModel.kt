@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -279,6 +280,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     private var previewPlayJob: Job? = null
     private val previewAudioPlayer = SceneAudioPreviewPlayer()
+    private var lastVoiceTestFile: java.io.File? = null
     private val previewTrigger = Channel<Unit>(Channel.CONFLATED)
     private val previewMutex = Mutex()
     private var autoSaveJob: Job? = null
@@ -1206,6 +1208,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             }
 
             if (wavUri != null) {
+                val prevTest = lastVoiceTestFile
+                val activeVoPath = _ui.value.voiceoverUri?.path
+                if (prevTest != null && prevTest.absolutePath != activeVoPath && prevTest.absolutePath != wavUri.path) {
+                    runCatching { prevTest.delete() }
+                }
+                lastVoiceTestFile = wavUri.path?.let { java.io.File(it) }?.takeIf { it.exists() }
                 val durMs = VoiceoverAligner.readAudioDurationMs(ctx, wavUri) ?: 4000L
                 previewAudioPlayer.startSlice(
                     context = ctx,
@@ -1896,23 +1904,27 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun setCustomIntroVideo(uri: Uri?) {
         if (uri == null) {
             _ui.update { it.copy(customIntroVideoUri = null, customIntroVideoName = null, generalToolStatus = "Cleared custom Intro clip.") }
+            autoSave()
             return
         }
         val ctx = getApplication<Application>()
         runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         val name = queryDisplayName(uri).orEmpty().ifBlank { "Intro.mp4" }
         _ui.update { it.copy(customIntroVideoUri = uri, customIntroVideoName = name, generalToolStatus = "Attached custom Intro: $name") }
+        autoSave()
     }
 
     fun setCustomOutroVideo(uri: Uri?) {
         if (uri == null) {
             _ui.update { it.copy(customOutroVideoUri = null, customOutroVideoName = null, generalToolStatus = "Cleared custom Outro clip.") }
+            autoSave()
             return
         }
         val ctx = getApplication<Application>()
         runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         val name = queryDisplayName(uri).orEmpty().ifBlank { "Outro.mp4" }
         _ui.update { it.copy(customOutroVideoUri = uri, customOutroVideoName = name, generalToolStatus = "Attached custom Outro: $name") }
+        autoSave()
     }
 
     fun toggleSubscribeStamp(enabled: Boolean) {
@@ -1964,7 +1976,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         voiceEmotionMode = s.voiceEmotionMode.key,
         voiceExpressiveness = s.voiceExpressiveness,
         customIntroVideoUri = s.customIntroVideoUri?.toString(),
+        customIntroVideoName = s.customIntroVideoName,
         customOutroVideoUri = s.customOutroVideoUri?.toString(),
+        customOutroVideoName = s.customOutroVideoName,
+        globalCaptionsEnabled = s.globalCaptionsEnabled,
+        globalHeadlinesEnabled = s.globalHeadlinesEnabled,
+        globalTornEffectsEnabled = s.globalTornEffectsEnabled,
+        applyTornPaperToVideoGif = s.applyTornPaperToVideoGif,
+        autoConvertImportsToTornPng = s.autoConvertImportsToTornPng,
         motionEnergyName = s.motionEnergy.name,
         scenes = s.scenes.map { storage.toDto(it) }
     )
@@ -1975,6 +1994,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         packAssets: List<VaultAsset>? = null,
         statusMessage: String? = null
     ) {
+        stopPreviewPlayback()
+        undoStack.clear()
+        redoStack.clear()
         val restoredScenes = dto.scenes.map { storage.fromDto(it) }
         val voUri = dto.voiceoverUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
         val bgmUri = dto.bgmUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
@@ -2020,12 +2042,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 hostPersona = HostPuppetPersona.entries.firstOrNull { h -> h.name == dto.hostPersonaName } ?: HostPuppetPersona.NONE,
                 fullAutoPilotEnabled = dto.fullAutoPilotEnabled,
                 voiceSpeed = if (dto.voiceSpeed == 0.84f && dto.sentencePauseMs == 520) 1.00f else dto.voiceSpeed,
+                voicePitch = dto.voicePitch.coerceIn(0.65f, 1.35f),
                 sentencePauseMs = if (dto.voiceSpeed == 0.84f && dto.sentencePauseMs == 520) 280 else dto.sentencePauseMs,
                 voiceEmotionMode = LocalNeuralVoiceEngine.VoiceEmotionMode.fromKey(dto.voiceEmotionMode),
                 voiceExpressiveness = dto.voiceExpressiveness,
-                customIntroVideoUri = introUri ?: it.customIntroVideoUri,
-                customOutroVideoUri = outroUri ?: it.customOutroVideoUri,
+                customIntroVideoUri = introUri,
+                customIntroVideoName = if (introUri != null) (dto.customIntroVideoName ?: "Intro.mp4") else null,
+                customOutroVideoUri = outroUri,
+                customOutroVideoName = if (outroUri != null) (dto.customOutroVideoName ?: "Outro.mp4") else null,
+                globalCaptionsEnabled = dto.globalCaptionsEnabled,
+                globalHeadlinesEnabled = dto.globalHeadlinesEnabled,
+                globalTornEffectsEnabled = dto.globalTornEffectsEnabled,
+                applyTornPaperToVideoGif = dto.applyTornPaperToVideoGif,
+                autoConvertImportsToTornPng = dto.autoConvertImportsToTornPng,
                 motionEnergy = MotionEnergyPreset.fromKey(dto.motionEnergyName),
+                canUndo = false,
+                canRedo = false,
+                lastChaptersText = null,
+                lastChaptersOnlyText = null,
+                lastSrtExportPath = null,
                 scenes = restoredScenes,
                 activeSceneIndex = dto.activeSceneIndex.coerceIn(0, (restoredScenes.size - 1).coerceAtLeast(0)),
                 activeAssetSlotIndex = 0,
@@ -2060,6 +2095,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
      * v10.47 Project-First Hub: Create a fresh project with its own isolated assets.zip folder.
      */
     fun createNewProject(title: String, openSetupStage: Boolean = true): String {
+        stopPreviewPlayback()
+        undoStack.clear()
+        redoStack.clear()
         val ctx = getApplication<Application>()
         val cleanTitle = title.trim().take(60).ifBlank { "Untitled Documentary" }
         val pid = "proj_${System.currentTimeMillis()}"
@@ -2098,6 +2136,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 voiceoverUri = null,
                 voiceoverName = null,
                 voiceoverDurationMs = null,
+                bgmUri = null,
+                bgmName = null,
+                customIntroVideoUri = null,
+                customIntroVideoName = null,
+                customOutroVideoUri = null,
+                customOutroVideoName = null,
+                lastChaptersText = null,
+                lastChaptersOnlyText = null,
+                lastSrtExportPath = null,
+                canUndo = false,
+                canRedo = false,
                 waveformBars = emptyList(),
                 previewBitmap = null,
                 exportedVideoUri = null,
@@ -2359,8 +2408,21 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update { st ->
             val deletedActive = st.activeProjectId == id
             if (deletedActive) {
+                stopPreviewPlayback()
+                undoStack.clear()
+                redoStack.clear()
+                storage.delete()
                 st.copy(
                     activeProjectId = "proj_default",
+                    customIntroVideoUri = null,
+                    customIntroVideoName = null,
+                    customOutroVideoUri = null,
+                    customOutroVideoName = null,
+                    lastChaptersText = null,
+                    lastChaptersOnlyText = null,
+                    lastSrtExportPath = null,
+                    canUndo = false,
+                    canRedo = false,
                     projectTitle = "What, If and Why? Documentary",
                     scriptText = "",
                     scenes = emptyList(),
@@ -5732,37 +5794,48 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             bgmGain = state.bgmGain
         )
         previewPlayJob = viewModelScope.launch(Dispatchers.Default) {
-            val prevW = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 405 else 640
-            val prevH = if (state.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 360
-            var tMs = startOffsetMs
+            var wallStartMs = SystemClock.elapsedRealtime() - startOffsetMs
+            var prevTMs = startOffsetMs
             try {
                 while (isActive && _ui.value.isPlayingPreview) {
+                    val curState = _ui.value
+                    val curScene = curState.scenes.getOrNull(curState.activeSceneIndex) ?: break
+                    val curDurMs = (curScene.endMs - curScene.startMs).coerceAtLeast(1200L)
+                    val prevW = if (curState.aspectFormat == AspectFormat.VERTICAL_9_16) 405 else 640
+                    val prevH = if (curState.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 360
+
+                    val elapsedWall = (SystemClock.elapsedRealtime() - wallStartMs).coerceAtLeast(0L)
+                    val tMs = if (elapsedWall >= curDurMs) {
+                        wallStartMs = SystemClock.elapsedRealtime()
+                        previewAudioPlayer.seekTo(curScene.startMs)
+                        0L
+                    } else {
+                        elapsedWall
+                    }
+                    prevTMs = tMs
+
+                    val frameStart = SystemClock.elapsedRealtime()
                     val bmp = previewMutex.withLock {
-                        val layers = getOrLoadPreviewLayersLocked(ctx, scene, state)
-                        val painter = buildPreviewPainter(ctx, state)
+                        val layers = getOrLoadPreviewLayersLocked(ctx, curScene, curState)
+                        val painter = buildPreviewPainter(ctx, curState)
                         val out = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
                         painter.drawFrame(
                             canvas = Canvas(out),
                             width = prevW,
                             height = prevH,
-                            timeMs = scene.startMs + tMs,
-                            scene = scene,
-                            sceneIndex = state.activeSceneIndex,
-                            totalScenes = state.scenes.size,
+                            timeMs = curScene.startMs + tMs,
+                            scene = curScene,
+                            sceneIndex = curState.activeSceneIndex,
+                            totalScenes = curState.scenes.size,
                             layers = layers
                         )
                         out
                     }
-                    val pct = (tMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
+                    val pct = (tMs.toFloat() / curDurMs.toFloat()).coerceIn(0f, 1f)
                     _ui.update { it.copy(previewBitmap = bmp, previewProgress = pct) }
-                    delay(50L) // ~20 fps smooth live preview
-                    val nextT = tMs + 50L
-                    if (nextT >= durMs) {
-                        tMs = 0L
-                        previewAudioPlayer.seekTo(scene.startMs)
-                    } else {
-                        tMs = nextT
-                    }
+                    val renderElapsed = SystemClock.elapsedRealtime() - frameStart
+                    val sleepMs = (42L - renderElapsed).coerceIn(12L, 42L)
+                    delay(sleepMs) // Wall-clock locked ~24 fps live preview with zero A/V drift
                 }
             } catch (ce: CancellationException) {
                 throw ce
