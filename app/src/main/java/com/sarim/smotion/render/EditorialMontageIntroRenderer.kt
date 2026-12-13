@@ -114,10 +114,9 @@ object EditorialMontageIntroRenderer {
         maxAssets: Int = 10
     ): List<AssetRequirement> {
         val roleOrder = mapOf(
-            AssetRole.HERO_SUBJECT to 0,
+            AssetRole.MAIN_SUBJECT to 0,
             AssetRole.BACKGROUND to 1,
-            AssetRole.SECONDARY_OBJECT to 2,
-            AssetRole.PROP_OVERLAY to 3
+            AssetRole.PROP_OVERLAY to 2
         )
         val seenUris = LinkedHashSet<String>()
         val candidates = mutableListOf<Pair<Int, AssetRequirement>>()
@@ -140,7 +139,7 @@ object EditorialMontageIntroRenderer {
                 src.copy(
                     assetId = "intro_asset_${idx + 1}",
                     sceneId = 1,
-                    role = if (idx == 0) AssetRole.BACKGROUND else AssetRole.HERO_SUBJECT,
+                    role = if (idx == 0) AssetRole.BACKGROUND else AssetRole.MAIN_SUBJECT,
                     useStickerCutout = false,
                     removeLightBackground = false,
                     skipped = false
