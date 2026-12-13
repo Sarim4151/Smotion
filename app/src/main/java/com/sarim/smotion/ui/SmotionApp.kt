@@ -2577,6 +2577,7 @@ private fun SceneDirectorStage(
     onSelectIntroDuration: (Float) -> Unit,
     onGenerateOrSyncAssetIntro: () -> Unit,
     onRemoveAssetIntro: () -> Unit,
+    onMoveIntroPosition: (Int) -> Unit,
     onPickIntroMusic: (Uri) -> Unit,
     onClearIntroMusic: () -> Unit,
     onPickChannelLogo: (Uri) -> Unit,
@@ -5137,6 +5138,47 @@ private fun SceneDirectorStage(
                     Text(if (ui.hasChannelLogo) "✓ Channel Logo" else "🎨 Channel Logo", maxLines = 1)
                 }
             }
+            val nonIntroCount = ui.scenes.count { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+            val currentPos = ui.scenes.indexOfFirst { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+                .takeIf { it >= 0 } ?: ui.introAfterSceneIndex.coerceIn(0, nonIntroCount)
+            val posText = when (currentPos) {
+                0 -> "Start (Before S1)"
+                1 -> "After S1 (Video Hook)"
+                else -> "After Scene $currentPos"
+            }
+            Text(
+                "Intro Position: $posText",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FilterChip(
+                    selected = currentPos == 0,
+                    onClick = { onMoveIntroPosition(0) },
+                    label = { Text("Start") }
+                )
+                if (nonIntroCount >= 1) {
+                    FilterChip(
+                        selected = currentPos == 1,
+                        onClick = { onMoveIntroPosition(1) },
+                        label = { Text("After Hook (S1)") }
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = { onMoveIntroPosition((currentPos - 1).coerceAtLeast(0)) },
+                    enabled = currentPos > 0
+                ) { Text("◀") }
+                OutlinedButton(
+                    onClick = { onMoveIntroPosition((currentPos + 1).coerceAtMost(nonIntroCount)) },
+                    enabled = currentPos < nonIntroCount
+                ) { Text("▶") }
+            }
         }
     }
 
@@ -6975,6 +7017,7 @@ private fun SceneDirectorStageHost(
                     onSelectIntroDuration = viewModel::setEditorialIntroDuration,
                     onGenerateOrSyncAssetIntro = { viewModel.generateOrUpdateAssetMontageIntro() },
                     onRemoveAssetIntro = viewModel::removeAssetMontageIntro,
+                    onMoveIntroPosition = viewModel::moveEditorialIntroPosition,
                     onPickIntroMusic = { uri -> viewModel.setCustomIntroMusic(uri) },
                     onClearIntroMusic = { viewModel.setCustomIntroMusic(null) },
                     onPickChannelLogo = { uri -> viewModel.importChannelLogo(uri) },

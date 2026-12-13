@@ -198,6 +198,7 @@ data class SmotionUiState(
     val enableEndScreenOutro: Boolean = false,
     val selectedIntroStyle: EditorialIntroStyle = EditorialIntroStyle.KHUA_GALLERY,
     val introDurationSec: Float = 45.0f,
+    val introAfterSceneIndex: Int = 0,
     val customIntroMusicUri: Uri? = null,
     val customIntroMusicLabel: String? = null,
     val retentionAuditReport: AutoVfxDirector.RetentionAuditReport? = null,
@@ -3779,9 +3780,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun setEditorialIntroStyle(style: EditorialIntroStyle) {
         _ui.update { it.copy(selectedIntroStyle = style) }
         val st = _ui.value
-        val first = st.scenes.firstOrNull()
-        if (first != null && first.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
-            generateOrUpdateAssetMontageIntro(style = style, durationSec = st.introDurationSec)
+        if (st.scenes.any { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }) {
+            generateOrUpdateAssetMontageIntro(style = style, durationSec = st.introDurationSec, afterSceneIndex = st.introAfterSceneIndex)
         }
     }
 
@@ -3789,9 +3789,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val clamped = durationSec.coerceIn(5.0f, 45.0f)
         _ui.update { it.copy(introDurationSec = clamped) }
         val st = _ui.value
-        val first = st.scenes.firstOrNull()
-        if (first != null && first.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
-            generateOrUpdateAssetMontageIntro(style = st.selectedIntroStyle, durationSec = clamped)
+        if (st.scenes.any { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }) {
+            generateOrUpdateAssetMontageIntro(style = st.selectedIntroStyle, durationSec = clamped, afterSceneIndex = st.introAfterSceneIndex)
+        }
+    }
+
+    fun moveEditorialIntroPosition(afterSceneIndex: Int) {
+        val st = _ui.value
+        val nonIntroCount = st.scenes.count { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+        val clamped = afterSceneIndex.coerceIn(0, nonIntroCount)
+        _ui.update { it.copy(introAfterSceneIndex = clamped) }
+        if (st.scenes.any { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }) {
+            generateOrUpdateAssetMontageIntro(
+                style = st.selectedIntroStyle,
+                durationSec = st.introDurationSec,
+                afterSceneIndex = clamped
+            )
+        } else {
+            val posLabel = if (clamped == 0) "Before Scene 1 (Start)" else "After Scene $clamped"
+            _ui.update { it.copy(generalToolStatus = "Intro placement set: $posLabel. Tap Add Intro to insert it there.") }
         }
     }
 
@@ -3844,7 +3860,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
      */
     fun generateOrUpdateAssetMontageIntro(
         style: EditorialIntroStyle = _ui.value.selectedIntroStyle,
-        durationSec: Float = _ui.value.introDurationSec
+        durationSec: Float = _ui.value.introDurationSec,
+        afterSceneIndex: Int = _ui.value.introAfterSceneIndex
     ) {
         val st = _ui.value
         if (st.scenes.isEmpty()) {
@@ -3892,20 +3909,23 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             cameraMotion = CameraMotionPreset.STATIC_LOCK
         )
 
-        val combined = listOf(introScene) + nonIntroScenes
+        val insertAt = afterSceneIndex.coerceIn(0, nonIntroScenes.size)
+        val combined = nonIntroScenes.toMutableList().apply { add(insertAt, introScene) }
         val reindexed = reindexTimeline(combined)
+        val posLabel = if (insertAt == 0) "at start" else "after Scene $insertAt"
         val statusMsg = if (harvestedAssets.isNotEmpty()) {
-            "${style.label} intro ready (${String.format(java.util.Locale.US, "%.1fs", clampedSec)}) using ${harvestedAssets.size} real assets from your video."
+            "${style.label} intro placed $posLabel (${String.format(java.util.Locale.US, "%.1fs", clampedSec)}) using ${harvestedAssets.size} real assets."
         } else {
-            "${style.label} intro added (${String.format(java.util.Locale.US, "%.1fs", clampedSec)}) with archival title plates — import/fetch scene photos & tap Sync Intro to pull them in."
+            "${style.label} intro placed $posLabel (${String.format(java.util.Locale.US, "%.1fs", clampedSec)}) — import/fetch scene photos & tap Sync Assets."
         }
         _ui.update {
             it.copy(
                 scenes = reindexed,
-                activeSceneIndex = 0,
+                activeSceneIndex = insertAt,
                 activeAssetSlotIndex = 0,
                 selectedIntroStyle = style,
                 introDurationSec = clampedSec,
+                introAfterSceneIndex = insertAt,
                 generalToolStatus = statusMsg
             )
         }
@@ -5481,7 +5501,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
                 var activeBgmUri = state.bgmUri
                 var activeBgmName = state.bgmName
-                if (activeBgmUri == null && state.bgmGain > 0.02f) {
+                val isAutoManagedBgm = activeBgmUri == null || (activeBgmName?.startsWith("Auto BGM:") == true)
+                if (isAutoManagedBgm && state.bgmGain > 0.02f) {
                     // Always attach topic-matched hooking BGM (10 genres, offline-guaranteed).
                     val moodId = AudioPackManager.recommendTrackIdForScript("${result.plan.title} ${state.scriptText}")
                     val catalog = AudioPackManager.getCatalog(ctx)

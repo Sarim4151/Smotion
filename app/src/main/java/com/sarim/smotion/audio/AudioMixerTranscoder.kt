@@ -121,7 +121,7 @@ object AudioMixerTranscoder {
         customIntroMusicUri: Uri? = null,
         onStatus: (String) -> Unit = {}
     ): EncodedAacTrack? {
-        val introScene = scenes.firstOrNull()?.takeIf {
+        val introScene = scenes.firstOrNull {
             it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
         }
         if (voiceoverUri == null && bgmUri == null && !enableAutoSfx && introScene == null) return null
@@ -131,20 +131,28 @@ object AudioMixerTranscoder {
             .coerceAtMost(SAMPLE_RATE * 600) // cap at 10 min for 6 GB RAM safety
         val mix = FloatArray(totalSamples)
 
+        val introStartSample = if (introScene != null) {
+            ((introScene.startMs.coerceAtLeast(0L) * SAMPLE_RATE) / 1000L).toInt().coerceIn(0, totalSamples)
+        } else 0
         val introDurMs = if (introScene != null) (introScene.endMs - introScene.startMs).coerceAtLeast(1000L) else 0L
-        val introSamples = ((introDurMs * SAMPLE_RATE) / 1000L).toInt().coerceIn(0, totalSamples)
+        val introSamples = ((introDurMs * SAMPLE_RATE) / 1000L).toInt().coerceIn(0, (totalSamples - introStartSample).coerceAtLeast(0))
+        val introEndSample = (introStartSample + introSamples).coerceAtMost(totalSamples)
 
         if (introSamples > 0) {
-            onStatus("Audio 0/4: Mixing bundled 120 BPM Khua intro song...")
+            onStatus("Audio 0/4: Mixing 120 BPM Khua intro song...")
             val introUri = customIntroMusicUri ?: ensureBundledKhuaIntroUri(context)
             val introPcm = introUri?.let { decodeAudioToMono44100(context, it, introSamples) }
             if (introPcm != null && introPcm.isNotEmpty()) {
-                val fadeSamples = min(introSamples / 4, (SAMPLE_RATE * 1.5f).toInt()).coerceAtLeast(1)
+                val fadeInSamples = if (introStartSample > 0) min(introSamples / 6, (SAMPLE_RATE * 0.35f).toInt()).coerceAtLeast(1) else 0
+                val fadeOutSamples = min(introSamples / 4, (SAMPLE_RATE * 1.5f).toInt()).coerceAtLeast(1)
                 val n = min(introSamples, introPcm.size)
                 for (i in 0 until n) {
+                    val dstIdx = introStartSample + i
+                    if (dstIdx >= totalSamples) break
+                    val headEnv = if (fadeInSamples > 0 && i < fadeInSamples) i.toFloat() / fadeInSamples.toFloat() else 1f
                     val tail = n - 1 - i
-                    val env = if (tail < fadeSamples) tail.toFloat() / fadeSamples.toFloat() else 1f
-                    mix[i] += introPcm[i] * 0.92f * env
+                    val tailEnv = if (tail < fadeOutSamples) tail.toFloat() / fadeOutSamples.toFloat() else 1f
+                    mix[dstIdx] += introPcm[i] * 0.92f * min(headEnv, tailEnv)
                 }
             }
         }
@@ -152,12 +160,15 @@ object AudioMixerTranscoder {
         onStatus("Audio 1/4: Decoding voiceover track...")
         val voiceCapacity = (totalSamples - introSamples).coerceAtLeast(1)
         val voicePcm = voiceoverUri?.let { decodeAudioToMono44100(context, it, voiceCapacity, startOffsetMs = voiceoverOffsetMs) }
-        if (voicePcm != null) {
-            val processedVoice = if (voiceEnhancerEnabled) enhanceDocumentaryVoice(voicePcm) else voicePcm
+        val processedVoice = if (voicePcm != null) {
+            if (voiceEnhancerEnabled) enhanceDocumentaryVoice(voicePcm) else voicePcm
+        } else null
+        if (processedVoice != null) {
             val n = min(voiceCapacity, processedVoice.size)
             val vGain = voiceGain.coerceIn(0f, 1.8f)
             for (i in 0 until n) {
-                val dstIdx = i + introSamples
+                // v13.0.0: Support mid-roll intro (e.g., Video Hook -> Intro -> Scene 2+)
+                val dstIdx = if (introSamples > 0 && i >= introStartSample) i + introSamples else i
                 if (dstIdx < totalSamples) {
                     mix[dstIdx] += processedVoice[i] * vGain
                 }
@@ -179,7 +190,8 @@ object AudioMixerTranscoder {
             }
             val bgmUserGain = bgmGainMultiplier.coerceIn(0f, 1.8f)
             val bgmLen = bgmPcm.size
-            val voiceLen = voicePcm?.size ?: 0
+            val voiceLen = processedVoice?.size ?: 0
+            val preIntroFade = (SAMPLE_RATE * 0.45f).toInt().coerceAtLeast(1)
             var env = 0f
             var smoothDuck = 0.34f
             var sceneCursor = 0
@@ -189,15 +201,30 @@ object AudioMixerTranscoder {
                     sceneCursor++
                 }
                 val moodMul = if (sceneCursor in sceneMoodMuls.indices) sceneMoodMuls[sceneCursor] else 1.00f
-                val vAbs = if (voicePcm != null && i < voiceLen) abs(voicePcm[i]) else 0f
+                val voiceIdx = when {
+                    introSamples > 0 && i in introStartSample until introEndSample -> -1
+                    introSamples > 0 && i >= introEndSample -> i - introSamples
+                    else -> i
+                }
+                val vAbs = if (processedVoice != null && voiceIdx in 0 until voiceLen) abs(processedVoice[voiceIdx]) else 0f
                 env = env * 0.995f + vAbs * 0.005f
-                val targetDuck = if (env > 0.022f) 0.22f else 0.44f
+                val targetDuck = if (env > 0.022f) 0.20f else 0.42f
                 smoothDuck += (targetDuck - smoothDuck) * 0.0015f
-                if (i >= introSamples) {
-                    val introCrossFade = if (introSamples > 0 && i - introSamples < SAMPLE_RATE) {
-                        (i - introSamples).toFloat() / SAMPLE_RATE.toFloat()
-                    } else 1f
-                    mix[i] += bgmPcm[i % bgmLen] * (smoothDuck * moodMul * bgmUserGain * introCrossFade)
+
+                // Mute BGM cleanly during intro (whether at start or after hook) with smooth fades
+                val introBgmGate = when {
+                    introSamples <= 0 -> 1f
+                    i in introStartSample until introEndSample -> 0f
+                    introStartSample > 0 && i in (introStartSample - preIntroFade) until introStartSample -> {
+                        (introStartSample - i).toFloat() / preIntroFade.toFloat()
+                    }
+                    i in introEndSample until (introEndSample + SAMPLE_RATE) -> {
+                        (i - introEndSample).toFloat() / SAMPLE_RATE.toFloat()
+                    }
+                    else -> 1f
+                }
+                if (introBgmGate > 0.001f) {
+                    mix[i] += bgmPcm[i % bgmLen] * (smoothDuck * moodMul * bgmUserGain * introBgmGate)
                 }
             }
         } else if (enableAutoSfx && bgmGainMultiplier > 0.02f) {

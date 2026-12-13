@@ -1077,4 +1077,38 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertTrue(directed[0].style.useKeyframes)
         assertEquals(1.4f, directed[0].style.kfEndScale, 0.001f)
     }
+
+    @Test
+    fun audioPackManager_recommendsAccurateMoodWithoutSubstringTraps() {
+        assertEquals(
+            "tech_cyber_beat",
+            com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript(
+                "How modern software architecture and AI chips power smartphones."
+            )
+        )
+        assertEquals(
+            "mystery_pulse",
+            com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript(
+                "A classified secret dossier vanished without a trace."
+            )
+        )
+        assertEquals(
+            "cosmic_space",
+            com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript(
+                "Inside a supermassive black hole at the edge of the galaxy."
+            )
+        )
+        assertEquals(
+            "dark_horror_tension",
+            com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript(
+                "The cursed haunted underworld of ancient nightmares."
+            )
+        )
+        assertEquals(
+            "finance_momentum",
+            com.sarim.smotion.audio.AudioPackManager.recommendTrackIdForScript(
+                "How Wall Street banks lost a billion dollars in the economy."
+            )
+        )
+    }
 }
