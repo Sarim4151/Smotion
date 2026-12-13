@@ -172,6 +172,7 @@ class VoxFramePainter(
                 width = width,
                 height = height,
                 elapsedMs = elapsed,
+                sceneDurationMs = sceneDur.toLong(),
                 progress = progress,
                 theme = theme,
                 scene = scene,

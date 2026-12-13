@@ -4498,9 +4498,9 @@ private fun SceneDirectorStage(
             )
             Text(
                 if (harvestedCount > 0) {
-                    "All-in-one 9-shot intro using $harvestedCount real assets from this video: paper shutter, split match-cuts, glowing slit, 3D gold frame, parchment title, depth type, spin portal & velvet gallery wall."
+                    "Built-in 120 BPM Latin-jazz intro song + beat-synced 9-shot montage using $harvestedCount real assets from this video (auto-mixed in preview & export)."
                 } else {
-                    "Import/fetch photos or clips into your scenes so this all-in-one 9-shot Khua-style intro builds automatically from your video's real assets."
+                    "Built-in 120 BPM Latin-jazz intro song ready — import/fetch scene photos or clips and tap Add Intro to sync every beat to your real assets."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
@@ -4510,11 +4510,11 @@ private fun SceneDirectorStage(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                listOf(5.0f, 7.0f, 9.0f).forEach { sec ->
+                listOf(7.0f, 15.0f, 45.0f).forEach { sec ->
                     FilterChip(
-                        selected = kotlin.math.abs(ui.introDurationSec - sec) < 0.2f,
+                        selected = kotlin.math.abs(ui.introDurationSec - sec) < 0.5f,
                         onClick = { onSelectIntroDuration(sec) },
-                        label = { Text("${sec}s") }
+                        label = { Text(if (sec >= 44f) "45s Song" else "${sec.toInt()}s") }
                     )
                 }
                 Spacer(Modifier.weight(1f))

@@ -8,8 +8,10 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import com.sarim.smotion.R
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneSfxCue
+import com.sarim.smotion.model.VoxGraphicOverlay
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -44,6 +46,20 @@ object AudioMixerTranscoder {
         val flags: Int
     )
 
+    /**
+     * Extracts the bundled 45s 120-BPM Latin-jazz Khua-style intro song from res/raw
+     * to app cache once so both live preview and offline export can decode it seamlessly.
+     */
+    fun ensureBundledKhuaIntroUri(context: Context): Uri? = runCatching {
+        val outFile = java.io.File(context.cacheDir, "smotion_khua_intro_45s.mp3")
+        if (!outFile.exists() || outFile.length() < 10_000L) {
+            context.resources.openRawResource(R.raw.smotion_khua_intro_45s).use { input ->
+                outFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        Uri.fromFile(outFile)
+    }.getOrNull()
+
     fun buildMasterAacTrack(
         context: Context,
         totalDurationMs: Long,
@@ -62,21 +78,46 @@ object AudioMixerTranscoder {
         voiceoverOffsetMs: Long = 0L,
         onStatus: (String) -> Unit = {}
     ): EncodedAacTrack? {
-        if (voiceoverUri == null && bgmUri == null && !enableAutoSfx) return null
+        val introScene = scenes.firstOrNull()?.takeIf {
+            it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
+        }
+        if (voiceoverUri == null && bgmUri == null && !enableAutoSfx && introScene == null) return null
 
         val totalSamples = ((totalDurationMs.coerceAtLeast(1000L) * SAMPLE_RATE) / 1000L)
             .toInt()
             .coerceAtMost(SAMPLE_RATE * 600) // cap at 10 min for 6 GB RAM safety
         val mix = FloatArray(totalSamples)
 
+        val introDurMs = if (introScene != null) (introScene.endMs - introScene.startMs).coerceAtLeast(1000L) else 0L
+        val introSamples = ((introDurMs * SAMPLE_RATE) / 1000L).toInt().coerceIn(0, totalSamples)
+
+        if (introSamples > 0) {
+            onStatus("Audio 0/4: Mixing bundled 120 BPM Khua intro song...")
+            val introUri = ensureBundledKhuaIntroUri(context)
+            val introPcm = introUri?.let { decodeAudioToMono44100(context, it, introSamples) }
+            if (introPcm != null && introPcm.isNotEmpty()) {
+                val fadeSamples = min(introSamples / 4, (SAMPLE_RATE * 1.5f).toInt()).coerceAtLeast(1)
+                val n = min(introSamples, introPcm.size)
+                for (i in 0 until n) {
+                    val tail = n - 1 - i
+                    val env = if (tail < fadeSamples) tail.toFloat() / fadeSamples.toFloat() else 1f
+                    mix[i] += introPcm[i] * 0.92f * env
+                }
+            }
+        }
+
         onStatus("Audio 1/4: Decoding voiceover track...")
-        val voicePcm = voiceoverUri?.let { decodeAudioToMono44100(context, it, totalSamples, startOffsetMs = voiceoverOffsetMs) }
+        val voiceCapacity = (totalSamples - introSamples).coerceAtLeast(1)
+        val voicePcm = voiceoverUri?.let { decodeAudioToMono44100(context, it, voiceCapacity, startOffsetMs = voiceoverOffsetMs) }
         if (voicePcm != null) {
             val processedVoice = if (voiceEnhancerEnabled) enhanceDocumentaryVoice(voicePcm) else voicePcm
-            val n = min(totalSamples, processedVoice.size)
+            val n = min(voiceCapacity, processedVoice.size)
             val vGain = voiceGain.coerceIn(0f, 1.8f)
             for (i in 0 until n) {
-                mix[i] += processedVoice[i] * vGain
+                val dstIdx = i + introSamples
+                if (dstIdx < totalSamples) {
+                    mix[dstIdx] += processedVoice[i] * vGain
+                }
             }
         }
 
@@ -109,7 +150,12 @@ object AudioMixerTranscoder {
                 env = env * 0.995f + vAbs * 0.005f
                 val targetDuck = if (env > 0.022f) 0.22f else 0.44f
                 smoothDuck += (targetDuck - smoothDuck) * 0.0015f
-                mix[i] += bgmPcm[i % bgmLen] * (smoothDuck * moodMul * bgmUserGain)
+                if (i >= introSamples) {
+                    val introCrossFade = if (introSamples > 0 && i - introSamples < SAMPLE_RATE) {
+                        (i - introSamples).toFloat() / SAMPLE_RATE.toFloat()
+                    } else 1f
+                    mix[i] += bgmPcm[i % bgmLen] * (smoothDuck * moodMul * bgmUserGain * introCrossFade)
+                }
             }
         } else if (enableAutoSfx && bgmGainMultiplier > 0.02f) {
             // v10.31 Universal Procedural Documentary Ambient Bed (warm subtle cinema drone + archival air, voice-ducked)

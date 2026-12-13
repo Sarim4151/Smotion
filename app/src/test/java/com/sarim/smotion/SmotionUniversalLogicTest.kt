@@ -659,5 +659,25 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             ),
             phases
         )
+
+        // Verify 120 BPM musical beat clock & exact 45-second song choreography cues
+        val clock0 = com.sarim.smotion.render.EditorialMontageIntroRenderer.computeBeatClock(0L)
+        val clockMid = com.sarim.smotion.render.EditorialMontageIntroRenderer.computeBeatClock(250L)
+        assertEquals(0, clock0.beatIndex)
+        assertTrue("Expected sharp beat pulse at downbeat", clock0.beatPulse > 0.95f)
+        assertTrue("Expected decay mid-beat", clockMid.beatPulse < 0.25f)
+
+        assertEquals(
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.SHUTTER_OPEN,
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.computeSongSyncedBeatState(2_000L, 45_000L, 6).phase
+        )
+        assertEquals(
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.PARCHMENT_PEEL_TITLE,
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.computeSongSyncedBeatState(20_500L, 45_000L, 6).phase
+        )
+        assertEquals(
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.ANAMORPHIC_FLASH_OUT,
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.computeSongSyncedBeatState(44_000L, 45_000L, 6).phase
+        )
     }
 }

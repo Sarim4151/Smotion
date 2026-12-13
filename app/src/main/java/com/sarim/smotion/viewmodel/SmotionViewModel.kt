@@ -193,7 +193,7 @@ data class SmotionUiState(
     val autoVfxDirectorEnabled: Boolean = true,
     val enableEndScreenOutro: Boolean = false,
     val selectedIntroStyle: EditorialIntroStyle = EditorialIntroStyle.KHUA_GALLERY,
-    val introDurationSec: Float = 7.0f,
+    val introDurationSec: Float = 45.0f,
     val retentionAuditReport: AutoVfxDirector.RetentionAuditReport? = null,
     val isSearchingPapers: Boolean = false,
     val researchPapers: List<ResearchPaperAndScienceClient.ResearchPaperResult> = emptyList(),
@@ -3724,7 +3724,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setEditorialIntroDuration(durationSec: Float) {
-        val clamped = durationSec.coerceIn(4.0f, 10.0f)
+        val clamped = durationSec.coerceIn(5.0f, 45.0f)
         _ui.update { it.copy(introDurationSec = clamped) }
         val st = _ui.value
         val first = st.scenes.firstOrNull()
@@ -3746,7 +3746,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             _ui.update { it.copy(generalToolStatus = "Create or generate scenes first, then add an Asset Montage Intro.") }
             return
         }
-        val clampedSec = durationSec.coerceIn(4.0f, 10.0f)
+        val clampedSec = durationSec.coerceIn(5.0f, 45.0f)
         val introDurationMs = (clampedSec * 1000f).toLong()
         val nonIntroScenes = st.scenes.filter { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
         val harvestedAssets = EditorialMontageIntroRenderer.harvestUniqueVideoAssets(nonIntroScenes, maxAssets = 10)
@@ -6305,12 +6305,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val startFrac = if (state.previewProgress >= 0.98f) 0f else state.previewProgress.coerceIn(0f, 1f)
         val startOffsetMs = (durMs * startFrac).toLong().coerceIn(0L, (durMs - 50L).coerceAtLeast(0L))
 
+        val isIntroPreview = scene.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
+        val bundledIntroUri = if (isIntroPreview) {
+            com.sarim.smotion.audio.AudioMixerTranscoder.ensureBundledKhuaIntroUri(ctx)
+        } else null
         previewAudioPlayer.startSlice(
             context = ctx,
-            uri = state.voiceoverUri,
-            startMs = scene.startMs + startOffsetMs,
-            voiceGain = state.voiceGain,
-            bgmUri = state.bgmUri,
+            uri = if (isIntroPreview) bundledIntroUri else state.voiceoverUri,
+            startMs = if (isIntroPreview) startOffsetMs else scene.startMs + startOffsetMs,
+            voiceGain = if (isIntroPreview) 1.0f else state.voiceGain,
+            bgmUri = if (isIntroPreview) null else state.bgmUri,
             bgmGain = state.bgmGain
         )
         previewPlayJob = viewModelScope.launch(Dispatchers.Default) {
