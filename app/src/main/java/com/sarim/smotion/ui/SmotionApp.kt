@@ -2777,6 +2777,20 @@ private fun SceneDirectorStage(
                         }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.clickable { onExportThumbnailPng() }
+                        ) {
+                            Text(
+                                text = "🖼️ Thumb",
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
                             color = if (previewSizeMode == 1) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.clickable { previewSizeMode = (previewSizeMode + 1) % 3 }
@@ -3350,7 +3364,7 @@ private fun SceneDirectorStage(
                             onClick = onExportThumbnailPng,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Text("📸 Save Thumbnail PNG")
+                            Text("🖼️ 1080p Paper Thumb")
                         }
                     }
 
@@ -4172,6 +4186,44 @@ private fun SceneDirectorStage(
                                         selected = scene.style.stopMotionPaperCycle,
                                         onClick = { onUpdateSceneStyle(false) { st -> st.copy(stopMotionPaperCycle = !st.stopMotionPaperCycle) } },
                                         label = { Text("📄 Paper Grain Cycle", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            Text("Paper Book, Stamp & Detective FX (v12.7)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.waxSealStamp,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(waxSealStamp = !st.waxSealStamp) } },
+                                        label = { Text("🔴 Wax Seal Stamp", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.newspaperClippingPull,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(newspaperClippingPull = !st.newspaperClippingPull) } },
+                                        label = { Text("🗞️ News Clipping", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.redactedTapeReveal,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(redactedTapeReveal = !st.redactedTapeReveal) } },
+                                        label = { Text("⬛ Redacted Peel", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.polaroidPinboardString,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(polaroidPinboardString = !st.polaroidPinboardString) } },
+                                        label = { Text("📌 Pinboard String", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.paperPlaneFlight,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(paperPlaneFlight = !st.paperPlaneFlight) } },
+                                        label = { Text("✈️ Paper Plane", style = MaterialTheme.typography.labelSmall) }
                                     )
                                 }
                             }

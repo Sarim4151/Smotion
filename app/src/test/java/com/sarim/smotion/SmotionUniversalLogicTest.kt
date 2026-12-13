@@ -1,5 +1,7 @@
 package com.sarim.smotion
 
+import com.sarim.smotion.render.MotionGraphicsFxEngine
+
 import com.sarim.smotion.audio.LocalNeuralVoiceEngine
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.PhononNativeBridge
@@ -935,5 +937,104 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         )
         val plan = com.sarim.smotion.audio.PaperFoleySfxEngine.planSmartAutoFoley(scenes)
         assertEquals(com.sarim.smotion.model.SceneSfxCue.PAGE_FLIP, plan[1]?.cue)
+    }
+
+    @Test
+    fun paperBookStampDetectiveAndPlaneDirectorLogic() {
+        assertEquals(MotionPreset.POPUP_BOOK_FOLD, MotionPreset.fromKey("popup_book_fold"))
+        assertEquals(MotionPreset.PULL_TAB_REVEAL, MotionPreset.fromKey("pull_tab_reveal"))
+
+        val investigativeStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
+            line = "The classified secret file was leaked in a newspaper report.",
+            headline = "CLASSIFIED",
+            overlayKey = "none",
+            boardSurface = "none",
+            sceneIndex = 1,
+            totalScenes = 4
+        )
+        assertTrue(investigativeStyle.redactedTapeReveal)
+        assertTrue(investigativeStyle.newspaperClippingPull)
+        assertTrue(investigativeStyle.waxSealStamp)
+        assertTrue(investigativeStyle.polaroidPinboardString)
+
+        val travelStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
+            line = "Coffee spread on a long trade route journey across continents.",
+            headline = "GLOBAL ROUTE",
+            overlayKey = "none",
+            boardSurface = "none",
+            sceneIndex = 2,
+            totalScenes = 4
+        )
+        assertTrue(travelStyle.paperPlaneFlight)
+    }
+
+    @Test
+    fun thumbnailHookWords_extractsCrisp2To3WordPaperHook() {
+        assertEquals(
+            "SECRET PAPER TRAIL",
+            MotionGraphicsFxEngine.buildThumbnailHookWords("The Secret Paper Trail Revealed", "")
+        )
+        assertEquals(
+            "WALL STREET CRASH",
+            MotionGraphicsFxEngine.buildThumbnailHookWords("", "How the Wall Street Crash changed banking")
+        )
+        assertEquals("", MotionGraphicsFxEngine.buildThumbnailHookWords("", "   "))
+    }
+
+    @Test
+    fun unifiedTopicAndScriptDirectorConnectsAllMotionLayers() {
+        assertEquals(
+            MotionPreset.KRAFT_ENVELOPE_REVEAL.key,
+            com.sarim.smotion.ai.VoxDirectorPlaybook.pickBestAnimationForLine("A classified secret dossier was leaked.", 1)
+        )
+        assertEquals(
+            MotionPreset.CRUMPLED_PAPER_UNFOLD.key,
+            com.sarim.smotion.ai.VoxDirectorPlaybook.pickBestAnimationForLine("The war caused total collapse and chaos.", 2)
+        )
+        assertEquals(
+            MotionPreset.ORIGAMI_DIAMOND_FOLD.key,
+            com.sarim.smotion.ai.VoxDirectorPlaybook.pickBestAnimationForLine("The software architecture scales cleanly.", 3)
+        )
+
+        val scenes = listOf(
+            SceneBeat(
+                id = 1,
+                line = "What if a secret classified file changed history?",
+                headline = "CLASSIFIED FILE",
+                surroundings = "paper",
+                animation = MotionPreset.POP_IN,
+                startMs = 0L,
+                endMs = 3000L,
+                words = emptyList(),
+                assets = emptyList(),
+                style = com.sarim.smotion.model.SceneStyleConfig(subjectScale = 1.35f)
+            ),
+            SceneBeat(
+                id = 2,
+                line = "Inside the leaked newspaper report, investigators found a clue.",
+                headline = "LEAKED REPORT",
+                surroundings = "paper",
+                animation = MotionPreset.POP_IN,
+                startMs = 3000L,
+                endMs = 6000L,
+                words = emptyList(),
+                assets = emptyList()
+            )
+        )
+        val directed = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(scenes)
+        assertEquals(2, directed.size)
+        // Preserves user's manual subjectScale while upgrading animation, transition, and paper FX
+        assertEquals(1.35f, directed[0].style.subjectScale, 0.001f)
+        assertEquals(MotionPreset.KRAFT_ENVELOPE_REVEAL, directed[1].animation)
+        assertTrue(directed[1].style.newspaperClippingPull)
+        assertTrue(directed[1].style.polaroidPinboardString)
+
+        val tweaked = com.sarim.smotion.ai.VoxDirectorPlaybook.applyPaperStyleFeedback(
+            com.sarim.smotion.model.SceneStyleConfig(),
+            "add wax seal and paper plane over mountain forest"
+        )
+        assertTrue(tweaked.waxSealStamp)
+        assertTrue(tweaked.paperPlaneFlight)
+        assertEquals("MOUNTAINS_FOREST", tweaked.paperDioramaPreset)
     }
 }

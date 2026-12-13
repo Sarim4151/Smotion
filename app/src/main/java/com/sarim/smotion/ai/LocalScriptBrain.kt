@@ -292,7 +292,7 @@ class LocalScriptBrain(private val context: Context) {
             1. Create EXACTLY ONE scene object for EACH numbered line (NEVER merge or skip lines). Copy the line text exactly into "line".
             2. Every scene MUST include 2 assets: one "background" and one "main_subject". "promptToUser" is a stock-photo SEARCH QUERY: 2-5 concrete nouns (e.g. "Zeus marble statue", "Mars surface"), no style words.
             3. Keep "particlePreset":"none" and "vfxPreset":"none" (only use space_starfield, storm_rain_lightning, fire_embers, snow_mist, tartarus_ash_fog, or kirby_krackle_energy when the line literally depicts space/storm/fire/snow/underworld/comic energy).
-            4. Vary "animation" across scenes: pop_in, ken_burns, slide_tape, tilt_wiggle, paper_wipe, collage_burst.
+            4. Choose topic-matched paper "animation" (NEVER random): popup_book_fold (stories/chapters/hooks), pull_tab_reveal (steps/data/comparisons), kraft_envelope_reveal (secrets/classified/dossiers), crumpled_paper_unfold (chaos/war/mistakes), origami_diamond_fold (tech/architecture/science), ink_bleed_reveal (history/myth/manuscripts), paper_unfold_3d (reveals), grid_shatter_3d (shocks), ken_burns (quiet pauses). Match "transitionType": paper_portal_zoom (deep dive), torn_window_peek (secrets), spiral_notebook_curl (notes/study), burning_paper_ember (fire/ancient), liquid_ink_splash (ink/spill), paper_wipe.
             $lessonsBlock
             Return ONLY valid JSON:
             {"title":"Short Title","scenes":[{"id":1,"line":"exact spoken sentence","headline":"2-4 WORD HEADLINE","surroundings":"clean paper-collage environment","animation":"pop_in","graphicOverlay":"none|stat_counter|bar_chart|highlight_circle|callout_arrow|newspaper_quote|world_map_route|timeline_eras|formula_blackboard|hypothesis_split|kinetic_highlight|vs_split_screen|cinema_dash_bullets|cinema_theory_cards|verdict_stamp_card|torn_paper_lower_third|torn_paper_note_stamp|cinema_dash_bullets|cinema_theory_cards|myth_family_tree|comic_sfx_onomatopoeia","graphicCalloutText":"short stat or empty","sourceCitation":"Source: NASA or empty","sfxCue":"auto","particlePreset":"none","vfxPreset":"none","assets":[{"role":"background","promptToUser":"concrete search query","mediaHint":"photo"},{"role":"main_subject","promptToUser":"concrete search query","mediaHint":"photo or PNG cutout"}]}]}
@@ -575,6 +575,14 @@ class LocalScriptBrain(private val context: Context) {
     private fun applyHeuristicSceneFix(scene: SceneBeat, feedback: String): LlmScenePayload {
         val lower = feedback.lowercase()
         val newAnim = when {
+            lower.contains("popup") || lower.contains("pop-up") || lower.contains("accordion") || lower.contains("book") -> "popup_book_fold"
+            lower.contains("pull tab") || lower.contains("pull-tab") || lower.contains("pull") -> "pull_tab_reveal"
+            lower.contains("origami") || lower.contains("diamond") -> "origami_diamond_fold"
+            lower.contains("crumple") || lower.contains("crinkle") -> "crumpled_paper_unfold"
+            lower.contains("envelope") || lower.contains("kraft") || lower.contains("dossier") -> "kraft_envelope_reveal"
+            lower.contains("unfold") -> "paper_unfold_3d"
+            lower.contains("ink bleed") || lower.contains("ink") -> "ink_bleed_reveal"
+            lower.contains("shatter") || lower.contains("grid") -> "grid_shatter_3d"
             lower.contains("slow") || lower.contains("zoom") || lower.contains("ken") -> "ken_burns"
             lower.contains("wipe") || lower.contains("cut") -> "paper_wipe"
             lower.contains("burst") || lower.contains("fast") || lower.contains("energetic") -> "collage_burst"
@@ -613,6 +621,11 @@ class LocalScriptBrain(private val context: Context) {
             else -> scene.boardSurface.key
         }
         val newTransition = when {
+            lower.contains("portal") -> "paper_portal_zoom"
+            lower.contains("peek") || lower.contains("window") -> "torn_window_peek"
+            lower.contains("notebook") || lower.contains("spiral") -> "spiral_notebook_curl"
+            lower.contains("ember") || lower.contains("burn") -> "burning_paper_ember"
+            lower.contains("ink splash") || lower.contains("liquid ink") -> "liquid_ink_splash"
             lower.contains("whip") -> "whip_pan"
             lower.contains("flash") -> "flash_white"
             lower.contains("fade to black") || lower.contains("dip") -> "dip_to_black"

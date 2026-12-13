@@ -219,12 +219,20 @@ object AutoVfxDirector {
     fun auditAndFixShotsBeforeRender(scenes: List<SceneBeat>): Pair<List<SceneBeat>, List<String>> {
         if (scenes.isEmpty()) return scenes to emptyList()
         val fixes = mutableListOf<String>()
-        val fixed = scenes.mapIndexed { idx, sc ->
+        val fixed = mutableListOf<SceneBeat>()
+        scenes.forEachIndexed { idx, sc ->
             var updated = sc
             val hasMedia = sc.assets.any { it.importedUri != null && !it.skipped }
+            val hasPaperCenterpiece = sc.style.paperDioramaPreset != "NONE" ||
+                sc.style.newspaperClippingPull ||
+                sc.style.polaroidPinboardString ||
+                sc.style.paperUiCursorCard ||
+                sc.style.waxSealStamp ||
+                sc.style.redactedTapeReveal
             val hasGraphic = sc.graphicOverlay != VoxGraphicOverlay.NONE ||
                 sc.boardSurface != com.sarim.smotion.model.BoardSurface.NONE ||
-                sc.scienceDiagram != com.sarim.smotion.model.ScienceDiagramType.NONE
+                sc.scienceDiagram != com.sarim.smotion.model.ScienceDiagramType.NONE ||
+                hasPaperCenterpiece
             if (!hasMedia && !hasGraphic) {
                 val (inferredKey, inferredCallout) = VoxDirectorPlaybook.inferGraphicOverlay(sc.line, idx)
                 val fallbackOverlay = VoxGraphicOverlay.fromKey(inferredKey)
@@ -236,7 +244,7 @@ object AutoVfxDirector {
                 fixes += "Scene ${idx + 1}: added ${fallbackOverlay.key} to prevent empty frame"
             }
             if (idx > 0) {
-                val prevEnd = scenes[idx - 1].endMs
+                val prevEnd = fixed[idx - 1].endMs
                 if (updated.startMs < prevEnd) {
                     updated = updated.copy(startMs = prevEnd, endMs = maxOf(prevEnd + 900L, updated.endMs))
                     fixes += "Scene ${idx + 1}: clamped startMs to prevent overlap"
@@ -246,7 +254,7 @@ object AutoVfxDirector {
                 updated = updated.copy(endMs = updated.startMs + 900L)
                 fixes += "Scene ${idx + 1}: extended duration to 900ms minimum"
             }
-            updated
+            fixed += updated
         }
         return fixed to fixes
     }

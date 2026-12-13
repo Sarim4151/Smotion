@@ -172,7 +172,7 @@ object MotionGraphicsFxEngine {
         unit: Float,
         seed: Int
     ) {
-        val baseColor = theme.paperHex
+        val baseColor = theme.bgHex
         canvas.drawColor(baseColor)
 
         // Subtle warm studio radial light (center brighter, soft tactile paper vignette at corners)
@@ -895,7 +895,7 @@ object MotionGraphicsFxEngine {
         customTypeface: Typeface?
     ) {
         val clean = rawText.trim().uppercase().ifBlank { "THE STORY" }.take(28)
-        val words = clean.split(Regex("\s+")).filter { it.isNotEmpty() }
+        val words = clean.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val lines = if (words.size >= 3) {
             val mid = (words.size + 1) / 2
             listOf(words.take(mid).joinToString(" "), words.drop(mid).joinToString(" "))
@@ -1776,6 +1776,41 @@ object MotionGraphicsFxEngine {
                 draw3dCutoutWithShadow(canvas, bmp, shadowDepth, 0.35f, MotionPreset.POP_IN, elapsedMs, unit, seed, basePaint)
                 canvas.restore()
             }
+            MotionPreset.POPUP_BOOK_FOLD -> {
+                val t = easeOutCubic((elapsedMs / 680f).coerceIn(0f, 1f))
+                val angleX = (1f - t) * 76f
+                // Horizontal pop-up book crease line + M-fold hinge flaps
+                paperFiberPaint.color = Color.argb(95, 42, 32, 24)
+                paperFiberPaint.strokeWidth = 2.5f * unit
+                canvas.drawLine(-hw * 1.15f, hh * 0.85f, hw * 1.15f, hh * 0.85f, paperFiberPaint)
+                canvas.save()
+                camera3d.save()
+                camera3d.setLocation(0f, 0f, -16f)
+                camera3d.rotateX(angleX)
+                matrix3d.reset()
+                camera3d.getMatrix(matrix3d)
+                camera3d.restore()
+                canvas.translate(0f, hh * 0.85f)
+                canvas.concat(matrix3d)
+                canvas.translate(0f, -hh * 0.85f)
+                draw3dCutoutWithShadow(canvas, bmp, shadowDepth * 1.15f, 0.55f, MotionPreset.POP_IN, elapsedMs, unit, seed, basePaint)
+                canvas.restore()
+            }
+            MotionPreset.PULL_TAB_REVEAL -> {
+                val t = easeOutCubic((elapsedMs / 640f).coerceIn(0f, 1f))
+                val slideX = (1f - t) * hw * 0.85f
+                // Paper pull-tab sticking out on the right side
+                val tabX = hw * 0.72f + t * 28f * unit
+                val tabRect = RectF(tabX - 24f * unit, -18f * unit, tabX + 34f * unit, 18f * unit)
+                tileFillPaint.color = Color.rgb(218, 198, 162)
+                canvas.drawRoundRect(tabRect, 6f * unit, 6f * unit, tileFillPaint)
+                tileFillPaint.color = Color.rgb(42, 34, 28)
+                canvas.drawCircle(tabRect.right - 12f * unit, 0f, 4f * unit, tileFillPaint)
+                canvas.save()
+                canvas.translate(slideX, 0f)
+                draw3dCutoutWithShadow(canvas, bmp, shadowDepth, 0.35f, MotionPreset.POP_IN, elapsedMs, unit, seed, basePaint)
+                canvas.restore()
+            }
             else -> {
                 draw3dCutoutWithShadow(canvas, bmp, shadowDepth, 0.35f, motionPreset, elapsedMs, unit, seed, basePaint)
             }
@@ -1888,6 +1923,437 @@ object MotionGraphicsFxEngine {
                 canvas.drawRect(pageW - curlW, 0f, pageW, h, tileFillPaint)
             }
         }
+    }
+
+
+    // ==================== v12.7.0 PAPER-CRAFT BOOK, STAMP & DETECTIVE FX (1-7) ====================
+
+    /**
+     * #3 Crimson Wax Seal & Inked Rubber Stamp Slam ("CLASSIFIED", "FACT", "MYTH", "VERIFIED").
+     */
+    fun drawWaxSealAndRubberStamp(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        line: String,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        unit: Float
+    ) {
+        val effTime = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val t = ((effTime - 260L) / 240f).coerceIn(0f, 1f)
+        if (t <= 0.01f) return
+        val slam = 1.45f - 0.45f * easeOutCubic(t)
+        val lower = line.lowercase()
+        val stampWord = when {
+            lower.contains("myth") || lower.contains("fake") || lower.contains("false") -> "MYTH"
+            lower.contains("classified") || lower.contains("secret") || lower.contains("hidden") -> "CLASSIFIED"
+            lower.contains("fact") || lower.contains("proven") || lower.contains("truth") -> "VERIFIED"
+            else -> "SEALED"
+        }
+
+        val cx = width * 0.83f
+        val cy = height * 0.22f
+        val r = 34f * unit
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(-14f)
+        canvas.scale(slam, slam)
+
+        // 3D wax seal shadow
+        tileShadowPaint.color = Color.argb(105, 16, 10, 8)
+        canvas.drawCircle(4f * unit, 6f * unit, r, tileShadowPaint)
+
+        // Irregular wax puddle outer rim
+        val waxPath = Path()
+        val lobes = 16
+        for (i in 0..lobes) {
+            val a = (i.toFloat() / lobes) * PI.toFloat() * 2f
+            val rad = r * (0.94f + 0.09f * sin(a * 5f + 1.1f))
+            val px = cos(a) * rad
+            val py = sin(a) * rad
+            if (i == 0) waxPath.moveTo(px, py) else waxPath.lineTo(px, py)
+        }
+        waxPath.close()
+        tileFillPaint.color = Color.rgb(168, 28, 32)
+        canvas.drawPath(waxPath, tileFillPaint)
+
+        // Inner embossed ring
+        scribblePaint.color = Color.rgb(214, 72, 68)
+        scribblePaint.strokeWidth = 2.6f * unit
+        canvas.drawCircle(0f, 0f, r * 0.68f, scribblePaint)
+
+        // Stamp label
+        tileTextPaint.typeface = Typeface.DEFAULT_BOLD
+        tileTextPaint.textAlign = Paint.Align.CENTER
+        tileTextPaint.textSize = 10.5f * unit
+        tileTextPaint.color = Color.rgb(252, 232, 212)
+        canvas.drawText(stampWord, 0f, 3.8f * unit, tileTextPaint)
+        canvas.restore()
+    }
+
+    /**
+     * #4 Newspaper Clipping Pull-Up + Animated Yellow Marker Highlight Sweep.
+     */
+    fun drawNewspaperClippingPull(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        headline: String,
+        line: String,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val effTime = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val t = easeOutCubic(((effTime - 160L) / 480f).coerceIn(0f, 1f))
+        if (t <= 0.02f) return
+
+        val stripW = width * 0.34f
+        val stripH = 92f * unit
+        val cx = width * 0.21f
+        val cy = height * 0.72f + (1f - t) * 70f * unit
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(-2.4f)
+        val rect = RectF(-stripW * 0.5f, -stripH * 0.5f, stripW * 0.5f, stripH * 0.5f)
+
+        // Cast shadow
+        canvas.save()
+        canvas.translate(5f * unit, 7f * unit)
+        tileShadowPaint.color = Color.argb((95 * t).toInt(), 18, 14, 10)
+        canvas.drawRect(rect, tileShadowPaint)
+        canvas.restore()
+
+        // Newsprint paper body
+        tileFillPaint.color = Color.rgb(236, 229, 210)
+        canvas.drawRect(rect, tileFillPaint)
+
+        // Masthead rule
+        paperFiberPaint.color = Color.rgb(42, 38, 34)
+        paperFiberPaint.strokeWidth = 2f * unit
+        canvas.drawLine(rect.left + 12f * unit, rect.top + 24f * unit, rect.right - 12f * unit, rect.top + 24f * unit, paperFiberPaint)
+
+        // Animated yellow highlighter sweep over key phrase
+        val hlProg = easeOutCubic(((effTime - 420L) / 520f).coerceIn(0f, 1f))
+        if (hlProg > 0.02f) {
+            markerPaint.color = Color.argb(165, 250, 204, 21)
+            val hlRight = rect.left + 12f * unit + (stripW - 24f * unit) * hlProg
+            canvas.drawRect(rect.left + 12f * unit, rect.top + 32f * unit, hlRight, rect.top + 52f * unit, markerPaint)
+        }
+
+        // Newsprint text
+        tileTextPaint.typeface = customTypeface ?: Typeface.SERIF
+        tileTextPaint.textAlign = Paint.Align.LEFT
+        tileTextPaint.textSize = 11.5f * unit
+        tileTextPaint.color = Color.rgb(26, 24, 22)
+        val title = headline.ifBlank { "DAILY CHRONICLE" }.uppercase().take(24)
+        val body = line.trim().take(34)
+        canvas.drawText(title, rect.left + 12f * unit, rect.top + 18f * unit, tileTextPaint)
+        tileTextPaint.textSize = 10.5f * unit
+        canvas.drawText(body, rect.left + 12f * unit, rect.top + 46f * unit, tileTextPaint)
+        canvas.drawText("ARCHIVAL REPORT • VERIFIED", rect.left + 12f * unit, rect.top + 70f * unit, tileTextPaint)
+        tileTextPaint.textAlign = Paint.Align.CENTER
+        canvas.restore()
+    }
+
+    /**
+     * #5 Redacted Document Tape/Ink Peel (black censor bars peeling away to reveal secret text).
+     */
+    fun drawRedactedTapeReveal(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        headline: String,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val effTime = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val cardW = width * 0.36f
+        val cardH = 68f * unit
+        val cx = width * 0.77f
+        val cy = height * 0.72f
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(1.8f)
+        val rect = RectF(-cardW * 0.5f, -cardH * 0.5f, cardW * 0.5f, cardH * 0.5f)
+
+        canvas.save()
+        canvas.translate(4.5f * unit, 6f * unit)
+        tileShadowPaint.color = Color.argb(92, 16, 12, 10)
+        canvas.drawRect(rect, tileShadowPaint)
+        canvas.restore()
+
+        tileFillPaint.color = Color.rgb(244, 238, 222)
+        canvas.drawRect(rect, tileFillPaint)
+
+        val secretText = headline.ifBlank { "CLASSIFIED TRUTH" }.uppercase().take(24)
+        tileTextPaint.typeface = customTypeface ?: Typeface.MONOSPACE
+        tileTextPaint.textAlign = Paint.Align.CENTER
+        tileTextPaint.textSize = 14f * unit
+        tileTextPaint.color = Color.rgb(22, 20, 18)
+        canvas.drawText(secretText, 0f, 5f * unit, tileTextPaint)
+
+        // Black censor bar peeling off from left to right between 380ms and 1100ms
+        val peelT = easeOutCubic(((effTime - 380L) / 700f).coerceIn(0f, 1f))
+        val barLeft = rect.left + 16f * unit + (cardW - 32f * unit) * peelT
+        if (barLeft < rect.right - 16f * unit) {
+            tileFillPaint.color = Color.rgb(20, 18, 18)
+            canvas.drawRect(barLeft, -11f * unit, rect.right - 16f * unit, 11f * unit, tileFillPaint)
+        }
+        canvas.restore()
+    }
+
+    /**
+     * #6 Polaroid Pinboard & Red Detective String (brass pushpins, taped corners, red yarn).
+     */
+    fun drawPolaroidPinboardString(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        heroRect: RectF?,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        unit: Float
+    ) {
+        val box = heroRect ?: return
+        val effTime = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val t = easeOutCubic(((effTime - 180L) / 680f).coerceIn(0f, 1f))
+        if (t <= 0.02f) return
+
+        val pin1X = width * 0.14f
+        val pin1Y = height * 0.28f
+        val pin2X = box.centerX()
+        val pin2Y = box.top + 12f * unit
+        val pin3X = width * 0.86f
+        val pin3Y = height * 0.34f
+
+        // Animated red detective yarn connecting pins
+        val yarn = Path().apply {
+            moveTo(pin1X, pin1Y)
+            quadTo((pin1X + pin2X) * 0.5f, max(pin1Y, pin2Y) + 36f * unit, pin2X, pin2Y)
+            quadTo((pin2X + pin3X) * 0.5f, max(pin2Y, pin3Y) + 32f * unit, pin3X, pin3Y)
+        }
+        val pm = PathMeasure(yarn, false)
+        val seg = Path()
+        pm.getSegment(0f, pm.length * t, seg, true)
+        scribblePaint.color = Color.rgb(198, 34, 34)
+        scribblePaint.strokeWidth = 3.4f * unit
+        canvas.drawPath(seg, scribblePaint)
+
+        // Brass pushpins with shadows
+        listOf(pin1X to pin1Y, pin2X to pin2Y, pin3X to pin3Y).forEach { (px, py) ->
+            tileShadowPaint.color = Color.argb(95, 16, 12, 8)
+            canvas.drawCircle(px + 3f * unit, py + 4f * unit, 7.5f * unit, tileShadowPaint)
+            tileFillPaint.color = Color.rgb(216, 168, 56)
+            canvas.drawCircle(px, py, 7.5f * unit, tileFillPaint)
+            tileFillPaint.color = Color.rgb(252, 232, 164)
+            canvas.drawCircle(px - 2f * unit, py - 2f * unit, 2.5f * unit, tileFillPaint)
+        }
+    }
+
+    /**
+     * #7 Origami Paper Airplane Flight along a curved dashed trail.
+     */
+    fun drawOrigamiPaperPlane(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        accentHex: Int,
+        unit: Float
+    ) {
+        val effTime = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val t = ((effTime % 3200L) / 3200f).coerceIn(0f, 1f)
+        val w = width.toFloat()
+        val h = height.toFloat()
+
+        val flightPath = Path().apply {
+            moveTo(-40f * unit, h * 0.62f)
+            quadTo(w * 0.45f, h * 0.14f, w + 50f * unit, h * 0.34f)
+        }
+        val pm = PathMeasure(flightPath, false)
+        val trail = Path()
+        pm.getSegment(0f, pm.length * t, trail, true)
+
+        connectorPaint.color = accentHex
+        connectorPaint.alpha = 185
+        connectorPaint.strokeWidth = 3.2f * unit
+        connectorPaint.pathEffect = DashPathEffect(floatArrayOf(14f * unit, 10f * unit), 0f)
+        canvas.drawPath(trail, connectorPaint)
+        connectorPaint.pathEffect = null
+
+        val pos = FloatArray(2)
+        val tan = FloatArray(2)
+        if (pm.getPosTan(pm.length * t, pos, tan)) {
+            val angleDeg = Math.toDegrees(atan2(tan[1].toDouble(), tan[0].toDouble())).toFloat()
+            val s = 22f * unit
+            val plane = Path().apply {
+                moveTo(s * 1.4f, 0f)
+                lineTo(-s, -s * 0.72f)
+                lineTo(-s * 0.45f, 0f)
+                lineTo(-s, s * 0.72f)
+                close()
+            }
+            canvas.save()
+            canvas.translate(pos[0], pos[1])
+            canvas.rotate(angleDeg)
+            // Paper plane shadow
+            canvas.save()
+            canvas.translate(4f * unit, 8f * unit)
+            tileShadowPaint.color = Color.argb(85, 16, 12, 8)
+            canvas.drawPath(plane, tileShadowPaint)
+            canvas.restore()
+
+            tileFillPaint.color = Color.rgb(250, 246, 236)
+            canvas.drawPath(plane, tileFillPaint)
+            scribblePaint.color = Color.rgb(42, 36, 32)
+            scribblePaint.strokeWidth = 1.8f * unit
+            canvas.drawPath(plane, scribblePaint)
+            canvas.restore()
+        }
+    }
+
+
+    /**
+     * v12.8.0 Pure-Kotlin 2-3 word YouTube Thumbnail Hook Extractor.
+     */
+    fun buildThumbnailHookWords(headline: String, line: String): String {
+        val raw = headline.trim().ifBlank { line.trim() }
+        if (raw.isBlank()) return ""
+        val cleaned = raw.replace(Regex("[^A-Za-z0-9'\\-\\s]"), " ").trim()
+        val tokens = cleaned.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return ""
+        val stopWords = setOf(
+            "THE", "A", "AN", "AND", "OR", "OF", "IN", "ON", "TO", "FOR",
+            "IS", "ARE", "WAS", "WERE", "BE", "THIS", "THAT", "IT", "ITS",
+            "WITH", "FROM", "BY", "AS", "AT", "INTO", "ABOUT", "HOW"
+        )
+        val punchy = if (tokens.size > 3) {
+            val filtered = tokens.filter { it.uppercase() !in stopWords }
+            if (filtered.size >= 2) filtered else tokens
+        } else {
+            tokens
+        }
+        return punchy.take(3).joinToString(" ").uppercase().take(26).trim()
+    }
+
+    /**
+     * v12.8.0 1-Tap Paper-Style YouTube Thumbnail Hook Overlay.
+     * Stamps a tilted, layered paper-cutout 2-3 word hook banner with 3D drop shadow and masking tape.
+     */
+    fun drawThumbnailHookOverlay(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        hookTitle: String,
+        accentColorInt: Int,
+        unit: Float,
+        customTypeface: android.graphics.Typeface? = null
+    ) {
+        val label = hookTitle.trim()
+        if (label.isBlank()) return
+
+        val accentColor = accentColorInt
+
+        // Subtle bottom-third vignette so the paper strip pops off any background
+        val scrimTop = height * 0.56f
+        val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+                0f, scrimTop, 0f, height.toFloat(),
+                intArrayOf(Color.TRANSPARENT, Color.argb(145, 10, 10, 12)),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, scrimTop, width.toFloat(), height.toFloat(), scrimPaint)
+
+        // Configure bold paper-cutout typography
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(20, 18, 16)
+            typeface = customTypeface ?: android.graphics.Typeface.DEFAULT_BOLD
+            isFakeBoldText = true
+            letterSpacing = 0.04f
+        }
+        var textSize = (minOf(width, height) * 0.115f).coerceIn(36f, 138f)
+        val maxTextW = width * 0.78f
+        textPaint.textSize = textSize
+        while (textPaint.measureText(label) > maxTextW && textSize > 28f) {
+            textSize *= 0.92f
+            textPaint.textSize = textSize
+        }
+
+        val fm = textPaint.fontMetrics
+        val textW = textPaint.measureText(label)
+        val textH = fm.descent - fm.ascent
+        val padX = 34f * unit
+        val padY = 18f * unit
+        val boxW = textW + padX * 2f
+        val boxH = textH + padY * 2f
+
+        val cx = width * 0.5f
+        val cy = height * 0.80f
+        val left = -boxW * 0.5f
+        val top = -boxH * 0.5f
+        val right = boxW * 0.5f
+        val bottom = boxH * 0.5f
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(-2.2f)
+
+        // 1. Deep 3D paper drop shadow
+        canvas.save()
+        canvas.translate(10f * unit, 14f * unit)
+        tileShadowPaint.color = Color.argb(135, 8, 6, 4)
+        canvas.drawRoundRect(RectF(left, top, right, bottom), 10f * unit, 10f * unit, tileShadowPaint)
+        canvas.restore()
+
+        // 2. Offset accent backing strip
+        canvas.save()
+        canvas.translate(7f * unit, 8f * unit)
+        tileFillPaint.color = accentColor
+        canvas.drawRoundRect(RectF(left, top, right, bottom), 8f * unit, 8f * unit, tileFillPaint)
+        canvas.restore()
+
+        // 3. Main cream paper strip
+        tileFillPaint.color = Color.rgb(252, 248, 238)
+        canvas.drawRoundRect(RectF(left, top, right, bottom), 8f * unit, 8f * unit, tileFillPaint)
+
+        // Subtle ink border
+        scribblePaint.color = Color.rgb(28, 24, 20)
+        scribblePaint.strokeWidth = 3f * unit
+        canvas.drawRoundRect(RectF(left, top, right, bottom), 8f * unit, 8f * unit, scribblePaint)
+
+        // 4. Translucent masking tape corners
+        val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(175, 240, 224, 178)
+        }
+        canvas.save()
+        canvas.translate(left + 12f * unit, top + 2f * unit)
+        canvas.rotate(-28f)
+        canvas.drawRect(-22f * unit, -9f * unit, 22f * unit, 9f * unit, tapePaint)
+        canvas.restore()
+
+        canvas.save()
+        canvas.translate(right - 12f * unit, bottom - 2f * unit)
+        canvas.rotate(-28f)
+        canvas.drawRect(-22f * unit, -9f * unit, 22f * unit, 9f * unit, tapePaint)
+        canvas.restore()
+
+        // 5. Crisp hook headline text
+        val baseline = -((fm.ascent + fm.descent) * 0.5f)
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(label, 0f, baseline, textPaint)
+
+        canvas.restore()
     }
 
     private fun easeOutCubic(t: Float): Float {

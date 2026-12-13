@@ -352,12 +352,15 @@ object ScriptSemanticDirector {
         val emphasizedWords = extractEmphasizedWords(clean, intent)
 
         val animation = when (intent) {
-            NarrativeIntent.HOOK_QUESTION -> "pop_in"
-            NarrativeIntent.SINGLE_CLUE_FOCUS -> "ken_burns"
-            NarrativeIntent.CONFLICT_DELAY -> "slide_tape"
-            NarrativeIntent.MULTI_THEORY_BREAKDOWN -> "collage_burst"
-            NarrativeIntent.REVEAL_AFTERMATH -> "ken_burns"
-            else -> listOf("pop_in", "ken_burns", "slide_tape", "paper_wipe")[index % 4]
+            NarrativeIntent.HOOK_QUESTION -> VoxDirectorPlaybook.pickBestAnimationForLine(clean, index, profile.domain)
+            NarrativeIntent.SINGLE_CLUE_FOCUS -> "kraft_envelope_reveal"
+            NarrativeIntent.CONFLICT_DELAY -> "crumpled_paper_unfold"
+            NarrativeIntent.MULTI_THEORY_BREAKDOWN -> "pull_tab_reveal"
+            NarrativeIntent.COMPARISON_CONTRAST -> "pull_tab_reveal"
+            NarrativeIntent.DATA_SCALE_PROOF -> "origami_diamond_fold"
+            NarrativeIntent.HISTORICAL_ESTABLISHMENT -> "popup_book_fold"
+            NarrativeIntent.REVEAL_AFTERMATH -> "paper_unfold_3d"
+            else -> VoxDirectorPlaybook.pickBestAnimationForLine(clean, index, profile.domain)
         }
         val cameraMotion = when (intent) {
             NarrativeIntent.SINGLE_CLUE_FOCUS, NarrativeIntent.REVEAL_AFTERMATH -> "zoom_in"
@@ -367,8 +370,9 @@ object ScriptSemanticDirector {
         }
         val transitionType = when {
             index == 0 -> "crossfade"
-            intent == NarrativeIntent.REVEAL_AFTERMATH || intent == NarrativeIntent.SINGLE_CLUE_FOCUS -> "dip_to_black"
-            else -> "paper_wipe"
+            intent == NarrativeIntent.SINGLE_CLUE_FOCUS -> "torn_window_peek"
+            intent == NarrativeIntent.REVEAL_AFTERMATH -> "paper_portal_zoom"
+            else -> VoxDirectorPlaybook.inferTransitionType(clean, "none", index, "")
         }
 
         return SemanticSceneDirection(

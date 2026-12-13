@@ -226,7 +226,10 @@ object VoiceoverAligner {
                     overlayKey = scene.graphicOverlay,
                     boardSurface = scene.boardSurface,
                     sceneIndex = idx,
-                    totalScenes = scenes.size
+                    totalScenes = effectivePlan.scenes.size,
+                    scriptDomain = com.sarim.smotion.ai.ScriptSemanticDirector.analyzeWholeScript(
+                        effectivePlan.scenes.joinToString(" ") { it.line }
+                    ).domain
                 ),
                 particlePreset = SceneParticlePreset.fromKey(scene.particlePreset),
                 vfxPreset = SceneVfxPreset.fromKey(scene.vfxPreset),

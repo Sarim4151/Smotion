@@ -1,4 +1,6 @@
 package com.sarim.smotion.ai
+import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.MotionPreset
 
 import com.sarim.smotion.model.LlmAssetPayload
 import com.sarim.smotion.model.LlmScenePayload
@@ -47,6 +49,8 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
    - "paper_unfold_3d" / "origami_diamond_fold": Geometric, architectural, structural, or transformation beats.
    - "crumpled_paper_unfold": Mistakes, chaos, collapsed plans, scrapped ideas, or war.
    - "kraft_envelope_reveal": Letters, classified files, messages, discoveries, or sealed documents.
+   - "popup_book_fold": Opening chapters, layered scenes, pop-up diorama reveals, or historical monuments.
+   - "pull_tab_reveal": Pulling back a hidden fact, mechanical reveal, or surprise stat.
    - "ink_bleed_reveal": Dark history, mystery, ink/art/coffee/liquid origin stories.
    Paper Transitions (choose by script meaning, NEVER random):
    - "paper_portal_zoom": Entering a deeper layer, zoom-in, core mystery, or inside view.
@@ -206,7 +210,9 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             index == 0 -> SceneTransitionType.DIP_TO_BLACK.key
             boardSurface != BoardSurface.NONE.key -> SceneTransitionType.PAPER_WIPE.key
             l.contains("suddenly") || l.contains("explode") || l.contains("flash") || l.contains("lightning") || l.contains("punch") -> SceneTransitionType.FLASH_WHITE.key
-            l.contains("fire") || l.contains("burn") || l.contains("ash") || l.contains("ancient") || l.contains("curse") -> SceneTransitionType.TORN_PAPER_BURNT_PARCHMENT.key
+            l.contains("fire") || l.contains("burn") || l.contains("ember") || l.contains("ash") -> SceneTransitionType.BURNING_PAPER_EMBER.key
+            l.contains("ink") || l.contains("spill") || l.contains("paint") || l.contains("liquid") -> SceneTransitionType.LIQUID_INK_SPLASH.key
+            l.contains("ancient") || l.contains("curse") || l.contains("parchment") -> SceneTransitionType.TORN_PAPER_BURNT_PARCHMENT.key
             l.contains("note") || l.contains("notebook") || l.contains("study") || l.contains("journal") || l.contains("diary") -> SceneTransitionType.SPIRAL_NOTEBOOK_CURL.key
             l.contains("secret") || l.contains("hidden") || l.contains("peek") || l.contains("behind") -> SceneTransitionType.TORN_WINDOW_PEEK.key
             l.contains("deep") || l.contains("enter") || l.contains("inside") || l.contains("center") || l.contains("zoom") -> SceneTransitionType.PAPER_PORTAL_ZOOM.key
@@ -284,16 +290,76 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         } else raw
     }
 
-    fun pickBestAnimationForLine(line: String, index: Int): String {
+    fun pickBestAnimationForLine(
+        line: String,
+        index: Int,
+        scriptDomain: ScriptSemanticDirector.ScriptDomain? = null,
+        lastAnimation: String = ""
+    ): String {
         val l = line.lowercase()
-        return when {
-            index == 0 || l.contains("what if") -> "pop_in"
-            l.contains("however") || l.contains("but ") || l.contains("suddenly") || l.contains("why ") -> "paper_wipe"
-            l.contains("space") || l.contains("ocean") || l.contains("ancient") || l.contains("world") -> "ken_burns"
-            l.contains("first") || l.contains("then") || l.contains("timeline") || l.contains("history") -> "slide_tape"
-            l.contains("weird") || l.contains("secret") || l.contains("brain") || l.contains("quirk") -> "tilt_wiggle"
-            else -> listOf("pop_in", "ken_burns", "slide_tape", "tilt_wiggle", "paper_wipe", "collage_burst")[index % 6]
+        val chosen = when {
+            index == 0 && (l.contains("story") || l.contains("history") || l.contains("book") || l.contains("chapter") || l.contains("once")) ->
+                MotionPreset.POPUP_BOOK_FOLD.key
+            index == 0 || l.contains("what if") ->
+                MotionPreset.PAPER_UNFOLD_3D.key
+            l.contains("secret") || l.contains("classified") || l.contains("letter") || l.contains("dossier") || l.contains("leaked") || l.contains("envelope") || l.contains("mail") ->
+                MotionPreset.KRAFT_ENVELOPE_REVEAL.key
+            l.contains("chaos") || l.contains("collapse") || l.contains("broken") || l.contains("mistake") || l.contains("war") || l.contains("crash") || l.contains("disaster") ->
+                MotionPreset.CRUMPLED_PAPER_UNFOLD.key
+            l.contains("shatter") || l.contains("explode") || l.contains("shock") || l.contains("suddenly") ->
+                MotionPreset.GRID_SHATTER_3D.key
+            l.contains("first") || l.contains("second") || l.contains("step") || l.contains("compare") || l.contains("versus") || l.contains(" vs ") || l.contains("timeline") || l.contains("percent") || l.contains("%") ->
+                MotionPreset.PULL_TAB_REVEAL.key
+            l.contains("system") || l.contains("software") || l.contains("saas") || l.contains("architecture") || l.contains("layer") || l.contains("pyramid") || l.contains("structure") || l.contains("transform") || l.contains("geometry") ->
+                MotionPreset.ORIGAMI_DIAMOND_FOLD.key
+            l.contains("ancient") || l.contains("manuscript") || l.contains("written") || l.contains("scroll") || l.contains("myth") || l.contains("legend") || l.contains("history") || l.contains("ink") ->
+                MotionPreset.INK_BLEED_REVEAL.key
+            l.contains("book") || l.contains("chapter") || l.contains("world") || l.contains("empire") || l.contains("kingdom") ->
+                MotionPreset.POPUP_BOOK_FOLD.key
+            l.contains("space") || l.contains("ocean") || l.contains("quiet") || l.contains("silence") || l.contains("imagine") ->
+                MotionPreset.KEN_BURNS.key
+            l.contains("however") || l.contains("but ") || l.contains("why ") ->
+                MotionPreset.PAPER_WIPE.key
+            l.contains("weird") || l.contains("brain") || l.contains("quirk") ->
+                MotionPreset.TILT_WIGGLE.key
+            else -> {
+                val domainPool = when (scriptDomain) {
+                    ScriptSemanticDirector.ScriptDomain.HISTORICAL_MYSTERY,
+                    ScriptSemanticDirector.ScriptDomain.TRUE_CRIME -> listOf(
+                        MotionPreset.KRAFT_ENVELOPE_REVEAL.key,
+                        MotionPreset.PAPER_UNFOLD_3D.key,
+                        MotionPreset.PULL_TAB_REVEAL.key,
+                        MotionPreset.INK_BLEED_REVEAL.key
+                    )
+                    ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE -> listOf(
+                        MotionPreset.POPUP_BOOK_FOLD.key,
+                        MotionPreset.INK_BLEED_REVEAL.key,
+                        MotionPreset.PAPER_UNFOLD_3D.key,
+                        MotionPreset.KEN_BURNS.key
+                    )
+                    ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE,
+                    ScriptSemanticDirector.ScriptDomain.PSYCHOLOGY_MIND -> listOf(
+                        MotionPreset.ORIGAMI_DIAMOND_FOLD.key,
+                        MotionPreset.PULL_TAB_REVEAL.key,
+                        MotionPreset.PAPER_UNFOLD_3D.key,
+                        MotionPreset.SLIDE_TAPE.key
+                    )
+                    else -> listOf(
+                        MotionPreset.PAPER_UNFOLD_3D.key,
+                        MotionPreset.PULL_TAB_REVEAL.key,
+                        MotionPreset.POPUP_BOOK_FOLD.key,
+                        MotionPreset.SLIDE_TAPE.key,
+                        MotionPreset.POP_IN.key,
+                        MotionPreset.KEN_BURNS.key
+                    )
+                }
+                domainPool[index % domainPool.size]
+            }
         }
+        return if (lastAnimation.isNotBlank() && chosen == lastAnimation) {
+            if (chosen == MotionPreset.PAPER_UNFOLD_3D.key) MotionPreset.PULL_TAB_REVEAL.key
+            else MotionPreset.PAPER_UNFOLD_3D.key
+        } else chosen
     }
 
     fun inferExpertSurroundings(line: String): String {
@@ -547,16 +613,23 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         overlayKey: String,
         boardSurface: String,
         sceneIndex: Int,
-        totalScenes: Int
+        totalScenes: Int,
+        scriptDomain: ScriptSemanticDirector.ScriptDomain? = null
     ): SceneStyleConfig {
         val text = "$headline $line".lowercase()
         val isOpeningHook = sceneIndex == 0
         val isQuietPause = text.contains("pause") || text.contains("quiet") || text.contains("silence") ||
             text.contains("imagine") || text.contains("think about") || text.contains("sometimes") ||
-            (line.split(Regex("\s+")).size <= 7 && sceneIndex > 0)
+            (line.trim().split(Regex("\\s+")).size <= 4 && sceneIndex > 0)
+        val isMysteryDomain = scriptDomain == ScriptSemanticDirector.ScriptDomain.HISTORICAL_MYSTERY ||
+            scriptDomain == ScriptSemanticDirector.ScriptDomain.TRUE_CRIME
+        val isMythDomain = scriptDomain == ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE
+        val isGeoEconDomain = scriptDomain == ScriptSemanticDirector.ScriptDomain.GEOPOLITICS_ECONOMICS
+        val isScienceDomain = scriptDomain == ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE ||
+            scriptDomain == ScriptSemanticDirector.ScriptDomain.PSYCHOLOGY_MIND
         val isMystery = text.contains("secret") || text.contains("mystery") || text.contains("hidden") ||
             text.contains("clue") || text.contains("evidence") || text.contains("investigat") ||
-            text.contains("vanished") || text.contains("truth")
+            text.contains("vanished") || text.contains("truth") || (isMysteryDomain && sceneIndex > 0 && sceneIndex % 3 == 1)
         val isNature = text.contains("forest") || text.contains("mountain") || text.contains("coffee") ||
             text.contains("ethiopia") || text.contains("ancient") || text.contains("jungle") ||
             text.contains("tree") || text.contains("earth") || text.contains("nature")
@@ -580,7 +653,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             isQuietPause -> "NONE"
             isNature -> "MOUNTAINS_FOREST"
             isOcean -> "OCEAN_WAVES"
-            isTechOrUi || isCity -> "CITY_SKYLINE"
+            isTechOrUi || isCity || (isGeoEconDomain && sceneIndex == 0) -> "CITY_SKYLINE"
             isOpeningHook -> "CLOUDS_SUNBURST"
             else -> "NONE"
         }
@@ -607,14 +680,120 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             textBehindSubject = isOpeningHook || text.contains("giant") || text.contains("massive") || text.contains("power"),
             magnifyingGlassLoupe = isMystery,
             paperUiCursorCard = isTechOrUi,
-            isometricPaperStack = isArchitecture || isTechOrUi,
+            isometricPaperStack = isArchitecture || isTechOrUi || (isScienceDomain && text.contains("model")),
             hoverFloorShadow = isQuietPause || isOcean || (!isMystery && !isTechOrUi),
             quietMacroPause = isQuietPause,
             paperShadowboxTunnel = isMystery && sceneIndex > 0,
             stopMotionPaperCycle = !isQuietPause,
             voiceWaveformOverlay = isVoiceOrQuote,
             rgbChromaticSplit = isChaosOrWar || isTechOrUi,
-            echoFanOut = isOpeningHook && !isQuietPause
+            echoFanOut = isOpeningHook && !isQuietPause,
+            waxSealStamp = text.contains("seal") || text.contains("royal") || text.contains("myth") || text.contains("fact") || text.contains("verified") || text.contains("verdict") || text.contains("classified") || (isMythDomain && isOpeningHook),
+            newspaperClippingPull = text.contains("news") || text.contains("article") || text.contains("report") || text.contains("headline") || text.contains("press") || text.contains("journal"),
+            redactedTapeReveal = text.contains("classified") || text.contains("redacted") || text.contains("censor") || text.contains("cover-up") || text.contains("secret file"),
+            polaroidPinboardString = isMystery && !isQuietPause,
+            paperPlaneFlight = text.contains("travel") || text.contains("flight") || text.contains("journey") || text.contains("route") || text.contains("spread") || text.contains("exported")
         )
+    }
+
+    /**
+     * v12.9.0 Unified Whole-Script + Per-Scene Topic-Aware Paper Director.
+     * Connects ScriptSemanticDirector (whole-script topic/domain) with MotionPreset,
+     * SceneTransitionType, CameraMotionPreset, and SceneStyleConfig across every scene
+     * while preserving user transform/caption overrides.
+     */
+    fun directEntireTimelineWithScriptAi(
+        scenes: List<SceneBeat>,
+        fullScript: String = ""
+    ): List<SceneBeat> {
+        if (scenes.isEmpty()) return scenes
+        val combinedScript = fullScript.ifBlank { scenes.joinToString(" ") { it.line } }
+        val profile = ScriptSemanticDirector.analyzeWholeScript(combinedScript)
+        var lastAnim = ""
+        var lastTr = ""
+        var lastCam = ""
+        return scenes.mapIndexed { idx, sc ->
+            val inferredStyle = inferPaperStyleForScript(
+                line = sc.line,
+                headline = sc.headline,
+                overlayKey = sc.graphicOverlay.key,
+                boardSurface = sc.boardSurface.key,
+                sceneIndex = idx,
+                totalScenes = scenes.size,
+                scriptDomain = profile.domain
+            )
+            // Preserve user's manual framing/caption/highlight adjustments
+            val mergedStyle = inferredStyle.copy(
+                backgroundDim = sc.style.backgroundDim,
+                subjectScale = sc.style.subjectScale,
+                subjectOffsetX = sc.style.subjectOffsetX,
+                subjectOffsetY = sc.style.subjectOffsetY,
+                subjectRotationDeg = sc.style.subjectRotationDeg,
+                propScale = sc.style.propScale,
+                showHeadline = sc.style.showHeadline,
+                showCaptions = sc.style.showCaptions,
+                emphasizedWords = sc.style.emphasizedWords,
+                mapRouteSpec = sc.style.mapRouteSpec,
+                timelineSpec = sc.style.timelineSpec,
+                dataChartSpec = sc.style.dataChartSpec,
+                foleySfxGain = sc.style.foleySfxGain
+            )
+            val animKey = pickBestAnimationForLine(
+                line = "${sc.headline} ${sc.line}",
+                index = idx,
+                scriptDomain = profile.domain,
+                lastAnimation = lastAnim
+            )
+            val trKey = inferTransitionType(
+                line = "${sc.headline} ${sc.line}",
+                boardSurface = sc.boardSurface.key,
+                index = idx,
+                lastTransition = lastTr
+            )
+            val camKey = inferCameraMotion(
+                line = sc.line,
+                index = idx,
+                lastMotion = lastCam,
+                overlay = sc.graphicOverlay.key,
+                boardSurface = sc.boardSurface.key,
+                scienceDiagram = sc.scienceDiagram.key
+            )
+            lastAnim = animKey
+            lastTr = trKey
+            lastCam = camKey
+            sc.copy(
+                animation = MotionPreset.fromKey(animKey),
+                transitionType = SceneTransitionType.fromKey(trKey),
+                cameraMotion = CameraMotionPreset.fromKey(camKey),
+                style = mergedStyle,
+                techniqueNote = "Unified ${profile.domain.label} AI: ${animKey.replace('_', ' ')} + ${trKey.replace('_', ' ')}"
+            )
+        }
+    }
+
+    /**
+     * v12.9.0 Applies natural-language paper-craft style directives during single-scene AI revisions.
+     */
+    fun applyPaperStyleFeedback(current: SceneStyleConfig, feedback: String): SceneStyleConfig {
+        val f = feedback.lowercase()
+        var st = current
+        if (f.contains("wax seal") || f.contains("stamp")) st = st.copy(waxSealStamp = true)
+        if (f.contains("no wax seal") || f.contains("remove seal")) st = st.copy(waxSealStamp = false)
+        if (f.contains("redacted") || f.contains("censor") || f.contains("tape peel")) st = st.copy(redactedTapeReveal = true)
+        if (f.contains("newspaper") || f.contains("clipping")) st = st.copy(newspaperClippingPull = true)
+        if (f.contains("polaroid") || f.contains("pinboard") || f.contains("red string")) st = st.copy(polaroidPinboardString = true)
+        if (f.contains("paper plane") || f.contains("origami plane")) st = st.copy(paperPlaneFlight = true)
+        if (f.contains("waveform") || f.contains("voice wave")) st = st.copy(voiceWaveformOverlay = true)
+        if (f.contains("loupe") || f.contains("magnifying")) st = st.copy(magnifyingGlassLoupe = true)
+        if (f.contains("pure cutout") || f.contains("no card")) st = st.copy(pureCutoutMode = true)
+        if (f.contains("quiet") || f.contains("calm") || f.contains("macro pause")) st = st.copy(quietMacroPause = true, paperDioramaPreset = "NONE")
+        if (f.contains("mountain") || f.contains("forest")) st = st.copy(paperDioramaPreset = "MOUNTAINS_FOREST")
+        if (f.contains("city") || f.contains("skyline")) st = st.copy(paperDioramaPreset = "CITY_SKYLINE")
+        if (f.contains("ocean") || f.contains("wave")) st = st.copy(paperDioramaPreset = "OCEAN_WAVES")
+        if (f.contains("cloud") || f.contains("sunburst")) st = st.copy(paperDioramaPreset = "CLOUDS_SUNBURST")
+        if (f.contains("isometric") || f.contains("stack")) st = st.copy(isometricPaperStack = true)
+        if (f.contains("cursor") || f.contains("ui card")) st = st.copy(paperUiCursorCard = true)
+        if (f.contains("shadowbox") || f.contains("tunnel")) st = st.copy(paperShadowboxTunnel = true)
+        return st
     }
 }
