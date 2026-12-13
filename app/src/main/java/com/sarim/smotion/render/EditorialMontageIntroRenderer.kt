@@ -29,21 +29,16 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Smotion v11.5.0 — 120 BPM Song-Synced Master Cinematic Asset Intro Engine (Khua Style).
+ * Smotion v11.7.0 — Multi-Asset Khua-Style 3D Editorial Intro Engine (120 BPM Song-Synced).
  *
- * Locked directly to the bundled 45-second 120 BPM Latin-jazz / bossa-nova male-vocal song
- * (`res/raw/smotion_khua_intro_45s.mp3`, 500 ms per beat, 2000 ms per 4-beat bar):
- *  - 0.0s – 4.0s  (Solo conga/hand-drum fill): Archival paper `>|` shutter pulsing on every 500ms drum hit
- *  - 4.0s – 12.0s (Vocals + bouncy nylon guitar): Split-horizon converge & beat-quantized match-cuts
- *  - 12.0s – 16.0s: Obsidian glowing eye-slit aperture pulsing warm amber rim-light on every rimshot
- *  - 16.0s – 20.0s: Radial zoom-out into 3D Antique Gold Museum Frame swaying on the 120 BPM groove
- *  - 20.0s – 26.0s (BIG CHORUS DROP!): 3D tilted burned-edge parchment crimson-serif title slam
- *  - 26.0s – 32.0s: Giant 3D depth-layered amber typography slamming words on exact 2-beat hits
- *  - 32.0s – 37.0s: Spinning gold medallion portal over starlit sky kicking faster on downbeats
- *  - 37.0s – 43.0s: Pleated crimson velvet curtains + 2.5D floating museum frames popping on each beat
- *  - 43.0s – 45.0s (2s song fade-out): Golden anamorphic flare sweep & cream flash into Scene 1
- *
- * Also adapts seamlessly when shortened to 7s or 15s while keeping all animations locked to 120 BPM.
+ * - Direct Start (0.0s): ZERO generic starting logo — immediately launches with 3 user assets
+ *   whipping in together as torn-paper editorial triptych strips on the opening hand-drum hits.
+ * - 2–3 Assets Simultaneously in Every Shot: Layered foreground/midground/background parallax,
+ *   opposite-direction split glides, torn-paper cutouts, 3D flanking gold museum frames,
+ *   orbiting medallion satellites, and depth-sandwiched kinetic typography (not just a beat pulse).
+ * - Torn-Pages Channel Logo Finale (37s–45s): Every user asset transforms into jagged torn-paper
+ *   pages that swirl and converge together from all edges to physically assemble the user's
+ *   Channel Logo (custom logo PNG or editorial torn-paper crest with channel name).
  */
 object EditorialMontageIntroRenderer {
 
@@ -78,6 +73,7 @@ object EditorialMontageIntroRenderer {
         val flashAlpha: Float
     )
 
+    // Lazy so plain JVM unit tests can call pure-Kotlin math methods without Android Stub! errors
     private val bgPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG) }
     private val bmpPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     private val strokePaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE } }
@@ -90,18 +86,16 @@ object EditorialMontageIntroRenderer {
     private val tmpRect by lazy { RectF() }
 
     /**
-     * Exact 120 BPM musical beat clock (500ms/beat, 2000ms/bar) driving every camera pump,
-     * glow pulse, 3D sway, and transition flash in the intro.
+     * Exact 120 BPM beat clock locked to `res/raw/smotion_khua_intro_45s.mp3` (500ms / beat).
      */
     fun computeBeatClock(elapsedMs: Long): BeatClock {
         val safeMs = elapsedMs.coerceAtLeast(0L)
         val beatIndex = (safeMs / BEAT_MS).toInt()
         val barIndex = beatIndex / 4
         val beatPhase = ((safeMs % BEAT_MS).toFloat() / BEAT_MS.toFloat()).coerceIn(0f, 1f)
-        // Sharp percussive attack with smooth exponential decay on every 500ms beat
-        val beatPulse = exp(-beatPhase * 5.2f).coerceIn(0f, 1f)
         val barPhase = ((safeMs % (BEAT_MS * 4L)).toFloat() / (BEAT_MS * 4L).toFloat()).coerceIn(0f, 1f)
-        val barPulse = exp(-barPhase * 4.5f).coerceIn(0f, 1f)
+        val beatPulse = exp(-6.2 * beatPhase.toDouble()).toFloat().coerceIn(0f, 1f)
+        val barPulse = exp(-5.0 * barPhase.toDouble()).toFloat().coerceIn(0f, 1f)
         val swayWave = sin((safeMs.toDouble() / (BEAT_MS * 2.0)) * PI).toFloat()
         return BeatClock(beatIndex, barIndex, beatPhase, beatPulse, barPulse, swayWave)
     }
@@ -152,77 +146,116 @@ object EditorialMontageIntroRenderer {
      */
     fun computeSongSyncedBeatState(
         elapsedMs: Long,
-        sceneDurationMs: Long,
+        totalDurationMs: Long,
         assetCount: Int
     ): BeatState {
-        val n = max(1, assetCount)
-        if (sceneDurationMs < 30_000L) {
-            val p = (elapsedMs.toFloat() / max(1L, sceneDurationMs).toFloat()).coerceIn(0f, 1f)
-            return computeBeatState(EditorialIntroStyle.KHUA_GALLERY, p, n)
+        val count = assetCount.coerceAtLeast(1)
+        val safeDur = totalDurationMs.coerceAtLeast(1000L)
+        val safeMs = elapsedMs.coerceIn(0L, safeDur)
+
+        if (safeDur < 28_000L) {
+            return computeBeatState(
+                style = EditorialIntroStyle.KHUA_GALLERY,
+                progress = (safeMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f),
+                assetCount = count
+            )
         }
 
-        val sec = (elapsedMs.coerceAtLeast(0L) / 1000f)
-        val clock = computeBeatClock(elapsedMs)
+        val t = safeMs.toFloat() / 1000f
+        val beatIdx = (safeMs / BEAT_MS).toInt()
+
+        fun cutFlash(localSec: Float): Float = when {
+            localSec < 0.08f -> (1f - localSec / 0.08f) * 0.60f
+            else -> 0f
+        }
 
         return when {
-            // 0.0s - 4.0s: Solo conga & hand-drum percussion fill!
-            sec < 4.0f -> {
-                val lp = (sec / 4.0f).coerceIn(0f, 1f)
-                val flash = if (sec > 3.80f) ((sec - 3.80f) / 0.20f) * 0.55f else 0f
-                BeatState(IntroBeatPhase.SHUTTER_OPEN, lp, 0, flash)
+            t < 4.0f -> BeatState(
+                IntroBeatPhase.SHUTTER_OPEN,
+                (t / 4.0f).coerceIn(0f, 1f),
+                0,
+                0f
+            )
+            t < 12.0f -> {
+                val localSec = t - 4.0f
+                val subIdx = (localSec / 1.0f).toInt()
+                val localBeat = localSec % 1.0f
+                BeatState(
+                    IntroBeatPhase.SPLIT_AND_MATCH_CUTS,
+                    (localSec / 8.0f).coerceIn(0f, 1f),
+                    subIdx % count,
+                    if (localBeat < 0.07f) (1f - localBeat / 0.07f) * 0.45f else 0f
+                )
             }
-            // 4.0s - 12.0s: Vocals + bouncy nylon-guitar groove! Cut cleanly every 2s (4 beats)
-            sec < 12.0f -> {
-                val lp = ((sec - 4.0f) / 8.0f).coerceIn(0f, 1f)
-                val barSlot = ((sec - 4.0f) / 2.0f).toInt().coerceIn(0, 3)
-                val flash = if (clock.barPulse > 0.72f) (clock.barPulse - 0.72f) * 1.4f else 0f
-                BeatState(IntroBeatPhase.SPLIT_AND_MATCH_CUTS, lp, barSlot % n, flash)
+            t < 16.0f -> {
+                val localSec = t - 12.0f
+                BeatState(
+                    IntroBeatPhase.APERTURE_SLIT,
+                    (localSec / 4.0f).coerceIn(0f, 1f),
+                    (beatIdx / 2) % count,
+                    cutFlash(localSec)
+                )
             }
-            // 12.0s - 16.0s: Glowing obsidian eye-slit aperture breathing on every beat
-            sec < 16.0f -> {
-                val lp = ((sec - 12.0f) / 4.0f).coerceIn(0f, 1f)
-                BeatState(IntroBeatPhase.APERTURE_SLIT, lp, 4 % n, 0f)
+            t < 20.0f -> {
+                val localSec = t - 16.0f
+                BeatState(
+                    IntroBeatPhase.GOLD_FRAME_ZOOM,
+                    (localSec / 4.0f).coerceIn(0f, 1f),
+                    (beatIdx / 4) % count,
+                    cutFlash(localSec)
+                )
             }
-            // 16.0s - 20.0s: Pre-chorus build -> 3D Antique Gold Museum Frame zoom-out
-            sec < 20.0f -> {
-                val lp = ((sec - 16.0f) / 4.0f).coerceIn(0f, 1f)
-                val flash = if (sec > 19.75f) ((sec - 19.75f) / 0.25f) * 0.65f else 0f
-                BeatState(IntroBeatPhase.GOLD_FRAME_ZOOM, lp, 5 % n, flash)
+            t < 26.0f -> {
+                val localSec = t - 20.0f
+                BeatState(
+                    IntroBeatPhase.PARCHMENT_PEEL_TITLE,
+                    (localSec / 6.0f).coerceIn(0f, 1f),
+                    (beatIdx / 2) % count,
+                    if (localSec < 0.14f) (1f - localSec / 0.14f) * 0.80f else 0f
+                )
             }
-            // 20.0s - 26.0s: BIG CHORUS DROP! 3D Tilted Parchment Title Card slams in right at 20.0s
-            sec < 26.0f -> {
-                val lp = ((sec - 20.0f) / 6.0f).coerceIn(0f, 1f)
-                val flash = if (sec < 20.22f) (1f - (sec - 20.0f) / 0.22f) * 0.60f else 0f
-                BeatState(IntroBeatPhase.PARCHMENT_PEEL_TITLE, lp, 5 % n, flash)
+            t < 32.0f -> {
+                val localSec = t - 26.0f
+                BeatState(
+                    IntroBeatPhase.KINETIC_DEPTH_TYPE,
+                    (localSec / 6.0f).coerceIn(0f, 1f),
+                    (beatIdx / 2) % count,
+                    cutFlash(localSec)
+                )
             }
-            // 26.0s - 32.0s: Chorus peak -> Giant 3D kinetic amber words hitting every 2 beats
-            sec < 32.0f -> {
-                val lp = ((sec - 26.0f) / 6.0f).coerceIn(0f, 1f)
-                val subIdx = ((sec - 26.0f) / 2.0f).toInt()
-                val flash = if (clock.barPulse > 0.75f) 0.35f * clock.barPulse else 0f
-                BeatState(IntroBeatPhase.KINETIC_DEPTH_TYPE, lp, (6 + subIdx) % n, flash)
+            t < 37.0f -> {
+                val localSec = t - 32.0f
+                BeatState(
+                    IntroBeatPhase.SPIN_PORTAL,
+                    (localSec / 5.0f).coerceIn(0f, 1f),
+                    (beatIdx / 2) % count,
+                    cutFlash(localSec)
+                )
             }
-            // 32.0s - 37.0s: Spinning gold medallion portal over starlit night sky
-            sec < 37.0f -> {
-                val lp = ((sec - 32.0f) / 5.0f).coerceIn(0f, 1f)
-                val flash = if (sec > 36.75f) ((sec - 36.75f) / 0.25f) * 0.65f else 0f
-                BeatState(IntroBeatPhase.SPIN_PORTAL, lp, 7 % n, flash)
+            t < 43.0f -> {
+                val localSec = t - 37.0f
+                BeatState(
+                    IntroBeatPhase.CURTAIN_GALLERY_WALL,
+                    (localSec / 6.0f).coerceIn(0f, 1f),
+                    (beatIdx / 2) % count,
+                    cutFlash(localSec)
+                )
             }
-            // 37.0s - 43.0s: Pleated crimson velvet curtains + 2.5D floating gallery wall
-            sec < 43.0f -> {
-                val lp = ((sec - 37.0f) / 6.0f).coerceIn(0f, 1f)
-                BeatState(IntroBeatPhase.CURTAIN_GALLERY_WALL, lp, 0, 0f)
-            }
-            // 43.0s - 45.0s: 2-second musical fade-out -> Golden anamorphic flare sweep into Scene 1
             else -> {
-                val lp = ((sec - 43.0f) / 2.0f).coerceIn(0f, 1f)
-                BeatState(IntroBeatPhase.ANAMORPHIC_FLASH_OUT, lp, 0, easeInCubic(lp))
+                val localSec = (t - 43.0f).coerceAtLeast(0f)
+                val p = (localSec / max(1.0f, (safeDur / 1000f) - 43.0f)).coerceIn(0f, 1f)
+                BeatState(
+                    IntroBeatPhase.ANAMORPHIC_FLASH_OUT,
+                    p,
+                    0,
+                    easeInCubic(p) * 0.92f
+                )
             }
         }
     }
 
     /**
-     * Normalized 9-act timeline fallback for shorter intro durations (7s / 15s).
+     * Proportional 9-act timeline for shorter (7s / 15s) intros and deterministic unit tests.
      */
     fun computeBeatState(
         @Suppress("UNUSED_PARAMETER") style: EditorialIntroStyle,
@@ -230,39 +263,29 @@ object EditorialMontageIntroRenderer {
         assetCount: Int
     ): BeatState {
         val p = progress.coerceIn(0f, 1f)
-        val n = max(1, assetCount)
+        val count = assetCount.coerceAtLeast(1)
+
+        fun seg(start: Float, end: Float): Float = ((p - start) / (end - start)).coerceIn(0f, 1f)
+        fun flash(localP: Float): Float = if (localP < 0.08f) (1f - localP / 0.08f) * 0.50f else 0f
 
         return when {
-            p < 0.11f -> {
-                val lp = (p / 0.11f).coerceIn(0f, 1f)
-                BeatState(IntroBeatPhase.SHUTTER_OPEN, lp, 0, if (lp > 0.88f) (lp - 0.88f) / 0.12f * 0.45f else 0f)
+            p < 0.10f -> BeatState(IntroBeatPhase.SHUTTER_OPEN, seg(0.00f, 0.10f), 0, 0f)
+            p < 0.27f -> {
+                val lp = seg(0.10f, 0.27f)
+                val cuts = 6
+                val sub = (lp * cuts).toInt().coerceAtMost(cuts - 1)
+                val subP = (lp * cuts) - sub
+                BeatState(IntroBeatPhase.SPLIT_AND_MATCH_CUTS, lp, sub % count, if (subP < 0.12f) (1f - subP / 0.12f) * 0.45f else 0f)
             }
-            p < 0.25f -> {
-                val lp = ((p - 0.11f) / 0.14f).coerceIn(0f, 1f)
-                val cuts = 3
-                val slot = min(cuts - 1, (lp * cuts).toInt())
-                val sp = (lp * cuts) - slot
-                val flash = if (sp < 0.14f) (1f - sp / 0.14f) * 0.48f else 0f
-                BeatState(IntroBeatPhase.SPLIT_AND_MATCH_CUTS, lp, slot % n, flash)
-            }
-            p < 0.37f -> BeatState(IntroBeatPhase.APERTURE_SLIT, ((p - 0.25f) / 0.12f).coerceIn(0f, 1f), 3 % n, 0f)
-            p < 0.49f -> {
-                val lp = ((p - 0.37f) / 0.12f).coerceIn(0f, 1f)
-                BeatState(IntroBeatPhase.GOLD_FRAME_ZOOM, lp, 4 % n, if (lp < 0.10f) (1f - lp / 0.10f) * 0.42f else 0f)
-            }
-            p < 0.62f -> BeatState(IntroBeatPhase.PARCHMENT_PEEL_TITLE, ((p - 0.49f) / 0.13f).coerceIn(0f, 1f), 4 % n, 0f)
-            p < 0.74f -> {
-                val lp = ((p - 0.62f) / 0.12f).coerceIn(0f, 1f)
-                BeatState(IntroBeatPhase.KINETIC_DEPTH_TYPE, lp, 5 % n, if (lp < 0.10f) (1f - lp / 0.10f) * 0.40f else 0f)
-            }
-            p < 0.85f -> {
-                val lp = ((p - 0.74f) / 0.11f).coerceIn(0f, 1f)
-                BeatState(IntroBeatPhase.SPIN_PORTAL, lp, 6 % n, if (lp > 0.86f) ((lp - 0.86f) / 0.14f) * 0.70f else 0f)
-            }
-            p < 0.96f -> BeatState(IntroBeatPhase.CURTAIN_GALLERY_WALL, ((p - 0.85f) / 0.11f).coerceIn(0f, 1f), 0, 0f)
+            p < 0.37f -> { val lp = seg(0.27f, 0.37f); BeatState(IntroBeatPhase.APERTURE_SLIT, lp, 2 % count, flash(lp)) }
+            p < 0.49f -> { val lp = seg(0.37f, 0.49f); BeatState(IntroBeatPhase.GOLD_FRAME_ZOOM, lp, 3 % count, flash(lp)) }
+            p < 0.62f -> { val lp = seg(0.49f, 0.62f); BeatState(IntroBeatPhase.PARCHMENT_PEEL_TITLE, lp, 4 % count, flash(lp)) }
+            p < 0.74f -> { val lp = seg(0.62f, 0.74f); BeatState(IntroBeatPhase.KINETIC_DEPTH_TYPE, lp, 5 % count, flash(lp)) }
+            p < 0.84f -> { val lp = seg(0.74f, 0.84f); BeatState(IntroBeatPhase.SPIN_PORTAL, lp, 6 % count, flash(lp)) }
+            p < 0.95f -> { val lp = seg(0.84f, 0.95f); BeatState(IntroBeatPhase.CURTAIN_GALLERY_WALL, lp, 0, flash(lp)) }
             else -> {
-                val lp = ((p - 0.96f) / 0.04f).coerceIn(0f, 1f)
-                BeatState(IntroBeatPhase.ANAMORPHIC_FLASH_OUT, lp, 0, easeInCubic(lp))
+                val lp = seg(0.95f, 1.00f)
+                BeatState(IntroBeatPhase.ANAMORPHIC_FLASH_OUT, lp, 0, easeInCubic(lp) * 0.92f)
             }
         }
     }
@@ -278,503 +301,691 @@ object EditorialMontageIntroRenderer {
         scene: SceneBeat,
         layers: List<DecodedMediaLayer>,
         customTypeface: Typeface?,
-        channelWatermark: String
+        channelWatermark: String,
+        channelLogoBitmap: Bitmap? = null
     ) {
         val w = width.toFloat()
         val h = height.toFloat()
         val unit = min(w, h) / 1080f
 
-        val bitmaps = layers.mapNotNull { it.frameAt(elapsedMs) }.filter { !it.isRecycled && it.width > 0 && it.height > 0 }
+        val bitmaps = layers.mapNotNull { it.frameAt(elapsedMs) }
+            .filter { !it.isRecycled && it.width > 0 && it.height > 0 }
+        val safeLogo = channelLogoBitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
         val titleText = scene.headline.ifBlank { channelWatermark.ifBlank { "SMOTION" } }.trim()
         val subtitleText = scene.graphicCalloutText.ifBlank { channelWatermark }.trim()
         val clock = computeBeatClock(elapsedMs)
         val beat = computeSongSyncedBeatState(elapsedMs, sceneDurationMs, max(1, bitmaps.size))
 
-        // Subtle global 120 BPM musical camera pump on active rhythm sections
-        val pumpActive = beat.phase != IntroBeatPhase.SHUTTER_OPEN && beat.phase != IntroBeatPhase.ANAMORPHIC_FLASH_OUT
-        val camSaved = canvas.save()
-        if (pumpActive) {
-            val beatScale = 1.0f + 0.026f * clock.beatPulse + 0.016f * clock.barPulse
-            canvas.scale(beatScale, beatScale, w * 0.5f, h * 0.5f)
-        }
-
         when (beat.phase) {
-            IntroBeatPhase.SHUTTER_OPEN -> drawKineticShutterOpen(
-                canvas, w, h, unit, beat.phaseProgress, clock, bitmaps.firstOrNull(), theme, titleText, customTypeface
+            IntroBeatPhase.SHUTTER_OPEN -> drawDirectTriptychOpen(
+                canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, theme, titleText, customTypeface
             )
-            IntroBeatPhase.SPLIT_AND_MATCH_CUTS -> drawSplitAndMatchCuts(
+            IntroBeatPhase.SPLIT_AND_MATCH_CUTS -> drawMultiAssetSplitCollage(
                 canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, beat.assetIndex, theme, titleText, customTypeface
             )
-            IntroBeatPhase.APERTURE_SLIT -> drawGlowingApertureSlit(
+            IntroBeatPhase.APERTURE_SLIT -> drawApertureWithFloatingCutouts(
                 canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, beat.assetIndex, theme, titleText, customTypeface
             )
-            IntroBeatPhase.GOLD_FRAME_ZOOM -> drawGoldFrameZoom(
+            IntroBeatPhase.GOLD_FRAME_ZOOM -> drawGoldFrameTrioGallery(
                 canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, beat.assetIndex, theme, titleText, customTypeface
             )
-            IntroBeatPhase.PARCHMENT_PEEL_TITLE -> drawParchmentPeelOverFrame(
+            IntroBeatPhase.PARCHMENT_PEEL_TITLE -> drawParchmentPeelOverCollage(
                 canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, beat.assetIndex, theme, titleText, subtitleText, customTypeface
             )
-            IntroBeatPhase.KINETIC_DEPTH_TYPE -> drawKineticDepthTypography(
+            IntroBeatPhase.KINETIC_DEPTH_TYPE -> drawDepthLayeredTripleStack(
                 canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, beat.assetIndex, theme, titleText, customTypeface
             )
-            IntroBeatPhase.SPIN_PORTAL -> drawSpinningMedallionPortal(
+            IntroBeatPhase.SPIN_PORTAL -> drawSpinningMedallionWithSatellites(
                 canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, beat.assetIndex, theme, titleText, customTypeface
             )
-            IntroBeatPhase.CURTAIN_GALLERY_WALL -> drawVelvetCurtainGalleryWall(
-                canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, theme, titleText, subtitleText, customTypeface
+            IntroBeatPhase.CURTAIN_GALLERY_WALL -> drawTornPagesLogoConvergence(
+                canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, safeLogo, theme, channelWatermark.ifBlank { titleText }, customTypeface
             )
-            IntroBeatPhase.ANAMORPHIC_FLASH_OUT -> drawAnamorphicFlareSweep(
-                canvas, w, h, unit, beat.phaseProgress, bitmaps.firstOrNull(), theme, titleText, customTypeface
+            IntroBeatPhase.ANAMORPHIC_FLASH_OUT -> drawChannelLogoHoldAndFlare(
+                canvas, w, h, unit, beat.phaseProgress, bitmaps, safeLogo, theme, channelWatermark.ifBlank { titleText }, customTypeface
             )
         }
 
-        canvas.restoreToCount(camSaved)
-
-        if (pumpActive) {
-            drawSubtleFilmGrain(canvas, w, h, unit, (elapsedMs / 42L).toInt())
-        }
+        drawSubtleFilmGrain(canvas, w, h, unit, (elapsedMs / 42L).toInt())
 
         if (beat.flashAlpha > 0.01f) {
-            fillPaint.color = Color.rgb(248, 236, 228)
-            fillPaint.alpha = (beat.flashAlpha.coerceIn(0f, 1f) * 255f).toInt()
+            fillPaint.color = Color.argb((beat.flashAlpha * 255).toInt().coerceIn(0, 255), 255, 248, 232)
             canvas.drawRect(0f, 0f, w, h, fillPaint)
-            fillPaint.alpha = 255
         }
     }
 
+    private fun assetAt(bitmaps: List<Bitmap>, index: Int): Bitmap? =
+        if (bitmaps.isEmpty()) null else bitmaps[((index % bitmaps.size) + bitmaps.size) % bitmaps.size]
+
     // -------------------------------------------------------------------------
-    // SHOT 1 (0-4s Solo Conga Fill): Archival Paper + Beat-Pulsing `>|` Shutter
+    // SHOT 1 (0–4s Direct Start — ZERO Starting Logo):
+    // 3 User Assets Whip-In Together as Torn-Paper Triptych Strips on Drum Hits
     // -------------------------------------------------------------------------
-    private fun drawKineticShutterOpen(
+    private fun drawDirectTriptychOpen(
         canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
-        firstBmp: Bitmap?, theme: VoxTheme, title: String, customTypeface: Typeface?
+        bitmaps: List<Bitmap>, theme: VoxTheme, title: String, customTypeface: Typeface?
     ) {
-        val openP = ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)
-        val openEase = easeOutExpo(openP)
-        if (openEase > 0.01f) {
-            drawAssetOrPlate(canvas, w, h, firstBmp, 0, 1.24f - 0.18f * openEase, theme, title, unit, customTypeface)
+        // Warm archival paper table backdrop
+        canvas.drawColor(Color.rgb(228, 219, 202))
+
+        // 3 simultaneous torn-paper vertical editorial strips whipping in from alternating directions
+        val stripCount = 3
+        val stripW = w / stripCount.toFloat()
+        for (i in 0 until stripCount) {
+            val enterStart = i * 0.14f
+            val localP = ((p - enterStart) / 0.42f).coerceIn(0f, 1f)
+            val ease = easeOutExpo(localP)
+            val dir = if (i % 2 == 0) -1f else 1f
+            val slideY = (1f - ease) * h * 0.95f * dir + sin((p * 3.1f + i * 1.4f).toDouble()).toFloat() * 14f * unit
+            val left = i * stripW - 14f * unit
+            val right = (i + 1) * stripW + 14f * unit
+            val rect = RectF(left, -24f * unit, right, h + 24f * unit)
+
+            canvas.save()
+            canvas.translate(0f, slideY)
+            apply3DPerspective(canvas, rect.centerX(), h * 0.5f, rotX = dir * (1f - ease) * 14f, rotY = (i - 1) * 7f * (1f - p * 0.5f), unit = unit)
+            drawTornPaperAssetCard(
+                canvas = canvas,
+                rect = rect,
+                bmp = assetAt(bitmaps, i),
+                cropVariant = i,
+                zoom = 1.08f + 0.08f * p,
+                seed = 101 + i * 37,
+                paperBorder = 10f * unit,
+                alpha = (ease * 1.35f).coerceIn(0f, 1f),
+                theme = theme,
+                label = title,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+            canvas.restore()
         }
 
-        fillPaint.color = Color.rgb(245, 243, 238)
-        val gapHalf = (w * 0.56f) * openEase
-        if (openEase < 0.99f) {
-            canvas.drawRect(0f, 0f, w * 0.5f - gapHalf, h, fillPaint)
-            canvas.drawRect(w * 0.5f + gapHalf, 0f, w, h, fillPaint)
+        // Foreground floating torn-paper hero scrap (Asset 3 or Asset 1) gliding horizontally on beat 4+
+        val fgP = ((p - 0.48f) / 0.52f).coerceIn(0f, 1f)
+        if (fgP > 0f) {
+            val fgEase = easeOutBack(fgP)
+            val cardW = w * (if (h > w) 0.62f else 0.36f)
+            val cardH = h * (if (h > w) 0.32f else 0.52f)
+            val cx = w * 0.5f + (1f - fgEase) * w * 0.45f
+            val cy = h * 0.5f + clock.swayWave * 12f * unit
+            canvas.save()
+            apply3DPerspective(canvas, cx, cy, rotX = 5f, rotY = -12f + fgEase * 10f, unit = unit)
+            canvas.rotate(-4.5f + 3f * fgEase, cx, cy)
+            drawTornPaperAssetCard(
+                canvas = canvas,
+                rect = RectF(cx - cardW * 0.5f, cy - cardH * 0.5f, cx + cardW * 0.5f, cy + cardH * 0.5f),
+                bmp = assetAt(bitmaps, 3),
+                cropVariant = 3,
+                zoom = 1.06f + 0.06f * fgP,
+                seed = 777,
+                paperBorder = 14f * unit,
+                alpha = fgEase.coerceIn(0f, 1f),
+                theme = theme,
+                label = title,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+            canvas.restore()
         }
 
-        val glyphAlpha = (1f - openEase * 1.5f).coerceIn(0f, 1f)
-        if (glyphAlpha > 0.02f) {
-            val beatKick = 1f + 0.14f * clock.beatPulse
-            val snap = easeOutBack((p / 0.38f).coerceIn(0f, 1f))
-            val cx = w * 0.5f
-            val cy = h * 0.5f
-            val barW = 28f * unit * beatKick
-            val barH = 124f * unit * (0.35f + 0.65f * snap) * beatKick
-            val spread = (1f - snap) * 145f * unit + clock.beatPulse * 14f * unit
-
-            // Kinetic diagonal drum-hit slash bursts on every 500ms conga hit
-            val slashAlpha = (clock.beatPulse * 115 * glyphAlpha).toInt().coerceIn(0, 140)
-            if (slashAlpha > 6) {
-                for (i in 0..2) {
-                    val off = i * 11f * unit
-                    strokePaint.color = Color.argb((slashAlpha / (i + 1)), 18, 18, 18)
-                    strokePaint.strokeWidth = (20f - i * 5f) * unit
-                    val dir = if (clock.beatIndex % 2 == 0) 1f else -1f
-                    canvas.drawLine(cx - 210f * unit * dir + off, cy + 175f * unit, cx + 190f * unit * dir - off, cy - 175f * unit, strokePaint)
-                }
-            }
-
-            fillPaint.color = Color.rgb(16, 16, 16)
-            fillPaint.alpha = (glyphAlpha * 255).toInt()
-            canvas.drawRect(cx + 12f * unit + spread, cy - barH * 0.5f, cx + 12f * unit + barW + spread, cy + barH * 0.5f, fillPaint)
-
-            strokePaint.color = Color.rgb(16, 16, 16)
-            strokePaint.alpha = (glyphAlpha * 255).toInt()
-            strokePaint.strokeWidth = 10f * unit * beatKick
-            strokePaint.strokeCap = Paint.Cap.SQUARE
-            strokePaint.strokeJoin = Paint.Join.MITER
-            val chev = Path().apply {
-                val lx = cx - 46f * unit - spread
-                moveTo(lx, cy - 36f * unit * beatKick)
-                lineTo(lx + 34f * unit * beatKick, cy)
-                lineTo(lx, cy + 36f * unit * beatKick)
-            }
-            canvas.drawPath(chev, strokePaint)
-            fillPaint.alpha = 255
-            strokePaint.alpha = 255
-        }
+        drawMuseumVignette(canvas, w, h, 0.34f)
     }
 
     // -------------------------------------------------------------------------
-    // SHOT 2 (4-12s Groove): Split-Horizon Converge & Beat-Quantized Match-Cuts
+    // SHOT 2 (4–12s Groove): 3-Asset Opposite-Glide Split Horizon + Foreground Cutout
     // -------------------------------------------------------------------------
-    private fun drawSplitAndMatchCuts(
+    private fun drawMultiAssetSplitCollage(
         canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
         bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
     ) {
-        val bmp = if (bitmaps.isNotEmpty()) bitmaps[assetIndex % bitmaps.size] else null
+        canvas.drawColor(Color.rgb(20, 18, 16))
+        val bmpA = assetAt(bitmaps, assetIndex)
+        val bmpB = assetAt(bitmaps, assetIndex + 1)
+        val bmpC = assetAt(bitmaps, assetIndex + 2)
 
-        if (assetIndex == 0 && p < 0.28f) {
-            canvas.drawColor(Color.rgb(228, 218, 198))
-            val converge = easeOutExpo((p / 0.25f).coerceIn(0f, 1f))
-            val slide = (1f - converge) * w * 0.24f
+        // Dynamic split seam moving smoothly across frame
+        val splitX = w * (0.48f + 0.08f * sin(p * PI * 2.0).toFloat())
+        val glide = (p * 110f * unit) % (180f * unit)
 
+        // Left half: Asset A gliding gently downward
+        canvas.save()
+        canvas.clipRect(0f, 0f, splitX, h)
+        drawAssetOrPlate(canvas, w, h, bmpA, assetIndex % 4, 1.14f + 0.05f * sin(p * PI).toFloat(), theme, title, unit, customTypeface)
+        canvas.restore()
+
+        // Right half: Asset B gliding gently upward in opposite parallax
+        canvas.save()
+        canvas.clipRect(splitX, 0f, w, h)
+        canvas.translate(0f, -glide * 0.18f)
+        drawAssetOrPlate(canvas, w, h, bmpB, (assetIndex + 1) % 4, 1.16f + 0.04f * cos(p * PI).toFloat(), theme, title, unit, customTypeface)
+        canvas.restore()
+
+        // Torn cream archival seam divider between Left & Right
+        val seamPath = buildTornVerticalLinePath(splitX, h, seed = 200 + assetIndex * 19, amp = 8f * unit)
+        strokePaint.color = Color.rgb(244, 236, 218)
+        strokePaint.strokeWidth = 10f * unit
+        canvas.drawPath(seamPath, strokePaint)
+
+        // 3rd asset (Asset C) flying across as an angled 3D torn-paper editorial card!
+        val cardCycle = ((p * 4f) % 1f)
+        val cardEase = easeOutExpo((cardCycle / 0.45f).coerceIn(0f, 1f))
+        val fromLeft = (assetIndex % 2 == 0)
+        val cardW = w * (if (h > w) 0.56f else 0.34f)
+        val cardH = h * (if (h > w) 0.28f else 0.48f)
+        val targetCx = w * (if (fromLeft) 0.36f else 0.64f)
+        val startCx = if (fromLeft) -cardW * 0.6f else w + cardW * 0.6f
+        val cx = startCx + (targetCx - startCx) * cardEase
+        val cy = h * (if (fromLeft) 0.64f else 0.38f) + clock.swayWave * 16f * unit
+        val tilt = (if (fromLeft) -7f else 7f) + clock.swayWave * 2.5f
+
+        canvas.save()
+        apply3DPerspective(canvas, cx, cy, rotX = 6f, rotY = if (fromLeft) 14f else -14f, unit = unit)
+        canvas.rotate(tilt, cx, cy)
+        drawTornPaperAssetCard(
+            canvas = canvas,
+            rect = RectF(cx - cardW * 0.5f, cy - cardH * 0.5f, cx + cardW * 0.5f, cy + cardH * 0.5f),
+            bmp = bmpC,
+            cropVariant = (assetIndex + 2) % 4,
+            zoom = 1.08f,
+            seed = 310 + assetIndex * 23,
+            paperBorder = 14f * unit,
+            alpha = 1f,
+            theme = theme,
+            label = title,
+            unit = unit,
+            customTypeface = customTypeface
+        )
+        canvas.restore()
+
+        drawMuseumVignette(canvas, w, h, 0.36f)
+    }
+
+    // -------------------------------------------------------------------------
+    // SHOT 3 (12–16s): Obsidian Glowing Eye-Slit + 2 Floating Parallax Torn Cards
+    // -------------------------------------------------------------------------
+    private fun drawApertureWithFloatingCutouts(
+        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
+        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
+    ) {
+        val bgBmp = assetAt(bitmaps, assetIndex)
+        val leftBmp = assetAt(bitmaps, assetIndex + 1)
+        val rightBmp = assetAt(bitmaps, assetIndex + 2)
+
+        canvas.drawColor(Color.rgb(10, 10, 12))
+
+        // Background Asset A revealed inside warm glowing obsidian eye-slit
+        val openAmount = 0.22f + 0.54f * easeInOutCubic(p) + 0.04f * clock.beatPulse
+        val slitH = h * openAmount
+        val cy = h * 0.5f
+        val eyePath = Path().apply {
+            moveTo(-w * 0.04f, cy)
+            quadTo(w * 0.5f, cy - slitH, w * 1.04f, cy)
+            quadTo(w * 0.5f, cy + slitH, -w * 0.04f, cy)
+            close()
+        }
+
+        canvas.save()
+        canvas.clipPath(eyePath)
+        drawAssetOrPlate(canvas, w, h, bgBmp, assetIndex % 4, 1.18f - 0.12f * p, theme, title, unit, customTypeface)
+        canvas.restore()
+
+        // Warm amber rim light around the eye-slit
+        strokePaint.color = Color.argb((190 + 55 * clock.beatPulse).toInt().coerceIn(0, 255), 255, 198, 105)
+        strokePaint.strokeWidth = (10f + 5f * clock.beatPulse) * unit
+        canvas.drawPath(eyePath, strokePaint)
+
+        // Asset B (top-left) & Asset C (bottom-right) gliding in opposite directions in 3D foreground
+        val ease = easeOutCubic(p)
+        val cw = w * (if (h > w) 0.42f else 0.26f)
+        val ch = h * (if (h > w) 0.20f else 0.34f)
+
+        val lx = w * (0.12f + 0.14f * ease)
+        val ly = h * 0.22f + clock.swayWave * 10f * unit
+        canvas.save()
+        apply3DPerspective(canvas, lx, ly, rotX = -6f, rotY = 16f, unit = unit)
+        canvas.rotate(-6f, lx, ly)
+        drawTornPaperAssetCard(
+            canvas, RectF(lx - cw * 0.5f, ly - ch * 0.5f, lx + cw * 0.5f, ly + ch * 0.5f),
+            leftBmp, 1, 1.08f, seed = 411, paperBorder = 11f * unit, alpha = (ease * 1.4f).coerceIn(0f, 1f),
+            theme = theme, label = title, unit = unit, customTypeface = customTypeface
+        )
+        canvas.restore()
+
+        val rx = w * (0.88f - 0.14f * ease)
+        val ry = h * 0.78f - clock.swayWave * 10f * unit
+        canvas.save()
+        apply3DPerspective(canvas, rx, ry, rotX = 6f, rotY = -16f, unit = unit)
+        canvas.rotate(6f, rx, ry)
+        drawTornPaperAssetCard(
+            canvas, RectF(rx - cw * 0.5f, ry - ch * 0.5f, rx + cw * 0.5f, ry + ch * 0.5f),
+            rightBmp, 2, 1.08f, seed = 427, paperBorder = 11f * unit, alpha = (ease * 1.4f).coerceIn(0f, 1f),
+            theme = theme, label = title, unit = unit, customTypeface = customTypeface
+        )
+        canvas.restore()
+    }
+
+    // -------------------------------------------------------------------------
+    // SHOT 4 (16–20s): 3D Antique Gold Museum Frame Centerpiece + 2 Flanking Frames
+    // -------------------------------------------------------------------------
+    private fun drawGoldFrameTrioGallery(
+        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
+        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
+    ) {
+        // Warm sage museum gallery wall
+        bgPaint.shader = RadialGradient(
+            w * 0.5f, h * 0.44f, max(w, h) * 0.75f,
+            intArrayOf(Color.rgb(174, 182, 166), Color.rgb(112, 122, 108), Color.rgb(54, 62, 54)),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        bgPaint.shader = null
+
+        val zoomOut = easeOutExpo(p)
+        val isPortrait = h > w
+
+        // Flanking Left Frame (Asset B) & Right Frame (Asset C) swinging in behind hero
+        val sideAlpha = ((p - 0.12f) / 0.45f).coerceIn(0f, 1f)
+        if (sideAlpha > 0.01f) {
+            val sideEase = easeOutBack(sideAlpha)
+            val sw = w * (if (isPortrait) 0.42f else 0.26f)
+            val sh = h * (if (isPortrait) 0.24f else 0.42f)
+            val spreadX = w * (if (isPortrait) 0.31f else 0.34f) * sideEase
+
+            // Left angled gold frame
+            val lcx = w * 0.5f - spreadX
+            val lcy = h * (if (isPortrait) 0.24f else 0.50f) + clock.swayWave * 9f * unit
             canvas.save()
-            canvas.clipRect(0f, 0f, w * 0.5f, h)
-            canvas.translate(-slide, 0f)
-            drawAssetOrPlate(canvas, w, h, bmp, 0, 1.08f + 0.06f * converge + 0.03f * clock.beatPulse, theme, title, unit, customTypeface)
+            apply3DPerspective(canvas, lcx, lcy, rotX = 4f, rotY = 22f, unit = unit)
+            drawOrnateGoldFrame(
+                canvas, RectF(lcx - sw * 0.5f, lcy - sh * 0.5f, lcx + sw * 0.5f, lcy + sh * 0.5f),
+                assetAt(bitmaps, assetIndex + 1), 1, unit, sideAlpha, false, theme, title, customTypeface
+            )
             canvas.restore()
 
-            val bmpR = if (bitmaps.size > 1) bitmaps[1] else bmp
+            // Right angled gold frame
+            val rcx = w * 0.5f + spreadX
+            val rcy = h * (if (isPortrait) 0.76f else 0.50f) - clock.swayWave * 9f * unit
             canvas.save()
-            canvas.clipRect(w * 0.5f, 0f, w, h)
-            canvas.translate(slide, 0f)
-            drawAssetOrPlate(canvas, w, h, bmpR, 2, 1.08f + 0.06f * converge + 0.03f * clock.beatPulse, theme, title, unit, customTypeface)
-            canvas.restore()
-
-            if (converge < 0.94f) {
-                fillPaint.color = Color.argb(((1f - converge) * 200).toInt(), 255, 244, 214)
-                canvas.drawRect(w * 0.5f - 4f * unit, 0f, w * 0.5f + 4f * unit, h, fillPaint)
-            }
-        } else {
-            val punch = 1.05f + 0.12f * clock.beatPulse + 0.08f * (1f - clock.beatPhase)
-            val tilt = clock.swayWave * 1.8f
-            canvas.save()
-            canvas.rotate(tilt, w * 0.5f, h * 0.5f)
-            drawAssetOrPlate(canvas, w, h, bmp, (assetIndex + clock.beatIndex / 2) % 4, punch, theme, title, unit, customTypeface)
+            apply3DPerspective(canvas, rcx, rcy, rotX = -4f, rotY = -22f, unit = unit)
+            drawOrnateGoldFrame(
+                canvas, RectF(rcx - sw * 0.5f, rcy - sh * 0.5f, rcx + sw * 0.5f, rcy + sh * 0.5f),
+                assetAt(bitmaps, assetIndex + 2), 2, unit, sideAlpha, false, theme, title, customTypeface
+            )
             canvas.restore()
         }
+
+        // Centerpiece Hero 3D Gold Museum Frame (Asset A) zooming out from full-bleed into frame
+        val fw = w * (1.06f - zoomOut * (if (isPortrait) 0.34f else 0.54f))
+        val fh = h * (1.06f - zoomOut * (if (isPortrait) 0.54f else 0.36f))
+        val cx = w * 0.5f
+        val cy = h * 0.5f + clock.swayWave * 6f * unit
+        canvas.save()
+        apply3DPerspective(canvas, cx, cy, rotX = 4f * clock.swayWave, rotY = -8f * zoomOut + clock.swayWave * 5f, unit = unit)
+        drawOrnateGoldFrame(
+            canvas, RectF(cx - fw * 0.5f, cy - fh * 0.5f, cx + fw * 0.5f, cy + fh * 0.5f),
+            assetAt(bitmaps, assetIndex), 0, unit, 1f, true, theme, title, customTypeface
+        )
+        canvas.restore()
+        drawMuseumVignette(canvas, w, h, 0.38f)
+    }
+
+    // -------------------------------------------------------------------------
+    // SHOT 5 (20–26s Chorus Drop): 3D Burned-Edge Parchment Title Over 3-Asset Collage
+    // -------------------------------------------------------------------------
+    private fun drawParchmentPeelOverCollage(
+        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
+        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, subtitle: String, customTypeface: Typeface?
+    ) {
+        // Asset A full-bleed backdrop
+        drawAssetOrPlate(canvas, w, h, assetAt(bitmaps, assetIndex), assetIndex % 4, 1.06f + 0.08f * p, theme, title, unit, customTypeface)
+        fillPaint.color = Color.argb(120, 22, 16, 12)
+        canvas.drawRect(0f, 0f, w, h, fillPaint)
+
+        // Asset B (top-right) & Asset C (bottom-left) peeking behind the parchment in 3D parallax
+        val cardW = w * (if (h > w) 0.44f else 0.27f)
+        val cardH = h * (if (h > w) 0.22f else 0.36f)
+        val orbitShift = easeOutCubic(p)
+
+        val bx = w * (0.76f - 0.05f * orbitShift)
+        val by = h * 0.22f + clock.swayWave * 10f * unit
+        canvas.save()
+        canvas.rotate(8f - 4f * orbitShift, bx, by)
+        drawTornPaperAssetCard(
+            canvas, RectF(bx - cardW * 0.5f, by - cardH * 0.5f, bx + cardW * 0.5f, by + cardH * 0.5f),
+            assetAt(bitmaps, assetIndex + 1), 1, 1.06f, seed = 512, paperBorder = 10f * unit, alpha = 0.95f,
+            theme = theme, label = title, unit = unit, customTypeface = customTypeface
+        )
+        canvas.restore()
+
+        val cx2 = w * (0.24f + 0.05f * orbitShift)
+        val cy2 = h * 0.78f - clock.swayWave * 10f * unit
+        canvas.save()
+        canvas.rotate(-9f + 4f * orbitShift, cx2, cy2)
+        drawTornPaperAssetCard(
+            canvas, RectF(cx2 - cardW * 0.5f, cy2 - cardH * 0.5f, cx2 + cardW * 0.5f, cy2 + cardH * 0.5f),
+            assetAt(bitmaps, assetIndex + 2), 2, 1.06f, seed = 533, paperBorder = 10f * unit, alpha = 0.95f,
+            theme = theme, label = title, unit = unit, customTypeface = customTypeface
+        )
+        canvas.restore()
+
+        // 3D Burned-Edge Parchment Banner slamming in on the Chorus Drop
+        val slam = easeOutBack((p / 0.24f).coerceIn(0f, 1f))
+        val parchW = w * (if (h > w) 0.86f else 0.66f) * (0.76f + 0.24f * slam)
+        val parchH = h * (if (h > w) 0.26f else 0.42f) * (0.76f + 0.24f * slam)
+        val pcx = w * 0.5f
+        val pcy = h * 0.5f + clock.swayWave * 8f * unit
+        val rect = RectF(pcx - parchW * 0.5f, pcy - parchH * 0.5f, pcx + parchW * 0.5f, pcy + parchH * 0.5f)
+        val tornParch = buildTornRectPath(rect, seed = 555, amp = 11f * unit)
+
+        canvas.save()
+        apply3DPerspective(canvas, pcx, pcy, rotX = 8f * (1f - p * 0.5f), rotY = -9f + p * 14f, unit = unit)
+        canvas.rotate(-2.5f + p * 4f, pcx, pcy)
+
+        // Drop shadow
+        canvas.save()
+        canvas.translate(10f * unit, 16f * unit)
+        shadowPaint.color = Color.argb(150, 12, 8, 6)
+        canvas.drawPath(tornParch, shadowPaint)
+        canvas.restore()
+
+        // Aged parchment fill
+        bgPaint.shader = LinearGradient(
+            rect.left, rect.top, rect.right, rect.bottom,
+            intArrayOf(Color.rgb(245, 232, 202), Color.rgb(228, 206, 164), Color.rgb(240, 224, 190)),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(tornParch, bgPaint)
+        bgPaint.shader = null
+
+        // Burned sepia edge stroke
+        strokePaint.color = Color.argb(180, 112, 62, 26)
+        strokePaint.strokeWidth = 6f * unit
+        canvas.drawPath(tornParch, strokePaint)
+
+        // Bold crimson editorial serif headline
+        textPaint.typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        textPaint.color = Color.rgb(142, 22, 24)
+        val lines = wrapTextLines(title.uppercase(), maxCharsPerLine = if (h > w) 14 else 18, maxLines = 2)
+        val fontSize = (if (lines.size == 1) 74f else 56f) * unit
+        textPaint.textSize = fontSize
+        val startY = pcy - (lines.size - 1) * fontSize * 0.52f + fontSize * 0.28f
+        lines.forEachIndexed { idx, line ->
+            canvas.drawText(line, pcx, startY + idx * fontSize * 1.06f, textPaint)
+        }
+        if (subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)) {
+            textPaint.textSize = 24f * unit
+            textPaint.color = Color.rgb(74, 52, 34)
+            canvas.drawText(subtitle.uppercase().take(36), pcx, rect.bottom - 26f * unit, textPaint)
+        }
+        canvas.restore()
+    }
+
+    // -------------------------------------------------------------------------
+    // SHOT 6 (26–32s): Depth-Layered Kinetic Typography Sandwiched Between 3 Assets
+    // -------------------------------------------------------------------------
+    private fun drawDepthLayeredTripleStack(
+        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
+        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
+    ) {
+        // Layer 1 (Background): Asset A darkened for contrast
+        drawAssetOrPlate(canvas, w, h, assetAt(bitmaps, assetIndex), assetIndex % 4, 1.12f - 0.06f * p, theme, title, unit, customTypeface)
+        fillPaint.color = Color.argb(155, 16, 14, 18)
+        canvas.drawRect(0f, 0f, w, h, fillPaint)
+
+        // Layer 2 (Midground): Giant kinetic amber typography slamming word-by-word on 2-beat hits
+        val words = title.uppercase().split(Regex("\\s+")).filter { it.isNotBlank() }.ifEmpty { listOf("SMOTION") }
+        val wordIdx = ((p * words.size * 1.4f).toInt()).coerceIn(0, words.lastIndex)
+        val activeWord = words[wordIdx]
+        val wordScale = 1f + 0.08f * clock.beatPulse
+
+        canvas.save()
+        canvas.scale(wordScale, wordScale, w * 0.5f, h * 0.5f)
+        textPaint.typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        textPaint.textSize = (if (h > w) 128f else 172f) * unit
+        textPaint.color = Color.argb(235, 248, 198, 92)
+        canvas.drawText(activeWord.take(14), w * 0.5f, h * 0.54f, textPaint)
+        canvas.restore()
+
+        // Layer 3 (Foreground): 2 torn-paper asset cards (Asset B & Asset C) gliding across in front of the type!
+        val cw = w * (if (h > w) 0.44f else 0.25f)
+        val ch = h * (if (h > w) 0.22f else 0.36f)
+        val drift = (p - 0.5f) * w * 0.22f
+
+        val lx = w * 0.26f + drift
+        val ly = h * 0.30f + clock.swayWave * 14f * unit
+        canvas.save()
+        apply3DPerspective(canvas, lx, ly, rotX = -5f, rotY = 18f, unit = unit)
+        canvas.rotate(-7f, lx, ly)
+        drawTornPaperAssetCard(
+            canvas, RectF(lx - cw * 0.5f, ly - ch * 0.5f, lx + cw * 0.5f, ly + ch * 0.5f),
+            assetAt(bitmaps, assetIndex + 1), 1, 1.08f, seed = 611, paperBorder = 12f * unit, alpha = 1f,
+            theme = theme, label = title, unit = unit, customTypeface = customTypeface
+        )
+        canvas.restore()
+
+        val rx = w * 0.74f - drift
+        val ry = h * 0.70f - clock.swayWave * 14f * unit
+        canvas.save()
+        apply3DPerspective(canvas, rx, ry, rotX = 5f, rotY = -18f, unit = unit)
+        canvas.rotate(7f, rx, ry)
+        drawTornPaperAssetCard(
+            canvas, RectF(rx - cw * 0.5f, ry - ch * 0.5f, rx + cw * 0.5f, ry + ch * 0.5f),
+            assetAt(bitmaps, assetIndex + 2), 2, 1.08f, seed = 637, paperBorder = 12f * unit, alpha = 1f,
+            theme = theme, label = title, unit = unit, customTypeface = customTypeface
+        )
+        canvas.restore()
+    }
+
+    // -------------------------------------------------------------------------
+    // SHOT 7 (32–37s): Spinning Gold Medallion Portal + 2 Orbiting Asset Satellites
+    // -------------------------------------------------------------------------
+    private fun drawSpinningMedallionWithSatellites(
+        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
+        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
+    ) {
+        // Deep starlit midnight sky + faint Asset A atmosphere
+        drawAssetOrPlate(canvas, w, h, assetAt(bitmaps, assetIndex), 0, 1.08f, theme, title, unit, customTypeface)
+        fillPaint.color = Color.argb(200, 12, 14, 24)
+        canvas.drawRect(0f, 0f, w, h, fillPaint)
+
+        // Starfield speckles
+        fillPaint.color = Color.argb(170, 255, 240, 200)
+        for (s in 0..32) {
+            val sx = ((s * 197 + 41) % 1000) / 1000f * w
+            val sy = ((s * 313 + 73) % 1000) / 1000f * h
+            canvas.drawCircle(sx, sy, (1.5f + (s % 3)) * unit, fillPaint)
+        }
+
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val radius = min(w, h) * (0.28f + 0.03f * sin(p * PI).toFloat())
+
+        // 2 Orbiting Torn-Paper Asset Satellites (Asset C & Asset D) circling the medallion!
+        val orbitRx = w * (if (h > w) 0.34f else 0.36f)
+        val orbitRy = h * (if (h > w) 0.28f else 0.28f)
+        val satW = w * (if (h > w) 0.34f else 0.20f)
+        val satH = h * (if (h > w) 0.17f else 0.28f)
+        for (k in 0..1) {
+            val ang = p * PI.toFloat() * 1.6f + k * PI.toFloat()
+            val sx = cx + cos(ang) * orbitRx
+            val sy = cy + sin(ang) * orbitRy
+            canvas.save()
+            apply3DPerspective(canvas, sx, sy, rotX = sin(ang) * 12f, rotY = -cos(ang) * 18f, unit = unit)
+            canvas.rotate(sin(ang) * 10f, sx, sy)
+            drawTornPaperAssetCard(
+                canvas, RectF(sx - satW * 0.5f, sy - satH * 0.5f, sx + satW * 0.5f, sy + satH * 0.5f),
+                assetAt(bitmaps, assetIndex + 2 + k), (k + 2) % 4, 1.06f, seed = 710 + k * 41,
+                paperBorder = 10f * unit, alpha = 0.96f, theme = theme, label = title, unit = unit, customTypeface = customTypeface
+            )
+            canvas.restore()
+        }
+
+        // Centerpiece Spinning Gold Medallion showing Asset B
+        val spinAngle = p * 360f * 0.75f + clock.beatPulse * 8f
+        canvas.save()
+        apply3DPerspective(canvas, cx, cy, rotX = 6f * clock.swayWave, rotY = sin(p * PI * 2.0).toFloat() * 18f, unit = unit)
+        val circlePath = Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(circlePath)
+        drawAssetOrPlate(canvas, w, h, assetAt(bitmaps, assetIndex + 1), 1, 1.16f, theme, title, unit, customTypeface)
+        canvas.restore()
+
+        // Ornate double gold medallion rings
+        strokePaint.color = Color.rgb(228, 186, 98)
+        strokePaint.strokeWidth = 14f * unit
+        canvas.drawCircle(cx, cy, radius, strokePaint)
+        strokePaint.color = Color.rgb(138, 96, 36)
+        strokePaint.strokeWidth = 4f * unit
+        canvas.drawCircle(cx, cy, radius + 12f * unit, strokePaint)
+
+        // Rotating tick marks around ring
+        canvas.save()
+        canvas.rotate(spinAngle, cx, cy)
+        strokePaint.color = Color.rgb(255, 224, 146)
+        strokePaint.strokeWidth = 4f * unit
+        for (i in 0 until 16) {
+            val a = (i * 22.5 * PI / 180.0)
+            val r1 = radius + 16f * unit
+            val r2 = radius + 28f * unit
+            canvas.drawLine(
+                cx + (cos(a) * r1).toFloat(), cy + (sin(a) * r1).toFloat(),
+                cx + (cos(a) * r2).toFloat(), cy + (sin(a) * r2).toFloat(),
+                strokePaint
+            )
+        }
+        canvas.restore()
+        canvas.restore()
+    }
+
+    // -------------------------------------------------------------------------
+    // SHOT 8 (37–43s FINALE): ALL User Assets Move Together as Torn Pages
+    // and Physically Assemble into the User's Channel Logo!
+    // -------------------------------------------------------------------------
+    private fun drawTornPagesLogoConvergence(
+        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
+        bitmaps: List<Bitmap>, channelLogoBitmap: Bitmap?, theme: VoxTheme,
+        channelName: String, customTypeface: Typeface?
+    ) {
+        // Rich dark editorial craft-table background with warm spotlight at center
+        bgPaint.shader = RadialGradient(
+            w * 0.5f, h * 0.5f, max(w, h) * 0.72f,
+            intArrayOf(Color.rgb(42, 34, 28), Color.rgb(20, 17, 15), Color.rgb(10, 9, 10)),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        bgPaint.shader = null
+
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val pageCount = max(6, min(10, if (bitmaps.isNotEmpty()) bitmaps.size * 2 else 8))
+
+        // Phase A (0.00 -> 0.68): All torn asset pages swirl in from the perimeter toward center
+        // Phase B (0.62 -> 1.00): Pages lock into a tight torn-paper mosaic ring & form the Channel Logo!
+        val convergeP = easeInOutCubic((p / 0.70f).coerceIn(0f, 1f))
+        val logoRevealP = easeOutBack(((p - 0.56f) / 0.34f).coerceIn(0f, 1f))
+        val settleScale = 1f + 0.03f * clock.beatPulse
+
+        val startRadius = max(w, h) * 0.66f
+        val endRadius = min(w, h) * 0.16f
+        val baseCardW = min(w, h) * 0.34f
+        val baseCardH = min(w, h) * 0.25f
+
+        for (i in 0 until pageCount) {
+            val baseAngle = (i.toFloat() / pageCount.toFloat()) * (2f * PI.toFloat()) - PI.toFloat() * 0.5f
+            val swirlAngle = baseAngle + (1f - convergeP) * 1.45f
+            val curRadius = startRadius * (1f - convergeP) + endRadius * convergeP
+            val px = cx + cos(swirlAngle) * curRadius
+            val py = cy + sin(swirlAngle) * curRadius
+
+            // Shrink & tuck torn pages tightly into the logo mosaic as they converge
+            val cardScale = (1.12f - 0.42f * convergeP) * settleScale
+            val cw = baseCardW * cardScale
+            val ch = baseCardH * cardScale
+            val rotDeg = ((i * 47 % 60) - 30) * (1f - convergeP * 0.65f) + sin(swirlAngle) * 14f
+            val pageAlpha = (1f - ((p - 0.78f) / 0.22f).coerceIn(0f, 0.38f)).coerceIn(0.45f, 1f)
+
+            canvas.save()
+            apply3DPerspective(
+                canvas, px, py,
+                rotX = (1f - convergeP) * (if (i % 2 == 0) 24f else -24f),
+                rotY = (1f - convergeP) * (if (i % 3 == 0) -28f else 28f),
+                unit = unit
+            )
+            canvas.rotate(rotDeg, px, py)
+            drawTornPaperAssetCard(
+                canvas = canvas,
+                rect = RectF(px - cw * 0.5f, py - ch * 0.5f, px + cw * 0.5f, py + ch * 0.5f),
+                bmp = assetAt(bitmaps, i),
+                cropVariant = i % 4,
+                zoom = 1.08f,
+                seed = 800 + i * 29,
+                paperBorder = 11f * unit,
+                alpha = pageAlpha,
+                theme = theme,
+                label = channelName,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+            canvas.restore()
+        }
+
+        // Golden convergence burst flash right as the torn pages snap into the Channel Logo
+        val snapFlash = exp(-18.0 * abs(p - 0.64f).toDouble()).toFloat()
+        if (snapFlash > 0.04f) {
+            bgPaint.shader = RadialGradient(
+                cx, cy, min(w, h) * 0.42f,
+                intArrayOf(Color.argb((snapFlash * 220).toInt(), 255, 232, 168), Color.TRANSPARENT),
+                floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, min(w, h) * 0.42f, bgPaint)
+            bgPaint.shader = null
+        }
+
+        // Formed Channel Logo Emblem emerging right out of the converged torn pages!
+        if (logoRevealP > 0.01f) {
+            drawAssembledTornPageChannelLogo(
+                canvas = canvas,
+                cx = cx,
+                cy = cy,
+                unit = unit,
+                revealScale = (0.55f + 0.45f * logoRevealP) * settleScale,
+                alpha = logoRevealP.coerceIn(0f, 1f),
+                channelLogoBitmap = channelLogoBitmap,
+                channelName = channelName,
+                customTypeface = customTypeface
+            )
+        }
+
         drawMuseumVignette(canvas, w, h, 0.44f)
     }
 
     // -------------------------------------------------------------------------
-    // SHOT 3 (12-16s): Obsidian Glowing Eye-Slit Breathing on Every 500ms Beat
+    // SHOT 9 (43–45s 2s Fade-Out): Channel Logo Hold + Golden Anamorphic Flare Sweep
     // -------------------------------------------------------------------------
-    private fun drawGlowingApertureSlit(
-        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
-        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
-    ) {
-        canvas.drawColor(Color.rgb(12, 10, 9))
-        val bmp = if (bitmaps.isNotEmpty()) bitmaps[assetIndex % bitmaps.size] else null
-
-        val openEase = easeOutCubic(p)
-        val slitW = w * (0.62f + 0.24f * openEase + 0.03f * clock.beatPulse)
-        val slitH = h * (0.16f + 0.22f * openEase + 0.035f * clock.beatPulse)
-        val left = (w - slitW) * 0.5f
-        val top = (h - slitH) * 0.5f
-        tmpRect.set(left, top, left + slitW, top + slitH)
-
-        // Warm amber glow breathing strongly on every percussion hit
-        val glowBoost = 1f + 0.75f * clock.beatPulse
-        for (i in 5 downTo 1) {
-            val pad = i * 11f * unit * (1f + 0.12f * clock.beatPulse)
-            strokePaint.color = Color.argb(((34 / i + 10) * glowBoost).toInt().coerceIn(0, 190), 242, 162, 78)
-            strokePaint.strokeWidth = 16f * unit
-            canvas.drawRoundRect(left - pad, top - pad, left + slitW + pad, top + slitH + pad, 16f * unit, 16f * unit, strokePaint)
-        }
-
-        canvas.save()
-        val clipPath = Path().apply { addRoundRect(tmpRect, 10f * unit, 10f * unit, Path.Direction.CW) }
-        canvas.clipPath(clipPath)
-        canvas.translate((openEase - 0.5f) * 64f * unit + clock.swayWave * 14f * unit, 0f)
-        drawAssetOrPlate(canvas, w, h, bmp, (assetIndex + 1) % 4, 1.32f - 0.10f * openEase + 0.04f * clock.beatPulse, theme, title, unit, customTypeface)
-        canvas.restore()
-
-        strokePaint.color = Color.argb((195 + 55 * clock.beatPulse).toInt().coerceAtMost(255), 255, 218, 156)
-        strokePaint.strokeWidth = (3.5f + 1.5f * clock.beatPulse) * unit
-        canvas.drawRoundRect(tmpRect, 10f * unit, 10f * unit, strokePaint)
-    }
-
-    // -------------------------------------------------------------------------
-    // SHOT 4 (16-20s Pre-Chorus): 3D Antique Gold Frame Swaying on Bossa Groove
-    // -------------------------------------------------------------------------
-    private fun drawGoldFrameZoom(
-        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
-        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
-    ) {
-        val bmp = if (bitmaps.isNotEmpty()) bitmaps[assetIndex % bitmaps.size] else null
-        bgPaint.shader = RadialGradient(
-            w * 0.5f, h * 0.45f, max(w, h) * 0.78f,
-            intArrayOf(Color.rgb(86, 104, 84), Color.rgb(42, 54, 44)),
-            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
-        bgPaint.shader = null
-
-        val settle = easeOutExpo(p)
-        val scale = (1.62f - 0.62f * settle) * (1f + 0.03f * clock.beatPulse)
-        val fw = w * (if (h > w) 0.82f else 0.70f) * scale
-        val fh = h * (if (h > w) 0.42f else 0.72f) * scale
-        val cx = w * 0.5f
-        val cy = h * 0.5f
-
-        canvas.save()
-        apply3DPerspective(
-            canvas, cx, cy,
-            rotX = (1f - settle) * 14f + clock.beatPulse * 2.5f,
-            rotY = (1f - settle) * -18f + clock.swayWave * 6f,
-            unit = unit
-        )
-        drawOrnateGoldFrame(
-            canvas, RectF(cx - fw * 0.5f, cy - fh * 0.5f, cx + fw * 0.5f, cy + fh * 0.5f),
-            bmp, assetIndex % 4, unit, 1f, isHeroFrame = true, theme = theme, label = title, customTypeface = customTypeface
-        )
-        canvas.restore()
-
-        if (settle < 0.78f) {
-            val rayAlpha = ((1f - settle / 0.78f) * 95 + 30 * clock.beatPulse).toInt().coerceIn(0, 140)
-            strokePaint.color = Color.argb(rayAlpha, 255, 240, 200)
-            strokePaint.strokeWidth = 3f * unit
-            for (i in 0 until 20) {
-                val ang = (i / 20.0) * PI * 2.0
-                val r1 = min(w, h) * 0.34f
-                val r2 = max(w, h) * 0.68f
-                canvas.drawLine(cx + cos(ang).toFloat() * r1, cy + sin(ang).toFloat() * r1, cx + cos(ang).toFloat() * r2, cy + sin(ang).toFloat() * r2, strokePaint)
-            }
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // SHOT 5 (20-26s CHORUS DROP!): 3D Tilted Parchment Title Card Over Gold Frame
-    // -------------------------------------------------------------------------
-    private fun drawParchmentPeelOverFrame(
-        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
-        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, subtitle: String, customTypeface: Typeface?
-    ) {
-        val bmp = if (bitmaps.isNotEmpty()) bitmaps[assetIndex % bitmaps.size] else null
-        bgPaint.shader = RadialGradient(
-            w * 0.5f, h * 0.45f, max(w, h) * 0.78f,
-            intArrayOf(Color.rgb(86, 104, 84), Color.rgb(42, 54, 44)),
-            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
-        bgPaint.shader = null
-
-        val cx = w * 0.5f
-        val cy = h * 0.5f
-        val tiltEase = easeOutCubic(p)
-        val fw = w * (if (h > w) 0.80f else 0.66f)
-        val fh = h * (if (h > w) 0.42f else 0.70f)
-
-        canvas.save()
-        apply3DPerspective(canvas, cx, cy, rotX = 6f * tiltEase, rotY = -12f * tiltEase + clock.swayWave * 4f, unit = unit)
-        canvas.rotate(4f * tiltEase, cx, cy)
-        drawOrnateGoldFrame(
-            canvas, RectF(cx - fw * 0.5f, cy - fh * 0.5f, cx + fw * 0.5f, cy + fh * 0.5f),
-            bmp, assetIndex % 4, unit, 1f, isHeroFrame = true, theme = theme, label = title, customTypeface = customTypeface
-        )
-        canvas.restore()
-
-        val slam = easeOutBack((p / 0.35f).coerceIn(0f, 1f))
-        val pulseScale = 1f + 0.032f * clock.beatPulse
-        val cardW = w * (if (h > w) 0.82f else 0.64f) * (0.76f + 0.24f * slam) * pulseScale
-        val cardH = h * (if (h > w) 0.28f else 0.44f) * (0.76f + 0.24f * slam) * pulseScale
-        val slideY = (1f - slam) * h * 0.28f
-
-        canvas.save()
-        apply3DPerspective(canvas, cx, cy + slideY, rotX = (1f - slam) * 26f - 4f, rotY = -8f + clock.swayWave * 5f, unit = unit)
-        canvas.rotate(-4.5f + clock.swayWave * 1.4f, cx, cy + slideY)
-        val rect = RectF(cx - cardW * 0.5f, cy + slideY - cardH * 0.5f, cx + cardW * 0.5f, cy + slideY + cardH * 0.5f)
-
-        shadowPaint.color = Color.argb(155, 0, 0, 0)
-        canvas.drawRoundRect(RectF(rect.left + 18f * unit, rect.top + 24f * unit, rect.right + 18f * unit, rect.bottom + 24f * unit), 8f * unit, 8f * unit, shadowPaint)
-
-        bgPaint.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom, Color.rgb(246, 232, 198), Color.rgb(214, 186, 138), Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(rect, 8f * unit, 8f * unit, bgPaint)
-        bgPaint.shader = null
-
-        strokePaint.color = Color.rgb(154, 108, 48)
-        strokePaint.strokeWidth = 7f * unit
-        canvas.drawRoundRect(rect, 8f * unit, 8f * unit, strokePaint)
-        strokePaint.color = Color.argb(135, 88, 54, 24)
-        strokePaint.strokeWidth = 2.5f * unit
-        canvas.drawRoundRect(RectF(rect.left + 14f * unit, rect.top + 14f * unit, rect.right - 14f * unit, rect.bottom - 14f * unit), 4f * unit, 4f * unit, strokePaint)
-
-        textPaint.typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        textPaint.color = Color.rgb(148, 22, 18)
-        val lines = wrapTextLines(title, maxCharsPerLine = if (h > w) 17 else 22, maxLines = 2)
-        var size = (if (h > w) 64f else 68f) * unit
-        val maxTextW = rect.width() - 64f * unit
-        while (size > 26f * unit) {
-            textPaint.textSize = size
-            if ((lines.maxOfOrNull { textPaint.measureText(it) } ?: 0f) <= maxTextW) break
-            size -= 3f * unit
-        }
-        val lineH = size * 1.18f
-        val startY = rect.centerY() - ((lines.size - 1) * lineH) * 0.5f + size * 0.30f - (if (subtitle.isNotBlank()) 10f * unit else 0f)
-        lines.forEachIndexed { i, ln -> canvas.drawText(ln, rect.centerX(), startY + i * lineH, textPaint) }
-
-        if (subtitle.isNotBlank()) {
-            textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            textPaint.color = Color.rgb(74, 52, 30)
-            textPaint.textSize = 21f * unit
-            canvas.drawText(subtitle.take(34).uppercase(), rect.centerX(), rect.bottom - 24f * unit, textPaint)
-        }
-        canvas.restore()
-    }
-
-    // -------------------------------------------------------------------------
-    // SHOT 6 (26-32s Chorus Peak): Giant 3D Kinetic Amber Words on Every 2 Beats
-    // -------------------------------------------------------------------------
-    private fun drawKineticDepthTypography(
-        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
-        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
-    ) {
-        val bmp = if (bitmaps.isNotEmpty()) bitmaps[assetIndex % bitmaps.size] else null
-        val push = 1.06f + 0.14f * easeOutCubic(p) + 0.04f * clock.beatPulse
-        drawAssetOrPlate(canvas, w, h, bmp, (assetIndex + 1) % 4, push, theme, title, unit, customTypeface)
-        drawMuseumVignette(canvas, w, h, 0.55f)
-
-        val words = title.uppercase().split(Regex("\\s+")).filter { it.isNotBlank() }
-        val chunkSlot = (clock.beatIndex / 2) % max(1, (words.size + 1) / 2)
-        val bigWord = words.drop(chunkSlot * 2).take(2).joinToString(" ").ifBlank { words.firstOrNull() ?: "SMOTION" }
-        val pop = 0.88f + 0.18f * clock.beatPulse
-        val cx = w * 0.5f
-        val cy = h * 0.54f
-
-        canvas.save()
-        apply3DPerspective(canvas, cx, cy, rotX = 6f * clock.beatPulse, rotY = clock.swayWave * 14f, unit = unit)
-        textPaint.typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        var tSize = (if (h > w) 136f else 156f) * unit * pop
-        while (tSize > 42f * unit) {
-            textPaint.textSize = tSize
-            if (textPaint.measureText(bigWord) <= w * 0.86f) break
-            tSize -= 4f * unit
-        }
-
-        textPaint.color = Color.argb(180, 12, 8, 4)
-        canvas.drawText(bigWord, cx + 10f * unit, cy + 14f * unit, textPaint)
-
-        textPaint.shader = LinearGradient(cx, cy - tSize, cx, cy + 16f * unit, Color.rgb(255, 228, 134), Color.rgb(228, 124, 22), Shader.TileMode.CLAMP)
-        canvas.drawText(bigWord, cx, cy, textPaint)
-        textPaint.shader = null
-        canvas.restore()
-    }
-
-    // -------------------------------------------------------------------------
-    // SHOT 7 (32-37s): Spinning Gold Medallion Portal Kicking on Every Downbeat
-    // -------------------------------------------------------------------------
-    private fun drawSpinningMedallionPortal(
-        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
-        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
-    ) {
-        val bgBmp = if (bitmaps.isNotEmpty()) bitmaps[assetIndex % bitmaps.size] else null
-        val nextBmp = if (bitmaps.size > 1) bitmaps[(assetIndex + 1) % bitmaps.size] else bgBmp
-
-        drawAssetOrPlate(canvas, w, h, bgBmp, 2, 1.12f + 0.16f * p, theme, title, unit, customTypeface)
-        fillPaint.color = Color.argb(185, 8, 11, 20)
-        canvas.drawRect(0f, 0f, w, h, fillPaint)
-
-        fillPaint.color = Color.argb((155 + 90 * clock.beatPulse).toInt().coerceAtMost(255), 255, 244, 212)
-        for (i in 0 until 28) {
-            val sx = ((i * 197.3f + p * 85f) % w)
-            val sy = ((i * 311.7f) % h)
-            canvas.drawCircle(sx, sy, (1.6f + (i % 3) * 1.1f) * unit, fillPaint)
-        }
-
-        val cx = w * 0.5f
-        val cy = h * 0.5f
-        val maxR = hypot(w.toDouble(), h.toDouble()).toFloat() * 0.60f
-        val baseExpand = if (p < 0.72f) {
-            min(w, h) * 0.30f * easeOutBack((p / 0.45f).coerceIn(0f, 1f))
-        } else {
-            val t = easeInOutCubic(((p - 0.72f) / 0.28f).coerceIn(0f, 1f))
-            min(w, h) * 0.30f + (maxR - min(w, h) * 0.30f) * t
-        }
-        val expand = (baseExpand * (1f + 0.07f * clock.beatPulse)).coerceAtLeast(10f * unit)
-        val spinDeg = (1f - easeOutCubic(p)) * 210f + clock.beatPulse * 14f
-
-        strokePaint.color = Color.argb((110 + 90 * clock.beatPulse).toInt().coerceAtMost(230), 232, 192, 108)
-        strokePaint.strokeWidth = (7f + 4f * clock.beatPulse) * unit
-        canvas.drawCircle(cx, cy, expand + 18f * unit, strokePaint)
-        strokePaint.color = Color.argb(65, 232, 192, 108)
-        strokePaint.strokeWidth = 3f * unit
-        canvas.drawCircle(cx, cy, expand + 42f * unit, strokePaint)
-
-        canvas.save()
-        val circlePath = Path().apply { addCircle(cx, cy, expand, Path.Direction.CW) }
-        canvas.clipPath(circlePath)
-        canvas.rotate(spinDeg * 0.35f, cx, cy)
-        drawAssetOrPlate(canvas, w, h, nextBmp, (assetIndex + 2) % 4, 1.10f + 0.04f * clock.beatPulse, theme, title, unit, customTypeface)
-        canvas.restore()
-
-        strokePaint.color = Color.rgb(222, 184, 98)
-        strokePaint.strokeWidth = 13f * unit
-        canvas.drawCircle(cx, cy, expand, strokePaint)
-        strokePaint.color = Color.rgb(112, 82, 34)
-        strokePaint.strokeWidth = 3f * unit
-        canvas.drawCircle(cx, cy, expand - 8f * unit, strokePaint)
-    }
-
-    // -------------------------------------------------------------------------
-    // SHOT 8 (37-43s Finale): Velvet Curtains + Frames Popping Right on the Beat
-    // -------------------------------------------------------------------------
-    private fun drawVelvetCurtainGalleryWall(
-        canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
-        bitmaps: List<Bitmap>, theme: VoxTheme, title: String, subtitle: String, customTypeface: Typeface?
-    ) {
-        val heroBmp = bitmaps.firstOrNull()
-        drawAssetOrPlate(canvas, w, h, heroBmp, 0, 1.05f + 0.08f * p, theme, title, unit, customTypeface)
-        fillPaint.color = Color.argb(135, 16, 14, 14)
-        canvas.drawRect(0f, 0f, w, h, fillPaint)
-
-        val curtainW = w * (if (h > w) 0.14f else 0.16f) * (1.12f - 0.18f * easeOutCubic(p))
-        drawVelvetCurtain(canvas, 0f, curtainW, h, isLeft = true)
-        drawVelvetCurtain(canvas, w - curtainW, curtainW, h, isLeft = false)
-        drawMuseumVignette(canvas, w, h, 0.52f)
-
-        val isPortrait = h > w
-        data class FrameSlot(val cx: Float, val cy: Float, val fw: Float, val fh: Float, val startP: Float, val driftSign: Float, val rotY: Float)
-        val slots = if (isPortrait) {
-            listOf(
-                FrameSlot(0.28f, 0.24f, 0.40f, 0.19f, 0.00f, -1f, 10f),
-                FrameSlot(0.73f, 0.28f, 0.38f, 0.21f, 0.16f, 1f, -10f),
-                FrameSlot(0.26f, 0.67f, 0.38f, 0.21f, 0.33f, -1f, 8f),
-                FrameSlot(0.74f, 0.71f, 0.40f, 0.19f, 0.50f, 1f, -8f),
-                FrameSlot(0.50f, 0.48f, 0.60f, 0.29f, 0.66f, 0.35f, 0f)
-            )
-        } else {
-            listOf(
-                FrameSlot(0.22f, 0.28f, 0.24f, 0.34f, 0.00f, -1f, 12f),
-                FrameSlot(0.78f, 0.28f, 0.24f, 0.34f, 0.16f, 1f, -12f),
-                FrameSlot(0.23f, 0.72f, 0.25f, 0.32f, 0.33f, -1f, 9f),
-                FrameSlot(0.77f, 0.72f, 0.25f, 0.32f, 0.50f, 1f, -9f),
-                FrameSlot(0.50f, 0.50f, 0.38f, 0.52f, 0.66f, 0.25f, 0f)
-            )
-        }
-
-        slots.forEachIndexed { idx, slot ->
-            val localP = ((p - slot.startP) / 0.22f).coerceIn(0f, 1f)
-            if (localP <= 0f) return@forEachIndexed
-            val pop = easeOutBack(localP) * (1f + 0.03f * clock.beatPulse)
-            val cx = w * slot.cx + slot.driftSign * (p - slot.startP) * 20f * unit
-            val cy = h * slot.cy + clock.swayWave * (if (idx % 2 == 0) 9f else -9f) * unit
-            val fw = w * slot.fw * (0.70f + 0.30f * pop)
-            val fh = h * slot.fh * (0.70f + 0.30f * pop)
-            val bmp = if (bitmaps.isNotEmpty()) bitmaps[(idx + 1) % bitmaps.size] else null
-
-            canvas.save()
-            apply3DPerspective(canvas, cx, cy, rotX = 4f * clock.beatPulse, rotY = slot.rotY + clock.swayWave * 4f, unit = unit)
-            drawOrnateGoldFrame(
-                canvas, RectF(cx - fw * 0.5f, cy - fh * 0.5f, cx + fw * 0.5f, cy + fh * 0.5f),
-                bmp, idx % 4, unit, (localP * 1.45f).coerceIn(0f, 1f),
-                isHeroFrame = idx == slots.lastIndex, theme = theme,
-                label = if (idx == slots.lastIndex) title else subtitle, customTypeface = customTypeface
-            )
-            canvas.restore()
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // SHOT 9 (43-45s 2s Fade-Out): Golden Anamorphic Lens-Flare Sweep into Scene 1
-    // -------------------------------------------------------------------------
-    private fun drawAnamorphicFlareSweep(
+    private fun drawChannelLogoHoldAndFlare(
         canvas: Canvas, w: Float, h: Float, unit: Float, p: Float,
-        firstBmp: Bitmap?, theme: VoxTheme, title: String, customTypeface: Typeface?
+        bitmaps: List<Bitmap>, channelLogoBitmap: Bitmap?, theme: VoxTheme,
+        channelName: String, customTypeface: Typeface?
     ) {
-        drawAssetOrPlate(canvas, w, h, firstBmp, 0, 1.12f + 0.14f * p, theme, title, unit, customTypeface)
-        val sweepY = h * (0.55f - 0.10f * p)
-        val flareH = (52f + 180f * p) * unit
+        // Keep the converged torn-page mosaic + assembled Channel Logo cleanly visible
+        drawTornPagesLogoConvergence(
+            canvas = canvas,
+            w = w,
+            h = h,
+            unit = unit,
+            p = 1.0f,
+            clock = BeatClock(0, 0, 0f, 0f, 0f, 0f),
+            bitmaps = bitmaps,
+            channelLogoBitmap = channelLogoBitmap,
+            theme = theme,
+            channelName = channelName,
+            customTypeface = customTypeface
+        )
+
+        // Golden anamorphic lens flare sweeping into Scene 1
+        val sweepY = h * (0.58f - 0.14f * p)
+        val flareH = (48f + 190f * p) * unit
         bgPaint.shader = LinearGradient(
             0f, sweepY - flareH, 0f, sweepY + flareH,
             intArrayOf(Color.TRANSPARENT, Color.argb(225, 255, 224, 152), Color.WHITE, Color.argb(225, 255, 224, 152), Color.TRANSPARENT),
@@ -782,6 +993,207 @@ object EditorialMontageIntroRenderer {
         )
         canvas.drawRect(0f, sweepY - flareH, w, sweepY + flareH, bgPaint)
         bgPaint.shader = null
+    }
+
+    private fun drawAssembledTornPageChannelLogo(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        unit: Float,
+        revealScale: Float,
+        alpha: Float,
+        channelLogoBitmap: Bitmap?,
+        channelName: String,
+        customTypeface: Typeface?
+    ) {
+        val a = (alpha * 255).toInt().coerceIn(0, 255)
+        canvas.save()
+        canvas.scale(revealScale, revealScale, cx, cy)
+
+        val sealRadius = 210f * unit
+        // Jagged torn-paper backing seal behind the logo
+        val sealRect = RectF(cx - sealRadius, cy - sealRadius, cx + sealRadius, cy + sealRadius)
+        val tornSeal = buildTornCirclePath(cx, cy, sealRadius, seed = 909, amp = 14f * unit)
+
+        canvas.save()
+        canvas.translate(8f * unit, 14f * unit)
+        shadowPaint.color = Color.argb((a * 0.62f).toInt(), 8, 6, 6)
+        canvas.drawPath(tornSeal, shadowPaint)
+        canvas.restore()
+
+        fillPaint.color = Color.argb(a, 245, 236, 218)
+        canvas.drawPath(tornSeal, fillPaint)
+
+        // Inner dark editorial medallion with gold rim
+        val innerR = sealRadius * 0.84f
+        fillPaint.color = Color.argb(a, 18, 16, 18)
+        canvas.drawCircle(cx, cy, innerR, fillPaint)
+        strokePaint.color = Color.argb(a, 232, 190, 104)
+        strokePaint.strokeWidth = 8f * unit
+        canvas.drawCircle(cx, cy, innerR, strokePaint)
+
+        if (channelLogoBitmap != null && !channelLogoBitmap.isRecycled) {
+            val clipCircle = Path().apply { addCircle(cx, cy, innerR - 6f * unit, Path.Direction.CW) }
+            canvas.save()
+            canvas.clipPath(clipCircle)
+            bmpPaint.alpha = a
+            val dst = RectF(cx - innerR + 6f * unit, cy - innerR + 6f * unit, cx + innerR - 6f * unit, cy + innerR - 6f * unit)
+            drawBitmapCoverInRect(canvas, channelLogoBitmap, dst, 0, 1.0f)
+            bmpPaint.alpha = 255
+            canvas.restore()
+        } else {
+            // Bold monogram + channel title crest when no custom logo PNG is uploaded yet
+            val cleanName = channelName.trim().ifBlank { "SMOTION" }
+            val initials = cleanName.split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .take(3)
+                .joinToString("") { it.first().uppercaseChar().toString() }
+                .ifBlank { "SM" }
+            textPaint.typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textPaint.color = Color.argb(a, 248, 208, 114)
+            textPaint.textSize = 112f * unit
+            canvas.drawText(initials, cx, cy + 38f * unit, textPaint)
+        }
+
+        // Torn-paper nameplate ribbon below the formed logo
+        val label = channelName.trim().ifBlank { "SMOTION" }.uppercase()
+        val ribbonW = max(380f * unit, min(780f * unit, label.length * 28f * unit + 90f * unit))
+        val ribbonH = 66f * unit
+        val ribbonTop = cy + sealRadius + 24f * unit
+        val ribbonRect = RectF(cx - ribbonW * 0.5f, ribbonTop, cx + ribbonW * 0.5f, ribbonTop + ribbonH)
+        val tornRibbon = buildTornRectPath(ribbonRect, seed = 941, amp = 6f * unit)
+
+        fillPaint.color = Color.argb(a, 245, 236, 218)
+        canvas.drawPath(tornRibbon, fillPaint)
+        strokePaint.color = Color.argb(a, 142, 92, 34)
+        strokePaint.strokeWidth = 3f * unit
+        canvas.drawPath(tornRibbon, strokePaint)
+
+        textPaint.typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        textPaint.color = Color.argb(a, 24, 18, 14)
+        textPaint.textSize = 34f * unit
+        canvas.drawText(label.take(28), cx, ribbonRect.centerY() + 12f * unit, textPaint)
+
+        canvas.restore()
+    }
+
+    // -------------------------------------------------------------------------
+    // Procedural Torn-Paper Asset Card & Edge Generators
+    // -------------------------------------------------------------------------
+    private fun drawTornPaperAssetCard(
+        canvas: Canvas,
+        rect: RectF,
+        bmp: Bitmap?,
+        cropVariant: Int,
+        zoom: Float,
+        seed: Int,
+        paperBorder: Float,
+        alpha: Float,
+        theme: VoxTheme,
+        label: String,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val a = (alpha * 255).toInt().coerceIn(0, 255)
+        if (a <= 2) return
+
+        val outerPath = buildTornRectPath(rect, seed = seed, amp = max(4f * unit, paperBorder * 0.65f))
+
+        // Soft paper drop shadow
+        canvas.save()
+        canvas.translate(7f * unit, 11f * unit)
+        shadowPaint.color = Color.argb((a * 0.45f).toInt(), 8, 6, 5)
+        canvas.drawPath(outerPath, shadowPaint)
+        canvas.restore()
+
+        // Cream fibrous torn-paper border
+        fillPaint.color = Color.argb(a, 244, 236, 218)
+        canvas.drawPath(outerPath, fillPaint)
+
+        // Inner torn image clip
+        val innerRect = RectF(
+            rect.left + paperBorder,
+            rect.top + paperBorder,
+            rect.right - paperBorder,
+            rect.bottom - paperBorder
+        )
+        if (innerRect.width() > 4f && innerRect.height() > 4f) {
+            val innerPath = buildTornRectPath(innerRect, seed = seed + 17, amp = max(2.5f * unit, paperBorder * 0.30f))
+            canvas.save()
+            canvas.clipPath(innerPath)
+            bmpPaint.alpha = a
+            if (bmp != null && !bmp.isRecycled) {
+                drawBitmapCoverInRect(canvas, bmp, innerRect, cropVariant, zoom)
+            } else {
+                drawArchivalPlateInRect(canvas, innerRect, theme, label, cropVariant, unit, customTypeface)
+            }
+            bmpPaint.alpha = 255
+            canvas.restore()
+        }
+    }
+
+    private fun buildTornRectPath(rect: RectF, seed: Int, amp: Float): Path {
+        val path = Path()
+        val stepsH = 14
+        val stepsV = 10
+        fun jitter(idx: Int): Float {
+            val v = sin((idx * 12.9898 + seed * 78.233)) * 43758.5453
+            val frac = (v - kotlin.math.floor(v)).toFloat()
+            return (frac * 2f - 1f) * amp
+        }
+
+        path.moveTo(rect.left, rect.top)
+        for (i in 1..stepsH) {
+            val x = rect.left + (rect.width() * i / stepsH)
+            val y = rect.top + jitter(i * 3 + 1)
+            path.lineTo(x, y)
+        }
+        for (i in 1..stepsV) {
+            val x = rect.right + jitter(i * 5 + 101)
+            val y = rect.top + (rect.height() * i / stepsV)
+            path.lineTo(x, y)
+        }
+        for (i in 1..stepsH) {
+            val x = rect.right - (rect.width() * i / stepsH)
+            val y = rect.bottom + jitter(i * 7 + 211)
+            path.lineTo(x, y)
+        }
+        for (i in 1..stepsV) {
+            val x = rect.left + jitter(i * 11 + 307)
+            val y = rect.bottom - (rect.height() * i / stepsV)
+            path.lineTo(x, y)
+        }
+        path.close()
+        return path
+    }
+
+    private fun buildTornCirclePath(cx: Float, cy: Float, radius: Float, seed: Int, amp: Float): Path {
+        val path = Path()
+        val segs = 36
+        for (i in 0 until segs) {
+            val ang = (i.toDouble() / segs.toDouble()) * 2.0 * PI
+            val v = sin((i * 19.13 + seed * 47.7)) * 23421.63
+            val frac = (v - kotlin.math.floor(v)).toFloat()
+            val r = radius + (frac * 2f - 1f) * amp
+            val x = cx + (cos(ang) * r).toFloat()
+            val y = cy + (sin(ang) * r).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        return path
+    }
+
+    private fun buildTornVerticalLinePath(x: Float, h: Float, seed: Int, amp: Float): Path {
+        val path = Path()
+        val steps = 22
+        for (i in 0..steps) {
+            val y = h * i / steps
+            val v = sin((i * 17.3 + seed * 31.7)) * 12345.6
+            val frac = (v - kotlin.math.floor(v)).toFloat()
+            val jx = x + (frac * 2f - 1f) * amp
+            if (i == 0) path.moveTo(jx, y) else path.lineTo(jx, y)
+        }
+        return path
     }
 
     private fun apply3DPerspective(canvas: Canvas, cx: Float, cy: Float, rotX: Float, rotY: Float, unit: Float) {
@@ -796,69 +1208,39 @@ object EditorialMontageIntroRenderer {
         canvas.concat(camMatrix)
     }
 
-    private fun drawVelvetCurtain(canvas: Canvas, left: Float, width: Float, h: Float, isLeft: Boolean) {
-        val folds = 4
-        val foldW = width / folds
-        for (i in 0 until folds) {
-            val x0 = left + i * foldW
-            val cDark = Color.rgb(78, 8, 12)
-            val cMid = Color.rgb(142, 18, 22)
-            val cBright = Color.rgb(178, 28, 32)
-            bgPaint.shader = LinearGradient(
-                x0, 0f, x0 + foldW, 0f,
-                if (isLeft) intArrayOf(cDark, cBright, cMid, cDark) else intArrayOf(cDark, cMid, cBright, cDark),
-                floatArrayOf(0f, 0.35f, 0.72f, 1f), Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(x0, 0f, x0 + foldW + 1f, h, bgPaint)
-        }
-        bgPaint.shader = null
-    }
-
     private fun drawOrnateGoldFrame(
         canvas: Canvas, rect: RectF, bmp: Bitmap?, cropVariant: Int, unit: Float,
         alpha: Float, isHeroFrame: Boolean, theme: VoxTheme, label: String, customTypeface: Typeface?
     ) {
-        val aInt = (alpha.coerceIn(0f, 1f) * 255).toInt()
-        shadowPaint.color = Color.argb((aInt * 0.58f).toInt(), 0, 0, 0)
-        canvas.drawRect(rect.left + 14f * unit, rect.top + 18f * unit, rect.right + 14f * unit, rect.bottom + 18f * unit, shadowPaint)
+        val a = (alpha * 255).toInt().coerceIn(0, 255)
+        val border = (if (isHeroFrame) 22f else 14f) * unit
+        shadowPaint.color = Color.argb((a * 0.55f).toInt(), 10, 8, 6)
+        tmpRect.set(rect.left + 10f * unit, rect.top + 14f * unit, rect.right + 10f * unit, rect.bottom + 14f * unit)
+        canvas.drawRect(tmpRect, shadowPaint)
 
-        val framePad = (if (isHeroFrame) 24f else 14f) * unit
         bgPaint.shader = LinearGradient(
             rect.left, rect.top, rect.right, rect.bottom,
-            if (isHeroFrame) intArrayOf(Color.rgb(228, 194, 118), Color.rgb(156, 118, 52), Color.rgb(218, 180, 102))
-            else intArrayOf(Color.rgb(232, 224, 206), Color.rgb(196, 184, 160), Color.rgb(226, 218, 198)),
+            intArrayOf(Color.argb(a, 184, 140, 62), Color.argb(a, 242, 206, 122), Color.argb(a, 138, 96, 36)),
             floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
         )
-        bgPaint.alpha = aInt
         canvas.drawRect(rect, bgPaint)
         bgPaint.shader = null
-        bgPaint.alpha = 255
 
-        val inner = RectF(rect.left + framePad, rect.top + framePad, rect.right - framePad, rect.bottom - framePad)
+        val inner = RectF(rect.left + border, rect.top + border, rect.right - border, rect.bottom - border)
         canvas.save()
         canvas.clipRect(inner)
+        bmpPaint.alpha = a
         if (bmp != null && !bmp.isRecycled) {
-            bmpPaint.alpha = aInt
-            drawBitmapCoverInRect(canvas, bmp, inner, cropVariant, zoom = 1.05f)
-            bmpPaint.alpha = 255
+            drawBitmapCoverInRect(canvas, bmp, inner, cropVariant, 1.06f)
         } else {
             drawArchivalPlateInRect(canvas, inner, theme, label, cropVariant, unit, customTypeface)
         }
+        bmpPaint.alpha = 255
         canvas.restore()
 
-        strokePaint.color = Color.rgb(92, 66, 26)
-        strokePaint.alpha = aInt
-        strokePaint.strokeWidth = 3.5f * unit
-        canvas.drawRect(rect, strokePaint)
+        strokePaint.color = Color.argb(a, 255, 228, 156)
+        strokePaint.strokeWidth = 3f * unit
         canvas.drawRect(inner, strokePaint)
-
-        if (isHeroFrame) {
-            val mid = RectF(rect.left + framePad * 0.42f, rect.top + framePad * 0.42f, rect.right - framePad * 0.42f, rect.bottom - framePad * 0.42f)
-            strokePaint.color = Color.argb((aInt * 0.72f).toInt(), 255, 236, 182)
-            strokePaint.strokeWidth = 2f * unit
-            canvas.drawRect(mid, strokePaint)
-        }
-        strokePaint.alpha = 255
     }
 
     private fun drawAssetOrPlate(
@@ -893,37 +1275,32 @@ object EditorialMontageIntroRenderer {
         canvas: Canvas, rect: RectF, theme: VoxTheme, label: String, variant: Int, unit: Float, customTypeface: Typeface?
     ) {
         val topColors = intArrayOf(Color.rgb(36, 30, 26), Color.rgb(24, 34, 44), Color.rgb(48, 26, 22), Color.rgb(28, 38, 30))
-        bgPaint.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom, topColors[abs(variant) % topColors.size], Color.rgb(14, 13, 12), Shader.TileMode.CLAMP)
+        val botColors = intArrayOf(Color.rgb(18, 15, 13), Color.rgb(12, 18, 24), Color.rgb(22, 13, 12), Color.rgb(14, 20, 16))
+        val i = abs(variant) % topColors.size
+        bgPaint.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom, topColors[i], botColors[i], Shader.TileMode.CLAMP)
         canvas.drawRect(rect, bgPaint)
         bgPaint.shader = null
-        strokePaint.color = Color.argb(65, 224, 194, 132)
-        strokePaint.strokeWidth = 2.5f * unit
-        val r = min(rect.width(), rect.height()) * 0.28f
-        canvas.drawCircle(rect.centerX(), rect.centerY(), r, strokePaint)
-        canvas.drawCircle(rect.centerX(), rect.centerY(), r * 1.26f, strokePaint)
-        textPaint.typeface = customTypeface?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        textPaint.color = Color.argb(215, 242, 232, 208)
-        textPaint.textSize = (min(rect.width(), rect.height()) * 0.085f).coerceIn(18f * unit, 52f * unit)
-        canvas.drawText(label.take(24).uppercase(), rect.centerX(), rect.centerY() + textPaint.textSize * 0.35f, textPaint)
+        textPaint.typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        textPaint.color = Color.argb(65, 244, 232, 206)
+        textPaint.textSize = (rect.width() * 0.08f).coerceIn(20f * unit, 68f * unit)
+        canvas.drawText(label.uppercase().take(18), rect.centerX(), rect.centerY() + textPaint.textSize * 0.32f, textPaint)
     }
 
     private fun drawSubtleFilmGrain(canvas: Canvas, w: Float, h: Float, unit: Float, seed: Int) {
-        fillPaint.color = Color.argb(18, 255, 246, 230)
-        var s = seed * 1103515245 + 12345
-        for (i in 0 until 26) {
-            s = s * 1103515245 + 12345
-            val rx = abs(s % 1000) / 1000f * w
-            s = s * 1103515245 + 12345
-            val ry = abs(s % 1000) / 1000f * h
-            canvas.drawRect(rx, ry, rx + 2.2f * unit, ry + 2.2f * unit, fillPaint)
+        fillPaint.color = Color.argb(18, 255, 245, 225)
+        for (i in 0 until 24) {
+            val x = (((seed * 73 + i * 199) % 1000) / 1000f) * w
+            val y = (((seed * 131 + i * 277) % 1000) / 1000f) * h
+            canvas.drawCircle(x, y, 1.4f * unit, fillPaint)
         }
     }
 
     private fun drawMuseumVignette(canvas: Canvas, w: Float, h: Float, strength: Float) {
+        val alpha = (strength * 255).toInt().coerceIn(0, 220)
         bgPaint.shader = RadialGradient(
-            w * 0.5f, h * 0.5f, max(w, h) * 0.72f,
-            intArrayOf(Color.TRANSPARENT, Color.argb((strength.coerceIn(0f, 1f) * 225).toInt(), 8, 6, 5)),
-            floatArrayOf(0.32f, 1.0f), Shader.TileMode.CLAMP
+            w * 0.5f, h * 0.5f, hypot(w * 0.5f, h * 0.5f) * 1.05f,
+            intArrayOf(Color.TRANSPARENT, Color.argb(alpha / 3, 0, 0, 0), Color.argb(alpha, 0, 0, 0)),
+            floatArrayOf(0.45f, 0.78f, 1f), Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, h, bgPaint)
         bgPaint.shader = null
@@ -934,17 +1311,19 @@ object EditorialMontageIntroRenderer {
         if (words.isEmpty()) return listOf("SMOTION")
         val lines = mutableListOf<String>()
         var current = StringBuilder()
-        for (word in words) {
-            if (current.isEmpty()) current.append(word)
-            else if (current.length + 1 + word.length <= maxCharsPerLine) current.append(' ').append(word)
-            else {
+        for (w in words) {
+            if (current.isEmpty()) {
+                current.append(w)
+            } else if (current.length + 1 + w.length <= maxCharsPerLine) {
+                current.append(' ').append(w)
+            } else {
                 lines += current.toString()
-                current = StringBuilder(word)
+                current = StringBuilder(w)
                 if (lines.size >= maxLines - 1) break
             }
         }
         if (current.isNotEmpty() && lines.size < maxLines) lines += current.toString()
-        return lines.ifEmpty { listOf(text.take(maxCharsPerLine)) }
+        return lines
     }
 
     private fun easeInCubic(t: Float): Float { val x = t.coerceIn(0f, 1f); return x * x * x }

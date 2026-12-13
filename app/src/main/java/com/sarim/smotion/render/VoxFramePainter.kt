@@ -178,7 +178,8 @@ class VoxFramePainter(
                 scene = scene,
                 layers = layers,
                 customTypeface = customTypeface,
-                channelWatermark = channelWatermark
+                channelWatermark = channelWatermark,
+                channelLogoBitmap = channelLogoBitmap
             )
             if (filmGrainVignette) {
                 CinemaPolishAndTransitionsRenderer.applyGlobalColorGrade(canvas, width, height, colorGrade)
