@@ -53,6 +53,7 @@ class VoxFramePainter(
     private val speechEnvelope: List<Float> = emptyList(),
     private val envelopeBinMs: Int = 100,
     private val channelLogoBitmap: Bitmap? = null,
+    private val introAudioEnvelope: FloatArray? = null,
     private val showRetentionBar: Boolean = true,
     private val enablePaperTearHook: Boolean = true,
     private val showSubscribeStamp: Boolean = true,
@@ -179,7 +180,8 @@ class VoxFramePainter(
                 layers = layers,
                 customTypeface = customTypeface,
                 channelWatermark = channelWatermark,
-                channelLogoBitmap = channelLogoBitmap
+                channelLogoBitmap = channelLogoBitmap,
+                audioEnergyEnvelope = introAudioEnvelope
             )
             if (filmGrainVignette) {
                 CinemaPolishAndTransitionsRenderer.applyGlobalColorGrade(canvas, width, height, colorGrade)
@@ -679,7 +681,12 @@ class VoxFramePainter(
                 val spring = springOvershoot(t)
                 val squash = sin(t * PI).toFloat() * 0.10f
                 val target = min(heroRect.width(), heroRect.height()) * scaleFactor
-                val sc = min(target / bmp.width, target / bmp.height) * spring
+                val assetCfg = scene.assets.firstOrNull { it.assetId == layer.assetId }
+                val userScale = (assetCfg?.scale ?: 1f).coerceIn(0.25f, 3.0f)
+                val userDx = (assetCfg?.offsetX ?: 0f) * layout.stageRect.width()
+                val userDy = (assetCfg?.offsetY ?: 0f) * layout.stageRect.height()
+                val userRot = assetCfg?.rotationDeg ?: 0f
+                val sc = min(target / bmp.width, target / bmp.height) * spring * userScale
                 val baseSpot = spots[i % spots.size]
                 val ring = i / spots.size
                 val fx = (baseSpot.first + (if (ring % 2 == 1) 0.06f else -0.04f) * ring).coerceIn(0.10f, 0.90f)
@@ -689,8 +696,8 @@ class VoxFramePainter(
                 val (bx, by, br) = if (retentionMotion) RetentionMotionKit.boil(posterStep, scene.id * 7 + i + 1, unit) else Triple(0f, 0f, 0f)
                 canvas.save()
                 canvas.clipRect(layout.stageRect)
-                canvas.translate(heroRect.left + heroRect.width() * fx + depth + bx, heroRect.top + heroRect.height() * fy + bob + by)
-                canvas.rotate((if (i % 2 == 0) -5f else 5f) + wiggleDeg + br)
+                canvas.translate(heroRect.left + heroRect.width() * fx + depth + bx + userDx, heroRect.top + heroRect.height() * fy + bob + by + userDy)
+                canvas.rotate((if (i % 2 == 0) -5f else 5f) + wiggleDeg + br + userRot)
                 canvas.scale(sc * (1f + squash), sc * (1f - squash))
                 if (retentionMotion) {
                     canvas.drawBitmap(bmp, -bmp.width / 2f + 10f * unit / sc, -bmp.height / 2f + 14f * unit / sc, liftShadowPaint)
@@ -717,10 +724,15 @@ class VoxFramePainter(
 
             val targetProp = min(propContainer.width(), propContainer.height()) *
                 scene.style.propScale.coerceIn(0.20f, 0.38f)
-            val pScale = min(targetProp / propBmp.width, targetProp / propBmp.height) * spring
-            val anchorX = if (idx % 2 == 0) propContainer.right - targetProp * 0.45f else propContainer.left + targetProp * 0.45f
-            val anchorY = if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f
-            val pRot = (if (idx % 2 == 0) 6f else -7f) + wiggleDeg * 1.2f
+            val propCfg = scene.assets.firstOrNull { it.assetId == propLayer.assetId }
+            val pUserScale = (propCfg?.scale ?: 1f).coerceIn(0.25f, 3.0f)
+            val pUserDx = (propCfg?.offsetX ?: 0f) * layout.stageRect.width()
+            val pUserDy = (propCfg?.offsetY ?: 0f) * layout.stageRect.height()
+            val pUserRot = propCfg?.rotationDeg ?: 0f
+            val pScale = min(targetProp / propBmp.width, targetProp / propBmp.height) * spring * pUserScale
+            val anchorX = (if (idx % 2 == 0) propContainer.right - targetProp * 0.45f else propContainer.left + targetProp * 0.45f) + pUserDx
+            val anchorY = (if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f) + pUserDy
+            val pRot = (if (idx % 2 == 0) 6f else -7f) + wiggleDeg * 1.2f + pUserRot
 
             val (bx, by, br) = if (retentionMotion) RetentionMotionKit.boil(posterStep, scene.id * 13 + idx + 5, unit) else Triple(0f, 0f, 0f)
             canvas.save()

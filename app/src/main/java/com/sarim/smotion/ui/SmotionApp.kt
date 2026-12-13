@@ -2576,6 +2576,9 @@ private fun SceneDirectorStage(
     onSelectIntroDuration: (Float) -> Unit,
     onGenerateOrSyncAssetIntro: () -> Unit,
     onRemoveAssetIntro: () -> Unit,
+    onPickIntroMusic: (Uri) -> Unit,
+    onClearIntroMusic: () -> Unit,
+    onPickChannelLogo: (Uri) -> Unit,
     onMoveSceneUp: () -> Unit,
     onMoveSceneDown: () -> Unit,
     onSplitScene: () -> Unit,
@@ -2841,6 +2844,33 @@ private fun SceneDirectorStage(
                         onValueChange = onScrubPreview,
                         modifier = Modifier.weight(1f)
                     )
+                }
+                // v11.9.0 Quick 1-Tap Layer Target Bar (drag/pinch-resize ANY pic, overlay, or GIF right on the preview!)
+                val importedSceneAssets = scene.assets.filter { it.importedUri != null }
+                if (importedSceneAssets.size > 1) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        item {
+                            Text("Move/Resize:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        itemsIndexed(importedSceneAssets) { aIdx, asset ->
+                            val k = "ASSET:${asset.assetId}"
+                            val icon = when (asset.mediaKind) {
+                                MediaKind.GIF -> "🎞️"
+                                MediaKind.VIDEO_CLIP -> "🎬"
+                                else -> "🖼️"
+                            }
+                            val sel = touchTarget == k || (aIdx == 0 && touchTarget == "SUBJECT" && asset.role == AssetRole.MAIN_SUBJECT)
+                            FilterChip(
+                                selected = sel,
+                                onClick = { touchTarget = k },
+                                label = { Text("$icon #${aIdx + 1}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                            )
+                        }
+                    }
                 }
                 if (ui.scenes.isNotEmpty() && previewSizeMode != 1) {
                     WaveformTimelineBar(
@@ -3327,7 +3357,25 @@ private fun SceneDirectorStage(
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         item {
-                            FilterChip(selected = touchTarget == "SUBJECT", onClick = { touchTarget = "SUBJECT" }, label = { Text("🎯 Drag Subject") })
+                            FilterChip(selected = touchTarget == "SUBJECT", onClick = { touchTarget = "SUBJECT" }, label = { Text("🎯 Main") })
+                        }
+                        itemsIndexed(scene.assets.filter { it.importedUri != null }) { aIdx, asset ->
+                            val k = "ASSET:${asset.assetId}"
+                            val icon = when (asset.mediaKind) {
+                                MediaKind.GIF -> "🎞️"
+                                MediaKind.VIDEO_CLIP -> "🎬"
+                                else -> "🖼️"
+                            }
+                            val roleTag = when (asset.role) {
+                                AssetRole.PROP_OVERLAY -> "Overlay"
+                                AssetRole.BACKGROUND -> "BG"
+                                else -> "Pic"
+                            }
+                            FilterChip(
+                                selected = touchTarget == k,
+                                onClick = { touchTarget = k },
+                                label = { Text("$icon $roleTag ${aIdx + 1}", maxLines = 1) }
+                            )
                         }
                         item {
                             FilterChip(selected = touchTarget == "HEADLINE", onClick = { touchTarget = "HEADLINE" }, label = { Text("📰 Drag Headline") })
@@ -4525,6 +4573,38 @@ private fun SceneDirectorStage(
                     OutlinedButton(onClick = onRemoveAssetIntro) {
                         Text("Remove", maxLines = 1)
                     }
+                }
+            }
+            val introSongPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) onPickIntroMusic(uri) }
+            val introLogoPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) onPickChannelLogo(uri) }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = { introSongPicker.launch(arrayOf("audio/*")) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        if (ui.customIntroMusicUri != null) "🎵 ${ui.customIntroMusicLabel?.take(12) ?: "Custom Song"}" else "🎵 Intro Song",
+                        maxLines = 1
+                    )
+                }
+                if (ui.customIntroMusicUri != null) {
+                    OutlinedButton(onClick = onClearIntroMusic) {
+                        Text("Default", maxLines = 1)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { introLogoPicker.launch(arrayOf("image/*")) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (ui.hasChannelLogo) "✓ Channel Logo" else "🎨 Channel Logo", maxLines = 1)
                 }
             }
         }
@@ -6365,6 +6445,9 @@ private fun SceneDirectorStageHost(
                     onSelectIntroDuration = viewModel::setEditorialIntroDuration,
                     onGenerateOrSyncAssetIntro = { viewModel.generateOrUpdateAssetMontageIntro() },
                     onRemoveAssetIntro = viewModel::removeAssetMontageIntro,
+                    onPickIntroMusic = { uri -> viewModel.setCustomIntroMusic(uri) },
+                    onClearIntroMusic = { viewModel.setCustomIntroMusic(null) },
+                    onPickChannelLogo = { uri -> viewModel.importChannelLogo(uri) },
                     onMoveSceneUp = viewModel::moveActiveSceneUp,
                     onMoveSceneDown = viewModel::moveActiveSceneDown,
                     onSplitScene = viewModel::splitActiveScene,

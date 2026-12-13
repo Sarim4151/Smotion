@@ -100,13 +100,24 @@ object EditorialMontageIntroRenderer {
     /**
      * Exact 120 BPM beat clock locked to `res/raw/smotion_khua_intro_45s.mp3` (500ms / beat).
      */
-    fun computeBeatClock(elapsedMs: Long): BeatClock {
+    fun computeBeatClock(elapsedMs: Long, audioEnergyEnvelope: FloatArray? = null): BeatClock {
         val safeMs = elapsedMs.coerceAtLeast(0L)
         val beatIndex = (safeMs / BEAT_MS).toInt()
         val barIndex = beatIndex / 4
         val beatPhase = ((safeMs % BEAT_MS).toFloat() / BEAT_MS.toFloat()).coerceIn(0f, 1f)
         val barPhase = ((safeMs % (BEAT_MS * 4L)).toFloat() / (BEAT_MS * 4L).toFloat()).coerceIn(0f, 1f)
-        val beatPulse = exp(-6.2 * beatPhase.toDouble()).toFloat().coerceIn(0f, 1f)
+        val mathPulse = exp(-6.2 * beatPhase.toDouble()).toFloat().coerceIn(0f, 1f)
+        val envPulse = if (audioEnergyEnvelope != null && audioEnergyEnvelope.isNotEmpty()) {
+            val idx = ((safeMs / 50L).toInt()).coerceIn(0, audioEnergyEnvelope.lastIndex)
+            audioEnergyEnvelope[idx].coerceIn(0f, 1f)
+        } else {
+            -1f
+        }
+        val beatPulse = if (envPulse >= 0f) {
+            (mathPulse * 0.45f + envPulse * 0.72f).coerceIn(0f, 1f)
+        } else {
+            mathPulse
+        }
         val barPulse = exp(-5.0 * barPhase.toDouble()).toFloat().coerceIn(0f, 1f)
         val swayWave = sin((safeMs.toDouble() / (BEAT_MS * 2.0)) * PI).toFloat()
         return BeatClock(beatIndex, barIndex, beatPhase, beatPulse, barPulse, swayWave)
@@ -146,8 +157,8 @@ object EditorialMontageIntroRenderer {
                     assetId = "intro_asset_${idx + 1}",
                     sceneId = 1,
                     role = if (idx == 0) AssetRole.BACKGROUND else AssetRole.MAIN_SUBJECT,
-                    useStickerCutout = false,
-                    removeLightBackground = false,
+                    useStickerCutout = (src.mediaKind == com.sarim.smotion.model.MediaKind.IMAGE && (idx == 1 || idx == 2 || idx == 4)),
+                    removeLightBackground = (src.mediaKind == com.sarim.smotion.model.MediaKind.IMAGE && (idx == 1 || idx == 2 || idx == 4)),
                     skipped = false
                 )
             }
@@ -456,18 +467,23 @@ object EditorialMontageIntroRenderer {
         layers: List<DecodedMediaLayer>,
         customTypeface: Typeface?,
         channelWatermark: String,
-        channelLogoBitmap: Bitmap? = null
+        channelLogoBitmap: Bitmap? = null,
+        audioEnergyEnvelope: FloatArray? = null
     ) {
         val w = width.toFloat()
         val h = height.toFloat()
         val unit = min(w, h) / 1080f
 
-        val bitmaps = layers.mapNotNull { it.frameAt(elapsedMs) }
-            .filter { !it.isRecycled && it.width > 0 && it.height > 0 }
+        val validLayers = layers.mapNotNull { layer ->
+            val bmp = layer.frameAt(elapsedMs)?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+            if (bmp != null) layer to bmp else null
+        }
+        val bitmaps = validLayers.map { it.second }
+        val cutoutBitmaps = validLayers.filter { it.first.isCutout }.map { it.second }
         val safeLogo = channelLogoBitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
         val titleText = scene.headline.ifBlank { channelWatermark.ifBlank { "SMOTION" } }.trim()
         val subtitleText = scene.graphicCalloutText.ifBlank { channelWatermark }.trim()
-        val clock = computeBeatClock(elapsedMs)
+        val clock = computeBeatClock(elapsedMs, audioEnergyEnvelope)
         val beat = computeSongSyncedBeatState(elapsedMs, sceneDurationMs, max(1, bitmaps.size))
         val rig = computeCameraRig(beat.phase, beat.phaseProgress, clock)
 
@@ -504,7 +520,7 @@ object EditorialMontageIntroRenderer {
                 canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, beat.assetIndex, theme, titleText, subtitleText, customTypeface
             )
             IntroBeatPhase.KINETIC_DEPTH_TYPE -> drawDepthLayeredTripleStack(
-                canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, beat.assetIndex, theme, titleText, customTypeface
+                canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, cutoutBitmaps, beat.assetIndex, theme, titleText, customTypeface
             )
             IntroBeatPhase.SPIN_PORTAL -> drawSpinningMedallionWithSatellites(
                 canvas, w, h, unit, beat.phaseProgress, clock, bitmaps, beat.assetIndex, theme, titleText, customTypeface
@@ -904,7 +920,7 @@ object EditorialMontageIntroRenderer {
     // -------------------------------------------------------------------------
     private fun drawDepthLayeredTripleStack(
         canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
-        bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
+        bitmaps: List<Bitmap>, cutoutBitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
     ) {
         // Layer 1 (Background): Asset A darkened for contrast
         drawAssetOrPlate(canvas, w, h, assetAt(bitmaps, assetIndex), assetIndex % 4, 1.12f - 0.06f * p, theme, title, unit, customTypeface)
@@ -925,13 +941,27 @@ object EditorialMontageIntroRenderer {
         canvas.drawText(activeWord.take(14), w * 0.5f, h * 0.54f, textPaint)
         canvas.restore()
 
-        // Layer 3 (Foreground): 2 torn-paper asset cards (Asset B & Asset C) gliding across in front of the type!
+        // Layer 3 (Foreground): ML Kit Subject Cutout popping right IN FRONT OF the giant kinetic text!
         val cw = w * (if (h > w) 0.44f else 0.25f)
         val ch = h * (if (h > w) 0.22f else 0.36f)
         val drift = (p - 0.5f) * w * 0.22f
 
-        val lx = w * 0.26f + drift
-        val ly = h * 0.30f + clock.swayWave * 14f * unit
+        val fgCutout = assetAt(cutoutBitmaps, assetIndex)
+        if (fgCutout != null && !fgCutout.isRecycled) {
+            val targetH = h * (if (h > w) 0.48f else 0.68f) * (1f + 0.04f * clock.beatPulse)
+            val sc = min((w * 0.58f) / fgCutout.width.coerceAtLeast(1), targetH / fgCutout.height.coerceAtLeast(1))
+            val fx = w * 0.5f + drift * 0.35f
+            val fy = h * 0.58f + clock.swayWave * 10f * unit
+            canvas.save()
+            apply3DPerspective(canvas, fx, fy, rotX = 4f, rotY = -8f + p * 16f, unit = unit)
+            canvas.translate(fx, fy)
+            canvas.scale(sc, sc)
+            canvas.drawBitmap(fgCutout, -fgCutout.width * 0.5f, -fgCutout.height * 0.5f, bmpPaint)
+            canvas.restore()
+        }
+
+        val lx = w * 0.22f + drift * 0.7f
+        val ly = h * 0.28f + clock.swayWave * 14f * unit
         canvas.save()
         apply3DPerspective(canvas, lx, ly, rotX = -5f, rotY = 18f, unit = unit)
         canvas.rotate(-7f, lx, ly)
@@ -942,8 +972,8 @@ object EditorialMontageIntroRenderer {
         )
         canvas.restore()
 
-        val rx = w * 0.74f - drift
-        val ry = h * 0.70f - clock.swayWave * 14f * unit
+        val rx = w * 0.78f - drift * 0.7f
+        val ry = h * 0.74f - clock.swayWave * 14f * unit
         canvas.save()
         apply3DPerspective(canvas, rx, ry, rotX = 5f, rotY = -18f, unit = unit)
         canvas.rotate(7f, rx, ry)

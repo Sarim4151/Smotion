@@ -60,6 +60,46 @@ object AudioMixerTranscoder {
         Uri.fromFile(outFile)
     }.getOrNull()
 
+    /**
+     * v11.9.0 Extracts a 20 Hz (50 ms/bucket) normalized [0..1] RMS beat-energy envelope
+     * from any intro song (bundled or user-picked MP3/WAV) so camera punches & flashes
+     * react to real snare/bass peaks.
+     */
+    fun extractRmsEnergyEnvelope(
+        context: Context,
+        uri: Uri,
+        maxDurationMs: Long = 45_000L
+    ): FloatArray = runCatching {
+        val capSamples = ((maxDurationMs.coerceIn(1000L, 90_000L) * SAMPLE_RATE) / 1000L).toInt()
+        val pcm = decodeAudioToMono44100(context, uri, capSamples) ?: return@runCatching FloatArray(0)
+        if (pcm.isEmpty()) return@runCatching FloatArray(0)
+        val bucketSamples = (SAMPLE_RATE / 20).coerceAtLeast(1) // 50ms buckets
+        val count = (pcm.size + bucketSamples - 1) / bucketSamples
+        val raw = FloatArray(count)
+        var maxRms = 1e-4f
+        for (b in 0 until count) {
+            val start = b * bucketSamples
+            val end = min(pcm.size, start + bucketSamples)
+            var sumSq = 0.0
+            for (i in start until end) {
+                val v = pcm[i].toDouble()
+                sumSq += v * v
+            }
+            val rms = kotlin.math.sqrt(sumSq / max(1, end - start)).toFloat()
+            raw[b] = rms
+            if (rms > maxRms) maxRms = rms
+        }
+        val out = FloatArray(count)
+        var prev = 0f
+        for (b in 0 until count) {
+            val norm = (raw[b] / maxRms).coerceIn(0f, 1f)
+            val onset = (norm - prev).coerceAtLeast(0f) * 1.85f
+            out[b] = (norm * 0.55f + onset * 0.75f).coerceIn(0f, 1f)
+            prev = norm * 0.80f + prev * 0.20f
+        }
+        out
+    }.getOrElse { FloatArray(0) }
+
     fun buildMasterAacTrack(
         context: Context,
         totalDurationMs: Long,
@@ -76,6 +116,7 @@ object AudioMixerTranscoder {
         collageKitEnabled: Boolean = true,
         beatGrid: BeatGrid.Grid? = null,
         voiceoverOffsetMs: Long = 0L,
+        customIntroMusicUri: Uri? = null,
         onStatus: (String) -> Unit = {}
     ): EncodedAacTrack? {
         val introScene = scenes.firstOrNull()?.takeIf {
@@ -93,7 +134,7 @@ object AudioMixerTranscoder {
 
         if (introSamples > 0) {
             onStatus("Audio 0/4: Mixing bundled 120 BPM Khua intro song...")
-            val introUri = ensureBundledKhuaIntroUri(context)
+            val introUri = customIntroMusicUri ?: ensureBundledKhuaIntroUri(context)
             val introPcm = introUri?.let { decodeAudioToMono44100(context, it, introSamples) }
             if (introPcm != null && introPcm.isNotEmpty()) {
                 val fadeSamples = min(introSamples / 4, (SAMPLE_RATE * 1.5f).toInt()).coerceAtLeast(1)

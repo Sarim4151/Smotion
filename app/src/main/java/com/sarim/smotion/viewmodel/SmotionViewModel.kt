@@ -194,6 +194,8 @@ data class SmotionUiState(
     val enableEndScreenOutro: Boolean = false,
     val selectedIntroStyle: EditorialIntroStyle = EditorialIntroStyle.KHUA_GALLERY,
     val introDurationSec: Float = 45.0f,
+    val customIntroMusicUri: Uri? = null,
+    val customIntroMusicLabel: String? = null,
     val retentionAuditReport: AutoVfxDirector.RetentionAuditReport? = null,
     val isSearchingPapers: Boolean = false,
     val researchPapers: List<ResearchPaperAndScienceClient.ResearchPaperResult> = emptyList(),
@@ -1445,6 +1447,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         speechEnvelope = st.speechEnvelope,
                         envelopeBinMs = st.envelopeBinMs,
                         channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
+                        customIntroMusicUri = st.customIntroMusicUri,
+                        introAudioEnvelope = cachedIntroEnvelope ?: (st.customIntroMusicUri ?: com.sarim.smotion.audio.AudioMixerTranscoder.ensureBundledKhuaIntroUri(ctx))?.let {
+                            com.sarim.smotion.audio.AudioMixerTranscoder.extractRmsEnergyEnvelope(ctx, it, 45_000L)
+                        },
                         showRetentionBar = st.showRetentionBar,
                         enablePaperTearHook = st.enablePaperTearHook,
                         showSubscribeStamp = st.showSubscribeStamp,
@@ -3748,6 +3754,49 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    @Volatile
+    private var cachedIntroEnvelope: FloatArray? = null
+    @Volatile
+    private var cachedIntroEnvelopeKey: String? = null
+
+    fun setCustomIntroMusic(uri: Uri?) {
+        val ctx = getApplication<Application>()
+        if (uri != null) {
+            runCatching {
+                ctx.contentResolver.takePersistableUriPermission(
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+        val label = uri?.lastPathSegment?.substringAfterLast('/')?.take(28)
+        cachedIntroEnvelope = null
+        cachedIntroEnvelopeKey = null
+        _ui.update {
+            it.copy(
+                customIntroMusicUri = uri,
+                customIntroMusicLabel = label,
+                generalToolStatus = if (uri != null) "Custom intro song set: ${label ?: "audio"}. Syncing beat energy..." else "Reset to built-in 45s 120 BPM intro song."
+            )
+        }
+        preloadIntroAudioEnvelope()
+    }
+
+    private fun preloadIntroAudioEnvelope() {
+        val ctx = getApplication<Application>()
+        val targetUri = _ui.value.customIntroMusicUri
+            ?: com.sarim.smotion.audio.AudioMixerTranscoder.ensureBundledKhuaIntroUri(ctx)
+            ?: return
+        val key = targetUri.toString()
+        if (cachedIntroEnvelopeKey == key && cachedIntroEnvelope != null) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val env = com.sarim.smotion.audio.AudioMixerTranscoder.extractRmsEnergyEnvelope(ctx, targetUri, 45_000L)
+            if (env.isNotEmpty()) {
+                cachedIntroEnvelope = env
+                cachedIntroEnvelopeKey = key
+            }
+        }
+    }
+
     /**
      * v11.4.0: Builds or refreshes a full-bleed Khua-style Editorial Asset Montage Intro
      * at Scene 0 using all unique imported visual assets from the current video's scenes.
@@ -3819,6 +3868,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 generalToolStatus = statusMsg
             )
         }
+        preloadIntroAudioEnvelope()
         refreshLivePreview()
     }
 
@@ -5755,20 +5805,22 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun resetActiveSceneLayout() {
-        updateActiveSceneStyle { st ->
-            st.copy(
-                backgroundDim = 0.25f,
-                subjectScale = 1.0f,
-                subjectOffsetX = 0.0f,
-                subjectOffsetY = 0.0f,
-                subjectRotationDeg = 0.0f,
-                propScale = 0.42f,
-                headlineScale = 1.0f,
-                headlineOffsetY = 0.0f,
-                captionScale = 1.0f,
-                captionOffsetY = 0.0f
-            )
-        }
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val resetStyle = scene.style.copy(
+            backgroundDim = 0.25f,
+            subjectScale = 1.0f,
+            subjectOffsetX = 0.0f,
+            subjectOffsetY = 0.0f,
+            subjectRotationDeg = 0.0f,
+            propScale = 0.42f,
+            headlineScale = 1.0f,
+            headlineOffsetY = 0.0f,
+            captionScale = 1.0f,
+            captionOffsetY = 0.0f
+        )
+        val resetAssets = scene.assets.map { it.copy(offsetX = 0f, offsetY = 0f, scale = 1f, rotationDeg = 0f) }
+        updateSceneAt(st.activeSceneIndex, scene.copy(style = resetStyle, assets = resetAssets))
     }
 
     fun addCustomAnnotation(kind: String = "ARROW") {
@@ -6153,6 +6205,27 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     ) {
         when {
             targetKey == "SUBJECT" -> nudgeActiveSceneCanvas(dxFrac, dyFrac, scaleFactor, rotDeltaDeg)
+            targetKey.startsWith("ASSET:") -> {
+                val aid = targetKey.removePrefix("ASSET:")
+                val st = _ui.value
+                val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+                val primaryMainId = scene.assets.firstOrNull { it.role == AssetRole.MAIN_SUBJECT && it.importedUri != null }?.assetId
+                if (aid == primaryMainId) {
+                    nudgeActiveSceneCanvas(dxFrac, dyFrac, scaleFactor, rotDeltaDeg)
+                } else {
+                    val updatedAssets = scene.assets.map { a ->
+                        if (a.assetId == aid) {
+                            a.copy(
+                                offsetX = (a.offsetX + dxFrac * 0.65f).coerceIn(-0.75f, 0.75f),
+                                offsetY = (a.offsetY + dyFrac * 0.65f).coerceIn(-0.75f, 0.75f),
+                                scale = (a.scale * scaleFactor).coerceIn(0.25f, 3.0f),
+                                rotationDeg = (a.rotationDeg + rotDeltaDeg).coerceIn(-180f, 180f)
+                            )
+                        } else a
+                    }
+                    updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets), continuousEdit = true)
+                }
+            }
             targetKey == "HEADLINE" -> updateActiveSceneStyle(continuousEdit = true) { st ->
                 st.copy(
                     headlineOffsetY = (st.headlineOffsetY + dyFrac * 0.55f).coerceIn(-0.25f, 0.25f),
@@ -6322,7 +6395,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
         val isIntroPreview = scene.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
         val bundledIntroUri = if (isIntroPreview) {
-            com.sarim.smotion.audio.AudioMixerTranscoder.ensureBundledKhuaIntroUri(ctx)
+            preloadIntroAudioEnvelope()
+            state.customIntroMusicUri ?: com.sarim.smotion.audio.AudioMixerTranscoder.ensureBundledKhuaIntroUri(ctx)
         } else null
         previewAudioPlayer.startSlice(
             context = ctx,
@@ -6469,6 +6543,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     speechEnvelope = state.speechEnvelope,
                     envelopeBinMs = state.envelopeBinMs,
                     channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
+                    introAudioEnvelope = cachedIntroEnvelope,
                     showRetentionBar = state.showRetentionBar,
                     enablePaperTearHook = state.enablePaperTearHook,
                     showSubscribeStamp = state.showSubscribeStamp,
@@ -6570,6 +6645,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     speechEnvelope = state.speechEnvelope,
                     envelopeBinMs = state.envelopeBinMs,
                     channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
+                    introAudioEnvelope = cachedIntroEnvelope,
                     showRetentionBar = state.showRetentionBar,
                     enablePaperTearHook = false,
                     showSubscribeStamp = state.showSubscribeStamp,
@@ -6700,6 +6776,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             speechEnvelope = state.speechEnvelope,
             envelopeBinMs = state.envelopeBinMs,
             channelLogoBitmap = cachedLogoBmp,
+            introAudioEnvelope = cachedIntroEnvelope,
             showRetentionBar = state.showRetentionBar,
             enablePaperTearHook = state.enablePaperTearHook,
             showSubscribeStamp = state.showSubscribeStamp,

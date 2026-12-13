@@ -43,7 +43,11 @@ data class SavedAssetDto(
     val mediaKindName: String = MediaKind.IMAGE.name,
     val useStickerCutout: Boolean = true,
     val removeLightBackground: Boolean = true,
-    val skipped: Boolean = false
+    val skipped: Boolean = false,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val scale: Float = 1f,
+    val rotationDeg: Float = 0f
 )
 
 @Serializable
@@ -210,7 +214,11 @@ class ProjectStorage(context: Context) {
                 mediaKindName = a.mediaKind.name,
                 useStickerCutout = a.useStickerCutout,
                 removeLightBackground = a.removeLightBackground,
-                skipped = a.skipped
+                skipped = a.skipped,
+                offsetX = a.offsetX,
+                offsetY = a.offsetY,
+                scale = a.scale,
+                rotationDeg = a.rotationDeg
             )
         },
         style = scene.style,
@@ -258,7 +266,11 @@ class ProjectStorage(context: Context) {
                 mediaKind = MediaKind.entries.firstOrNull { it.name == a.mediaKindName } ?: MediaKind.IMAGE,
                 useStickerCutout = a.useStickerCutout,
                 removeLightBackground = a.removeLightBackground,
-                skipped = a.skipped
+                skipped = a.skipped,
+                offsetX = a.offsetX,
+                offsetY = a.offsetY,
+                scale = a.scale,
+                rotationDeg = a.rotationDeg
             )
         },
         style = dto.style,

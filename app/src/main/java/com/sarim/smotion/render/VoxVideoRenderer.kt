@@ -174,6 +174,8 @@ object VoxVideoRenderer {
         speechEnvelope: List<Float> = emptyList(),
         envelopeBinMs: Int = 100,
         channelLogoBitmap: Bitmap? = null,
+        customIntroMusicUri: Uri? = null,
+        introAudioEnvelope: FloatArray? = null,
         showRetentionBar: Boolean = true,
         enablePaperTearHook: Boolean = true,
         showSubscribeStamp: Boolean = true,
@@ -231,6 +233,7 @@ object VoxVideoRenderer {
             collageKitEnabled = collageKitEnabled,
             beatGrid = beatGrid,
             voiceoverOffsetMs = voiceoverOffsetMs,
+            customIntroMusicUri = customIntroMusicUri,
             onStatus = { msg -> onProgress(0.08f, msg) }
         )
 
@@ -258,6 +261,7 @@ object VoxVideoRenderer {
                 speechEnvelope = speechEnvelope,
                 envelopeBinMs = envelopeBinMs,
                 channelLogoBitmap = channelLogoBitmap,
+                introAudioEnvelope = introAudioEnvelope,
                 showRetentionBar = showRetentionBar,
                 enablePaperTearHook = enablePaperTearHook,
                 showSubscribeStamp = showSubscribeStamp,

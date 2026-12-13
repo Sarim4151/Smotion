@@ -24,7 +24,9 @@ import kotlin.math.sin
 class DecodedMediaLayer(
     val role: AssetRole,
     val frames: List<Bitmap>,
-    val frameDurationMs: Long
+    val frameDurationMs: Long,
+    val assetId: String = "",
+    val isCutout: Boolean = false
 ) {
     fun frameAt(elapsedMs: Long): Bitmap? {
         if (frames.isEmpty()) return null
@@ -115,7 +117,9 @@ object MediaLayerDecoder {
         return DecodedMediaLayer(
             role = req.role,
             frames = stylized,
-            frameDurationMs = rawFrames.second
+            frameDurationMs = rawFrames.second,
+            assetId = req.assetId,
+            isCutout = req.useStickerCutout
         )
     }
 

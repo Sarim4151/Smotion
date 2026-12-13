@@ -493,7 +493,11 @@ data class AssetRequirement(
     val useStickerCutout: Boolean = role != AssetRole.BACKGROUND,
     val removeLightBackground: Boolean = role != AssetRole.BACKGROUND,
     val skipped: Boolean = false,
-    val fromVault: Boolean = false
+    val fromVault: Boolean = false,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val scale: Float = 1f,
+    val rotationDeg: Float = 0f
 ) {
     fun recommendedMediaKind(): MediaKind {
         val text = "${mediaHint} ${promptToUser}".lowercase()

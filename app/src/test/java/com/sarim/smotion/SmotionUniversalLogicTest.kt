@@ -732,4 +732,25 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertTrue("Expected Z-axis crash-zoom push-through", crashZoom.zoom > 1.8f)
         assertTrue("Expected radial motion blur on crash-zoom", crashZoom.isRadialBlur)
     }
+
+    @Test
+    fun audioReactiveBeatClockAndAssetTransforms() {
+        val env = floatArrayOf(0.1f, 0.2f, 0.95f, 0.3f)
+        val quietClock = com.sarim.smotion.render.EditorialMontageIntroRenderer.computeBeatClock(250L, null)
+        val peakClock = com.sarim.smotion.render.EditorialMontageIntroRenderer.computeBeatClock(100L, env)
+        assertTrue("Expected audio energy peak to boost beatPulse", peakClock.beatPulse > quietClock.beatPulse)
+
+        val asset = com.sarim.smotion.model.AssetRequirement(
+            assetId = "p2",
+            sceneId = 1,
+            role = AssetRole.PROP_OVERLAY,
+            promptToUser = "test gif",
+            offsetX = 0.25f,
+            offsetY = -0.15f,
+            scale = 1.6f,
+            rotationDeg = 12f
+        )
+        assertEquals(0.25f, asset.offsetX, 0.001f)
+        assertEquals(1.6f, asset.scale, 0.001f)
+    }
 }
