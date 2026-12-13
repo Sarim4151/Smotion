@@ -1033,24 +1033,20 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun selectNeuralVoicePack(packId: String) {
         val ctx = getApplication<Application>()
         LocalNeuralVoiceEngine.setSelectedPackId(ctx, packId)
-        val validSpeakers = LocalNeuralVoiceEngine.kokoroSpeakersForPack(packId)
-        val currentSid = _ui.value.selectedKokoroSpeakerId
         val nextSid = if (packId == LocalNeuralVoiceEngine.KOKORO_V1_0_PACK_ID || packId == LocalNeuralVoiceEngine.KOKORO_V0_19_PACK_ID) {
-            if (validSpeakers.any { it.sid == currentSid }) currentSid else LocalNeuralVoiceEngine.defaultKokoroSidForPack(packId)
+            LocalNeuralVoiceEngine.getSelectedKokoroSid(ctx, packId)
         } else {
-            currentSid
-        }
-        if (nextSid != currentSid) {
-            LocalNeuralVoiceEngine.setSelectedKokoroSid(ctx, nextSid)
+            _ui.value.selectedKokoroSpeakerId
         }
         _ui.update { it.copy(selectedNeuralVoicePackId = packId, selectedKokoroSpeakerId = nextSid) }
     }
 
     fun selectKokoroSpeaker(sid: Int) {
         val ctx = getApplication<Application>()
-        val maxSid = LocalNeuralVoiceEngine.maxKokoroSidForPack(_ui.value.selectedNeuralVoicePackId)
+        val packId = _ui.value.selectedNeuralVoicePackId
+        val maxSid = LocalNeuralVoiceEngine.maxKokoroSidForPack(packId)
         val safeSid = sid.coerceIn(0, maxSid)
-        LocalNeuralVoiceEngine.setSelectedKokoroSid(ctx, safeSid)
+        LocalNeuralVoiceEngine.setSelectedKokoroSid(ctx, safeSid, packId)
         _ui.update { it.copy(selectedKokoroSpeakerId = safeSid) }
     }
 
@@ -1084,12 +1080,19 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             }
             val installed = LocalNeuralVoiceEngine.listInstalledPackIds(ctx)
             if (res.isSuccess) {
+                LocalNeuralVoiceEngine.setSelectedPackId(ctx, pack.id)
+                val nextSid = if (pack.arch == LocalNeuralVoiceEngine.EngineArch.KOKORO) {
+                    LocalNeuralVoiceEngine.getSelectedKokoroSid(ctx, pack.id)
+                } else {
+                    _ui.value.selectedKokoroSpeakerId
+                }
                 _ui.update {
                     it.copy(
                         isDownloadingNeuralVoice = false,
                         neuralVoiceDownloadProgress = 1f,
                         installedNeuralVoiceIds = installed,
                         selectedNeuralVoicePackId = pack.id,
+                        selectedKokoroSpeakerId = nextSid,
                         neuralVoiceStatus = "${pack.displayName} installed! 100% offline human voice ready."
                     )
                 }

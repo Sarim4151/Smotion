@@ -687,6 +687,8 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             it.id == com.sarim.smotion.audio.LocalNeuralVoiceEngine.KOKORO_V1_0_PACK_ID
         }
         assertNotNull(v1Pack)
+        assertEquals(16, LocalNeuralVoiceEngine.defaultKokoroSidForPack(LocalNeuralVoiceEngine.KOKORO_V1_0_PACK_ID))
+        assertEquals(6, LocalNeuralVoiceEngine.defaultKokoroSidForPack(LocalNeuralVoiceEngine.KOKORO_V0_19_PACK_ID))
         val speakers = com.sarim.smotion.audio.LocalNeuralVoiceEngine.kokoroSpeakersForPack(
             com.sarim.smotion.audio.LocalNeuralVoiceEngine.KOKORO_V1_0_PACK_ID
         )

@@ -284,7 +284,7 @@ object EditorialMontageIntroRenderer {
         val h = height.toFloat()
         val unit = min(w, h) / 1080f
 
-        val bitmaps = layers.mapNotNull { it.frameAt(elapsedMs) }
+        val bitmaps = layers.mapNotNull { it.frameAt(elapsedMs) }.filter { !it.isRecycled && it.width > 0 && it.height > 0 }
         val titleText = scene.headline.ifBlank { channelWatermark.ifBlank { "SMOTION" } }.trim()
         val subtitleText = scene.graphicCalloutText.ifBlank { channelWatermark }.trim()
         val clock = computeBeatClock(elapsedMs)

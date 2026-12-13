@@ -255,17 +255,20 @@ object LocalNeuralVoiceEngine {
             .edit().putString("selected_pack_id", packId).apply()
     }
 
-    fun getSelectedKokoroSid(context: Context): Int {
+    private fun kokoroSidPrefKey(packId: String): String =
+        if (packId == KOKORO_V1_0_PACK_ID) "kokoro_v1_sid" else "kokoro_sid"
+
+    fun getSelectedKokoroSid(context: Context, packId: String = getSelectedPackId(context)): Int {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val packId = getSelectedPackId(context)
         val defaultSid = defaultKokoroSidForPack(packId)
         val maxSid = maxKokoroSidForPack(packId)
-        return sp.getInt("kokoro_sid", defaultSid).coerceIn(0, maxSid)
+        return sp.getInt(kokoroSidPrefKey(packId), defaultSid).coerceIn(0, maxSid)
     }
 
-    fun setSelectedKokoroSid(context: Context, sid: Int) {
+    fun setSelectedKokoroSid(context: Context, sid: Int, packId: String = getSelectedPackId(context)) {
+        val maxSid = maxKokoroSidForPack(packId)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putInt("kokoro_sid", sid.coerceIn(0, 52)).apply()
+            .edit().putInt(kokoroSidPrefKey(packId), sid.coerceIn(0, maxSid)).apply()
     }
 
     fun getHfToken(context: Context): String {
@@ -300,7 +303,11 @@ object LocalNeuralVoiceEngine {
         val tokens = findFileByName(dir, "tokens.txt")
         val espeakDir = findDirectoryByName(dir, "espeak-ng-data")
         val hasEspeakFiles = espeakDir != null && (espeakDir.listFiles()?.isNotEmpty() == true)
-        return onnx != null && onnx.length() > 1_000_000L && tokens != null && hasEspeakFiles
+        val hasKokoroVoices = if (pack?.arch == EngineArch.KOKORO) {
+            val vf = findFileByName(dir, "voices.bin")
+            vf != null && vf.length() > 1024L
+        } else true
+        return onnx != null && onnx.length() > 1_000_000L && tokens != null && hasEspeakFiles && hasKokoroVoices
     }
 
     /**
@@ -778,7 +785,11 @@ object LocalNeuralVoiceEngine {
             val expr = expressiveness.coerceIn(0f, 1f)
             val allChunks = mutableListOf<FloatArray>()
             val sentenceRangesMs = mutableListOf<Triple<Long, Long, Long>>()
-            var sampleRate = if (isPhonon) PhononNativeBridge.SAMPLE_RATE else 22050
+            var sampleRate = when (pack.arch) {
+                EngineArch.PHONON_CPU -> PhononNativeBridge.SAMPLE_RATE
+                EngineArch.KOKORO -> 24000
+                EngineArch.PIPER_VITS -> 22050
+            }
             var cumulativeSamples = 0L
 
             SmotionLogStore.i(TAG, "Split script into ${expressiveSentences.size} expressive sentence(s), sid=$sid, baseSpeed=$baseSpeed, emotion=${emotionMode.key}, expr=$expr")
@@ -892,7 +903,7 @@ object LocalNeuralVoiceEngine {
                 cursor += chunk.size
             }
 
-            applyBroadcastMastering(merged, sampleRate)
+            applyBroadcastMastering(merged, sampleRate, isStudio24k = pack.arch != EngineArch.PIPER_VITS)
 
             val outDir = File(context.filesDir, OUTPUT_DIR).apply { mkdirs() }
             val outFile = File(outDir, "neural_voice_${pack.id}_${System.currentTimeMillis()}.wav")
@@ -1366,12 +1377,13 @@ object LocalNeuralVoiceEngine {
      * 2) 7.5 kHz de-metallic / sibilance smoothing (eliminates Piper VITS robotic buzz)
      * 3) Gentle 200 Hz warm chest presence + soft-knee dynamics + -1 dBFS normalization
      */
-    private fun applyBroadcastMastering(samples: FloatArray, sampleRate: Int) {
+    private fun applyBroadcastMastering(samples: FloatArray, sampleRate: Int, isStudio24k: Boolean = false) {
         if (samples.isEmpty()) return
         val dt = 1.0f / max(8000, sampleRate)
         val hpRc = 1.0f / (2.0f * Math.PI.toFloat() * 65.0f)
         val hpAlpha = hpRc / (hpRc + dt)
-        val lpRc = 1.0f / (2.0f * Math.PI.toFloat() * 7600.0f)
+        val lpCutoffHz = if (isStudio24k) 11500.0f else 7600.0f
+        val lpRc = 1.0f / (2.0f * Math.PI.toFloat() * lpCutoffHz)
         val lpAlpha = dt / (lpRc + dt)
         val warmRc = 1.0f / (2.0f * Math.PI.toFloat() * 210.0f)
         val warmAlpha = dt / (warmRc + dt)
