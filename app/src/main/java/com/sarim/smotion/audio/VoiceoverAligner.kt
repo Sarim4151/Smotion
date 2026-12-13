@@ -226,7 +226,7 @@ object VoiceoverAligner {
                     overlayKey = scene.graphicOverlay,
                     boardSurface = scene.boardSurface,
                     sceneIndex = idx,
-                    totalScenes = scenes.size
+                    totalScenes = effectivePlan.scenes.size
                 ),
                 particlePreset = SceneParticlePreset.fromKey(scene.particlePreset),
                 vfxPreset = SceneVfxPreset.fromKey(scene.vfxPreset),

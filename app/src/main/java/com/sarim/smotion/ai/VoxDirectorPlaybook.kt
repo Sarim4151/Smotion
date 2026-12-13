@@ -555,7 +555,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         val isOpeningHook = sceneIndex == 0
         val isQuietPause = text.contains("pause") || text.contains("quiet") || text.contains("silence") ||
             text.contains("imagine") || text.contains("think about") || text.contains("sometimes") ||
-            (line.split(Regex("\s+")).size <= 7 && sceneIndex > 0)
+            (line.split(Regex("\\s+")).size <= 7 && sceneIndex > 0)
         val isMystery = text.contains("secret") || text.contains("mystery") || text.contains("hidden") ||
             text.contains("clue") || text.contains("evidence") || text.contains("investigat") ||
             text.contains("vanished") || text.contains("truth")

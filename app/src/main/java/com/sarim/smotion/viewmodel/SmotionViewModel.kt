@@ -1458,7 +1458,6 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         speechEnvelope = st.speechEnvelope,
                         envelopeBinMs = st.envelopeBinMs,
                         channelLogoBitmap = CustomLogoManager.loadLogo(ctx),
-                        customIntroMusicUri = st.customIntroMusicUri,
                         introAudioEnvelope = cachedIntroEnvelope ?: (st.customIntroMusicUri ?: com.sarim.smotion.audio.AudioMixerTranscoder.ensureBundledKhuaIntroUri(ctx))?.let {
                             com.sarim.smotion.audio.AudioMixerTranscoder.extractRmsEnergyEnvelope(ctx, it, 45_000L)
                         },
@@ -1943,10 +1942,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val thumbW = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 1080 else 1920
                 val thumbH = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 1920 else 1080
                 val thumbScene = scene.copy(
-                    showCaptions = false,
                     style = scene.style.copy(
-                        shadow3dDepth = maxOf(scene.style.shadow3dDepth, 1.25f),
-                        paperCutoutBorder = true
+                        showCaptions = false,
+                        shadow3dDepth = maxOf(scene.style.shadow3dDepth, 1.25f)
                     )
                 )
                 val hookTitle = customHookTitle.trim().ifBlank {
@@ -1977,7 +1975,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             width = thumbW,
                             height = thumbH,
                             hookTitle = hookTitle,
-                            accentHex = st.theme.accentHex,
+                            accentColorInt = st.theme.accentHex,
                             unit = minOf(thumbW, thumbH) / 720f,
                             customTypeface = cachedTypeface
                         )
@@ -6039,14 +6037,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         )
         val updated = (st.customStylePresets + newPreset).takeLast(12)
         persistCustomStylePresets(updated)
-        _ui.update { it.copy(customStylePresets = updated, plannerStatus = "🎨 Saved look "$cleanName"") }
+        _ui.update { it.copy(customStylePresets = updated, plannerStatus = "🎨 Saved look '$cleanName'") }
     }
 
     fun applyCustomStylePreset(presetId: String) {
         val st = _ui.value
         val preset = st.customStylePresets.firstOrNull { it.id == presetId } ?: return
         updateActiveSceneStyle(continuousEdit = false) { preset.style }
-        _ui.update { it.copy(plannerStatus = "🎨 Applied saved look "${preset.name}"") }
+        _ui.update { it.copy(plannerStatus = "🎨 Applied saved look '${preset.name}'") }
     }
 
     fun deleteCustomStylePreset(presetId: String) {

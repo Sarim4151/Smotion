@@ -172,7 +172,7 @@ object MotionGraphicsFxEngine {
         unit: Float,
         seed: Int
     ) {
-        val baseColor = theme.paperHex
+        val baseColor = theme.bgHex
         canvas.drawColor(baseColor)
 
         // Subtle warm studio radial light (center brighter, soft tactile paper vignette at corners)
@@ -895,7 +895,7 @@ object MotionGraphicsFxEngine {
         customTypeface: Typeface?
     ) {
         val clean = rawText.trim().uppercase().ifBlank { "THE STORY" }.take(28)
-        val words = clean.split(Regex("\s+")).filter { it.isNotEmpty() }
+        val words = clean.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val lines = if (words.size >= 3) {
             val mid = (words.size + 1) / 2
             listOf(words.take(mid).joinToString(" "), words.drop(mid).joinToString(" "))
@@ -2254,19 +2254,19 @@ object MotionGraphicsFxEngine {
         width: Int,
         height: Int,
         hookTitle: String,
-        accentHex: String,
+        accentColorInt: Int,
         unit: Float,
         customTypeface: android.graphics.Typeface? = null
     ) {
         val label = hookTitle.trim()
         if (label.isBlank()) return
 
-        val accentColor = runCatching { Color.parseColor(accentHex) }.getOrElse { Color.rgb(242, 201, 76) }
+        val accentColor = accentColorInt
 
         // Subtle bottom-third vignette so the paper strip pops off any background
         val scrimTop = height * 0.56f
         val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
+            shader = android.graphics.LinearGradient(
                 0f, scrimTop, 0f, height.toFloat(),
                 intArrayOf(Color.TRANSPARENT, Color.argb(145, 10, 10, 12)),
                 floatArrayOf(0f, 1f),

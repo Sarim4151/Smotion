@@ -261,7 +261,6 @@ object VoxVideoRenderer {
                 speechEnvelope = speechEnvelope,
                 envelopeBinMs = envelopeBinMs,
                 channelLogoBitmap = channelLogoBitmap,
-                introAudioEnvelope = introAudioEnvelope,
                 showRetentionBar = showRetentionBar,
                 enablePaperTearHook = enablePaperTearHook,
                 showSubscribeStamp = showSubscribeStamp,

@@ -275,7 +275,7 @@ object AudioMixerTranscoder {
                     when (scene.transitionType) {
                         SceneTransitionType.SPIRAL_NOTEBOOK_CURL -> {
                             val pSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
-                            PaperFoleySfxEngine.addPageFlip(mix, pSample, gain = 0.22f * sceneFoleyGain, seed = scene.id * 23 + idx)
+                            PaperFoleySfxEngine.addPaperSlideCard(mix, pSample, gain = 0.22f * sceneFoleyGain, seed = scene.id * 23 + idx)
                         }
                         SceneTransitionType.TORN_WINDOW_PEEK,
                         SceneTransitionType.PAPER_PORTAL_ZOOM -> {
