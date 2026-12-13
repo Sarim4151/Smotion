@@ -135,6 +135,8 @@ data class SavedProjectDto(
     val applyTornPaperToVideoGif: Boolean = true,
     val autoConvertImportsToTornPng: Boolean = true,
     val motionEnergyName: String = MotionEnergyPreset.BALANCED.name,
+    val useMedia3GpuPipeline: Boolean = true,
+    val autoSyncScenesOnVoiceoverImport: Boolean = true,
     val scenes: List<SavedSceneDto> = emptyList()
 )
 

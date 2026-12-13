@@ -1987,6 +1987,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         applyTornPaperToVideoGif = s.applyTornPaperToVideoGif,
         autoConvertImportsToTornPng = s.autoConvertImportsToTornPng,
         motionEnergyName = s.motionEnergy.name,
+        useMedia3GpuPipeline = s.useMedia3GpuPipeline,
+        autoSyncScenesOnVoiceoverImport = s.autoSyncScenesOnVoiceoverImport,
         scenes = s.scenes.map { storage.toDto(it) }
     )
 
@@ -2058,6 +2060,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 applyTornPaperToVideoGif = dto.applyTornPaperToVideoGif,
                 autoConvertImportsToTornPng = dto.autoConvertImportsToTornPng,
                 motionEnergy = MotionEnergyPreset.fromKey(dto.motionEnergyName),
+                useMedia3GpuPipeline = dto.useMedia3GpuPipeline,
+                autoSyncScenesOnVoiceoverImport = dto.autoSyncScenesOnVoiceoverImport,
                 canUndo = false,
                 canRedo = false,
                 lastChaptersText = null,
@@ -4051,7 +4055,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update {
             it.copy(
                 useMedia3GpuPipeline = enabled,
-                plannerStatus = if (enabled) {
+                generalToolStatus = if (enabled) {
                     "⚡ Media3 GPU Turbo Export ON (hardware H.264/AAC + GPU contrast polish)"
                 } else {
                     "Media3 GPU Turbo Export OFF (direct MediaMuxer export)"
@@ -4093,7 +4097,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update {
             it.copy(
                 scenes = mutable,
-                plannerStatus = "🎞️ Trimmed cut S${left.id}┃S${right.id} -> ${String.format(java.util.Locale.US, "%.1fs", (newBoundary - left.startMs) / 1000.0)} / ${String.format(java.util.Locale.US, "%.1fs", (right.endMs - newBoundary) / 1000.0)}"
+                generalToolStatus = "🎞️ Trimmed cut S${left.id}┃S${right.id} -> ${String.format(java.util.Locale.US, "%.1fs", (newBoundary - left.startMs) / 1000.0)} / ${String.format(java.util.Locale.US, "%.1fs", (right.endMs - newBoundary) / 1000.0)}"
             )
         }
         autoSave()
@@ -4108,12 +4112,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun denoiseAndPrecisionAlignVoiceover() {
         val st = _ui.value
         val voUri = st.voiceoverUri ?: run {
-            _ui.update { it.copy(errorMessage = "Import or record a voiceover first to denoise & exact-sync.") }
+            _ui.update { it.copy(generalToolStatus = "Import or record a voiceover first to denoise & exact-sync.") }
             return
         }
         val ctx = getApplication<Application>()
         viewModelScope.launch {
-            _ui.update { it.copy(plannerStatus = "🎙️ Denoising studio audio & running 10ms syllable alignment...", errorMessage = null) }
+            _ui.update { it.copy(generalToolStatus = "🎙️ Denoising studio audio & running 10ms syllable alignment...", errorMessage = null) }
             try {
                 val result = withContext(Dispatchers.Default) {
                     val sr = com.sarim.smotion.audio.AudioMixerTranscoder.SAMPLE_RATE
@@ -4153,7 +4157,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         waveformBars = wf.timelineBars,
                         speechEnvelope = wf.speechEnvelope,
                         envelopeBinMs = wf.binMs,
-                        plannerStatus = "🎙️ Studio Denoised (-${report.estimatedReductionDb.toInt()} dB noise) + 10ms syllable-locked ${alignedScenes.sumOf { s -> s.words.size }} words!"
+                        generalToolStatus = "🎙️ Studio Denoised (-${report.estimatedReductionDb.toInt()} dB noise) + 10ms syllable-locked ${alignedScenes.sumOf { s -> s.words.size }} words!"
                     )
                 }
                 autoSave()
@@ -4707,19 +4711,77 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun autoClipBestViralShort() {
         val state = _ui.value
         if (state.scenes.size < 2) return
-        val (clipped, _) = com.sarim.smotion.audio.AudioToolsAndClipperEngine.extractBestViralShortWindow(state.scenes)
+        val (clipped, offsetMs) = com.sarim.smotion.audio.AudioToolsAndClipperEngine.extractBestViralShortWindow(state.scenes)
         if (clipped.isEmpty()) return
         pushUndoSnapshot(state.scenes)
-        val durSec = ((clipped.last().endMs - clipped.first().startMs) / 1000.0)
-        _ui.update {
-            it.copy(
-                scenes = clipped,
-                activeSceneIndex = 0,
-                aspectFormat = AspectFormat.VERTICAL_9_16,
-                generalToolStatus = "⚡ Auto-Clipped ${clipped.size} high-retention scenes (${"%.1f".format(durSec)}s) in 9:16 Shorts!"
-            )
+        val clipDurMs = (clipped.last().endMs - clipped.first().startMs).coerceAtLeast(1_000L)
+        val durSec = clipDurMs / 1000.0
+        val voUri = state.voiceoverUri
+        val ctx = getApplication<Application>()
+
+        if (voUri == null) {
+            _ui.update {
+                it.copy(
+                    scenes = clipped,
+                    activeSceneIndex = 0,
+                    aspectFormat = AspectFormat.VERTICAL_9_16,
+                    generalToolStatus = "⚡ Auto-Clipped ${clipped.size} high-retention scenes (${"%.1f".format(durSec)}s) in 9:16 Shorts!"
+                )
+            }
+            autoSave()
+            refreshLivePreview()
+            return
         }
-        autoSave()
+
+        viewModelScope.launch {
+            _ui.update { it.copy(generalToolStatus = "⚡ Auto-Clipping ${clipped.size} scenes & syncing Short voiceover slice...") }
+            val slicedAudio = withContext(Dispatchers.IO) {
+                runCatching {
+                    val sr = com.sarim.smotion.audio.AudioMixerTranscoder.SAMPLE_RATE
+                    val maxSamples = (((clipDurMs + 500L) * sr) / 1000L).toInt().coerceIn(sr, sr * 180)
+                    val pcm = com.sarim.smotion.audio.AudioMixerTranscoder.decodeAudioToMono44100(
+                        context = ctx,
+                        uri = voUri,
+                        maxOutSamples = maxSamples,
+                        startOffsetMs = offsetMs.coerceAtLeast(0L)
+                    ) ?: return@runCatching null
+                    if (pcm.isEmpty()) return@runCatching null
+                    val outWav = File(ctx.filesDir, "smotion_short_vo_${System.currentTimeMillis()}.wav")
+                    com.sarim.smotion.audio.AudioToolsAndClipperEngine.writeMonoWav16(outWav, pcm, sr)
+                    val outUri = Uri.fromFile(outWav)
+                    val wf = VoiceoverWaveformExtractor.analyzeVoiceover(ctx, outUri)
+                    val actualDurMs = (pcm.size.toLong() * 1000L) / sr.toLong()
+                    Triple(outUri, actualDurMs, wf)
+                }.getOrNull()
+            }
+            _ui.update { cur ->
+                val baseName = (cur.voiceoverName ?: "voiceover.wav").removePrefix("ShortSlice_")
+                if (slicedAudio != null) {
+                    val (newUri, actualDurMs, wf) = slicedAudio
+                    cur.copy(
+                        scenes = clipped,
+                        activeSceneIndex = 0,
+                        aspectFormat = AspectFormat.VERTICAL_9_16,
+                        voiceoverUri = newUri,
+                        voiceoverName = "ShortSlice_$baseName",
+                        voiceoverDurationMs = actualDurMs.coerceAtLeast(500L),
+                        waveformBars = wf.timelineBars,
+                        speechEnvelope = wf.speechEnvelope,
+                        envelopeBinMs = wf.binMs,
+                        generalToolStatus = "⚡ Auto-Clipped ${clipped.size} viral scenes (${"%.1f".format(durSec)}s) + synced voiceover slice in 9:16!"
+                    )
+                } else {
+                    cur.copy(
+                        scenes = clipped,
+                        activeSceneIndex = 0,
+                        aspectFormat = AspectFormat.VERTICAL_9_16,
+                        generalToolStatus = "⚡ Auto-Clipped ${clipped.size} high-retention scenes (${"%.1f".format(durSec)}s) in 9:16 Shorts!"
+                    )
+                }
+            }
+            autoSave()
+            refreshLivePreview()
+        }
     }
 
     /**

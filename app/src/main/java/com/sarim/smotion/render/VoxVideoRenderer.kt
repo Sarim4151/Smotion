@@ -298,6 +298,7 @@ object VoxVideoRenderer {
                     inputFile = finalFile,
                     outputFile = gpuOutFile,
                     applyEditorialContrastPolish = true,
+                    hasAudio = audioMuxed,
                     onProgress = { pct -> onProgress(0.95f + pct * 0.03f, "⚡ Media3 GPU pass ${(pct * 100).toInt()}%...") }
                 )
                 if (gpuRes.success) {
@@ -400,6 +401,7 @@ object VoxVideoRenderer {
                     inputFile = finalFile,
                     outputFile = gpuOutFile,
                     applyEditorialContrastPolish = true,
+                    hasAudio = audioMuxed,
                     onProgress = { pct -> onProgress(0.95f + pct * 0.03f, "⚡ Media3 GPU pass ${(pct * 100).toInt()}%...") }
                 )
                 if (gpuRes.success) {

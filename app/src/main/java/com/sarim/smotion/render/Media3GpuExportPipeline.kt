@@ -47,6 +47,7 @@ object Media3GpuExportPipeline {
         inputFile: File,
         outputFile: File,
         applyEditorialContrastPolish: Boolean = true,
+        hasAudio: Boolean = true,
         onProgress: (Float) -> Unit = {}
     ): GpuOptimizationResult {
         if (!inputFile.exists() || inputFile.length() < 4096L) {
@@ -91,9 +92,12 @@ object Media3GpuExportPipeline {
                         }
                     }
 
-                    val transformer = Transformer.Builder(context)
+                    val builder = Transformer.Builder(context)
                         .setVideoMimeType(MimeTypes.VIDEO_H264)
-                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    if (hasAudio) {
+                        builder.setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    }
+                    val transformer = builder
                         .addListener(object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                                 if (finished) return

@@ -48,11 +48,11 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
- * v11.2.1 CapCut-Style Visual Multi-Scene Filmstrip Timeline.
+ * v11.2.4 CapCut-Style Visual Multi-Scene Filmstrip Timeline.
  *
  * Shows proportional scene blocks with headlines, duration badges, active highlight, live playhead
- * needle, smooth auto-scroll to the active scene, an interactive tap-to-scrub audio waveform track
- * underneath, and draggable gold cut handles between adjacent scenes.
+ * needle synced across both filmstrip & waveform tracks, smooth auto-scroll to the active scene,
+ * exact clip-mapped tap-to-scrub audio waveform, and draggable gold cut handles between scenes.
  */
 @Composable
 fun VisualTimelineStrip(
@@ -78,8 +78,26 @@ fun VisualTimelineStrip(
         (durSec * dpPerSecond).coerceIn(72f, 260f).dp
     }
     val handleWidthDp = 12.dp
+    val handleWidthPx = with(density) { handleWidthDp.toPx() }
+    val sceneWidthsPx = sceneWidths.map { with(density) { it.toPx() } }
+
+    // Exact X pixel range for every clip so waveform tap-to-scrub & playhead stay 100% synced
+    val clipStartPx = FloatArray(scenes.size)
+    val clipEndPx = FloatArray(scenes.size)
+    var cursorPx = 0f
+    for (i in scenes.indices) {
+        clipStartPx[i] = cursorPx
+        cursorPx += sceneWidthsPx[i]
+        clipEndPx[i] = cursorPx
+        if (i < scenes.lastIndex) cursorPx += handleWidthPx
+    }
+
     val totalTrackWidthDp = sceneWidths.fold(0.dp) { acc, w -> acc + w } +
         handleWidthDp * (scenes.size - 1).coerceAtLeast(0)
+
+    val safeActiveIdx = activeSceneIndex.coerceIn(0, scenes.lastIndex)
+    val activePlayheadPx = clipStartPx[safeActiveIdx] +
+        (clipEndPx[safeActiveIdx] - clipStartPx[safeActiveIdx]) * activeSceneProgress.coerceIn(0f, 1f)
 
     // Smoothly auto-scroll to keep the active scene visible when switching scenes
     LaunchedEffect(activeSceneIndex, scenes.size) {
@@ -259,17 +277,27 @@ fun VisualTimelineStrip(
                     }
                 }
 
-                // Track 2: Interactive Tap-to-Scrub Voiceover Waveform Strip aligned under filmstrip
+                // Track 2: Exact Clip-Mapped Tap-to-Scrub Voiceover Waveform + Synced Playhead
                 Box(
                     modifier = Modifier
                         .width(totalTrackWidthDp.coerceAtLeast(240.dp))
                         .height(24.dp)
                         .clip(RoundedCornerShape(5.dp))
                         .background(Color(0xFF141926))
-                        .pointerInput(totalTrackWidthDp) {
+                        .pointerInput(scenes, totalMs) {
                             detectTapGestures { offset ->
-                                val w = size.width.toFloat().coerceAtLeast(1f)
-                                onScrubFraction((offset.x / w).coerceIn(0f, 1f))
+                                val tapX = offset.x
+                                var mappedMs = ((tapX / size.width.toFloat().coerceAtLeast(1f)) * totalMs).roundToLong()
+                                for (i in scenes.indices) {
+                                    if (tapX <= clipEndPx[i] || i == scenes.lastIndex) {
+                                        val spanPx = (clipEndPx[i] - clipStartPx[i]).coerceAtLeast(1f)
+                                        val localFrac = ((tapX - clipStartPx[i]) / spanPx).coerceIn(0f, 1f)
+                                        val sc = scenes[i]
+                                        mappedMs = sc.startMs + ((sc.endMs - sc.startMs).coerceAtLeast(1L) * localFrac).roundToLong()
+                                        break
+                                    }
+                                }
+                                onScrubFraction((mappedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f))
                             }
                         }
                 ) {
@@ -290,6 +318,14 @@ fun VisualTimelineStrip(
                                 cornerRadius = CornerRadius(2f, 2f)
                             )
                         }
+                        // Synced vertical playhead needle directly beneath active clip playhead
+                        val wfNeedleX = activePlayheadPx.coerceIn(2f, size.width - 2f)
+                        drawLine(
+                            color = Color(0xFFEF476F),
+                            start = Offset(wfNeedleX, 0f),
+                            end = Offset(wfNeedleX, size.height),
+                            strokeWidth = 3f
+                        )
                     }
                 }
             }
