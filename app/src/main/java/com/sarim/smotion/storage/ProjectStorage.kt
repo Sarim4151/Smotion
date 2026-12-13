@@ -49,7 +49,9 @@ data class SavedAssetDto(
     val scale: Float = 1f,
     val rotationDeg: Float = 0f,
     val enterDelayMs: Long = -1L,
-    val exitAtMs: Long = -1L
+    val exitAtMs: Long = -1L,
+    val cutoutEdgeStyle: String = "TORN_PAPER",
+    val altFrameUris: List<String> = emptyList()
 )
 
 @Serializable
@@ -222,7 +224,9 @@ class ProjectStorage(context: Context) {
                 scale = a.scale,
                 rotationDeg = a.rotationDeg,
                 enterDelayMs = a.enterDelayMs,
-                exitAtMs = a.exitAtMs
+                exitAtMs = a.exitAtMs,
+                cutoutEdgeStyle = a.cutoutEdgeStyle,
+                altFrameUris = a.altFrameUris
             )
         },
         style = scene.style,
@@ -276,7 +280,9 @@ class ProjectStorage(context: Context) {
                 scale = a.scale,
                 rotationDeg = a.rotationDeg,
                 enterDelayMs = a.enterDelayMs,
-                exitAtMs = a.exitAtMs
+                exitAtMs = a.exitAtMs,
+                cutoutEdgeStyle = a.cutoutEdgeStyle,
+                altFrameUris = a.altFrameUris
             )
         },
         style = dto.style,

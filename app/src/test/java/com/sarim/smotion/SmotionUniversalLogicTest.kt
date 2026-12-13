@@ -804,4 +804,33 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertTrue(style.pureCutoutMode)
         assertEquals(12, style.stopMotionFps)
     }
+
+    @Test
+    fun dioramaCutoutEdgePoseSwapAndCustomLooksPersist() {
+        val asset = com.sarim.smotion.model.AssetRequirement(
+            assetId = "hero_1",
+            sceneId = 1,
+            role = AssetRole.MAIN_SUBJECT,
+            promptToUser = "coffee farmer",
+            cutoutEdgeStyle = "THIN_WHITE_DIECUT",
+            altFrameUris = listOf("content://pose_2", "content://pose_3")
+        )
+        assertEquals("THIN_WHITE_DIECUT", asset.cutoutEdgeStyle)
+        assertEquals(2, asset.altFrameUris.size)
+
+        val style = com.sarim.smotion.model.SceneStyleConfig(
+            pureCutoutMode = true,
+            paperDioramaPreset = "MOUNTAINS_FOREST",
+            cutoutAmbientProp = "STEAM_WISPS",
+            foleySfxGain = 1.25f
+        )
+        val look = com.sarim.smotion.model.CustomStylePreset(
+            id = "look_1",
+            name = "Coffee Collage",
+            style = style
+        )
+        assertEquals("MOUNTAINS_FOREST", look.style.paperDioramaPreset)
+        assertEquals("STEAM_WISPS", look.style.cutoutAmbientProp)
+        assertEquals(1.25f, look.style.foleySfxGain, 0.001f)
+    }
 }

@@ -2635,6 +2635,13 @@ private fun SceneDirectorStage(
     onSetKeyframeEnd: () -> Unit,
     onTouchTargetTransform: (String, Float, Float, Float, Float) -> Unit,
     onSetAssetTiming: (String, Long, Long) -> Unit,
+    onRemoveBgForAsset: (String) -> Unit,
+    onSetAssetEdgeStyle: (String, String) -> Unit,
+    onAddAltPoseFrame: (String, Uri) -> Unit,
+    onClearAltPoseFrames: (String) -> Unit,
+    onSaveCustomStylePreset: (String) -> Unit,
+    onApplyCustomStylePreset: (String) -> Unit,
+    onDeleteCustomStylePreset: (String) -> Unit,
     onGenerateAiImage: () -> Unit,
     onAiImagePromptChange: (String) -> Unit,
     onEnhanceAiPrompt: () -> Unit,
@@ -2988,6 +2995,59 @@ private fun SceneDirectorStage(
                                         selected = isWordSelected,
                                         onClick = { onSetAssetTiming(selectedAsset.assetId, relMs, selectedAsset.exitAtMs) },
                                         label = { Text(cw.word.take(12), style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
+                        // v12.2.0 1-Tap Remove BG, Die-Cut Edge Style & 2-3 Frame Pose Swap Strip
+                        val posePicker = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.OpenDocument()
+                        ) { pickedUri ->
+                            if (pickedUri != null) {
+                                onAddAltPoseFrame(selectedAsset.assetId, pickedUri)
+                            }
+                        }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item {
+                                ElevatedAssistChip(
+                                    onClick = { onRemoveBgForAsset(selectedAsset.assetId) },
+                                    label = { Text("✂️ Remove BG", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                )
+                            }
+                            val edgeOpts = listOf(
+                                "CLEAN_ALPHA" to "Clean",
+                                "THIN_WHITE_DIECUT" to "White Cut",
+                                "TORN_PAPER" to "Torn"
+                            )
+                            items(edgeOpts) { (edgeKey, edgeLbl) ->
+                                FilterChip(
+                                    selected = selectedAsset.cutoutEdgeStyle == edgeKey,
+                                    onClick = { onSetAssetEdgeStyle(selectedAsset.assetId, edgeKey) },
+                                    label = { Text(edgeLbl, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                )
+                            }
+                            item {
+                                ElevatedAssistChip(
+                                    onClick = { posePicker.launch(arrayOf("image/*")) },
+                                    label = {
+                                        val poseCount = selectedAsset.altFrameUris.size
+                                        Text(
+                                            if (poseCount > 0) "🎭 +Pose (${poseCount + 1})" else "🎭 +Pose",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1
+                                        )
+                                    }
+                                )
+                            }
+                            if (selectedAsset.altFrameUris.isNotEmpty()) {
+                                item {
+                                    ElevatedAssistChip(
+                                        onClick = { onClearAltPoseFrames(selectedAsset.assetId) },
+                                        label = { Text("Reset Poses", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                                     )
                                 }
                             }
@@ -3994,6 +4054,87 @@ private fun SceneDirectorStage(
                                         onClick = { onUpdateSceneStyle(false) { st -> st.copy(halftoneFilmFinish = !st.halftoneFilmFinish) } },
                                         label = { Text("🎞️ Halftone + Dust", style = MaterialTheme.typography.labelSmall) }
                                     )
+                                }
+                            }
+                            Text("2.5D Layered Paper Diorama Scenery", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val dioramaOpts = listOf(
+                                    "NONE" to "Blank Paper",
+                                    "MOUNTAINS_FOREST" to "🏔️ Mountains",
+                                    "CITY_SKYLINE" to "🏙️ Skyline",
+                                    "OCEAN_WAVES" to "🌊 Ocean",
+                                    "CLOUDS_SUNBURST" to "☁️ Sunburst"
+                                )
+                                items(dioramaOpts) { (key, lbl) ->
+                                    FilterChip(
+                                        selected = scene.style.paperDioramaPreset == key,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(paperDioramaPreset = key) } },
+                                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            Text("Cutout Ambient Props", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val propOpts = listOf(
+                                    "NONE" to "None",
+                                    "STEAM_WISPS" to "☕ Steam",
+                                    "SPARKLES" to "✨ Sparkles",
+                                    "MOTION_LINES" to "⚡ Lines"
+                                )
+                                items(propOpts) { (key, lbl) ->
+                                    FilterChip(
+                                        selected = scene.style.cutoutAmbientProp == key,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(cutoutAmbientProp = key) } },
+                                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            SmotionSlider(
+                                label = "Auto-Synced Foley SFX Volume",
+                                value = scene.style.foleySfxGain,
+                                range = 0.0f..1.5f,
+                                default = 1.0f,
+                                valueText = "${(scene.style.foleySfxGain * 100).toInt()}%",
+                                onChange = { onUpdateSceneStyle(true) { st -> st.copy(foleySfxGain = it) } }
+                            )
+                            var newLookName by remember { mutableStateOf("") }
+                            Text("🎨 My Saved Channel Looks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = newLookName,
+                                    onValueChange = { newLookName = it },
+                                    placeholder = { Text("Look name (e.g. Coffee Collage)", style = MaterialTheme.typography.labelSmall) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ElevatedAssistChip(
+                                    onClick = {
+                                        onSaveCustomStylePreset(newLookName)
+                                        newLookName = ""
+                                    },
+                                    label = { Text("+ Save Look", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                            if (ui.customStylePresets.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(ui.customStylePresets) { preset ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            ElevatedAssistChip(
+                                                onClick = { onApplyCustomStylePreset(preset.id) },
+                                                label = { Text("🎨 ${preset.name}", style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                            TextButton(
+                                                onClick = { onDeleteCustomStylePreset(preset.id) },
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                            ) {
+                                                Text("×", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -6721,6 +6862,13 @@ private fun SceneDirectorStageHost(
                     onSetKeyframeEnd = viewModel::setKeyframeEndFromCurrent,
                     onTouchTargetTransform = viewModel::nudgeTouchTarget,
                     onSetAssetTiming = viewModel::setAssetTiming,
+                    onRemoveBgForAsset = viewModel::removeBgForSceneAsset,
+                    onSetAssetEdgeStyle = viewModel::setAssetCutoutEdgeStyle,
+                    onAddAltPoseFrame = viewModel::addAltPoseFrameForAsset,
+                    onClearAltPoseFrames = viewModel::clearAltPoseFramesForAsset,
+                    onSaveCustomStylePreset = viewModel::saveCurrentStyleAsPreset,
+                    onApplyCustomStylePreset = viewModel::applyCustomStylePreset,
+                    onDeleteCustomStylePreset = viewModel::deleteCustomStylePreset,
                     onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
                     onAiImagePromptChange = viewModel::updateAiImagePromptDraft,
                     onEnhanceAiPrompt = viewModel::enhanceAiImagePromptWithLocalAi,

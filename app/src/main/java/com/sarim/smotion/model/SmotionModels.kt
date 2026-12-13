@@ -499,7 +499,11 @@ data class AssetRequirement(
     val scale: Float = 1f,
     val rotationDeg: Float = 0f,
     val enterDelayMs: Long = -1L,
-    val exitAtMs: Long = -1L
+    val exitAtMs: Long = -1L,
+    /** v12.2.0 Cutout edge style: "TORN_PAPER", "THIN_WHITE_DIECUT", or "CLEAN_ALPHA" */
+    val cutoutEdgeStyle: String = "TORN_PAPER",
+    /** v12.2.0 2-3 Frame Talking/Action Cutout Swap alternate pose URIs */
+    val altFrameUris: List<String> = emptyList()
 ) {
     fun recommendedMediaKind(): MediaKind {
         val text = "${mediaHint} ${promptToUser}".lowercase()
@@ -614,7 +618,20 @@ data class SceneStyleConfig(
     val rackFocusDof: Boolean = false,
     val dashedConnector: Boolean = false,
     val ransomNoteHeadline: Boolean = false,
-    val halftoneFilmFinish: Boolean = false
+    val halftoneFilmFinish: Boolean = false,
+    /** v12.2.0 2.5D Layered Paper Diorama Scenery: "NONE", "MOUNTAINS_FOREST", "CITY_SKYLINE", "OCEAN_WAVES", "CLOUDS_SUNBURST" */
+    val paperDioramaPreset: String = "NONE",
+    /** v12.2.0 Cutout Ambient Props: "NONE", "STEAM_WISPS", "SPARKLES", "MOTION_LINES" */
+    val cutoutAmbientProp: String = "NONE",
+    /** v12.2.0 Per-scene Auto-Foley SFX volume multiplier (0f = mute, 1f = normal, 1.5f = punchy) */
+    val foleySfxGain: Float = 1.0f
+)
+
+@Serializable
+data class CustomStylePreset(
+    val id: String,
+    val name: String,
+    val style: SceneStyleConfig
 )
 
 data class SceneBeat(

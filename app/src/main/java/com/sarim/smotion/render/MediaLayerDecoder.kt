@@ -68,7 +68,15 @@ object MediaLayerDecoder {
             MediaKind.VIDEO_CLIP -> decodeVideoClipFrames(context, uri, maxDim, maxFrames)
             MediaKind.IMAGE -> {
                 val bmp = decodeScaledBitmap(context, uri, maxDim)
-                if (bmp != null) Pair(listOf(bmp), 1000L) else Pair(emptyList(), 1000L)
+                if (bmp != null) {
+                    val poseFrames = mutableListOf(bmp)
+                    req.altFrameUris.take(3).forEach { altStr ->
+                        val altBmp = runCatching { decodeScaledBitmap(context, Uri.parse(altStr), maxDim) }.getOrNull()
+                        if (altBmp != null) poseFrames.add(altBmp)
+                    }
+                    val durMs = if (poseFrames.size > 1) 240L else 1000L
+                    Pair(poseFrames, durMs)
+                } else Pair(emptyList(), 1000L)
             }
         }
 
@@ -82,10 +90,11 @@ object MediaLayerDecoder {
                 frame
             }
 
+            val edgeMode = req.cutoutEdgeStyle
             val needsTornPaper = if (isVideoOrGif) {
-                applyTornPaperToVideoGif
+                applyTornPaperToVideoGif && edgeMode != "CLEAN_ALPHA"
             } else {
-                req.useStickerCutout && req.role != AssetRole.BACKGROUND
+                req.useStickerCutout && req.role != AssetRole.BACKGROUND && edgeMode != "CLEAN_ALPHA"
             }
 
             if (needsTornPaper) {
@@ -96,6 +105,8 @@ object MediaLayerDecoder {
                 }
                 val wrapped = if (isVideoOrGif) {
                     wrapVideoOrGifInTornPaper(cleaned, frameIdx)
+                } else if (edgeMode == "THIN_WHITE_DIECUT") {
+                    MotionGraphicsFxEngine.applyThinWhiteDieCutEdge(cleaned)
                 } else {
                     wrapInTornPaperSticker(cleaned)
                 }

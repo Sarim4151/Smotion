@@ -9,6 +9,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import com.sarim.smotion.R
+import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.VoxGraphicOverlay
@@ -239,6 +240,25 @@ object AudioMixerTranscoder {
             var lastAutoTransitionSfxMs = -999_999L
 
             scenes.forEachIndexed { idx, scene ->
+                // v12.2.0 Auto-synced foley for word-timed cutouts, highlighter/scribble, & 3D paper unfold
+                val sceneFoleyGain = scene.style.foleySfxGain.coerceIn(0f, 1.8f) * sfxMult
+                if (sceneFoleyGain > 0.02f) {
+                    scene.assets.forEach { asset ->
+                        if (asset.importedUri != null && asset.enterDelayMs >= 0L) {
+                            val cutSample = (((scene.startMs + asset.enterDelayMs) * SAMPLE_RATE) / 1000L).toInt()
+                            addStickerPop(mix, cutSample, gain = 0.16f * sceneFoleyGain)
+                        }
+                    }
+                    if (scene.style.highlightSweep || scene.style.scribbleCallout) {
+                        val markSample = (((scene.startMs + 140L) * SAMPLE_RATE) / 1000L).toInt()
+                        OfflineDocumentarySfxPack.addPenScratch(mix, markSample, gain = 0.16f * sceneFoleyGain, seed = scene.id * 43 + idx)
+                    }
+                    if (scene.animation == MotionPreset.PAPER_UNFOLD_3D) {
+                        val foldSample = (((scene.startMs + 30L) * SAMPLE_RATE) / 1000L).toInt()
+                        addPaperRipWhoosh(mix, foldSample, gain = 0.20f * sceneFoleyGain)
+                    }
+                }
+
                 // v10.22 Synced micro-foley for user-added text labels, hand-drawn annotations & emphasized words
                 scene.customTextOverlays.forEachIndexed { tIdx, ov ->
                     val dMs = if (ov.appearDelayMs > 0L) ov.appearDelayMs else tIdx * 120L

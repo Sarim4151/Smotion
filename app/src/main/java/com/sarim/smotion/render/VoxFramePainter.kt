@@ -276,6 +276,20 @@ class VoxFramePainter(
                 unit = unit,
                 seed = scene.id + sceneIndex * 13
             )
+            if (scene.style.paperDioramaPreset != "NONE") {
+                MotionGraphicsFxEngine.drawPaperDioramaLayers(
+                    canvas = target,
+                    width = width,
+                    height = height,
+                    preset = scene.style.paperDioramaPreset,
+                    theme = theme,
+                    progress = progress,
+                    elapsedMs = effElapsed,
+                    stopMotionFps = smFps,
+                    unit = unit,
+                    seed = scene.id + sceneIndex * 17
+                )
+            }
         } else if (collageLook != null) {
             CollageMotionKit.drawBackground(target, width, height, theme, scene, sceneIndex, collageLook, progress, posterStep, elapsed, unit)
         } else {
@@ -292,6 +306,20 @@ class VoxFramePainter(
             )
             ProPaperMotionKit.drawDepthPaperLayers(target, width, height, theme, progress, unit)
         }
+        }
+        if (!pureCutout && scene.style.paperDioramaPreset != "NONE") {
+            MotionGraphicsFxEngine.drawPaperDioramaLayers(
+                canvas = canvas,
+                width = width,
+                height = height,
+                preset = scene.style.paperDioramaPreset,
+                theme = theme,
+                progress = progress,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                unit = unit,
+                seed = scene.id + sceneIndex * 17
+            )
         }
         if (scene.style.rackFocusDof || (retentionMotion && collageLook == CollageMotionKit.Look.DIORAMA)) {
             // Miniature-set depth of field: background drawn at 1/4 size and scaled up (soft blur), cutouts stay sharp.
@@ -383,8 +411,10 @@ class VoxFramePainter(
         // Determine active non-overlapping middle-stage slots
         val mainLayer = layers.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
         val rawMainBmp = mainLayer?.frameAt(elapsed)
-        val useCutout = scene.assets.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }?.useStickerCutout ?: true
-        val mainBmp = if (rawMainBmp != null && useCutout) {
+        val mainAssetCfg = scene.assets.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
+        val useCutout = mainAssetCfg?.useStickerCutout ?: true
+        val mainEdgeStyle = mainAssetCfg?.cutoutEdgeStyle ?: "TORN_PAPER"
+        val mainBmp = if (rawMainBmp != null && useCutout && mainEdgeStyle == "TORN_PAPER") {
             StickerCutoutProcessor.makeVoxSticker(rawMainBmp, seed = scene.id)
         } else {
             rawMainBmp
@@ -892,6 +922,20 @@ class VoxFramePainter(
                 scribbleCallout = scene.style.scribbleCallout,
                 unit = unit,
                 seed = scene.id + sceneIndex * 19
+            )
+        }
+        if (scene.style.cutoutAmbientProp != "NONE") {
+            MotionGraphicsFxEngine.drawCutoutAmbientProp(
+                canvas = canvas,
+                width = width,
+                height = height,
+                heroRect = heroDrawn ?: heroRect,
+                propPreset = scene.style.cutoutAmbientProp,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                accentHex = theme.accentHex,
+                unit = unit,
+                seed = scene.id + sceneIndex * 23
             )
         }
         if (scene.style.halftoneFilmFinish) {

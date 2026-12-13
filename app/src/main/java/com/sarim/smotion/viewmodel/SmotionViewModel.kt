@@ -51,7 +51,11 @@ import com.sarim.smotion.model.MotionEnergyPreset
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.CustomAnnotationOverlay
 import com.sarim.smotion.model.CustomTextOverlay
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import com.sarim.smotion.model.SceneStyleConfig
+import com.sarim.smotion.render.MlKitSubjectCutoutEngine
+import com.sarim.smotion.model.CustomStylePreset
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneParticlePreset
 import com.sarim.smotion.model.SceneVfxPreset
@@ -277,6 +281,7 @@ data class SmotionUiState(
     val renderStatus: String? = null,
     val exportedVideoUri: Uri? = null,
     val exportedVideoNote: String? = null,
+    val customStylePresets: List<CustomStylePreset> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -333,7 +338,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     )
     val ui: StateFlow<SmotionUiState> = _ui.asStateFlow()
 
+    private val customStyleJson = kotlinx.serialization.json.Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
     init {
+        loadCustomStylePresets()
         SmotionLogStore.init(application)
         viewModelScope.launch(Dispatchers.IO) {
             val extracted = LocalNeuralVoiceEngine.installBundledVoicesIfNeeded(application)
@@ -5836,6 +5847,142 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             if (a.assetId == assetId) a.copy(enterDelayMs = safeEnter, exitAtMs = safeExit) else a
         }
         updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets))
+    }
+
+    /** v12.2.0 Feature #2: 1-Tap Offline ML Kit Background Removal directly on any scene asset */
+    fun removeBgForSceneAsset(assetId: String) {
+        val st = _ui.value
+        val sIdx = st.activeSceneIndex
+        val scene = st.scenes.getOrNull(sIdx) ?: return
+        val target = scene.assets.firstOrNull { it.assetId == assetId } ?: return
+        val srcUri = target.importedUri ?: return
+        viewModelScope.launch {
+            _ui.update { it.copy(plannerStatus = "✂️ Removing background offline (ML Kit)...") }
+            val savedUri = withContext(Dispatchers.Default) {
+                runCatching {
+                    val ctx = getApplication<Application>()
+                    val rawBmp = ctx.contentResolver.openInputStream(srcUri)?.use { ins ->
+                        android.graphics.BitmapFactory.decodeStream(ins)
+                    } ?: return@runCatching null
+                    val fg = MlKitSubjectCutoutEngine.extractForegroundOrNull(rawBmp)
+                    if (fg == null) {
+                        if (!rawBmp.isRecycled) rawBmp.recycle()
+                        return@runCatching null
+                    }
+                    val dir = java.io.File(ctx.cacheDir, "cutouts").apply { mkdirs() }
+                    val outFile = java.io.File(dir, "cut_${assetId}_${System.currentTimeMillis()}.png")
+                    java.io.FileOutputStream(outFile).use { fos ->
+                        fg.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, fos)
+                    }
+                    if (!fg.isRecycled) fg.recycle()
+                    if (rawBmp !== fg && !rawBmp.isRecycled) rawBmp.recycle()
+                    Uri.fromFile(outFile)
+                }.getOrNull()
+            }
+            if (savedUri != null) {
+                val curSt = _ui.value
+                val curScene = curSt.scenes.getOrNull(sIdx) ?: return@launch
+                val updatedAssets = curScene.assets.map { a ->
+                    if (a.assetId == assetId) {
+                        a.copy(
+                            importedUri = savedUri,
+                            useStickerCutout = true,
+                            cutoutEdgeStyle = "THIN_WHITE_DIECUT"
+                        )
+                    } else a
+                }
+                updateSceneAt(sIdx, curScene.copy(assets = updatedAssets))
+                _ui.update { it.copy(plannerStatus = "✅ Background removed! Floating 3D cutout ready.") }
+            } else {
+                _ui.update { it.copy(plannerStatus = "⚠️ Could not segment subject — try a clearer photo.") }
+            }
+        }
+    }
+
+    /** v12.2.0 Feature #2: Switch cutout edge style ("CLEAN_ALPHA", "THIN_WHITE_DIECUT", "TORN_PAPER") */
+    fun setAssetCutoutEdgeStyle(assetId: String, edgeStyle: String) {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val updatedAssets = scene.assets.map { a ->
+            if (a.assetId == assetId) {
+                a.copy(
+                    cutoutEdgeStyle = edgeStyle,
+                    useStickerCutout = edgeStyle != "CLEAN_ALPHA"
+                )
+            } else a
+        }
+        updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets))
+    }
+
+    /** v12.2.0 Feature #4: Append alternate pose frame URI (up to 3) for 2-3 frame talking/action cutout swap */
+    fun addAltPoseFrameForAsset(assetId: String, uri: Uri) {
+        runCatching {
+            getApplication<Application>().contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val updatedAssets = scene.assets.map { a ->
+            if (a.assetId == assetId) {
+                val next = (a.altFrameUris + uri.toString()).distinct().take(3)
+                a.copy(altFrameUris = next)
+            } else a
+        }
+        updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets))
+        _ui.update { it.copy(plannerStatus = "🎭 Added pose frame! Cutout will animate between poses.") }
+    }
+
+    fun clearAltPoseFramesForAsset(assetId: String) {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val updatedAssets = scene.assets.map { a ->
+            if (a.assetId == assetId) a.copy(altFrameUris = emptyList()) else a
+        }
+        updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets))
+    }
+
+    /** v12.2.0 Feature #5: Save, apply, & delete named "My Channel Look" style presets across projects */
+    private fun loadCustomStylePresets() {
+        val raw = prefs.getString("custom_style_presets_v1", null) ?: return
+        val parsed = runCatching {
+            customStyleJson.decodeFromString<List<CustomStylePreset>>(raw)
+        }.getOrDefault(emptyList())
+        _ui.update { it.copy(customStylePresets = parsed) }
+    }
+
+    private fun persistCustomStylePresets(list: List<CustomStylePreset>) {
+        val encoded = runCatching { customStyleJson.encodeToString(list) }.getOrNull() ?: return
+        prefs.edit().putString("custom_style_presets_v1", encoded).apply()
+    }
+
+    fun saveCurrentStyleAsPreset(rawName: String) {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val cleanName = rawName.trim().ifBlank { "My Look #${st.customStylePresets.size + 1}" }.take(26)
+        val newPreset = CustomStylePreset(
+            id = "look_${System.currentTimeMillis()}",
+            name = cleanName,
+            style = scene.style
+        )
+        val updated = (st.customStylePresets + newPreset).takeLast(12)
+        persistCustomStylePresets(updated)
+        _ui.update { it.copy(customStylePresets = updated, plannerStatus = "🎨 Saved look "$cleanName"") }
+    }
+
+    fun applyCustomStylePreset(presetId: String) {
+        val st = _ui.value
+        val preset = st.customStylePresets.firstOrNull { it.id == presetId } ?: return
+        updateActiveSceneStyle(continuousEdit = false) { preset.style }
+        _ui.update { it.copy(plannerStatus = "🎨 Applied saved look "${preset.name}"") }
+    }
+
+    fun deleteCustomStylePreset(presetId: String) {
+        val st = _ui.value
+        val updated = st.customStylePresets.filterNot { it.id == presetId }
+        persistCustomStylePresets(updated)
+        _ui.update { it.copy(customStylePresets = updated) }
     }
 
     fun addCustomAnnotation(kind: String = "ARROW") {

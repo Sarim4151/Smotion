@@ -563,6 +563,318 @@ object MotionGraphicsFxEngine {
         }
     }
 
+
+    /**
+     * v12.2.0 Feature #2: Crisp warm-white die-cut sticker outline directly around an alpha cutout
+     * (no heavy torn-paper card backing — matches clean editorial paper-cutout style).
+     */
+    fun applyThinWhiteDieCutEdge(src: Bitmap, strokePx: Int = 7): Bitmap {
+        if (src.isRecycled) return src
+        val pad = strokePx.coerceIn(3, 18) + 2
+        val outW = src.width + pad * 2
+        val outH = src.height + pad * 2
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = PorterDuffColorFilter(Color.rgb(250, 246, 236), PorterDuff.Mode.SRC_IN)
+        }
+        val dirs = 12
+        for (i in 0 until dirs) {
+            val a = (i.toFloat() / dirs) * PI.toFloat() * 2f
+            val dx = cos(a) * strokePx
+            val dy = sin(a) * strokePx
+            c.drawBitmap(src, pad + dx, pad + dy, whitePaint)
+        }
+        c.drawBitmap(src, pad.toFloat(), pad.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    /**
+     * v12.2.0 Feature #1: 2.5D Layered Paper Scenery Strips with independent parallax & cast 3D paper shadows.
+     * Presets: "MOUNTAINS_FOREST", "CITY_SKYLINE", "OCEAN_WAVES", "CLOUDS_SUNBURST".
+     */
+    fun drawPaperDioramaLayers(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        preset: String,
+        theme: VoxTheme,
+        progress: Float,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        unit: Float,
+        seed: Int
+    ) {
+        if (preset.isBlank() || preset == "NONE") return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val effElapsed = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val pShift = (progress - 0.5f) * 56f * unit
+        val bob = sin(effElapsed / 1000.0 * 1.1).toFloat() * 3.5f * unit
+
+        fun drawShadowedPath(path: Path, fillColor: Int, shadowOffset: Float) {
+            canvas.save()
+            canvas.translate(shadowOffset * 0.65f, shadowOffset)
+            tileShadowPaint.color = Color.argb(72, 18, 12, 8)
+            canvas.drawPath(path, tileShadowPaint)
+            canvas.restore()
+            tileFillPaint.color = fillColor
+            canvas.drawPath(path, tileFillPaint)
+        }
+
+        when (preset) {
+            "MOUNTAINS_FOREST" -> {
+                // Far layer: snow-capped blue/teal paper mountains (0.35x parallax)
+                val farDx = pShift * 0.35f
+                val mtn = Path().apply {
+                    moveTo(-80f * unit + farDx, h)
+                    lineTo(-40f * unit + farDx, h * 0.54f)
+                    lineTo(w * 0.22f + farDx, h * 0.34f)
+                    lineTo(w * 0.44f + farDx, h * 0.52f)
+                    lineTo(w * 0.68f + farDx, h * 0.30f)
+                    lineTo(w * 0.92f + farDx, h * 0.50f)
+                    lineTo(w + 80f * unit + farDx, h * 0.42f)
+                    lineTo(w + 80f * unit + farDx, h)
+                    close()
+                }
+                drawShadowedPath(mtn, Color.rgb(34, 118, 134), 10f * unit)
+
+                // Snow caps on the two main peaks
+                val cap1 = Path().apply {
+                    moveTo(w * 0.22f + farDx, h * 0.34f)
+                    lineTo(w * 0.14f + farDx, h * 0.42f)
+                    lineTo(w * 0.20f + farDx, h * 0.40f)
+                    lineTo(w * 0.25f + farDx, h * 0.43f)
+                    lineTo(w * 0.30f + farDx, h * 0.41f)
+                    close()
+                }
+                val cap2 = Path().apply {
+                    moveTo(w * 0.68f + farDx, h * 0.30f)
+                    lineTo(w * 0.60f + farDx, h * 0.39f)
+                    lineTo(w * 0.66f + farDx, h * 0.37f)
+                    lineTo(w * 0.72f + farDx, h * 0.40f)
+                    lineTo(w * 0.77f + farDx, h * 0.38f)
+                    close()
+                }
+                tileFillPaint.color = Color.rgb(248, 246, 240)
+                canvas.drawPath(cap1, tileFillPaint)
+                canvas.drawPath(cap2, tileFillPaint)
+
+                // Mid layer: layered cut-paper pine trees (0.7x parallax)
+                val midDx = pShift * 0.7f
+                val trees = Path().apply {
+                    moveTo(-60f * unit + midDx, h)
+                    val peaks = 11
+                    for (i in 0..peaks) {
+                        val px = -40f * unit + midDx + (i.toFloat() / peaks) * (w + 100f * unit)
+                        val peakH = h * (0.48f + hashFloat(seed + i * 19) * 0.16f)
+                        lineTo(px, peakH)
+                        lineTo(px + (w / peaks) * 0.48f, h * 0.72f)
+                    }
+                    lineTo(w + 80f * unit + midDx, h)
+                    close()
+                }
+                drawShadowedPath(trees, Color.rgb(46, 134, 92), 12f * unit)
+
+                // Near layer: warm terracotta/crimson hillside strip (1.0x parallax)
+                val nearDx = pShift * 1.0f
+                val hill = Path().apply {
+                    moveTo(-60f * unit + nearDx, h)
+                    lineTo(-60f * unit + nearDx, h * 0.79f + bob * 0.4f)
+                    quadTo(w * 0.28f + nearDx, h * 0.70f, w * 0.56f + nearDx, h * 0.80f)
+                    quadTo(w * 0.82f + nearDx, h * 0.88f, w + 60f * unit + nearDx, h * 0.75f)
+                    lineTo(w + 60f * unit + nearDx, h)
+                    close()
+                }
+                drawShadowedPath(hill, Color.rgb(196, 62, 52), 11f * unit)
+            }
+            "CITY_SKYLINE" -> {
+                val farDx = pShift * 0.35f
+                val farCity = Path().apply {
+                    moveTo(-60f * unit + farDx, h)
+                    var x = -40f * unit + farDx
+                    var i = 0
+                    while (x < w + 80f * unit) {
+                        val bw = (52f + hashFloat(seed + i * 11) * 58f) * unit
+                        val bh = h * (0.40f + hashFloat(seed + i * 23) * 0.24f)
+                        lineTo(x, bh)
+                        lineTo(x + bw, bh)
+                        x += bw
+                        i++
+                    }
+                    lineTo(w + 100f * unit, h)
+                    close()
+                }
+                drawShadowedPath(farCity, Color.rgb(48, 58, 76), 10f * unit)
+
+                val nearDx = pShift * 0.85f
+                val nearCity = Path().apply {
+                    moveTo(-60f * unit + nearDx, h)
+                    var x = -30f * unit + nearDx
+                    var i = 0
+                    while (x < w + 80f * unit) {
+                        val bw = (64f + hashFloat(seed + 100 + i * 17) * 70f) * unit
+                        val bh = h * (0.58f + hashFloat(seed + 100 + i * 29) * 0.20f)
+                        lineTo(x, bh)
+                        lineTo(x + bw, bh)
+                        x += bw
+                        i++
+                    }
+                    lineTo(w + 100f * unit, h)
+                    close()
+                }
+                drawShadowedPath(nearCity, Color.rgb(28, 34, 46), 12f * unit)
+            }
+            "OCEAN_WAVES" -> {
+                val waveColors = intArrayOf(
+                    Color.rgb(44, 126, 158),
+                    Color.rgb(28, 94, 132),
+                    Color.rgb(18, 64, 98)
+                )
+                for (layer in 0..2) {
+                    val baseY = h * (0.62f + layer * 0.11f)
+                    val dx = pShift * (0.4f + layer * 0.35f) + sin(effElapsed / 1000.0 * (1.2 + layer * 0.3)).toFloat() * 14f * unit
+                    val wave = Path().apply {
+                        moveTo(-80f * unit, h)
+                        lineTo(-80f * unit, baseY)
+                        val bumps = 8
+                        val segW = (w + 160f * unit) / bumps
+                        for (b in 0 until bumps) {
+                            val x0 = -80f * unit + b * segW + dx
+                            quadTo(x0 + segW * 0.5f, baseY - (26f - layer * 4f) * unit, x0 + segW, baseY)
+                        }
+                        lineTo(w + 100f * unit, h)
+                        close()
+                    }
+                    drawShadowedPath(wave, waveColors[layer], (9f + layer * 2f) * unit)
+                }
+            }
+            "CLOUDS_SUNBURST" -> {
+                // Warm paper sunburst rays
+                val cx = w * 0.5f + pShift * 0.25f
+                val cy = h * 0.44f
+                val maxR = max(w, h) * 0.9f
+                val rays = 14
+                tileFillPaint.color = Color.argb(38, Color.red(theme.accentHex), Color.green(theme.accentHex), Color.blue(theme.accentHex))
+                for (i in 0 until rays) {
+                    val a0 = (i.toFloat() / rays) * PI.toFloat() * 2f + (effElapsed / 1000f) * 0.08f
+                    val a1 = a0 + (PI.toFloat() / rays) * 0.85f
+                    val ray = Path().apply {
+                        moveTo(cx, cy)
+                        lineTo(cx + cos(a0) * maxR, cy + sin(a0) * maxR)
+                        lineTo(cx + cos(a1) * maxR, cy + sin(a1) * maxR)
+                        close()
+                    }
+                    canvas.drawPath(ray, tileFillPaint)
+                }
+                // 3 floating layered die-cut clouds with cast shadows
+                val cloudSpots = listOf(Triple(0.18f, 0.24f, 0.9f), Triple(0.80f, 0.28f, 1.05f), Triple(0.52f, 0.19f, 0.75f))
+                cloudSpots.forEachIndexed { idx, (fx, fy, sc) ->
+                    val ccx = w * fx + pShift * (0.45f + idx * 0.25f)
+                    val ccy = h * fy + bob * (if (idx % 2 == 0) 1f else -1f)
+                    val r = 28f * sc * unit
+                    val cloud = Path().apply {
+                        addCircle(ccx - r * 0.9f, ccy, r * 0.72f, Path.Direction.CW)
+                        addCircle(ccx, ccy - r * 0.25f, r, Path.Direction.CW)
+                        addCircle(ccx + r * 0.95f, ccy + r * 0.05f, r * 0.74f, Path.Direction.CW)
+                        addRect(ccx - r * 0.9f, ccy, ccx + r * 0.95f, ccy + r * 0.72f, Path.Direction.CW)
+                    }
+                    drawShadowedPath(cloud, Color.rgb(250, 246, 236), 8f * unit)
+                }
+            }
+        }
+    }
+
+    /**
+     * v12.2.0 Feature #4: Cutout Ambient Props — Rising Paper Steam Wisps, 4-Point Sparkles, or Motion Lines.
+     * Presets: "STEAM_WISPS", "SPARKLES", "MOTION_LINES".
+     */
+    fun drawCutoutAmbientProp(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        heroRect: RectF?,
+        propPreset: String,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        accentHex: Int,
+        unit: Float,
+        seed: Int
+    ) {
+        if (propPreset.isBlank() || propPreset == "NONE") return
+        val box = heroRect ?: RectF(width * 0.25f, height * 0.25f, width * 0.75f, height * 0.75f)
+        val fps = if (stopMotionFps > 0) stopMotionFps else 10
+        val effElapsed = posterizeTimeMs(elapsedMs, fps)
+        val tSec = effElapsed / 1000f
+
+        when (propPreset) {
+            "STEAM_WISPS" -> {
+                // Rising paper-cutout steam puffs with 3D cast shadows (matches coffee steam in reference!)
+                for (i in 0 until 4) {
+                    val cycle = ((tSec * 0.42f + i * 0.26f) % 1f)
+                    val fade = sin(cycle * PI.toFloat()).coerceIn(0f, 1f)
+                    if (fade < 0.05f) continue
+                    val sx = box.centerX() - box.width() * 0.26f + i * (box.width() * 0.16f) + sin(cycle * 5f + i).toFloat() * 14f * unit
+                    val sy = box.centerY() - cycle * (box.height() * 0.58f)
+                    val wispR = (14f + 10f * fade) * unit
+                    val wisp = Path().apply {
+                        addCircle(sx, sy, wispR, Path.Direction.CW)
+                        addCircle(sx + wispR * 0.65f, sy - wispR * 0.45f, wispR * 0.72f, Path.Direction.CW)
+                        addCircle(sx - wispR * 0.55f, sy + wispR * 0.35f, wispR * 0.62f, Path.Direction.CW)
+                    }
+                    canvas.save()
+                    canvas.translate(5f * unit, 6f * unit)
+                    tileShadowPaint.color = Color.argb((68 * fade).toInt(), 20, 14, 10)
+                    canvas.drawPath(wisp, tileShadowPaint)
+                    canvas.restore()
+
+                    tileFillPaint.color = Color.argb((220 * fade).toInt(), 248, 242, 224)
+                    canvas.drawPath(wisp, tileFillPaint)
+                }
+            }
+            "SPARKLES" -> {
+                val frame = (effElapsed / (1000L / fps).coerceAtLeast(1L)).toInt()
+                for (i in 0 until 6) {
+                    val ang = (i.toFloat() / 6f) * PI.toFloat() * 2f + 0.35f
+                    val distX = box.width() * (0.48f + 0.12f * hashFloat(seed + i * 11))
+                    val distY = box.height() * (0.46f + 0.12f * hashFloat(seed + i * 17))
+                    val sx = box.centerX() + cos(ang) * distX
+                    val sy = box.centerY() + sin(ang) * distY
+                    val pulse = 0.55f + 0.45f * sin(tSec * 4.5f + i * 1.3f)
+                    val r = (12f + 7f * hashFloat(frame + i * 13)) * unit * pulse
+                    val star = Path().apply {
+                        moveTo(sx, sy - r)
+                        quadTo(sx, sy, sx + r, sy)
+                        quadTo(sx, sy, sx, sy + r)
+                        quadTo(sx, sy, sx - r, sy)
+                        quadTo(sx, sy, sx, sy - r)
+                        close()
+                    }
+                    tileFillPaint.color = if (i % 2 == 0) Color.rgb(250, 204, 21) else Color.rgb(252, 248, 238)
+                    canvas.drawPath(star, tileFillPaint)
+                }
+            }
+            "MOTION_LINES" -> {
+                val frame = (effElapsed / (1000L / fps).coerceAtLeast(1L)).toInt()
+                scribblePaint.color = accentHex
+                scribblePaint.alpha = 200
+                scribblePaint.strokeWidth = 3.8f * unit
+                val cx = box.centerX()
+                val cy = box.centerY()
+                for (i in 0 until 10) {
+                    val ang = (i.toFloat() / 10f) * PI.toFloat() * 2f + hashFloat(frame * 7 + i * 13) * 0.18f
+                    val r0 = max(box.width(), box.height()) * 0.52f
+                    val r1 = r0 + (22f + hashFloat(frame * 11 + i * 19) * 26f) * unit
+                    canvas.drawLine(
+                        cx + cos(ang) * r0, cy + sin(ang) * r0,
+                        cx + cos(ang) * r1, cy + sin(ang) * r1,
+                        scribblePaint
+                    )
+                }
+            }
+        }
+    }
+
     private fun easeOutCubic(t: Float): Float {
         val inv = 1f - t.coerceIn(0f, 1f)
         return 1f - inv * inv * inv
