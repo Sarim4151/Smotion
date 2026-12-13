@@ -904,4 +904,36 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertTrue(saasStyle.isometricPaperStack)
         assertEquals("CITY_SKYLINE", saasStyle.paperDioramaPreset)
     }
+
+    @Test
+    fun paperFoleySmartPlanMatchesV125PaperEffects() {
+        val scenes = listOf(
+            SceneBeat(
+                id = 1,
+                line = "Opening scene",
+                headline = "OPEN",
+                surroundings = "paper",
+                animation = MotionPreset.POP_IN,
+                startMs = 0L,
+                endMs = 2000L,
+                words = emptyList(),
+                assets = emptyList(),
+                transitionType = SceneTransitionType.DIP_TO_BLACK
+            ),
+            SceneBeat(
+                id = 2,
+                line = "Turn to the notebook study notes.",
+                headline = "NOTES",
+                surroundings = "notebook",
+                animation = MotionPreset.KRAFT_ENVELOPE_REVEAL,
+                startMs = 5000L,
+                endMs = 8000L,
+                words = emptyList(),
+                assets = emptyList(),
+                transitionType = SceneTransitionType.SPIRAL_NOTEBOOK_CURL
+            )
+        )
+        val plan = com.sarim.smotion.audio.PaperFoleySfxEngine.planSmartAutoFoley(scenes)
+        assertEquals(com.sarim.smotion.model.SceneSfxCue.PAGE_FLIP, plan[1]?.cue)
+    }
 }

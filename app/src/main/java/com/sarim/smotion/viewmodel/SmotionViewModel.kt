@@ -5837,6 +5837,48 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     /**
      * v12.0.0 Sets per-asset entrance/exit timing (relative to scene start in ms; -1L = auto/full).
      */
+    /**
+     * v12.6.0 Feature #4: 1-Tap "Auto-Direct All Scenes" — runs the topic & script-aware Paper Director
+     * across every scene in an existing/saved project without touching voiceover or imported pics/GIFs.
+     */
+    fun autoDirectAllScenesWithPaperAi() {
+        val st = _ui.value
+        if (st.scenes.isEmpty()) return
+        pushUndoSnapshot(st.scenes)
+        var lastTr = ""
+        val upgraded = st.scenes.mapIndexed { idx, sc ->
+            val newStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
+                line = sc.line,
+                headline = sc.headline,
+                overlayKey = sc.graphicOverlay.key,
+                boardSurface = sc.boardSurface.key,
+                sceneIndex = idx,
+                totalScenes = st.scenes.size
+            )
+            val newTrKey = com.sarim.smotion.ai.VoxDirectorPlaybook.inferTransitionType(
+                line = sc.line,
+                boardSurface = sc.boardSurface.key,
+                index = idx,
+                lastTransition = lastTr
+            )
+            lastTr = newTrKey
+            sc.copy(
+                style = newStyle,
+                transitionType = SceneTransitionType.fromKey(newTrKey)
+            )
+        }
+        _ui.update {
+            it.copy(
+                scenes = upgraded,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "🪄 Auto-Directed all ${upgraded.size} scenes with script-aware Paper FX!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
     fun setAssetTiming(assetId: String, enterDelayMs: Long, exitAtMs: Long) {
         val st = _ui.value
         val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return

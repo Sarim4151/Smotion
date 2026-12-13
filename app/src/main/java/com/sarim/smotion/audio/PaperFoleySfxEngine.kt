@@ -98,7 +98,22 @@ object PaperFoleySfxEngine {
                     gain = 0.24f,
                     seed = seed
                 )
-                scene.transitionType == SceneTransitionType.TORN_PAPER_CRUMPLE ||
+                scene.transitionType == SceneTransitionType.SPIRAL_NOTEBOOK_CURL ||
+                    scene.animation == MotionPreset.KRAFT_ENVELOPE_REVEAL -> PlannedPaperCue(
+                    cue = SceneSfxCue.PAGE_FLIP,
+                    offsetMs = 0L,
+                    gain = 0.25f,
+                    seed = seed
+                )
+                scene.transitionType == SceneTransitionType.TORN_WINDOW_PEEK ||
+                    scene.transitionType == SceneTransitionType.PAPER_PORTAL_ZOOM -> PlannedPaperCue(
+                    cue = SceneSfxCue.PAPER_RIP,
+                    offsetMs = 0L,
+                    gain = 0.24f,
+                    seed = seed
+                )
+                scene.animation == MotionPreset.CRUMPLED_PAPER_UNFOLD ||
+                    scene.transitionType == SceneTransitionType.TORN_PAPER_CRUMPLE ||
                     scene.transitionType == SceneTransitionType.TORN_PAPER_COLLAGE_BURST -> PlannedPaperCue(
                     cue = SceneSfxCue.PAPER_CRUMPLE_SNAP,
                     offsetMs = 0L,

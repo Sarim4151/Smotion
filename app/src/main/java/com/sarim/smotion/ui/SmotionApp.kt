@@ -2642,6 +2642,7 @@ private fun SceneDirectorStage(
     onSaveCustomStylePreset: (String) -> Unit,
     onApplyCustomStylePreset: (String) -> Unit,
     onDeleteCustomStylePreset: (String) -> Unit,
+    onAutoDirectAllScenes: () -> Unit,
     onGenerateAiImage: () -> Unit,
     onAiImagePromptChange: (String) -> Unit,
     onEnhanceAiPrompt: () -> Unit,
@@ -2760,6 +2761,20 @@ private fun SceneDirectorStage(
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.clickable { onAutoDirectAllScenes() }
+                        ) {
+                            Text(
+                                text = "🪄 Auto-Direct",
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = if (previewSizeMode == 1) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
@@ -6973,6 +6988,7 @@ private fun SceneDirectorStageHost(
                     onSaveCustomStylePreset = viewModel::saveCurrentStyleAsPreset,
                     onApplyCustomStylePreset = viewModel::applyCustomStylePreset,
                     onDeleteCustomStylePreset = viewModel::deleteCustomStylePreset,
+                    onAutoDirectAllScenes = viewModel::autoDirectAllScenesWithPaperAi,
                     onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
                     onAiImagePromptChange = viewModel::updateAiImagePromptDraft,
                     onEnhanceAiPrompt = viewModel::enhanceAiImagePromptWithLocalAi,

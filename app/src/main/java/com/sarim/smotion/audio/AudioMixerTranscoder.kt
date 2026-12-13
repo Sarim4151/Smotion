@@ -10,6 +10,7 @@ import android.media.MediaFormat
 import android.net.Uri
 import com.sarim.smotion.R
 import com.sarim.smotion.model.MotionPreset
+import com.sarim.smotion.model.SceneTransitionType
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneSfxCue
 import com.sarim.smotion.model.VoxGraphicOverlay
@@ -253,9 +254,37 @@ object AudioMixerTranscoder {
                         val markSample = (((scene.startMs + 140L) * SAMPLE_RATE) / 1000L).toInt()
                         OfflineDocumentarySfxPack.addPenScratch(mix, markSample, gain = 0.16f * sceneFoleyGain, seed = scene.id * 43 + idx)
                     }
-                    if (scene.animation == MotionPreset.PAPER_UNFOLD_3D) {
-                        val foldSample = (((scene.startMs + 30L) * SAMPLE_RATE) / 1000L).toInt()
-                        addPaperRipWhoosh(mix, foldSample, gain = 0.20f * sceneFoleyGain)
+                    when (scene.animation) {
+                        MotionPreset.PAPER_UNFOLD_3D,
+                        MotionPreset.KRAFT_ENVELOPE_REVEAL -> {
+                            val foldSample = (((scene.startMs + 30L) * SAMPLE_RATE) / 1000L).toInt()
+                            addPaperRipWhoosh(mix, foldSample, gain = 0.20f * sceneFoleyGain)
+                        }
+                        MotionPreset.CRUMPLED_PAPER_UNFOLD -> {
+                            val crumpSample = (((scene.startMs + 20L) * SAMPLE_RATE) / 1000L).toInt()
+                            PaperFoleySfxEngine.addPaperCrumpleSnap(mix, crumpSample, gain = 0.22f * sceneFoleyGain, seed = scene.id * 19 + idx)
+                        }
+                        MotionPreset.ORIGAMI_DIAMOND_FOLD -> {
+                            val oriSample = (((scene.startMs + 40L) * SAMPLE_RATE) / 1000L).toInt()
+                            addStickerPop(mix, oriSample, gain = 0.16f * sceneFoleyGain)
+                        }
+                        else -> Unit
+                    }
+                    when (scene.transitionType) {
+                        SceneTransitionType.SPIRAL_NOTEBOOK_CURL -> {
+                            val pSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
+                            PaperFoleySfxEngine.addPageFlip(mix, pSample, gain = 0.22f * sceneFoleyGain, seed = scene.id * 23 + idx)
+                        }
+                        SceneTransitionType.TORN_WINDOW_PEEK,
+                        SceneTransitionType.PAPER_PORTAL_ZOOM -> {
+                            val wSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
+                            addPaperRipWhoosh(mix, wSample, gain = 0.20f * sceneFoleyGain)
+                        }
+                        else -> Unit
+                    }
+                    if (scene.style.paperUiCursorCard) {
+                        val clickSample = (((scene.startMs + 620L) * SAMPLE_RATE) / 1000L).toInt()
+                        addStickerPop(mix, clickSample, gain = 0.15f * sceneFoleyGain)
                     }
                 }
 
