@@ -206,12 +206,14 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
 
     fun inferTransitionType(line: String, boardSurface: String, index: Int, lastTransition: String): String {
         val l = line.lowercase()
+        val words = l.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
+        fun hasWord(w: String) = w in words || "${w}s" in words
         val raw = when {
             index == 0 -> SceneTransitionType.DIP_TO_BLACK.key
             boardSurface != BoardSurface.NONE.key -> SceneTransitionType.PAPER_WIPE.key
-            l.contains("suddenly") || l.contains("explode") || l.contains("flash") || l.contains("lightning") || l.contains("punch") -> SceneTransitionType.FLASH_WHITE.key
-            l.contains("fire") || l.contains("burn") || l.contains("ember") || l.contains("ash") -> SceneTransitionType.BURNING_PAPER_EMBER.key
-            l.contains("ink") || l.contains("spill") || l.contains("paint") || l.contains("liquid") -> SceneTransitionType.LIQUID_INK_SPLASH.key
+            l.contains("suddenly") || l.contains("explode") || hasWord("flash") || l.contains("lightning") || l.contains("punch") -> SceneTransitionType.FLASH_WHITE.key
+            hasWord("fire") || l.contains("burn") || l.contains("ember") || hasWord("ash") || hasWord("ashes") -> SceneTransitionType.BURNING_PAPER_EMBER.key
+            hasWord("ink") || l.contains("spill") || l.contains("paint") || l.contains("liquid") -> SceneTransitionType.LIQUID_INK_SPLASH.key
             l.contains("ancient") || l.contains("curse") || l.contains("parchment") -> SceneTransitionType.TORN_PAPER_BURNT_PARCHMENT.key
             l.contains("note") || l.contains("notebook") || l.contains("study") || l.contains("journal") || l.contains("diary") -> SceneTransitionType.SPIRAL_NOTEBOOK_CURL.key
             l.contains("secret") || l.contains("hidden") || l.contains("peek") || l.contains("behind") -> SceneTransitionType.TORN_WINDOW_PEEK.key
@@ -219,7 +221,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             l.contains("letter") || l.contains("book") || l.contains("written") -> SceneTransitionType.TORN_PAPER_PAGE_PEEL.key
             l.contains("secret") || l.contains("truth") || l.contains("reveal") || l.contains("vanished") || l.contains("mystery") -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
             l.contains("first") || l.contains("second") || l.contains("third") || l.contains("theory") || l.contains("step") -> SceneTransitionType.TORN_PAPER_STRIPS.key
-            l.contains("chaos") || l.contains("collapse") || l.contains("broken") || l.contains("destroyed") || l.contains("war") -> SceneTransitionType.TORN_PAPER_CRUMPLE.key
+            l.contains("chaos") || l.contains("collapse") || l.contains("broken") || l.contains("destroyed") || hasWord("war") -> SceneTransitionType.TORN_PAPER_CRUMPLE.key
             l.contains("evidence") || l.contains("clue") || l.contains("file") || l.contains("classified") -> SceneTransitionType.TORN_PAPER_TAPE_UNPEEL.key
             l.contains("inside") || l.contains("hidden") || l.contains("peered") || l.contains("discovered") -> SceneTransitionType.TORN_PAPER_PINHOLE_TEAR.key
             l.contains("however") || l.contains("meanwhile") || l.contains("next") || l.contains("journey") || l.contains("map") -> SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR.key
@@ -297,14 +299,16 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         lastAnimation: String = ""
     ): String {
         val l = line.lowercase()
+        val words = l.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
+        fun hasWord(w: String) = w in words || "${w}s" in words
         val chosen = when {
             index == 0 && (l.contains("story") || l.contains("history") || l.contains("book") || l.contains("chapter") || l.contains("once")) ->
                 MotionPreset.POPUP_BOOK_FOLD.key
             index == 0 || l.contains("what if") ->
                 MotionPreset.PAPER_UNFOLD_3D.key
-            l.contains("secret") || l.contains("classified") || l.contains("letter") || l.contains("dossier") || l.contains("leaked") || l.contains("envelope") || l.contains("mail") ->
+            l.contains("secret") || l.contains("classified") || l.contains("letter") || l.contains("dossier") || l.contains("leaked") || l.contains("envelope") || hasWord("mail") || hasWord("email") ->
                 MotionPreset.KRAFT_ENVELOPE_REVEAL.key
-            l.contains("chaos") || l.contains("collapse") || l.contains("broken") || l.contains("mistake") || l.contains("war") || l.contains("crash") || l.contains("disaster") ->
+            l.contains("chaos") || l.contains("collapse") || l.contains("broken") || l.contains("mistake") || hasWord("war") || l.contains("crash") || l.contains("disaster") ->
                 MotionPreset.CRUMPLED_PAPER_UNFOLD.key
             l.contains("shatter") || l.contains("explode") || l.contains("shock") || l.contains("suddenly") ->
                 MotionPreset.GRID_SHATTER_3D.key
@@ -312,7 +316,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 MotionPreset.PULL_TAB_REVEAL.key
             l.contains("system") || l.contains("software") || l.contains("saas") || l.contains("architecture") || l.contains("layer") || l.contains("pyramid") || l.contains("structure") || l.contains("transform") || l.contains("geometry") ->
                 MotionPreset.ORIGAMI_DIAMOND_FOLD.key
-            l.contains("ancient") || l.contains("manuscript") || l.contains("written") || l.contains("scroll") || l.contains("myth") || l.contains("legend") || l.contains("history") || l.contains("ink") ->
+            l.contains("ancient") || l.contains("manuscript") || l.contains("written") || l.contains("scroll") || l.contains("myth") || l.contains("legend") || l.contains("history") || hasWord("ink") ->
                 MotionPreset.INK_BLEED_REVEAL.key
             l.contains("book") || l.contains("chapter") || l.contains("world") || l.contains("empire") || l.contains("kingdom") ->
                 MotionPreset.POPUP_BOOK_FOLD.key
