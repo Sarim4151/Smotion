@@ -753,4 +753,55 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertEquals(0.25f, asset.offsetX, 0.001f)
         assertEquals(1.6f, asset.scale, 0.001f)
     }
+
+    @Test
+    fun perAssetTimingFieldsPersist() {
+        val timedAsset = com.sarim.smotion.model.AssetRequirement(
+            assetId = "gif_pop_1",
+            sceneId = 2,
+            role = AssetRole.PROP_OVERLAY,
+            promptToUser = "animated reaction gif",
+            enterDelayMs = 1250L,
+            exitAtMs = 3600L
+        )
+        assertEquals(1250L, timedAsset.enterDelayMs)
+        assertEquals(3600L, timedAsset.exitAtMs)
+
+        val defaultAsset = com.sarim.smotion.model.AssetRequirement(
+            assetId = "pic_full_1",
+            sceneId = 2,
+            role = AssetRole.MAIN_SUBJECT,
+            promptToUser = "main visual"
+        )
+        assertEquals(-1L, defaultAsset.enterDelayMs)
+        assertEquals(-1L, defaultAsset.exitAtMs)
+    }
+
+    @Test
+    fun motionGraphicsFxEngineAndPureCutoutLogic() {
+        val smooth = com.sarim.smotion.render.MotionGraphicsFxEngine.posterizeTimeMs(345L, 0)
+        assertEquals(345L, smooth)
+        val stepped10 = com.sarim.smotion.render.MotionGraphicsFxEngine.posterizeTimeMs(345L, 10)
+        assertEquals(300L, stepped10)
+
+        val (dx, dy) = com.sarim.smotion.render.MotionGraphicsFxEngine.compute3dShadowOffset(1.0f, 0.5f, 1.0f)
+        assertTrue("Expected positive 3D shadow offset", dx > 10f && dy > 15f)
+
+        assertEquals(MotionPreset.PAPER_UNFOLD_3D, MotionPreset.fromKey("paper_unfold_3d"))
+        assertEquals(MotionPreset.INK_BLEED_REVEAL, MotionPreset.fromKey("ink_bleed_reveal"))
+
+        val style = com.sarim.smotion.model.SceneStyleConfig(
+            pureCutoutMode = true,
+            shadow3dDepth = 1.1f,
+            stopMotionFps = 12,
+            highlightSweep = true,
+            scribbleCallout = true,
+            rackFocusDof = true,
+            dashedConnector = true,
+            ransomNoteHeadline = true,
+            halftoneFilmFinish = true
+        )
+        assertTrue(style.pureCutoutMode)
+        assertEquals(12, style.stopMotionFps)
+    }
 }

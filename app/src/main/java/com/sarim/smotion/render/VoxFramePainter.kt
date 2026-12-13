@@ -253,6 +253,9 @@ class VoxFramePainter(
         // 1. Tactile Paper-Cutout Collage World OR imported background photo/video/GIF
         val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
         val bgBitmap = bgLayer?.frameAt(elapsed)
+        val pureCutout = scene.style.pureCutoutMode
+        val smFps = scene.style.stopMotionFps
+        val effElapsed = MotionGraphicsFxEngine.posterizeTimeMs(elapsed, smFps)
         fun drawBackgroundTo(target: Canvas) {
         if (bgBitmap != null) {
             target.drawColor(theme.bgHex)
@@ -261,6 +264,18 @@ class VoxFramePainter(
                 dimPaint.alpha = (scene.style.backgroundDim.coerceIn(0f, 0.85f) * 255).toInt()
                 target.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
             }
+        } else if (pureCutout) {
+            // v12.1.0 Pure Cutout Stage: clean warm textured paper desk, zero arch/gate/map clutter
+            MotionGraphicsFxEngine.drawCleanPaperDesk(
+                canvas = target,
+                width = width,
+                height = height,
+                theme = theme,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                unit = unit,
+                seed = scene.id + sceneIndex * 13
+            )
         } else if (collageLook != null) {
             CollageMotionKit.drawBackground(target, width, height, theme, scene, sceneIndex, collageLook, progress, posterStep, elapsed, unit)
         } else {
@@ -278,7 +293,7 @@ class VoxFramePainter(
             ProPaperMotionKit.drawDepthPaperLayers(target, width, height, theme, progress, unit)
         }
         }
-        if (retentionMotion && collageLook == CollageMotionKit.Look.DIORAMA) {
+        if (scene.style.rackFocusDof || (retentionMotion && collageLook == CollageMotionKit.Look.DIORAMA)) {
             // Miniature-set depth of field: background drawn at 1/4 size and scaled up (soft blur), cutouts stay sharp.
             val bw = max(1, width / 4)
             val bh = max(1, height / 4)
@@ -303,20 +318,22 @@ class VoxFramePainter(
             }
         }
 
-        // v10.20 Rich multi-template ambient documentary atmosphere (watermark typography, dust motes, detective string, compass rose)
-        DynamicSceneTemplatesRenderer.drawSceneAtmosphere(
-            canvas = canvas,
-            width = width,
-            height = height,
-            theme = theme,
-            scene = scene,
-            sceneIndex = sceneIndex,
-            template = visualTemplate,
-            elapsedMs = elapsed,
-            progress = progress,
-            unit = unit,
-            customTypeface = customTypeface
-        )
+        // v10.20 Rich multi-template ambient documentary atmosphere (skipped in Pure Cutout Mode for clean paper look)
+        if (!pureCutout) {
+            DynamicSceneTemplatesRenderer.drawSceneAtmosphere(
+                canvas = canvas,
+                width = width,
+                height = height,
+                theme = theme,
+                scene = scene,
+                sceneIndex = sceneIndex,
+                template = visualTemplate,
+                elapsedMs = elapsed,
+                progress = progress,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        }
 
         // v10.25 Offline animated paper, ink & 35mm film overlay texture pack
         OfflineOverlayTextureEngine.drawOverlay(
@@ -340,16 +357,18 @@ class VoxFramePainter(
             seed = scene.id + sceneIndex * 19
         )
 
-        // v10.25 Offline historical, science & documentary vector emblem stamp
-        OfflineVectorSymbolLibrary.drawSceneEmblem(
-            canvas = canvas,
-            width = width,
-            height = height,
-            theme = theme,
-            scene = scene,
-            elapsedMs = elapsed,
-            unit = unit
-        )
+        // v10.25 Offline historical, science & documentary vector emblem stamp (skipped in Pure Cutout Mode)
+        if (!pureCutout) {
+            OfflineVectorSymbolLibrary.drawSceneEmblem(
+                canvas = canvas,
+                width = width,
+                height = height,
+                theme = theme,
+                scene = scene,
+                elapsedMs = elapsed,
+                unit = unit
+            )
+        }
 
         // v9.2 Procedural Particle System layer (ambient behind foreground cutouts & overlays)
         ViralParticlesAndVfxRenderer.drawParticles(
@@ -426,7 +445,21 @@ class VoxFramePainter(
             if (hScale != 1.0f) {
                 canvas.scale(hScale, hScale, width * 0.5f, layout.headerTop + 36f * unit)
             }
-            when (scene.animation) {
+            if (scene.style.ransomNoteHeadline) {
+                MotionGraphicsFxEngine.drawRansomNoteHeadline(
+                    canvas = canvas,
+                    rawText = hText,
+                    centerX = width * 0.5f,
+                    centerY = layout.headerTop + 38f * unit,
+                    maxWidth = width - marginX * 2f,
+                    elapsedMs = effElapsed,
+                    stopMotionFps = smFps,
+                    accentHex = theme.accentHex,
+                    unit = unit,
+                    seed = scene.id + sceneIndex * 7,
+                    customTypeface = customTypeface
+                )
+            } else when (scene.animation) {
                 MotionPreset.TILT_WIGGLE -> ProPaperMotionKit.drawCutLetterPaperTitle(
                     canvas, hText, width * 0.5f, layout.headerTop + 34f * unit, width - marginX * 2f,
                     elapsed, unit, theme.accentHex, customTypeface
@@ -589,7 +622,7 @@ class VoxFramePainter(
                         rot = (1f - stepT) * 5.5f + wiggleDeg * 0.5f
                     }
                     MotionPreset.TORN_PAPER_CUTOUT_JITTER -> {
-                        val step = (elapsed / 125L).toInt()
+                        val step = (effElapsed / 125L).toInt()
                         val jx = TornPaperMotionRenderer.jaggedOffset(step, scene.id + 3, 5.5f * unit)
                         val jy = TornPaperMotionRenderer.jaggedOffset(step, scene.id + 17, 4.5f * unit)
                         val jr = TornPaperMotionRenderer.jaggedOffset(step, scene.id + 31, 2.2f)
@@ -597,6 +630,18 @@ class VoxFramePainter(
                         tx = jx
                         ty = jy
                         rot = jr
+                    }
+                    MotionPreset.PAPER_UNFOLD_3D -> {
+                        val t = easeOutCubic((effElapsed / 620f).coerceIn(0f, 1f))
+                        scale = baseScale * (0.86f + 0.14f * t) * driftScale
+                        rot = (1f - t) * 4.5f + wiggleDeg * 0.7f
+                        ty = sin(effElapsed / 1000.0 * 1.35).toFloat() * 4.5f * unit
+                    }
+                    MotionPreset.INK_BLEED_REVEAL -> {
+                        val t = easeOutCubic((effElapsed / 760f).coerceIn(0f, 1f))
+                        scale = baseScale * (0.92f + 0.08f * t) * driftScale
+                        rot = wiggleDeg * 0.6f
+                        ty = sin(effElapsed / 1000.0 * 1.15).toFloat() * 4f * unit
                     }
                 }
 
@@ -608,7 +653,11 @@ class VoxFramePainter(
                 val halfW = mainBmp.width * scale / 2f
                 val halfH = mainBmp.height * scale / 2f
                 heroDrawn = RectF(cx + tx - halfW, cy + ty - halfH, cx + tx + halfW, cy + ty + halfH)
-                val (bx, by, br) = if (retentionMotion) RetentionMotionKit.boil(posterStep, scene.id, unit) else Triple(0f, 0f, 0f)
+                val (bx, by, br) = if (smFps > 0) {
+                    MotionGraphicsFxEngine.computeStopMotionBoil(elapsed, smFps, scene.id, unit)
+                } else if (retentionMotion) {
+                    RetentionMotionKit.boil(posterStep, scene.id, unit)
+                } else Triple(0f, 0f, 0f)
                 canvas.save()
                 canvas.clipRect(layout.stageRect)
                 canvas.translate(cx + tx + bx, cy + ty + by)
@@ -618,20 +667,38 @@ class VoxFramePainter(
                 val sx = scale * (1f + squash).coerceAtLeast(0.08f)
                 val sy = if (isHorizontalOnlyFold) scale else scale * (1f - squash).coerceAtLeast(0.5f)
                 canvas.scale(sx, sy)
-                DynamicSceneTemplatesRenderer.drawFramedHero(
-                    canvas = canvas,
-                    bmp = mainBmp,
-                    template = visualTemplate,
-                    sceneIndex = sceneIndex,
-                    elapsedMs = elapsed,
-                    progress = progress,
-                    accentHex = theme.accentHex,
-                    unit = unit,
-                    basePaint = bitmapPaint,
-                    shadowPaint = liftShadowPaint,
-                    extraBitmaps = layers.filter { it.role == AssetRole.PROP_OVERLAY }.mapNotNull { it.frameAt(elapsed) },
-                    calloutText = scene.graphicCalloutText
-                )
+                val use3dPureCutout = pureCutout ||
+                    scene.animation == MotionPreset.PAPER_UNFOLD_3D ||
+                    scene.animation == MotionPreset.INK_BLEED_REVEAL
+                if (use3dPureCutout) {
+                    val zLift = (0.35f + 0.25f * sin(effElapsed / 1000.0 * 1.4).toFloat()).coerceIn(0f, 0.8f)
+                    MotionGraphicsFxEngine.draw3dCutoutWithShadow(
+                        canvas = canvas,
+                        bmp = mainBmp,
+                        shadowDepth = scene.style.shadow3dDepth,
+                        zLift = zLift,
+                        motionPreset = scene.animation,
+                        elapsedMs = effElapsed,
+                        unit = unit / scale.coerceAtLeast(0.25f),
+                        seed = scene.id + sceneIndex * 11,
+                        basePaint = bitmapPaint
+                    )
+                } else {
+                    DynamicSceneTemplatesRenderer.drawFramedHero(
+                        canvas = canvas,
+                        bmp = mainBmp,
+                        template = visualTemplate,
+                        sceneIndex = sceneIndex,
+                        elapsedMs = elapsed,
+                        progress = progress,
+                        accentHex = theme.accentHex,
+                        unit = unit,
+                        basePaint = bitmapPaint,
+                        shadowPaint = liftShadowPaint,
+                        extraBitmaps = layers.filter { it.role == AssetRole.PROP_OVERLAY }.mapNotNull { it.frameAt(elapsed) },
+                        calloutText = scene.graphicCalloutText
+                    )
+                }
                 TornPaperMotionRenderer.drawHeroMotionAccent(
                     canvas = canvas,
                     preset = scene.animation,
@@ -706,16 +773,43 @@ class VoxFramePainter(
                 canvas.translate(heroRect.left + heroRect.width() * fx + depth + bx + userDx, heroRect.top + heroRect.height() * fy + bob + by + userDy)
                 canvas.rotate((if (i % 2 == 0) -5f else 5f) + wiggleDeg + br + userRot)
                 canvas.scale(sc * (1f + squash), sc * (1f - squash))
-                if (retentionMotion) {
-                    canvas.drawBitmap(bmp, -bmp.width / 2f + 10f * unit / sc, -bmp.height / 2f + 14f * unit / sc, liftShadowPaint)
+                if (pureCutout || scene.style.shadow3dDepth > 0.05f) {
+                    MotionGraphicsFxEngine.draw3dCutoutWithShadow(
+                        canvas = canvas,
+                        bmp = bmp,
+                        shadowDepth = scene.style.shadow3dDepth,
+                        zLift = 0.28f,
+                        motionPreset = MotionPreset.POP_IN,
+                        elapsedMs = effElapsed,
+                        unit = unit / sc.coerceAtLeast(0.25f),
+                        seed = scene.id * 17 + i,
+                        basePaint = bitmapPaint
+                    )
+                } else {
+                    if (retentionMotion) {
+                        canvas.drawBitmap(bmp, -bmp.width / 2f + 10f * unit / sc, -bmp.height / 2f + 14f * unit / sc, liftShadowPaint)
+                    }
+                    canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, bitmapPaint)
                 }
-                canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, bitmapPaint)
                 canvas.restore()
+                if (i == 0 && scene.style.dashedConnector && heroDrawn != null) {
+                    MotionGraphicsFxEngine.drawDashedConnector(
+                        canvas = canvas,
+                        fromX = heroDrawn!!.centerX(),
+                        fromY = heroDrawn!!.centerY(),
+                        toX = heroRect.left + heroRect.width() * fx + depth + bx + userDx,
+                        toY = heroRect.top + heroRect.height() * fy + bob + by + userDy,
+                        elapsedMs = effElapsed,
+                        stopMotionFps = smFps,
+                        accentHex = theme.accentHex,
+                        unit = unit
+                    )
+                }
             }
         }
 
         // v10.19: Removed random spinning prop scatter (e.g. unrelated green globes around documentary photos).
-        if (collageLook != null) {
+        if (collageLook != null && !pureCutout) {
             CollageMotionKit.drawForeground(canvas, width, height, scene, collageLook, elapsed, posterStep, unit)
         }
 
@@ -753,8 +847,63 @@ class VoxFramePainter(
             canvas.translate(anchorX + bx, anchorY + by)
             canvas.rotate(pRot + br)
             canvas.scale(pScale, pScale)
-            canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, bitmapPaint)
+            if (pureCutout || scene.style.shadow3dDepth > 0.05f) {
+                MotionGraphicsFxEngine.draw3dCutoutWithShadow(
+                    canvas = canvas,
+                    bmp = propBmp,
+                    shadowDepth = scene.style.shadow3dDepth * 0.9f,
+                    zLift = 0.25f,
+                    motionPreset = MotionPreset.POP_IN,
+                    elapsedMs = effElapsed,
+                    unit = unit / pScale.coerceAtLeast(0.25f),
+                    seed = scene.id * 23 + idx,
+                    basePaint = bitmapPaint
+                )
+            } else {
+                canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, bitmapPaint)
+            }
             canvas.restore()
+            if (idx == 0 && scene.style.dashedConnector && heroDrawn != null && layers.count { it.role == AssetRole.MAIN_SUBJECT } <= 1) {
+                MotionGraphicsFxEngine.drawDashedConnector(
+                    canvas = canvas,
+                    fromX = heroDrawn!!.centerX(),
+                    fromY = heroDrawn!!.centerY(),
+                    toX = anchorX + bx,
+                    toY = anchorY + by,
+                    elapsedMs = effElapsed,
+                    stopMotionFps = smFps,
+                    accentHex = theme.accentHex,
+                    unit = unit
+                )
+            }
+        }
+
+        // v12.1.0 Vox Highlighter Sweep & Hand-Drawn Marker/Chalk Callouts + Halftone & 35mm Film Dust
+        if (scene.style.highlightSweep || scene.style.scribbleCallout) {
+            MotionGraphicsFxEngine.drawHighlighterAndScribble(
+                canvas = canvas,
+                width = width,
+                height = height,
+                heroRect = heroDrawn ?: heroRect,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                accentHex = theme.accentHex,
+                highlightSweep = scene.style.highlightSweep,
+                scribbleCallout = scene.style.scribbleCallout,
+                unit = unit,
+                seed = scene.id + sceneIndex * 19
+            )
+        }
+        if (scene.style.halftoneFilmFinish) {
+            MotionGraphicsFxEngine.drawHalftoneAndFilmDust(
+                canvas = canvas,
+                width = width,
+                height = height,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                unit = unit,
+                seed = scene.id + sceneIndex * 29
+            )
         }
 
         // 5B. Auto stat counter card + draw-on arrow/circle (retention pack)

@@ -601,7 +601,20 @@ data class SceneStyleConfig(
     /** v10.25 Offline animated paper/ink/35mm film overlay pack */
     val offlineOverlayPack: String = "AUTO",
     /** v10.25 Offline historical/science/documentary vector emblem stamp */
-    val offlineSymbolId: String = "AUTO"
+    val offlineSymbolId: String = "AUTO",
+    /** v12.1.0 Pure Cutout Stage (strips forced arch/gate/map/card backing) + 3D Layered Drop Shadow */
+    val pureCutoutMode: Boolean = false,
+    val shadow3dDepth: Float = 0.75f,
+    /** v12.1.0 Stop-Motion Posterize Time FPS (0 = smooth, 8 / 10 / 12 = handmade stop-motion stutter + edge boil) */
+    val stopMotionFps: Int = 0,
+    /** v12.1.0 Vox Highlighter Sweep & Hand-Drawn Marker/Chalk Callouts */
+    val highlightSweep: Boolean = false,
+    val scribbleCallout: Boolean = false,
+    /** v12.1.0 Depth-of-Field Rack Focus on background + Trim-Path Dashed Connector + Ransom-Note Headline + Halftone/Film Dust */
+    val rackFocusDof: Boolean = false,
+    val dashedConnector: Boolean = false,
+    val ransomNoteHeadline: Boolean = false,
+    val halftoneFilmFinish: Boolean = false
 )
 
 data class SceneBeat(
@@ -650,7 +663,9 @@ enum class MotionPreset(val key: String, val label: String) {
     TORN_PAPER_SLAP_DOWN("torn_paper_slap", "Collage Slap & Tape"),
     TORN_PAPER_ACCORDION_FOLD("torn_paper_accordion", "Accordion Paper Unfold"),
     TORN_PAPER_FLIP_IN("torn_paper_flip", "Stop-Motion Card Flip"),
-    TORN_PAPER_CUTOUT_JITTER("torn_paper_jitter", "Hand-Cut Stop-Motion Boil");
+    TORN_PAPER_CUTOUT_JITTER("torn_paper_jitter", "Hand-Cut Stop-Motion Boil"),
+    PAPER_UNFOLD_3D("paper_unfold_3d", "3D Paper Unfold"),
+    INK_BLEED_REVEAL("ink_bleed_reveal", "Ink-Bleed Reveal");
 
     companion object {
         fun fromKey(raw: String): MotionPreset {

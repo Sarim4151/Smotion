@@ -129,6 +129,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
@@ -2633,6 +2634,7 @@ private fun SceneDirectorStage(
     onSetKeyframeStart: () -> Unit,
     onSetKeyframeEnd: () -> Unit,
     onTouchTargetTransform: (String, Float, Float, Float, Float) -> Unit,
+    onSetAssetTiming: (String, Long, Long) -> Unit,
     onGenerateAiImage: () -> Unit,
     onAiImagePromptChange: (String) -> Unit,
     onEnhanceAiPrompt: () -> Unit,
@@ -2782,6 +2784,22 @@ private fun SceneDirectorStage(
                         .height(previewHeight)
                         .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .pointerInput(scene.id, scene.assets, scene.style, scene.customTextOverlays, scene.customAnnotations, ui.aspectFormat) {
+                            detectTapGestures { tapOffset ->
+                                val vidAspect = if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 9f / 16f else 16f / 9f
+                                val hitKey = hitTestPreviewLayer(
+                                    tapX = tapOffset.x,
+                                    tapY = tapOffset.y,
+                                    boxW = size.width.toFloat(),
+                                    boxH = size.height.toFloat(),
+                                    videoAspect = vidAspect,
+                                    scene = scene
+                                )
+                                if (hitKey != null) {
+                                    touchTarget = hitKey
+                                }
+                            }
+                        }
                         .pointerInput(scene.id, touchTarget) {
                             detectTransformGestures { _, pan, zoom, rotation ->
                                 val dx = if (size.width > 0) pan.x / size.width.toFloat() * 1.6f else 0f
@@ -2796,7 +2814,7 @@ private fun SceneDirectorStage(
                         val imgBmp = remember(previewBmp) { previewBmp.asImageBitmap() }
                         Image(
                             bitmap = imgBmp,
-                            contentDescription = "Live Vox Preview (Drag/Pinch to Adjust Subject)",
+                            contentDescription = "Live Vox Preview (Tap to Select, Drag/Pinch to Resize)",
                             modifier = Modifier
                                 .aspectRatio(if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 9f / 16f else 16f / 9f)
                                 .fillMaxSize(),
@@ -2826,6 +2844,42 @@ private fun SceneDirectorStage(
                                 style = Stroke(width = 3f)
                             )
                         }
+                        // v12.0.0 CapCut-style dashed gold selection bounding box & 4 corner handles (editor-only, hidden on play/export)
+                        if (!ui.isPlayingPreview) {
+                            val vidAspect = if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 9f / 16f else 16f / 9f
+                            val selBox = computePreviewLayerBox(
+                                targetKey = touchTarget,
+                                boxW = size.width,
+                                boxH = size.height,
+                                videoAspect = vidAspect,
+                                scene = scene
+                            )
+                            if (selBox != null) {
+                                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                                drawRect(
+                                    color = Color(0xFFFACC15),
+                                    topLeft = Offset(selBox.left, selBox.top),
+                                    size = Size(selBox.width, selBox.height),
+                                    style = Stroke(width = 2.6f, pathEffect = dashEffect)
+                                )
+                                val handleR = 5.5f
+                                val corners = listOf(
+                                    Offset(selBox.left, selBox.top),
+                                    Offset(selBox.left + selBox.width, selBox.top),
+                                    Offset(selBox.left, selBox.top + selBox.height),
+                                    Offset(selBox.left + selBox.width, selBox.top + selBox.height)
+                                )
+                                corners.forEach { c ->
+                                    drawCircle(color = Color.White, radius = handleR, center = c)
+                                    drawCircle(
+                                        color = Color(0xFFFACC15),
+                                        radius = handleR,
+                                        center = c,
+                                        style = Stroke(width = 2.4f)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 Row(
@@ -2845,30 +2899,98 @@ private fun SceneDirectorStage(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                // v11.9.0 Quick 1-Tap Layer Target Bar (drag/pinch-resize ANY pic, overlay, or GIF right on the preview!)
+                // v11.9.0 + v12.0.0 Quick 1-Tap Layer Target Bar & Per-Asset Entrance/Exit Timing + Spoken-Word Sync
                 val importedSceneAssets = scene.assets.filter { it.importedUri != null }
-                if (importedSceneAssets.size > 1) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        item {
-                            Text("Move/Resize:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        itemsIndexed(importedSceneAssets) { aIdx, asset ->
-                            val k = "ASSET:${asset.assetId}"
-                            val icon = when (asset.mediaKind) {
-                                MediaKind.GIF -> "🎞️"
-                                MediaKind.VIDEO_CLIP -> "🎬"
-                                else -> "🖼️"
+                if (importedSceneAssets.isNotEmpty()) {
+                    if (importedSceneAssets.size > 1) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item {
+                                Text("Tap/Move:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            val sel = touchTarget == k || (aIdx == 0 && touchTarget == "SUBJECT" && asset.role == AssetRole.MAIN_SUBJECT)
-                            FilterChip(
-                                selected = sel,
-                                onClick = { touchTarget = k },
-                                label = { Text("$icon #${aIdx + 1}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                            )
+                            itemsIndexed(importedSceneAssets) { aIdx, asset ->
+                                val k = "ASSET:${asset.assetId}"
+                                val icon = when (asset.mediaKind) {
+                                    MediaKind.GIF -> "🎞️"
+                                    MediaKind.VIDEO_CLIP -> "🎬"
+                                    else -> "🖼️"
+                                }
+                                val sel = touchTarget == k || (aIdx == 0 && touchTarget == "SUBJECT" && asset.role == AssetRole.MAIN_SUBJECT)
+                                FilterChip(
+                                    selected = sel,
+                                    onClick = { touchTarget = k },
+                                    label = { Text("$icon #${aIdx + 1}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
+                    val selectedAsset = when {
+                        touchTarget.startsWith("ASSET:") -> {
+                            val aid = touchTarget.removePrefix("ASSET:")
+                            importedSceneAssets.firstOrNull { it.assetId == aid }
+                        }
+                        touchTarget == "SUBJECT" -> importedSceneAssets.firstOrNull { it.role == AssetRole.MAIN_SUBJECT } ?: importedSceneAssets.firstOrNull()
+                        else -> null
+                    }
+                    if (selectedAsset != null) {
+                        val sceneDurMs = (scene.endMs - scene.startMs).coerceAtLeast(500L)
+                        val playheadMs = (ui.previewProgress * sceneDurMs).toLong().coerceIn(0L, sceneDurMs)
+                        val inLabel = if (selectedAsset.enterDelayMs >= 0L) String.format("%.1fs", selectedAsset.enterDelayMs / 1000f) else "Auto"
+                        val outLabel = if (selectedAsset.exitAtMs > 0L) String.format("%.1fs", selectedAsset.exitAtMs / 1000f) else "End"
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item {
+                                Text(
+                                    "⏱ $inLabel→$outLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            item {
+                                ElevatedAssistChip(
+                                    onClick = {
+                                        onSetAssetTiming(selectedAsset.assetId, playheadMs, selectedAsset.exitAtMs)
+                                    },
+                                    label = { Text("In @ now", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                )
+                            }
+                            item {
+                                ElevatedAssistChip(
+                                    onClick = {
+                                        val clampedOut = playheadMs.coerceAtLeast((selectedAsset.enterDelayMs.coerceAtLeast(0L)) + 250L)
+                                        onSetAssetTiming(selectedAsset.assetId, selectedAsset.enterDelayMs, clampedOut)
+                                    },
+                                    label = { Text("Out @ now", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                )
+                            }
+                            if (selectedAsset.enterDelayMs >= 0L || selectedAsset.exitAtMs > 0L) {
+                                item {
+                                    ElevatedAssistChip(
+                                        onClick = { onSetAssetTiming(selectedAsset.assetId, -1L, -1L) },
+                                        label = { Text("Full", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                            }
+                            if (scene.words.isNotEmpty()) {
+                                item {
+                                    Text("Pop on word:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                itemsIndexed(scene.words.take(16)) { _, cw ->
+                                    val relMs = (cw.startMs - scene.startMs).coerceAtLeast(0L)
+                                    val isWordSelected = selectedAsset.enterDelayMs >= 0L && kotlin.math.abs(selectedAsset.enterDelayMs - relMs) <= 80L
+                                    FilterChip(
+                                        selected = isWordSelected,
+                                        onClick = { onSetAssetTiming(selectedAsset.assetId, relMs, selectedAsset.exitAtMs) },
+                                        label = { Text(cw.word.take(12), style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -3781,6 +3903,102 @@ private fun SceneDirectorStage(
                             }
                         }
                     }
+                    // v12.1.0 Pro Cutout & Motion FX Pack (Pure Cutout, 3D Drop Shadow, Stop-Motion FPS, Highlighter, Scribble, DoF, Dashed Line, Ransom Note, Halftone)
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "✂️ Pro Cutout & Motion FX (v12.1)",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Pure Cutout Mode (No Arch/Gate/Map)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                                    Text("Floats your cutout directly on clean textured paper with 3D shadow", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(
+                                    checked = scene.style.pureCutoutMode,
+                                    onCheckedChange = { onUpdateSceneStyle(false) { st -> st.copy(pureCutoutMode = it) } }
+                                )
+                            }
+                            SmotionSlider(
+                                label = "3D Cutout Drop Shadow",
+                                value = scene.style.shadow3dDepth,
+                                range = 0.0f..1.5f,
+                                default = 0.75f,
+                                valueText = "${(scene.style.shadow3dDepth * 100).toInt()}%",
+                                onChange = { onUpdateSceneStyle(true) { st -> st.copy(shadow3dDepth = it) } }
+                            )
+                            Text("Stop-Motion Frame Rate (Posterize Time)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val fpsOpts = listOf(0 to "Smooth", 8 to "8 FPS", 10 to "10 FPS", 12 to "12 FPS")
+                                items(fpsOpts) { (fpsVal, fpsLbl) ->
+                                    FilterChip(
+                                        selected = scene.style.stopMotionFps == fpsVal,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(stopMotionFps = fpsVal) } },
+                                        label = { Text(fpsLbl, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            Text("Documentary & Collage FX Toggles", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.highlightSweep,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(highlightSweep = !st.highlightSweep) } },
+                                        label = { Text("🖍️ Highlight Sweep", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.scribbleCallout,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(scribbleCallout = !st.scribbleCallout) } },
+                                        label = { Text("✏️ Scribble Callout", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.rackFocusDof,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(rackFocusDof = !st.rackFocusDof) } },
+                                        label = { Text("🎥 Rack Focus DoF", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.dashedConnector,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(dashedConnector = !st.dashedConnector) } },
+                                        label = { Text("┄ Dashed Line", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.ransomNoteHeadline,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(ransomNoteHeadline = !st.ransomNoteHeadline) } },
+                                        label = { Text("📰 Ransom Headline", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.halftoneFilmFinish,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(halftoneFilmFinish = !st.halftoneFilmFinish) } },
+                                        label = { Text("🎞️ Halftone + Dust", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // 1. Headline
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Show Headline", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
@@ -6502,6 +6720,7 @@ private fun SceneDirectorStageHost(
                     onSetKeyframeStart = viewModel::setKeyframeStartFromCurrent,
                     onSetKeyframeEnd = viewModel::setKeyframeEndFromCurrent,
                     onTouchTargetTransform = viewModel::nudgeTouchTarget,
+                    onSetAssetTiming = viewModel::setAssetTiming,
                     onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
                     onAiImagePromptChange = viewModel::updateAiImagePromptDraft,
                     onEnhanceAiPrompt = viewModel::enhanceAiImagePromptWithLocalAi,
@@ -6549,4 +6768,141 @@ private fun SceneDirectorStageHost(
                     onBackSetup = { viewModel.goToStage(WorkflowStage.SETUP) }
                 )
                 
+}
+
+// v12.0.0 Editor-only Preview Layer Hit-Testing & CapCut-style Selection Bounding Box
+private data class PreviewLayerBox(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float
+) {
+    fun contains(x: Float, y: Float, pad: Float = 10f): Boolean =
+        x >= left - pad && x <= left + width + pad && y >= top - pad && y <= top + height + pad
+}
+
+private fun previewVideoRect(boxW: Float, boxH: Float, videoAspect: Float): PreviewLayerBox {
+    if (boxW <= 1f || boxH <= 1f) return PreviewLayerBox(0f, 0f, boxW, boxH)
+    val boxAspect = boxW / boxH
+    return if (boxAspect > videoAspect) {
+        val w = boxH * videoAspect
+        PreviewLayerBox((boxW - w) * 0.5f, 0f, w, boxH)
+    } else {
+        val h = boxW / videoAspect
+        PreviewLayerBox(0f, (boxH - h) * 0.5f, boxW, h)
+    }
+}
+
+private fun computePreviewLayerBox(
+    targetKey: String,
+    boxW: Float,
+    boxH: Float,
+    videoAspect: Float,
+    scene: SceneBeat
+): PreviewLayerBox? {
+    val vr = previewVideoRect(boxW, boxH, videoAspect)
+    val vw = vr.width
+    val vh = vr.height
+    fun boxAround(cxNorm: Float, cyNorm: Float, wNorm: Float, hNorm: Float): PreviewLayerBox {
+        val bw = (wNorm * vw).coerceIn(28f, vw * 0.96f)
+        val bh = (hNorm * vh).coerceIn(22f, vh * 0.94f)
+        val cx = vr.left + cxNorm.coerceIn(0.05f, 0.95f) * vw
+        val cy = vr.top + cyNorm.coerceIn(0.05f, 0.95f) * vh
+        return PreviewLayerBox(
+            left = (cx - bw * 0.5f).coerceIn(vr.left + 2f, (vr.left + vw - bw - 2f).coerceAtLeast(vr.left + 2f)),
+            top = (cy - bh * 0.5f).coerceIn(vr.top + 2f, (vr.top + vh - bh - 2f).coerceAtLeast(vr.top + 2f)),
+            width = bw,
+            height = bh
+        )
+    }
+
+    val imported = scene.assets.filter { it.importedUri != null }
+    val primaryMain = imported.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
+
+    return when {
+        targetKey == "HEADLINE" -> {
+            val cy = (0.14f + scene.style.headlineOffsetY * 0.35f).coerceIn(0.08f, 0.45f)
+            val s = scene.style.headlineScale.coerceIn(0.6f, 1.5f)
+            boxAround(0.5f, cy, 0.72f * s, 0.14f * s)
+        }
+        targetKey == "CAPTIONS" -> {
+            val cy = (0.84f + scene.style.captionOffsetY * 0.35f).coerceIn(0.42f, 0.94f)
+            val s = scene.style.captionScale.coerceIn(0.6f, 1.5f)
+            boxAround(0.5f, cy, 0.76f * s, 0.15f * s)
+        }
+        targetKey.startsWith("TXT:") -> {
+            val id = targetKey.removePrefix("TXT:")
+            val ov = scene.customTextOverlays.firstOrNull { it.id == id } ?: return null
+            val s = ov.scale.coerceIn(0.5f, 2.2f)
+            boxAround(ov.x, ov.y, 0.34f * s, 0.12f * s)
+        }
+        targetKey.startsWith("ANN:") -> {
+            val id = targetKey.removePrefix("ANN:")
+            val ann = scene.customAnnotations.firstOrNull { it.id == id } ?: return null
+            val minX = minOf(ann.startX, ann.endX)
+            val maxX = maxOf(ann.startX, ann.endX)
+            val minY = minOf(ann.startY, ann.endY)
+            val maxY = maxOf(ann.startY, ann.endY)
+            boxAround((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (maxX - minX).coerceAtLeast(0.14f), (maxY - minY).coerceAtLeast(0.12f))
+        }
+        targetKey == "SUBJECT" || (targetKey.startsWith("ASSET:") && targetKey.removePrefix("ASSET:") == primaryMain?.assetId) -> {
+            val cx = 0.5f + scene.style.subjectOffsetX * 0.45f
+            val cy = 0.52f + scene.style.subjectOffsetY * 0.45f
+            val s = scene.style.subjectScale.coerceIn(0.4f, 2.2f)
+            boxAround(cx, cy, 0.44f * s, 0.48f * s)
+        }
+        targetKey.startsWith("ASSET:") -> {
+            val aid = targetKey.removePrefix("ASSET:")
+            val asset = imported.firstOrNull { it.assetId == aid } ?: return null
+            val idx = imported.indexOfFirst { it.assetId == aid }.coerceAtLeast(1)
+            val defaultCx = if (asset.role == AssetRole.PROP_OVERLAY) {
+                if (idx % 2 == 0) 0.76f else 0.24f
+            } else {
+                when (idx % 3) {
+                    1 -> 0.74f
+                    2 -> 0.26f
+                    else -> 0.52f
+                }
+            }
+            val defaultCy = if (asset.role == AssetRole.PROP_OVERLAY) 0.34f else 0.56f
+            val cx = defaultCx + asset.offsetX * 0.45f
+            val cy = defaultCy + asset.offsetY * 0.45f
+            val s = asset.scale.coerceIn(0.25f, 3.0f)
+            boxAround(cx, cy, 0.26f * s, 0.28f * s)
+        }
+        else -> null
+    }
+}
+
+private fun hitTestPreviewLayer(
+    tapX: Float,
+    tapY: Float,
+    boxW: Float,
+    boxH: Float,
+    videoAspect: Float,
+    scene: SceneBeat
+): String? {
+    // Check top-most layers first: custom text overlays -> annotations -> secondary assets/GIFs -> headline -> captions -> primary subject
+    val candidates = mutableListOf<String>()
+    scene.customTextOverlays.asReversed().forEach { candidates.add("TXT:${it.id}") }
+    scene.customAnnotations.asReversed().forEach { candidates.add("ANN:${it.id}") }
+    val imported = scene.assets.filter { it.importedUri != null }
+    val primaryMainId = imported.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }?.assetId
+    imported.asReversed().forEach { asset ->
+        if (asset.assetId != primaryMainId) {
+            candidates.add("ASSET:${asset.assetId}")
+        }
+    }
+    if (scene.style.showHeadline) candidates.add("HEADLINE")
+    if (scene.style.showCaptions && scene.words.isNotEmpty()) candidates.add("CAPTIONS")
+    if (primaryMainId != null) {
+        candidates.add("ASSET:$primaryMainId")
+    } else {
+        candidates.add("SUBJECT")
+    }
+    for (key in candidates) {
+        val box = computePreviewLayerBox(key, boxW, boxH, videoAspect, scene) ?: continue
+        if (box.contains(tapX, tapY)) return key
+    }
+    return primaryMainId?.let { "ASSET:$it" } ?: "SUBJECT"
 }
