@@ -2320,7 +2320,7 @@ private fun SetupStage(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    LocalNeuralVoiceEngine.KOKORO_SPEAKERS.forEach { spk ->
+                    LocalNeuralVoiceEngine.kokoroSpeakersForPack(selectedPack.id).forEach { spk ->
                         FilterChip(
                             selected = ui.selectedKokoroSpeakerId == spk.sid,
                             onClick = { onSelectKokoroSpeaker(spk.sid) },

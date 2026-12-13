@@ -43,6 +43,8 @@ object LocalNeuralVoiceEngine {
     private const val OUTPUT_DIR = "smotion_neural_wav_out"
     private const val PREFS_NAME = "smotion_neural_tts_v101"
     const val CUSTOM_ONNX_PACK_ID = "custom_cloned_onnx"
+    const val KOKORO_V1_0_PACK_ID = "kokoro_v1_0"
+    const val KOKORO_V0_19_PACK_ID = "kokoro_en_v0_19"
 
     enum class EngineArch {
         PIPER_VITS,
@@ -120,9 +122,17 @@ object LocalNeuralVoiceEngine {
             downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ryan-high.tar.bz2"
         ),
         NeuralVoicePack(
-            id = "kokoro_en_v0_19",
-            displayName = "Kokoro-82M Studio (11 Human Voices)",
-            subtitle = "Ultra-natural studio English AI with 11 US/UK voices",
+            id = KOKORO_V1_0_PACK_ID,
+            displayName = "Kokoro-82M v1.0 Studio (53 Voices • EN + HI)",
+            subtitle = "Flagship v1.0 offline neural voice • US/UK Documentary & Hindi",
+            sizeLabel = "~350 MB",
+            arch = EngineArch.KOKORO,
+            downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2"
+        ),
+        NeuralVoicePack(
+            id = KOKORO_V0_19_PACK_ID,
+            displayName = "Kokoro-82M v0.19 Legacy (11 Voices)",
+            subtitle = "Legacy English-only Kokoro build (11 US/UK voices)",
             sizeLabel = "~345 MB",
             arch = EngineArch.KOKORO,
             downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2"
@@ -180,6 +190,57 @@ object LocalNeuralVoiceEngine {
         KokoroSpeaker(10, "Lewis (UK Deep Male)")
     )
 
+    // Verified official kokoro-multi-lang-v1_0 speaker IDs (0..52) curated for documentary & storytelling
+    val KOKORO_V1_0_SPEAKERS: List<KokoroSpeaker> = listOf(
+        KokoroSpeaker(16, "Michael (US Documentary Male)"),
+        KokoroSpeaker(14, "Fenrir (US Dramatic Male)"),
+        KokoroSpeaker(11, "Adam (US Deep Male)"),
+        KokoroSpeaker(17, "Onyx (US Cinematic Male)"),
+        KokoroSpeaker(18, "Puck (US Storyteller Male)"),
+        KokoroSpeaker(15, "Liam (US Warm Male)"),
+        KokoroSpeaker(12, "Echo (US Crisp Male)"),
+        KokoroSpeaker(13, "Eric (US Clear Male)"),
+        KokoroSpeaker(26, "George (UK Documentary Male)"),
+        KokoroSpeaker(27, "Lewis (UK Deep Male)"),
+        KokoroSpeaker(24, "Daniel (UK Narrator Male)"),
+        KokoroSpeaker(25, "Fable (UK Storyteller Male)"),
+        KokoroSpeaker(3, "Heart (US Flagship Female)"),
+        KokoroSpeaker(2, "Bella (US Crisp Female)"),
+        KokoroSpeaker(7, "Nova (US Studio Female)"),
+        KokoroSpeaker(9, "Sarah (US Clear Female)"),
+        KokoroSpeaker(10, "Sky (US Bright Female)"),
+        KokoroSpeaker(6, "Nicole (US Soft Female)"),
+        KokoroSpeaker(0, "Alloy (US Neutral Female)"),
+        KokoroSpeaker(1, "Aoede (US Warm Female)"),
+        KokoroSpeaker(21, "Emma (UK Female)"),
+        KokoroSpeaker(22, "Isabella (UK Warm Female)"),
+        KokoroSpeaker(20, "Alice (UK Clear Female)"),
+        KokoroSpeaker(23, "Lily (UK Soft Female)"),
+        KokoroSpeaker(33, "Omega (Hindi Male)"),
+        KokoroSpeaker(34, "Psi (Hindi Male 2)"),
+        KokoroSpeaker(31, "Alpha (Hindi Female)"),
+        KokoroSpeaker(32, "Beta (Hindi Female 2)")
+    )
+
+    fun kokoroSpeakersForPack(packId: String): List<KokoroSpeaker> =
+        if (packId == KOKORO_V1_0_PACK_ID) KOKORO_V1_0_SPEAKERS else KOKORO_SPEAKERS
+
+    fun defaultKokoroSidForPack(packId: String): Int =
+        if (packId == KOKORO_V1_0_PACK_ID) 16 else 6
+
+    fun maxKokoroSidForPack(packId: String): Int =
+        if (packId == KOKORO_V1_0_PACK_ID) 52 else 10
+
+    fun resolveKokoroLang(packId: String, sid: Int, text: String): String {
+        if (packId != KOKORO_V1_0_PACK_ID) return ""
+        val hasDevanagari = text.any { it in '\u0900'..'\u097F' }
+        return when {
+            sid in 31..34 || hasDevanagari -> "hi"
+            sid in 20..27 -> "en-gb"
+            else -> "en-us"
+        }
+    }
+
     private var cachedPackId: String? = null
     private var cachedTts: OfflineTts? = null
     private val engineLock = Any()
@@ -196,12 +257,15 @@ object LocalNeuralVoiceEngine {
 
     fun getSelectedKokoroSid(context: Context): Int {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return sp.getInt("kokoro_sid", 6).coerceIn(0, 10)
+        val packId = getSelectedPackId(context)
+        val defaultSid = defaultKokoroSidForPack(packId)
+        val maxSid = maxKokoroSidForPack(packId)
+        return sp.getInt("kokoro_sid", defaultSid).coerceIn(0, maxSid)
     }
 
     fun setSelectedKokoroSid(context: Context, sid: Int) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putInt("kokoro_sid", sid.coerceIn(0, 10)).apply()
+            .edit().putInt("kokoro_sid", sid.coerceIn(0, 52)).apply()
     }
 
     fun getHfToken(context: Context): String {
@@ -286,19 +350,20 @@ object LocalNeuralVoiceEngine {
         val selectedId = getSelectedPackId(context)
         // Prefer Kokoro-82M or Ryan HD over default Ryan Medium if installed and user hasn't picked another voice.
         if (selectedId == "piper_ryan_medium") {
-            CATALOG.firstOrNull { it.id == "kokoro_en_v0_19" && isPackInstalled(context, it.id) }?.let { return it }
+            CATALOG.firstOrNull { it.id == KOKORO_V1_0_PACK_ID && isPackInstalled(context, it.id) }?.let { return it }
+            CATALOG.firstOrNull { it.id == KOKORO_V0_19_PACK_ID && isPackInstalled(context, it.id) }?.let { return it }
             CATALOG.firstOrNull { it.id == "piper_ryan_high" && isPackInstalled(context, it.id) }?.let { return it }
         }
         val selected = CATALOG.firstOrNull { it.id == selectedId }
         if (selected != null && isPackInstalled(context, selected.id)) return selected
-        val priority = listOf("kokoro_en_v0_19", "phonon_31m_en", "piper_ryan_high", "piper_lessac_medium", "piper_ryan_medium", "piper_hi_pratham")
+        val priority = listOf(KOKORO_V1_0_PACK_ID, KOKORO_V0_19_PACK_ID, "phonon_31m_en", "piper_ryan_high", "piper_lessac_medium", "piper_ryan_medium", "piper_hi_pratham")
         return priority.firstNotNullOfOrNull { id -> CATALOG.firstOrNull { it.id == id && isPackInstalled(context, it.id) } }
     }
 
     fun deletePack(context: Context, packId: String): Boolean {
         SmotionLogStore.i(TAG, "Deleting voice pack: $packId")
         synchronized(engineLock) {
-            if (cachedPackId == packId) {
+            if (cachedPackId == packId || cachedPackId?.startsWith("$packId|") == true) {
                 runCatching { cachedTts?.release() }
                 cachedTts = null
                 cachedPackId = null
@@ -678,6 +743,16 @@ object LocalNeuralVoiceEngine {
             onProgress("Loading ${pack.displayName} on-device neural engine...")
             val isPhonon = pack.arch == EngineArch.PHONON_CPU
             val phononDir = if (isPhonon) packDirectory(context, pack.id) else null
+            val sid = if (pack.arch == EngineArch.KOKORO) {
+                kokoroSid.coerceIn(0, maxKokoroSidForPack(pack.id))
+            } else {
+                0
+            }
+            val kokoroLang = if (pack.arch == EngineArch.KOKORO) {
+                resolveKokoroLang(pack.id, sid, cleanText)
+            } else {
+                ""
+            }
             val tts = if (isPhonon) {
                 if (!PhononNativeBridge.isNativeLibraryAvailable()) {
                     return@withContext SynthesisResult(
@@ -687,7 +762,7 @@ object LocalNeuralVoiceEngine {
                 }
                 null
             } else {
-                getOrCreateTts(context, pack)
+                getOrCreateTts(context, pack, kokoroLang)
                     ?: return@withContext SynthesisResult(
                         null,
                         error = "Failed to initialize Sherpa-ONNX for ${pack.displayName}. Open Logs for details."
@@ -695,7 +770,6 @@ object LocalNeuralVoiceEngine {
             }
 
             val expressiveSentences = parseScriptIntoExpressiveSentences(scriptText, sentencePauseMs)
-            val sid = if (pack.arch == EngineArch.KOKORO) kokoroSid.coerceIn(0, 10) else 0
             val baseSpeed = if (pack.arch == EngineArch.PIPER_VITS) {
                 (speed * 1.03f).coerceIn(0.88f, 1.25f)
             } else {
@@ -838,9 +912,10 @@ object LocalNeuralVoiceEngine {
         }
     }
 
-    private fun getOrCreateTts(context: Context, pack: NeuralVoicePack): OfflineTts? {
+    private fun getOrCreateTts(context: Context, pack: NeuralVoicePack, kokoroLang: String = ""): OfflineTts? {
         synchronized(engineLock) {
-            if (cachedPackId == pack.id && cachedTts != null) {
+            val cacheKey = if (kokoroLang.isNotBlank()) "${pack.id}|$kokoroLang" else pack.id
+            if (cachedPackId == cacheKey && cachedTts != null) {
                 return cachedTts
             }
             runCatching { cachedTts?.release() }
@@ -878,12 +953,19 @@ object LocalNeuralVoiceEngine {
                         SmotionLogStore.e(TAG, "Kokoro voices.bin missing in ${dir.absolutePath}")
                         return null
                     }
+                    val lexiconFile = when (kokoroLang) {
+                        "hi" -> null
+                        "en-gb" -> findFileByName(dir, "lexicon-gb-en.txt") ?: findFileByName(dir, "lexicon-us-en.txt")
+                        else -> findFileByName(dir, "lexicon-us-en.txt")
+                    }
                     OfflineTtsModelConfig(
                         kokoro = OfflineTtsKokoroModelConfig(
                             model = onnxFile.absolutePath,
                             voices = voicesFile.absolutePath,
                             tokens = tokensFile.absolutePath,
                             dataDir = dataDir,
+                            lexicon = lexiconFile?.absolutePath ?: "",
+                            lang = kokoroLang,
                             lengthScale = 1.0f
                         ),
                         numThreads = threads,
@@ -918,7 +1000,7 @@ object LocalNeuralVoiceEngine {
             val engine = OfflineTts(assetManager = null, config = config)
             SmotionLogStore.i(TAG, "OfflineTts created successfully for ${pack.id} (threads=$threads)")
             cachedTts = engine
-            cachedPackId = pack.id
+            cachedPackId = cacheKey
             return engine
         }
     }

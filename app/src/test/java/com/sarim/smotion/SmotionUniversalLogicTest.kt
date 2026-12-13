@@ -680,4 +680,38 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             com.sarim.smotion.render.EditorialMontageIntroRenderer.computeSongSyncedBeatState(44_000L, 45_000L, 6).phase
         )
     }
+
+    @Test
+    fun kokoroV10CatalogAndSpeakerMapping() {
+        val v1Pack = com.sarim.smotion.audio.LocalNeuralVoiceEngine.CATALOG.firstOrNull {
+            it.id == com.sarim.smotion.audio.LocalNeuralVoiceEngine.KOKORO_V1_0_PACK_ID
+        }
+        assertNotNull(v1Pack)
+        val speakers = com.sarim.smotion.audio.LocalNeuralVoiceEngine.kokoroSpeakersForPack(
+            com.sarim.smotion.audio.LocalNeuralVoiceEngine.KOKORO_V1_0_PACK_ID
+        )
+        assertTrue(speakers.any { it.sid == 16 && it.label.contains("Michael") })
+        assertTrue(speakers.any { it.sid == 14 && it.label.contains("Fenrir") })
+        assertTrue(speakers.any { it.sid == 3 && it.label.contains("Heart") })
+        assertTrue(speakers.any { it.sid == 26 && it.label.contains("George") })
+        assertTrue(speakers.any { it.sid == 33 && it.label.contains("Hindi") })
+        assertEquals(
+            "en-us",
+            com.sarim.smotion.audio.LocalNeuralVoiceEngine.resolveKokoroLang(
+                com.sarim.smotion.audio.LocalNeuralVoiceEngine.KOKORO_V1_0_PACK_ID, 16, "Hello world"
+            )
+        )
+        assertEquals(
+            "en-gb",
+            com.sarim.smotion.audio.LocalNeuralVoiceEngine.resolveKokoroLang(
+                com.sarim.smotion.audio.LocalNeuralVoiceEngine.KOKORO_V1_0_PACK_ID, 26, "Hello world"
+            )
+        )
+        assertEquals(
+            "hi",
+            com.sarim.smotion.audio.LocalNeuralVoiceEngine.resolveKokoroLang(
+                com.sarim.smotion.audio.LocalNeuralVoiceEngine.KOKORO_V1_0_PACK_ID, 33, "नमस्ते दुनिया"
+            )
+        )
+    }
 }

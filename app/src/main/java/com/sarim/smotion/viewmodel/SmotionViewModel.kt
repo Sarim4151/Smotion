@@ -1033,13 +1033,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun selectNeuralVoicePack(packId: String) {
         val ctx = getApplication<Application>()
         LocalNeuralVoiceEngine.setSelectedPackId(ctx, packId)
-        _ui.update { it.copy(selectedNeuralVoicePackId = packId) }
+        val validSpeakers = LocalNeuralVoiceEngine.kokoroSpeakersForPack(packId)
+        val currentSid = _ui.value.selectedKokoroSpeakerId
+        val nextSid = if (packId == LocalNeuralVoiceEngine.KOKORO_V1_0_PACK_ID || packId == LocalNeuralVoiceEngine.KOKORO_V0_19_PACK_ID) {
+            if (validSpeakers.any { it.sid == currentSid }) currentSid else LocalNeuralVoiceEngine.defaultKokoroSidForPack(packId)
+        } else {
+            currentSid
+        }
+        if (nextSid != currentSid) {
+            LocalNeuralVoiceEngine.setSelectedKokoroSid(ctx, nextSid)
+        }
+        _ui.update { it.copy(selectedNeuralVoicePackId = packId, selectedKokoroSpeakerId = nextSid) }
     }
 
     fun selectKokoroSpeaker(sid: Int) {
         val ctx = getApplication<Application>()
-        LocalNeuralVoiceEngine.setSelectedKokoroSid(ctx, sid)
-        _ui.update { it.copy(selectedKokoroSpeakerId = sid.coerceIn(0, 10)) }
+        val maxSid = LocalNeuralVoiceEngine.maxKokoroSidForPack(_ui.value.selectedNeuralVoicePackId)
+        val safeSid = sid.coerceIn(0, maxSid)
+        LocalNeuralVoiceEngine.setSelectedKokoroSid(ctx, safeSid)
+        _ui.update { it.copy(selectedKokoroSpeakerId = safeSid) }
     }
 
     fun updatePhononHfToken(token: String) {
