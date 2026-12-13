@@ -47,7 +47,9 @@ data class SavedAssetDto(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
     val scale: Float = 1f,
-    val rotationDeg: Float = 0f
+    val rotationDeg: Float = 0f,
+    val enterDelayMs: Long = -1L,
+    val exitAtMs: Long = -1L
 )
 
 @Serializable
@@ -218,7 +220,9 @@ class ProjectStorage(context: Context) {
                 offsetX = a.offsetX,
                 offsetY = a.offsetY,
                 scale = a.scale,
-                rotationDeg = a.rotationDeg
+                rotationDeg = a.rotationDeg,
+                enterDelayMs = a.enterDelayMs,
+                exitAtMs = a.exitAtMs
             )
         },
         style = scene.style,
@@ -270,7 +274,9 @@ class ProjectStorage(context: Context) {
                 offsetX = a.offsetX,
                 offsetY = a.offsetY,
                 scale = a.scale,
-                rotationDeg = a.rotationDeg
+                rotationDeg = a.rotationDeg,
+                enterDelayMs = a.enterDelayMs,
+                exitAtMs = a.exitAtMs
             )
         },
         style = dto.style,

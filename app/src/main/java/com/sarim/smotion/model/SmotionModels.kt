@@ -497,7 +497,9 @@ data class AssetRequirement(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
     val scale: Float = 1f,
-    val rotationDeg: Float = 0f
+    val rotationDeg: Float = 0f,
+    val enterDelayMs: Long = -1L,
+    val exitAtMs: Long = -1L
 ) {
     fun recommendedMediaKind(): MediaKind {
         val text = "${mediaHint} ${promptToUser}".lowercase()

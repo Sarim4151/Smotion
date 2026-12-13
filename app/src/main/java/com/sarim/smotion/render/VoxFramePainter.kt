@@ -675,13 +675,20 @@ class VoxFramePainter(
             extras.forEachIndexed { i, layer ->
                 val raw = layer.frameAt(elapsed) ?: return@forEachIndexed
                 val bmp = if (useCutout) StickerCutoutProcessor.makeVoxSticker(raw, seed = scene.id * 31 + i) else raw
-                val enterAt = if (retentionMotion) RetentionMotionKit.onBeat(scene.startMs, 220L * ((i % 6) + 1), beatGrid) else 220L * ((i % 6) + 1)
+                val assetCfg = scene.assets.firstOrNull { it.assetId == layer.assetId }
+                val defaultEnterAt = if (retentionMotion) RetentionMotionKit.onBeat(scene.startMs, 220L * ((i % 6) + 1), beatGrid) else 220L * ((i % 6) + 1)
+                val enterAt = if (assetCfg != null && assetCfg.enterDelayMs >= 0L) assetCfg.enterDelayMs else defaultEnterAt
+                val exitAt = assetCfg?.exitAtMs ?: -1L
+                if (elapsed < enterAt) return@forEachIndexed
+                if (exitAt > enterAt && elapsed > exitAt) return@forEachIndexed
+                val exitFactor = if (exitAt > enterAt && elapsed > exitAt - 220L) {
+                    ((exitAt - elapsed).toFloat() / 220f).coerceIn(0f, 1f)
+                } else 1f
                 val t = ((elapsed - enterAt) / 420f).coerceIn(0f, 1f)
-                if (t <= 0f) return@forEachIndexed
-                val spring = springOvershoot(t)
+                if (t <= 0f || exitFactor <= 0.01f) return@forEachIndexed
+                val spring = springOvershoot(t) * (0.65f + 0.35f * exitFactor)
                 val squash = sin(t * PI).toFloat() * 0.10f
                 val target = min(heroRect.width(), heroRect.height()) * scaleFactor
-                val assetCfg = scene.assets.firstOrNull { it.assetId == layer.assetId }
                 val userScale = (assetCfg?.scale ?: 1f).coerceIn(0.25f, 3.0f)
                 val userDx = (assetCfg?.offsetX ?: 0f) * layout.stageRect.width()
                 val userDy = (assetCfg?.offsetY ?: 0f) * layout.stageRect.height()
@@ -717,14 +724,20 @@ class VoxFramePainter(
         val propContainer = heroRect ?: layout.stageRect
         propLayers.forEachIndexed { idx, propLayer ->
             val propBmp = propLayer.frameAt(elapsed) ?: return@forEachIndexed
-            val propDelay = 280L + idx * 180L
+            val propCfg = scene.assets.firstOrNull { it.assetId == propLayer.assetId }
+            val propDelay = if (propCfg != null && propCfg.enterDelayMs >= 0L) propCfg.enterDelayMs else (280L + idx * 180L)
+            val propExitAt = propCfg?.exitAtMs ?: -1L
+            if (elapsed < propDelay) return@forEachIndexed
+            if (propExitAt > propDelay && elapsed > propExitAt) return@forEachIndexed
+            val propExitFactor = if (propExitAt > propDelay && elapsed > propExitAt - 220L) {
+                ((propExitAt - elapsed).toFloat() / 220f).coerceIn(0f, 1f)
+            } else 1f
             val propElapsed = (elapsed - propDelay).coerceAtLeast(0L)
-            val spring = springOvershoot((propElapsed / 420f).coerceIn(0f, 1f))
-            if (spring <= 0.02f) return@forEachIndexed
+            val spring = springOvershoot((propElapsed / 420f).coerceIn(0f, 1f)) * (0.65f + 0.35f * propExitFactor)
+            if (spring <= 0.02f || propExitFactor <= 0.01f) return@forEachIndexed
 
             val targetProp = min(propContainer.width(), propContainer.height()) *
                 scene.style.propScale.coerceIn(0.20f, 0.38f)
-            val propCfg = scene.assets.firstOrNull { it.assetId == propLayer.assetId }
             val pUserScale = (propCfg?.scale ?: 1f).coerceIn(0.25f, 3.0f)
             val pUserDx = (propCfg?.offsetX ?: 0f) * layout.stageRect.width()
             val pUserDy = (propCfg?.offsetY ?: 0f) * layout.stageRect.height()

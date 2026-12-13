@@ -5819,8 +5819,23 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             captionScale = 1.0f,
             captionOffsetY = 0.0f
         )
-        val resetAssets = scene.assets.map { it.copy(offsetX = 0f, offsetY = 0f, scale = 1f, rotationDeg = 0f) }
+        val resetAssets = scene.assets.map { it.copy(offsetX = 0f, offsetY = 0f, scale = 1f, rotationDeg = 0f, enterDelayMs = -1L, exitAtMs = -1L) }
         updateSceneAt(st.activeSceneIndex, scene.copy(style = resetStyle, assets = resetAssets))
+    }
+
+    /**
+     * v12.0.0 Sets per-asset entrance/exit timing (relative to scene start in ms; -1L = auto/full).
+     */
+    fun setAssetTiming(assetId: String, enterDelayMs: Long, exitAtMs: Long) {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(600L)
+        val safeEnter = if (enterDelayMs < 0L) -1L else enterDelayMs.coerceIn(0L, sceneDur - 200L)
+        val safeExit = if (exitAtMs < 0L) -1L else exitAtMs.coerceIn((safeEnter.coerceAtLeast(0L) + 250L), sceneDur)
+        val updatedAssets = scene.assets.map { a ->
+            if (a.assetId == assetId) a.copy(enterDelayMs = safeEnter, exitAtMs = safeExit) else a
+        }
+        updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets))
     }
 
     fun addCustomAnnotation(kind: String = "ARROW") {
