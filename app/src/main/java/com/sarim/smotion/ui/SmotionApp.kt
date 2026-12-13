@@ -290,7 +290,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v11.2.4",
+                                    text = "v11.3.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -677,6 +677,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onSelectKokoroSpeaker = viewModel::selectKokoroSpeaker,
                     onPhononHfTokenChange = viewModel::updatePhononHfToken,
                     onDownloadNeuralVoicePack = viewModel::downloadNeuralVoicePack,
+                    onImportCustomOnnxVoice = viewModel::importCustomOnnxVoice,
                     onDeleteNeuralVoicePack = viewModel::deleteNeuralVoicePack,
                     onGenerateBuiltInNeuralVoice = viewModel::generateBuiltInNeuralVoiceover,
                     onTestVoiceSample = viewModel::testSelectedVoiceSample,
@@ -1666,6 +1667,7 @@ private fun SetupStage(
     onSelectKokoroSpeaker: (Int) -> Unit,
     onPhononHfTokenChange: (String) -> Unit,
     onDownloadNeuralVoicePack: (String) -> Unit,
+    onImportCustomOnnxVoice: (List<Uri>) -> Unit,
     onDeleteNeuralVoicePack: (String) -> Unit,
     onGenerateBuiltInNeuralVoice: () -> Unit,
     onTestVoiceSample: () -> Unit,
@@ -2202,6 +2204,11 @@ private fun SetupStage(
     val selectedPack = LocalNeuralVoiceEngine.CATALOG.firstOrNull { it.id == ui.selectedNeuralVoicePackId }
         ?: LocalNeuralVoiceEngine.CATALOG.first()
     val isSelectedPackInstalled = ui.installedNeuralVoiceIds.contains(selectedPack.id)
+    val customOnnxVoicePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) onImportCustomOnnxVoice(uris)
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -2341,8 +2348,15 @@ private fun SetupStage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!isSelectedPackInstalled) {
+                    val isCustomOnnx = selectedPack.id == LocalNeuralVoiceEngine.CUSTOM_ONNX_PACK_ID
                     Button(
-                        onClick = { onDownloadNeuralVoicePack(selectedPack.id) },
+                        onClick = {
+                            if (isCustomOnnx) {
+                                customOnnxVoicePicker.launch(arrayOf("*/*"))
+                            } else {
+                                onDownloadNeuralVoicePack(selectedPack.id)
+                            }
+                        },
                         enabled = !ui.isDownloadingNeuralVoice && !ui.isGeneratingNeuralVoice,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp)
@@ -2350,7 +2364,11 @@ private fun SetupStage(
                         Icon(Icons.Default.Download, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (ui.isDownloadingNeuralVoice) "Downloading..." else "Download Voice (${selectedPack.sizeLabel})",
+                            when {
+                                ui.isDownloadingNeuralVoice -> if (isCustomOnnx) "Importing..." else "Downloading..."
+                                isCustomOnnx -> "Import .onnx + .json"
+                                else -> "Download Voice (${selectedPack.sizeLabel})"
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2390,6 +2408,16 @@ private fun SetupStage(
                             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(16.dp).width(16.dp))
                         } else {
                             Text("▶ 5s", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                    if (selectedPack.id == LocalNeuralVoiceEngine.CUSTOM_ONNX_PACK_ID) {
+                        OutlinedButton(
+                            onClick = { customOnnxVoicePicker.launch(arrayOf("*/*")) },
+                            enabled = !ui.isDownloadingNeuralVoice && !ui.isGeneratingNeuralVoice,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                        ) {
+                            Text("Swap", fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                     OutlinedButton(

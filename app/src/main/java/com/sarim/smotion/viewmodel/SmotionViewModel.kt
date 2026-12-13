@@ -1091,6 +1091,49 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * v11.3 100% Offline Custom Piper VITS `.onnx` Voice Importer.
+     */
+    fun importCustomOnnxVoice(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isDownloadingNeuralVoice = true,
+                    neuralVoiceDownloadProgress = 0.25f,
+                    neuralVoiceStatus = "Importing custom .onnx voice model...",
+                    errorMessage = null
+                )
+            }
+            val result = LocalNeuralVoiceEngine.importCustomOnnxVoice(ctx, uris) { msg ->
+                _ui.update { it.copy(neuralVoiceStatus = msg) }
+            }
+            val installed = withContext(Dispatchers.IO) { LocalNeuralVoiceEngine.listInstalledPackIds(ctx) }
+            result.onSuccess { label ->
+                _ui.update {
+                    it.copy(
+                        isDownloadingNeuralVoice = false,
+                        neuralVoiceDownloadProgress = 1f,
+                        installedNeuralVoiceIds = installed,
+                        selectedNeuralVoicePackId = LocalNeuralVoiceEngine.CUSTOM_ONNX_PACK_ID,
+                        neuralVoiceStatus = "✓ Installed custom offline voice '$label'! Tap ▶ 5s Test or Generate AI Voice."
+                    )
+                }
+            }.onFailure { err ->
+                _ui.update {
+                    it.copy(
+                        isDownloadingNeuralVoice = false,
+                        neuralVoiceDownloadProgress = 0f,
+                        installedNeuralVoiceIds = installed,
+                        neuralVoiceStatus = "Import failed: ${err.message}",
+                        errorMessage = "Custom .onnx voice import failed: ${err.message}"
+                    )
+                }
+            }
+        }
+    }
+
     fun deleteNeuralVoicePack(packId: String) {
         val ctx = getApplication<Application>()
         LocalNeuralVoiceEngine.deletePack(ctx, packId)

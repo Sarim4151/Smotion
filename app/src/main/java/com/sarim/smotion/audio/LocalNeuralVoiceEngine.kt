@@ -16,6 +16,12 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.zip.ZipInputStream
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
@@ -36,6 +42,7 @@ object LocalNeuralVoiceEngine {
     private const val VOICES_ROOT_DIR = "smotion_neural_voices_v101"
     private const val OUTPUT_DIR = "smotion_neural_wav_out"
     private const val PREFS_NAME = "smotion_neural_tts_v101"
+    const val CUSTOM_ONNX_PACK_ID = "custom_cloned_onnx"
 
     enum class EngineArch {
         PIPER_VITS,
@@ -148,6 +155,14 @@ object LocalNeuralVoiceEngine {
             arch = EngineArch.PIPER_VITS,
             downloadUrl = "https://huggingface.co/4-alokk/piper-voices/resolve/main/vits-piper-hi_IN-pratham-medium.tar.bz2",
             isHindi = true
+        ),
+        NeuralVoicePack(
+            id = CUSTOM_ONNX_PACK_ID,
+            displayName = "My Cloned Voice (Custom .onnx)",
+            subtitle = "Import your own Piper VITS .onnx + .onnx.json (or .zip) • 100% offline",
+            sizeLabel = "Local",
+            arch = EngineArch.PIPER_VITS,
+            downloadUrl = ""
         )
     )
 
@@ -310,6 +325,9 @@ object LocalNeuralVoiceEngine {
         onProgress: (Float, String) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            if (pack.id == CUSTOM_ONNX_PACK_ID || pack.downloadUrl.isBlank()) {
+                error("Use 'Import Custom .onnx Voice' to install your own .onnx + .onnx.json voice files.")
+            }
             SmotionLogStore.i(TAG, "Starting download for ${pack.id} (${pack.sizeLabel}) from ${pack.downloadUrl}")
             val destDir = packDirectory(context, pack.id)
             if (destDir.exists()) destDir.deleteRecursively()
@@ -424,6 +442,201 @@ object LocalNeuralVoiceEngine {
         }.onFailure { t ->
             SmotionLogStore.e(TAG, "Voice pack download/install failed for ${pack.id}", t)
         }
+    }
+
+    /**
+     * v11.3 Converts a standard Piper VITS `.onnx.json` config (containing `phoneme_id_map`)
+     * into Sherpa-ONNX's `tokens.txt` format (`<symbol> <id>` per line, sorted by ID).
+     */
+    fun convertPiperJsonToTokensTxt(jsonText: String): String {
+        val root = Json.parseToJsonElement(jsonText).jsonObject
+        val idMap = root["phoneme_id_map"]?.jsonObject
+            ?: error("JSON file is missing 'phoneme_id_map'. Export a valid Piper .onnx.json config.")
+        val pairs = mutableListOf<Pair<Int, String>>()
+        for ((symbol, idArrayEl) in idMap) {
+            if (symbol.contains('\n') || symbol.contains('\r')) continue
+            val firstId = idArrayEl.jsonArray.firstOrNull()?.jsonPrimitive?.intOrNull ?: continue
+            pairs.add(firstId to symbol)
+        }
+        if (pairs.isEmpty()) error("No valid phoneme tokens found in 'phoneme_id_map'.")
+        pairs.sortBy { it.first }
+        return pairs.joinToString("\n") { (id, sym) -> "$sym $id" } + "\n"
+    }
+
+    /**
+     * v11.3 100% Offline Custom Piper VITS `.onnx` Voice Importer.
+     *
+     * Accepts `.onnx` + `.onnx.json` (auto-generates `tokens.txt`), `.onnx` + `tokens.txt`,
+     * `.zip` / `.tar.bz2`, or a single `.onnx` (auto-borrows Piper `tokens.txt`), and automatically
+     * links Smotion's bundled `espeak-ng-data`.
+     */
+    suspend fun importCustomOnnxVoice(
+        context: Context,
+        uris: List<Uri>,
+        onProgress: (String) -> Unit = {}
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(uris.isNotEmpty()) { "Select your .onnx (and .onnx.json or tokens.txt) files first." }
+            onProgress("Importing custom .onnx voice into offline storage...")
+
+            val destDir = packDirectory(context, CUSTOM_ONNX_PACK_ID)
+            if (destDir.exists()) destDir.deleteRecursively()
+            destDir.mkdirs()
+
+            var importedLabel = "Custom Cloned Voice"
+
+            for (uri in uris) {
+                val rawName = queryUriDisplayName(context, uri) ?: "imported_file"
+                val lower = rawName.lowercase()
+                when {
+                    lower.endsWith(".zip") -> {
+                        onProgress("Extracting $rawName...")
+                        context.contentResolver.openInputStream(uri)?.use { rawIn ->
+                            ZipInputStream(BufferedInputStream(rawIn)).use { zis ->
+                                var entry = zis.nextEntry
+                                while (entry != null) {
+                                    val cleanName = entry.name.replace("\\", "/").trimStart('/')
+                                    if (!cleanName.contains("..") && cleanName.isNotBlank()) {
+                                        val outFile = File(destDir, cleanName)
+                                        if (entry.isDirectory) {
+                                            outFile.mkdirs()
+                                        } else {
+                                            outFile.parentFile?.mkdirs()
+                                            FileOutputStream(outFile).use { fos -> zis.copyTo(fos) }
+                                            if (cleanName.lowercase().endsWith(".onnx")) {
+                                                importedLabel = outFile.nameWithoutExtension
+                                            }
+                                        }
+                                    }
+                                    zis.closeEntry()
+                                    entry = zis.nextEntry
+                                }
+                            }
+                        } ?: error("Could not read ZIP file $rawName")
+                    }
+                    lower.endsWith(".tar.bz2") || lower.endsWith(".tbz2") -> {
+                        onProgress("Extracting $rawName...")
+                        context.contentResolver.openInputStream(uri)?.use { rawIn ->
+                            BZip2CompressorInputStream(BufferedInputStream(rawIn)).use { bzis ->
+                                TarArchiveInputStream(bzis).use { tis ->
+                                    var entry = tis.nextTarEntry
+                                    while (entry != null) {
+                                        val cleanName = entry.name.replace("\\", "/").trimStart('/')
+                                        if (!cleanName.contains("..") && cleanName.isNotBlank()) {
+                                            val outFile = File(destDir, cleanName)
+                                            if (entry.isDirectory) {
+                                                outFile.mkdirs()
+                                            } else {
+                                                outFile.parentFile?.mkdirs()
+                                                FileOutputStream(outFile).use { fos -> tis.copyTo(fos) }
+                                                if (cleanName.lowercase().endsWith(".onnx")) {
+                                                    importedLabel = outFile.nameWithoutExtension
+                                                }
+                                            }
+                                        }
+                                        entry = tis.nextTarEntry
+                                    }
+                                }
+                            }
+                        } ?: error("Could not read archive $rawName")
+                    }
+                    else -> {
+                        val safeName = rawName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                        val outFile = File(destDir, safeName)
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                        } ?: error("Could not read selected file $rawName")
+                        if (lower.endsWith(".onnx")) {
+                            importedLabel = outFile.nameWithoutExtension
+                        }
+                    }
+                }
+            }
+
+            val onnxFile = findFileByExtension(destDir, ".onnx")
+                ?: error("No .onnx voice model found. Pick your Piper .onnx file (plus .onnx.json or tokens.txt).")
+            if (onnxFile.length() < 1_000_000L) {
+                error("Selected .onnx file (${onnxFile.name}) is too small (${onnxFile.length() / 1024} KB). Pick the full Piper VITS .onnx model.")
+            }
+
+            var tokensFile = findFileByName(destDir, "tokens.txt")
+            if (tokensFile == null) {
+                val jsonConfig = findFileByExtension(destDir, ".json")
+                if (jsonConfig != null) {
+                    onProgress("Converting ${jsonConfig.name} -> tokens.txt...")
+                    val tokensContent = convertPiperJsonToTokensTxt(jsonConfig.readText(Charsets.UTF_8))
+                    tokensFile = File(destDir, "tokens.txt").apply { writeText(tokensContent, Charsets.UTF_8) }
+                } else {
+                    val donorTokens = findExistingDonorFile(context, "tokens.txt", preferPiper = true)
+                    if (donorTokens != null) {
+                        tokensFile = File(destDir, "tokens.txt")
+                        donorTokens.copyTo(tokensFile, overwrite = true)
+                        SmotionLogStore.i(TAG, "Reused donor Piper tokens.txt from ${donorTokens.parentFile?.name}")
+                    }
+                }
+            }
+            if (tokensFile == null) {
+                error("Missing .onnx.json or tokens.txt. Select both your .onnx and .onnx.json files together.")
+            }
+
+            val existingEspeak = findDirectoryByName(destDir, "espeak-ng-data")
+            if (existingEspeak == null || existingEspeak.listFiles().isNullOrEmpty()) {
+                val donorEspeak = findExistingEspeakDir(context)
+                    ?: error("espeak-ng-data not found on device. Download any built-in voice (e.g. Ryan) once, then re-import your .onnx.")
+                onProgress("Linking offline espeak-ng-data...")
+                donorEspeak.copyRecursively(File(destDir, "espeak-ng-data"), overwrite = true)
+            }
+
+            if (!isPackInstalled(context, CUSTOM_ONNX_PACK_ID)) {
+                error("Imported custom voice is incomplete (requires .onnx, tokens.txt, and espeak-ng-data).")
+            }
+
+            synchronized(engineLock) {
+                if (cachedPackId == CUSTOM_ONNX_PACK_ID) {
+                    runCatching { cachedTts?.release() }
+                    cachedTts = null
+                    cachedPackId = null
+                }
+            }
+            setSelectedPackId(context, CUSTOM_ONNX_PACK_ID)
+            SmotionLogStore.i(TAG, "Installed custom cloned .onnx voice '$importedLabel' (${onnxFile.length() / (1024 * 1024)} MB)")
+            importedLabel
+        }.onFailure { t ->
+            SmotionLogStore.e(TAG, "Custom .onnx voice import failed", t)
+        }
+    }
+
+    private fun queryUriDisplayName(context: Context, uri: Uri): String? {
+        return try {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            } ?: uri.lastPathSegment?.substringAfterLast('/')
+        } catch (_: Throwable) {
+            uri.lastPathSegment?.substringAfterLast('/')
+        }
+    }
+
+    private fun findExistingEspeakDir(context: Context): File? {
+        val root = File(context.filesDir, VOICES_ROOT_DIR)
+        if (!root.exists()) return null
+        for (pack in CATALOG) {
+            if (pack.id == CUSTOM_ONNX_PACK_ID || pack.arch == EngineArch.PHONON_CPU) continue
+            val d = findDirectoryByName(File(root, pack.id), "espeak-ng-data")
+            if (d != null && !d.listFiles().isNullOrEmpty()) return d
+        }
+        return null
+    }
+
+    private fun findExistingDonorFile(context: Context, fileName: String, preferPiper: Boolean): File? {
+        val root = File(context.filesDir, VOICES_ROOT_DIR)
+        if (!root.exists()) return null
+        val ordered = CATALOG.filter { it.id != CUSTOM_ONNX_PACK_ID && it.arch != EngineArch.PHONON_CPU }
+            .sortedByDescending { if (preferPiper && it.arch == EngineArch.PIPER_VITS) 1 else 0 }
+        for (pack in ordered) {
+            val f = findFileByName(File(root, pack.id), fileName)
+            if (f != null && f.isFile && f.length() > 32L) return f
+        }
+        return null
     }
 
     suspend fun synthesizeScriptToWav(

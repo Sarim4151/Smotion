@@ -614,4 +614,12 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             assertTrue("Expected monotonic word boundaries", aligned[i].startMs >= aligned[i - 1].endMs - 1L)
         }
     }
+
+    @Test
+    fun piperJsonToTokensTxtConverterProducesValidSherpaTokens() {
+        val sampleJson = """{"audio":{"sample_rate":22050},"phoneme_id_map":{"$":[2],"_":[0],"^":[1],"a":[14],"b":[15]}}"""
+        val tokensTxt = com.sarim.smotion.audio.LocalNeuralVoiceEngine.convertPiperJsonToTokensTxt(sampleJson)
+        val lines = tokensTxt.trim().lines()
+        assertEquals(listOf("_ 0", "^ 1", "$ 2", "a 14", "b 15"), lines)
+    }
 }
