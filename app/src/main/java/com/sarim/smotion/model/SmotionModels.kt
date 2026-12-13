@@ -340,7 +340,9 @@ enum class SceneTransitionType(val key: String, val label: String) {
     DIP_TO_BLACK("dip_to_black", "Dip to Black"),
     FLASH_WHITE("flash_white", "Flash White"),
     WHIP_PAN_SLIDE("whip_pan", "Whip-Pan Slide"),
-    HARD_CUT("hard_cut", "Hard Cut");
+    HARD_CUT("hard_cut", "Hard Cut"),
+    LIQUID_INK_SPLASH("liquid_ink_splash", "Liquid Ink Splash"),
+    BURNING_PAPER_EMBER("burning_paper_ember", "Burning Paper Ember");
 
     companion object {
         fun fromKey(raw: String): SceneTransitionType {
@@ -624,7 +626,17 @@ data class SceneStyleConfig(
     /** v12.2.0 Cutout Ambient Props: "NONE", "STEAM_WISPS", "SPARKLES", "MOTION_LINES" */
     val cutoutAmbientProp: String = "NONE",
     /** v12.2.0 Per-scene Auto-Foley SFX volume multiplier (0f = mute, 1f = normal, 1.5f = punchy) */
-    val foleySfxGain: Float = 1.0f
+    val foleySfxGain: Float = 1.0f,
+    /** v12.3.0 Viral & 2026 Motion FX Toggles */
+    val textBehindSubject: Boolean = false,
+    val magnifyingGlassLoupe: Boolean = false,
+    val liquidGlassBento: Boolean = false,
+    val rgbChromaticSplit: Boolean = false,
+    val duochromeWash: Boolean = false,
+    val echoFanOut: Boolean = false,
+    val maskedWipeHeadline: Boolean = false,
+    /** v12.4.0 Live Paper-Style Audio-Reactive Voice Waveform Bars */
+    val voiceWaveformOverlay: Boolean = false
 )
 
 @Serializable
@@ -682,7 +694,8 @@ enum class MotionPreset(val key: String, val label: String) {
     TORN_PAPER_FLIP_IN("torn_paper_flip", "Stop-Motion Card Flip"),
     TORN_PAPER_CUTOUT_JITTER("torn_paper_jitter", "Hand-Cut Stop-Motion Boil"),
     PAPER_UNFOLD_3D("paper_unfold_3d", "3D Paper Unfold"),
-    INK_BLEED_REVEAL("ink_bleed_reveal", "Ink-Bleed Reveal");
+    INK_BLEED_REVEAL("ink_bleed_reveal", "Ink-Bleed Reveal"),
+    GRID_SHATTER_3D("grid_shatter_3d", "3D Grid Shatter");
 
     companion object {
         fun fromKey(raw: String): MotionPreset {

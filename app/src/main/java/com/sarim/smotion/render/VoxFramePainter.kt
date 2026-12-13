@@ -475,7 +475,20 @@ class VoxFramePainter(
             if (hScale != 1.0f) {
                 canvas.scale(hScale, hScale, width * 0.5f, layout.headerTop + 36f * unit)
             }
-            if (scene.style.ransomNoteHeadline) {
+            if (scene.style.maskedWipeHeadline) {
+                MotionGraphicsFxEngine.drawMaskedWipeHeadline(
+                    canvas = canvas,
+                    rawText = hText,
+                    centerX = width * 0.5f,
+                    centerY = layout.headerTop + 38f * unit,
+                    maxWidth = width - marginX * 2f,
+                    elapsedMs = effElapsed,
+                    stopMotionFps = smFps,
+                    accentHex = theme.accentHex,
+                    unit = unit,
+                    customTypeface = customTypeface
+                )
+            } else if (scene.style.ransomNoteHeadline) {
                 MotionGraphicsFxEngine.drawRansomNoteHeadline(
                     canvas = canvas,
                     rawText = hText,
@@ -673,6 +686,12 @@ class VoxFramePainter(
                         rot = wiggleDeg * 0.6f
                         ty = sin(effElapsed / 1000.0 * 1.15).toFloat() * 4f * unit
                     }
+                    MotionPreset.GRID_SHATTER_3D -> {
+                        val t = easeOutCubic((effElapsed / 680f).coerceIn(0f, 1f))
+                        scale = baseScale * (0.90f + 0.10f * t) * driftScale
+                        rot = wiggleDeg * 0.5f
+                        ty = sin(effElapsed / 1000.0 * 1.25).toFloat() * 3.5f * unit
+                    }
                 }
 
                 val cx = (heroRect.centerX() + effOffsetX * layout.stageRect.width() * 0.35f)
@@ -688,6 +707,20 @@ class VoxFramePainter(
                 } else if (retentionMotion) {
                     RetentionMotionKit.boil(posterStep, scene.id, unit)
                 } else Triple(0f, 0f, 0f)
+                // v12.3.0 #1: Text Behind Subject ("Depth Sandwich") drawn directly behind cutout
+                if (scene.style.textBehindSubject) {
+                    MotionGraphicsFxEngine.drawTextBehindSubject(
+                        canvas = canvas,
+                        rawText = scene.headline.ifBlank { scene.line.take(26) },
+                        width = width,
+                        height = height,
+                        elapsedMs = effElapsed,
+                        stopMotionFps = smFps,
+                        accentHex = theme.accentHex,
+                        unit = unit,
+                        customTypeface = customTypeface
+                    )
+                }
                 canvas.save()
                 canvas.clipRect(layout.stageRect)
                 canvas.translate(cx + tx + bx, cy + ty + by)
@@ -697,10 +730,27 @@ class VoxFramePainter(
                 val sx = scale * (1f + squash).coerceAtLeast(0.08f)
                 val sy = if (isHorizontalOnlyFold) scale else scale * (1f - squash).coerceAtLeast(0.5f)
                 canvas.scale(sx, sy)
+                val localUnit = unit / scale.coerceAtLeast(0.25f)
+                if (scene.style.echoFanOut) {
+                    MotionGraphicsFxEngine.drawEchoFanOut(canvas, mainBmp, effElapsed, localUnit)
+                }
+                if (scene.style.rgbChromaticSplit) {
+                    MotionGraphicsFxEngine.drawRgbChromaticSplit(canvas, mainBmp, effElapsed, localUnit)
+                }
                 val use3dPureCutout = pureCutout ||
                     scene.animation == MotionPreset.PAPER_UNFOLD_3D ||
                     scene.animation == MotionPreset.INK_BLEED_REVEAL
-                if (use3dPureCutout) {
+                if (scene.animation == MotionPreset.GRID_SHATTER_3D) {
+                    MotionGraphicsFxEngine.draw3dGridShatter(
+                        canvas = canvas,
+                        bmp = mainBmp,
+                        elapsedMs = effElapsed,
+                        shadowDepth = scene.style.shadow3dDepth,
+                        unit = localUnit,
+                        seed = scene.id + sceneIndex * 11,
+                        basePaint = bitmapPaint
+                    )
+                } else if (use3dPureCutout) {
                     val zLift = (0.35f + 0.25f * sin(effElapsed / 1000.0 * 1.4).toFloat()).coerceIn(0f, 0.8f)
                     MotionGraphicsFxEngine.draw3dCutoutWithShadow(
                         canvas = canvas,
@@ -937,6 +987,48 @@ class VoxFramePainter(
                 unit = unit,
                 seed = scene.id + sceneIndex * 23
             )
+        }
+        if (scene.style.magnifyingGlassLoupe) {
+            MotionGraphicsFxEngine.drawMagnifyingGlassLoupe(
+                canvas = canvas,
+                heroBmp = mainBmp,
+                heroRect = heroDrawn ?: heroRect,
+                width = width,
+                height = height,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                unit = unit
+            )
+        }
+        if (scene.style.liquidGlassBento) {
+            MotionGraphicsFxEngine.drawLiquidGlassBento(
+                canvas = canvas,
+                width = width,
+                height = height,
+                sceneIndex = sceneIndex,
+                headline = scene.headline,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                accentHex = theme.accentHex,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        }
+        if (scene.style.voiceWaveformOverlay) {
+            MotionGraphicsFxEngine.drawPaperVoiceWaveform(
+                canvas = canvas,
+                width = width,
+                height = height,
+                timeMs = timeMs,
+                words = scene.words,
+                stopMotionFps = smFps,
+                accentHex = theme.accentHex,
+                unit = unit,
+                seed = scene.id + sceneIndex * 31
+            )
+        }
+        if (scene.style.duochromeWash) {
+            MotionGraphicsFxEngine.drawDuochromeWash(canvas, width, height, theme.accentHex)
         }
         if (scene.style.halftoneFilmFinish) {
             MotionGraphicsFxEngine.drawHalftoneAndFilmDust(

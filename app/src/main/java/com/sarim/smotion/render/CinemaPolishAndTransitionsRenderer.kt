@@ -77,6 +77,19 @@ object CinemaPolishAndTransitionsRenderer {
         unit: Float,
         sceneSeed: Int = 1
     ) {
+        if (transition == SceneTransitionType.LIQUID_INK_SPLASH || transition == SceneTransitionType.BURNING_PAPER_EMBER) {
+            MotionGraphicsFxEngine.drawProTransition(
+                canvas = canvas,
+                width = width,
+                height = height,
+                transitionKey = transition.key,
+                elapsedMs = elapsedMs,
+                accentHex = accentHex,
+                unit = unit,
+                sceneSeed = sceneSeed
+            )
+            return
+        }
         if (TornPaperMotionRenderer.isTornTransition(transition)) {
             TornPaperMotionRenderer.drawTornTransition(
                 canvas = canvas,

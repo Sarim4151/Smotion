@@ -875,6 +875,539 @@ object MotionGraphicsFxEngine {
         }
     }
 
+
+    // ==================== v12.3.0 VIRAL & 2026 MOTION GRAPHICS FX ====================
+
+    /**
+     * v12.3.0 #1: Text Behind Subject ("Depth Sandwich").
+     * Draws giant editorial display typography behind the floating cutout so the subject overlaps
+     * the letters and casts its 3D drop shadow directly onto the text.
+     */
+    fun drawTextBehindSubject(
+        canvas: Canvas,
+        rawText: String,
+        width: Int,
+        height: Int,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        accentHex: Int,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val clean = rawText.trim().uppercase().ifBlank { "THE STORY" }.take(28)
+        val words = clean.split(Regex("\s+")).filter { it.isNotEmpty() }
+        val lines = if (words.size >= 3) {
+            val mid = (words.size + 1) / 2
+            listOf(words.take(mid).joinToString(" "), words.drop(mid).joinToString(" "))
+        } else listOf(clean)
+
+        val effElapsed = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val t = easeOutCubic((effElapsed / 520f).coerceIn(0f, 1f))
+        val slideY = (1f - t) * 44f * unit
+
+        tileTextPaint.typeface = customTypeface ?: Typeface.DEFAULT_BOLD
+        tileTextPaint.textAlign = Paint.Align.CENTER
+        val baseSize = (width * 0.145f).coerceIn(64f * unit, 170f * unit)
+
+        lines.forEachIndexed { idx, line ->
+            tileTextPaint.textSize = baseSize
+            val measured = tileTextPaint.measureText(line).coerceAtLeast(1f)
+            if (measured > width * 0.90f) {
+                tileTextPaint.textSize = baseSize * ((width * 0.90f) / measured)
+            }
+            val cy = height * (if (lines.size == 1) 0.50f else if (idx == 0) 0.41f else 0.59f) + slideY
+            // Crisp depth shadow + bold display fill
+            tileTextPaint.color = Color.argb((72 * t).toInt(), 18, 14, 12)
+            canvas.drawText(line, width * 0.5f + 5f * unit, cy + 7f * unit, tileTextPaint)
+
+            tileTextPaint.color = if (idx == 0) Color.argb((230 * t).toInt(), 26, 22, 20) else accentHex
+            tileTextPaint.alpha = (230 * t).toInt().coerceIn(0, 255)
+            canvas.drawText(line, width * 0.5f, cy, tileTextPaint)
+        }
+    }
+
+    /**
+     * v12.3.0 #2: Documentary Magnifying Glass / Evidence Loupe.
+     * Glides a realistic glass lens with 1.75x magnified zoom, specular glare, brass rim, handle, and cast shadow.
+     */
+    fun drawMagnifyingGlassLoupe(
+        canvas: Canvas,
+        heroBmp: Bitmap?,
+        heroRect: RectF?,
+        width: Int,
+        height: Int,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        unit: Float
+    ) {
+        if (heroBmp == null || heroBmp.isRecycled || heroRect == null) return
+        val effElapsed = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val tSec = effElapsed / 1000f
+        val pop = easeOutCubic(((effElapsed - 180L) / 360f).coerceIn(0f, 1f))
+        if (pop <= 0.02f) return
+
+        val radius = (min(width, height) * 0.135f) * pop
+        val lx = heroRect.centerX() + sin(tSec * 1.15f) * heroRect.width() * 0.24f
+        val ly = heroRect.centerY() - heroRect.height() * 0.08f + cos(tSec * 0.85f) * heroRect.height() * 0.16f
+
+        // Cast shadow behind loupe + handle
+        val handleAng = 0.78f
+        val hx0 = lx + cos(handleAng) * radius
+        val hy0 = ly + sin(handleAng) * radius
+        val hx1 = lx + cos(handleAng) * (radius * 2.15f)
+        val hy1 = ly + sin(handleAng) * (radius * 2.15f)
+
+        scribblePaint.color = Color.argb(95, 16, 12, 8)
+        scribblePaint.strokeWidth = 16f * unit * pop
+        canvas.drawLine(hx0 + 7f * unit, hy0 + 9f * unit, hx1 + 7f * unit, hy1 + 9f * unit, scribblePaint)
+        tileShadowPaint.color = Color.argb(90, 16, 12, 8)
+        canvas.drawCircle(lx + 7f * unit, ly + 9f * unit, radius + 5f * unit, tileShadowPaint)
+
+        // Wooden/dark metallic loupe handle
+        scribblePaint.color = Color.rgb(42, 34, 28)
+        scribblePaint.strokeWidth = 14f * unit * pop
+        canvas.drawLine(hx0, hy0, hx1, hy1, scribblePaint)
+
+        // Magnified glass interior (1.75x zoom of heroBmp centered at loupe position)
+        val lensPath = Path().apply { addCircle(lx, ly, radius, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(lensPath)
+        tileFillPaint.color = Color.rgb(245, 240, 228)
+        canvas.drawCircle(lx, ly, radius, tileFillPaint)
+
+        val zoom = 1.75f
+        val magRect = RectF(
+            lx + (heroRect.left - lx) * zoom,
+            ly + (heroRect.top - ly) * zoom,
+            lx + (heroRect.right - lx) * zoom,
+            ly + (heroRect.bottom - ly) * zoom
+        )
+        canvas.drawBitmap(heroBmp, null, magRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+
+        // Subtle convex glass tint & curved specular highlight
+        tileFillPaint.color = Color.argb(24, 180, 232, 255)
+        canvas.drawCircle(lx, ly, radius, tileFillPaint)
+        tileFillPaint.color = Color.argb(82, 255, 255, 255)
+        canvas.drawOval(
+            RectF(lx - radius * 0.62f, ly - radius * 0.72f, lx + radius * 0.15f, ly - radius * 0.25f),
+            tileFillPaint
+        )
+        canvas.restore()
+
+        // Brass/graphite bezel rim
+        scribblePaint.color = Color.rgb(212, 168, 72)
+        scribblePaint.strokeWidth = 7.5f * unit * pop
+        canvas.drawCircle(lx, ly, radius, scribblePaint)
+        scribblePaint.color = Color.rgb(40, 32, 24)
+        scribblePaint.strokeWidth = 2.4f * unit * pop
+        canvas.drawCircle(lx, ly, radius + 3.5f * unit, scribblePaint)
+    }
+
+    /**
+     * v12.3.0 #3: Liquid Glass (Glassmorphism 2.0) & Bento Grid Floating Fact Cards.
+     */
+    fun drawLiquidGlassBento(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        sceneIndex: Int,
+        headline: String,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        accentHex: Int,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val effElapsed = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val t1 = easeOutCubic(((effElapsed - 140L) / 420f).coerceIn(0f, 1f))
+        val t2 = easeOutCubic(((effElapsed - 280L) / 420f).coerceIn(0f, 1f))
+        if (t1 <= 0.02f) return
+
+        val cardW = width * 0.24f
+        val cardH = 66f * unit
+        val margin = 22f * unit
+
+        fun drawGlassCard(rect: RectF, title: String, subtitle: String, animT: Float) {
+            if (animT <= 0.02f) return
+            canvas.save()
+            val slide = (1f - animT) * 26f * unit
+            canvas.translate(0f, slide)
+
+            // Soft ambient drop shadow
+            tileShadowPaint.color = Color.argb((58 * animT).toInt(), 10, 14, 24)
+            canvas.drawRoundRect(
+                RectF(rect.left + 4f * unit, rect.top + 8f * unit, rect.right + 4f * unit, rect.bottom + 8f * unit),
+                16f * unit, 16f * unit, tileShadowPaint
+            )
+
+            // Frosted translucent Liquid Glass fill
+            tileFillPaint.color = Color.argb((148 * animT).toInt(), 252, 254, 255)
+            canvas.drawRoundRect(rect, 16f * unit, 16f * unit, tileFillPaint)
+
+            // Luminous specular top-edge bevel
+            scribblePaint.color = Color.argb((210 * animT).toInt(), 255, 255, 255)
+            scribblePaint.strokeWidth = 2.2f * unit
+            canvas.drawRoundRect(rect, 16f * unit, 16f * unit, scribblePaint)
+
+            // Accent pill indicator
+            tileFillPaint.color = accentHex
+            tileFillPaint.alpha = (230 * animT).toInt()
+            canvas.drawRoundRect(
+                RectF(rect.left + 12f * unit, rect.top + 12f * unit, rect.left + 18f * unit, rect.bottom - 12f * unit),
+                3f * unit, 3f * unit, tileFillPaint
+            )
+
+            tileTextPaint.typeface = customTypeface ?: Typeface.DEFAULT_BOLD
+            tileTextPaint.textAlign = Paint.Align.LEFT
+            tileTextPaint.textSize = 13f * unit
+            tileTextPaint.color = Color.argb((230 * animT).toInt(), 24, 28, 38)
+            canvas.drawText(title.take(16), rect.left + 28f * unit, rect.top + 29f * unit, tileTextPaint)
+
+            tileTextPaint.textSize = 11f * unit
+            tileTextPaint.color = Color.argb((180 * animT).toInt(), 64, 72, 88)
+            canvas.drawText(subtitle.take(20), rect.left + 28f * unit, rect.top + 49f * unit, tileTextPaint)
+            tileTextPaint.textAlign = Paint.Align.CENTER
+            canvas.restore()
+        }
+
+        val r1 = RectF(margin, height * 0.24f, margin + cardW, height * 0.24f + cardH)
+        val r2 = RectF(width - margin - cardW, height * 0.24f, width - margin, height * 0.24f + cardH)
+        val label1 = "SCENE ${String.format("%02d", sceneIndex + 1)}"
+        val sub1 = headline.ifBlank { "KEY INSIGHT" }.uppercase()
+        drawGlassCard(r1, label1, sub1, t1)
+        drawGlassCard(r2, "LIVE FOCUS", "2.5D DEPTH STAGE", t2)
+    }
+
+    /**
+     * v12.3.0 #4A: RGB Chromatic Split around cutout on beat impacts.
+     */
+    fun drawRgbChromaticSplit(
+        canvas: Canvas,
+        bmp: Bitmap,
+        elapsedMs: Long,
+        unit: Float
+    ) {
+        if (bmp.isRecycled) return
+        val pulse = kotlin.math.abs(sin((elapsedMs / 1000.0) * PI * 1.4)).toFloat()
+        val burst = if (elapsedMs < 360L) (1f - elapsedMs / 360f) else pulse * 0.45f
+        val offset = (5f + 11f * burst) * unit
+        val hw = bmp.width * 0.5f
+        val hh = bmp.height * 0.5f
+
+        shadowPaintAmbient.colorFilter = PorterDuffColorFilter(Color.argb(128, 255, 36, 84), PorterDuff.Mode.SRC_IN)
+        canvas.drawBitmap(bmp, -hw - offset, -hh - offset * 0.25f, shadowPaintAmbient)
+
+        shadowPaintContact.colorFilter = PorterDuffColorFilter(Color.argb(128, 0, 236, 255), PorterDuff.Mode.SRC_IN)
+        canvas.drawBitmap(bmp, -hw + offset, -hh + offset * 0.25f, shadowPaintContact)
+    }
+
+    /**
+     * v12.3.0 #4B: Bold Two-Tone Duochrome Wash.
+     */
+    fun drawDuochromeWash(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        accentHex: Int
+    ) {
+        tileFillPaint.color = Color.argb(58, Color.red(accentHex), Color.green(accentHex), Color.blue(accentHex))
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), tileFillPaint)
+        tileFillPaint.color = Color.argb(38, 12, 16, 36)
+        canvas.drawRect(0f, height * 0.55f, width.toFloat(), height.toFloat(), tileFillPaint)
+    }
+
+    /**
+     * v12.3.0 #5: Liquid Ink Splash & Burning Paper Ember Transitions (0..560ms).
+     */
+    fun drawProTransition(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        transitionKey: String,
+        elapsedMs: Long,
+        accentHex: Int,
+        unit: Float,
+        sceneSeed: Int
+    ) {
+        if (elapsedMs < 0L || elapsedMs > 560L) return
+        val t = easeOutCubic((elapsedMs / 560f).coerceIn(0f, 1f))
+        val w = width.toFloat()
+        val h = height.toFloat()
+
+        when (transitionKey) {
+            "liquid_ink_splash" -> {
+                // Organic multi-lobe fluid ink blobs sweeping out to uncover the new scene
+                val inv = 1f - t
+                if (inv <= 0.02f) return
+                tileFillPaint.color = Color.argb((240 * inv).toInt().coerceIn(0, 255), 16, 14, 18)
+                val blobs = 7
+                for (i in 0 until blobs) {
+                    val bx = (i.toFloat() / (blobs - 1)) * w
+                    val by = h * (0.25f + hashFloat(sceneSeed + i * 17) * 0.50f)
+                    val maxR = max(w, h) * 0.42f * inv * (0.8f + 0.4f * hashFloat(sceneSeed + i * 29))
+                    canvas.drawCircle(bx, by, maxR, tileFillPaint)
+                }
+                // Accent liquid rim drops
+                tileFillPaint.color = Color.argb((190 * inv).toInt().coerceIn(0, 255), Color.red(accentHex), Color.green(accentHex), Color.blue(accentHex))
+                for (i in 0 until 10) {
+                    val dx = hashFloat(sceneSeed * 3 + i * 19) * w
+                    val dy = hashFloat(sceneSeed * 5 + i * 23) * h
+                    canvas.drawCircle(dx, dy, (12f + 18f * inv) * unit, tileFillPaint)
+                }
+            }
+            "burning_paper_ember" -> {
+                // Ragged burning parchment edge with glowing orange-gold ember rim & drifting sparks
+                val edgeX = w * t
+                val burnPath = Path().apply {
+                    moveTo(w, 0f)
+                    lineTo(edgeX, 0f)
+                    val steps = 18
+                    for (i in 1..steps) {
+                        val y = (i.toFloat() / steps) * h
+                        val jag = (hashFloat(sceneSeed * 11 + i * 31) - 0.5f) * 56f * unit
+                        lineTo((edgeX + jag).coerceIn(0f, w), y)
+                    }
+                    lineTo(w, h)
+                    close()
+                }
+                tileFillPaint.color = Color.argb((235 * (1f - t * 0.35f)).toInt(), 24, 18, 14)
+                canvas.drawPath(burnPath, tileFillPaint)
+
+                // Glowing ember rim
+                scribblePaint.color = Color.argb(235, 255, 118, 18)
+                scribblePaint.strokeWidth = 10f * unit
+                canvas.drawPath(burnPath, scribblePaint)
+                scribblePaint.color = Color.argb(215, 255, 232, 112)
+                scribblePaint.strokeWidth = 4f * unit
+                canvas.drawPath(burnPath, scribblePaint)
+
+                // Drifting ember sparks
+                for (i in 0 until 14) {
+                    val sy = hashFloat(sceneSeed + i * 19) * h
+                    val sx = edgeX - hashFloat(sceneSeed + i * 29) * 48f * unit
+                    tileFillPaint.color = if (i % 2 == 0) Color.rgb(255, 196, 54) else Color.rgb(255, 92, 24)
+                    canvas.drawCircle(sx, sy, (2.5f + hashFloat(i * 13) * 3.5f) * unit, tileFillPaint)
+                }
+            }
+        }
+    }
+
+    /**
+     * v12.3.0 #6: 3D Grid Shatter / Exploding Tile Reveal (4x4 3D tiles assembling into cutout).
+     */
+    fun draw3dGridShatter(
+        canvas: Canvas,
+        bmp: Bitmap,
+        elapsedMs: Long,
+        shadowDepth: Float,
+        unit: Float,
+        seed: Int,
+        basePaint: Paint
+    ) {
+        if (bmp.isRecycled) return
+        val t = easeOutCubic((elapsedMs / 680f).coerceIn(0f, 1f))
+        if (t >= 0.985f) {
+            draw3dCutoutWithShadow(canvas, bmp, shadowDepth, 0.35f, MotionPreset.POP_IN, elapsedMs, unit, seed, basePaint)
+            return
+        }
+        val cols = 4
+        val rows = 4
+        val tileW = bmp.width / cols
+        val tileH = bmp.height / rows
+        val hw = bmp.width * 0.5f
+        val hh = bmp.height * 0.5f
+
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val idx = r * cols + c
+                val stagger = (idx * 0.032f)
+                val localT = easeOutCubic(((t - stagger) / (1f - stagger).coerceAtLeast(0.15f)).coerceIn(0f, 1f))
+                val inv = 1f - localT
+                val srcRect = android.graphics.Rect(c * tileW, r * tileH, (c + 1) * tileW, (r + 1) * tileH)
+                val cx = -hw + c * tileW + tileW * 0.5f
+                val cy = -hh + r * tileH + tileH * 0.5f
+                val flyX = (hashFloat(seed + idx * 17) - 0.5f) * bmp.width * 1.15f * inv
+                val flyY = (hashFloat(seed + idx * 29) - 0.5f) * bmp.height * 1.15f * inv
+                val rotDeg = (hashFloat(seed + idx * 41) - 0.5f) * 140f * inv
+
+                canvas.save()
+                canvas.translate(cx + flyX, cy + flyY)
+                canvas.rotate(rotDeg)
+                val sc = 0.35f + 0.65f * localT
+                canvas.scale(sc, sc)
+                val dst = RectF(-tileW * 0.5f, -tileH * 0.5f, tileW * 0.5f, tileH * 0.5f)
+                canvas.drawBitmap(bmp, srcRect, dst, basePaint)
+                canvas.restore()
+            }
+        }
+    }
+
+    /**
+     * v12.3.0 #7: Echo Trail & Duplicated-Cutout Fan-Out behind subject.
+     */
+    fun drawEchoFanOut(
+        canvas: Canvas,
+        bmp: Bitmap,
+        elapsedMs: Long,
+        unit: Float
+    ) {
+        if (bmp.isRecycled) return
+        val t = easeOutCubic((elapsedMs / 540f).coerceIn(0f, 1f))
+        val hw = bmp.width * 0.5f
+        val hh = bmp.height * 0.5f
+        val alphas = intArrayOf(34, 62, 102)
+        for (i in 3 downTo 1) {
+            val spread = i * 24f * unit * t
+            val tilt = i * 4.5f * t
+            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                alpha = alphas[3 - i]
+            }
+            canvas.save()
+            canvas.translate(-spread, spread * 0.28f)
+            canvas.rotate(-tilt)
+            canvas.drawBitmap(bmp, -hw, -hh, p)
+            canvas.restore()
+        }
+    }
+
+    /**
+     * v12.3.0 #8: Masked Wipe & Dynamic Weight-Punch Typography Headline.
+     */
+    fun drawMaskedWipeHeadline(
+        canvas: Canvas,
+        rawText: String,
+        centerX: Float,
+        centerY: Float,
+        maxWidth: Float,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        accentHex: Int,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val text = rawText.trim().uppercase().take(34)
+        if (text.isEmpty()) return
+        val effElapsed = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val t = easeOutCubic((effElapsed / 460f).coerceIn(0f, 1f))
+
+        tileTextPaint.typeface = customTypeface ?: Typeface.DEFAULT_BOLD
+        tileTextPaint.textAlign = Paint.Align.CENTER
+        var textSize = 36f * unit
+        tileTextPaint.textSize = textSize
+        val measured = tileTextPaint.measureText(text).coerceAtLeast(1f)
+        if (measured > maxWidth * 0.92f) {
+            textSize *= ((maxWidth * 0.92f) / measured)
+            tileTextPaint.textSize = textSize
+        }
+
+        // Dynamic weight/width punch on arrival
+        val punch = 1f + 0.14f * sin(t * PI.toFloat())
+        val boxH = textSize * 1.45f
+        val maskRect = RectF(centerX - maxWidth * 0.5f, centerY - boxH * 0.55f, centerX + maxWidth * 0.5f, centerY + boxH * 0.55f)
+
+        canvas.save()
+        canvas.clipRect(maskRect)
+        // Subtle editorial wipe underline bar
+        val barW = min(measured + 24f * unit, maxWidth * 0.92f) * t
+        tileFillPaint.color = accentHex
+        canvas.drawRect(centerX - barW * 0.5f, centerY + textSize * 0.42f, centerX + barW * 0.5f, centerY + textSize * 0.52f, tileFillPaint)
+
+        val slideY = (1f - t) * boxH
+        canvas.translate(centerX, centerY + slideY)
+        canvas.scale(punch, 1f + (punch - 1f) * 0.5f)
+        tileTextPaint.color = Color.rgb(24, 22, 20)
+        val fm = tileTextPaint.fontMetrics
+        val baseY = -(fm.ascent + fm.descent) * 0.5f
+        canvas.drawText(text, 0f, baseY, tileTextPaint)
+        canvas.restore()
+    }
+
+
+    /**
+     * v12.4.0 Paper-Style Live Audio-Reactive Voice Waveform Bars.
+     * Renders a torn-edge cream paper strip with 3D cast shadow and 28 hand-cut ink/accent equalizer bars
+     * synced to spoken words in `scene.words` (energetic bounce while speaking, calm idle during pauses).
+     */
+    fun drawPaperVoiceWaveform(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        timeMs: Long,
+        words: List<com.sarim.smotion.model.CaptionWord>,
+        stopMotionFps: Int,
+        accentHex: Int,
+        unit: Float,
+        seed: Int
+    ) {
+        val effTime = posterizeTimeMs(timeMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val isSpeaking = words.isEmpty() || words.any { timeMs in (it.startMs - 40L)..(it.endMs + 70L) }
+        val stripW = width * 0.54f
+        val stripH = 44f * unit
+        val left = (width - stripW) * 0.5f
+        val top = height * 0.72f
+
+        // Torn-edge paper strip path
+        val stripPath = Path().apply {
+            moveTo(left, top)
+            val topSteps = 16
+            for (i in 1..topSteps) {
+                val x = left + (i.toFloat() / topSteps) * stripW
+                val jag = (hashFloat(seed + i * 11) - 0.5f) * 3.5f * unit
+                lineTo(x, top + jag)
+            }
+            lineTo(left + stripW, top + stripH)
+            for (i in topSteps downTo 0) {
+                val x = left + (i.toFloat() / topSteps) * stripW
+                val jag = (hashFloat(seed + 100 + i * 17) - 0.5f) * 3.5f * unit
+                lineTo(x, top + stripH + jag)
+            }
+            close()
+        }
+
+        // 3D cast shadow under paper strip
+        canvas.save()
+        canvas.translate(4.5f * unit, 6f * unit)
+        tileShadowPaint.color = Color.argb(88, 18, 13, 10)
+        canvas.drawPath(stripPath, tileShadowPaint)
+        canvas.restore()
+
+        // Warm cream paper strip body
+        tileFillPaint.color = Color.argb(236, 248, 243, 230)
+        canvas.drawPath(stripPath, tileFillPaint)
+
+        // Pulsing voice indicator dot on left
+        val dotPulse = if (isSpeaking) (0.75f + 0.25f * sin(effTime / 140.0).toFloat()) else 0.35f
+        tileFillPaint.color = accentHex
+        tileFillPaint.alpha = (255 * dotPulse).toInt().coerceIn(60, 255)
+        canvas.drawCircle(left + 18f * unit, top + stripH * 0.5f, 5.2f * unit, tileFillPaint)
+
+        // 28 hand-cut paper/ink equalizer bars
+        val bars = 28
+        val barsLeft = left + 34f * unit
+        val barsWidth = stripW - 48f * unit
+        val slotW = barsWidth / bars
+        val barW = (slotW * 0.62f).coerceAtLeast(3f * unit)
+        val centerY = top + stripH * 0.5f
+        val maxHalfH = stripH * 0.36f
+        val tSec = effTime / 1000.0
+
+        for (i in 0 until bars) {
+            val env = sin((i.toFloat() / (bars - 1)) * PI).toFloat().coerceIn(0.25f, 1f)
+            val wave1 = kotlin.math.abs(sin(tSec * 9.5 + i * 0.55 + seed)).toFloat()
+            val wave2 = kotlin.math.abs(cos(tSec * 5.2 - i * 0.38)).toFloat()
+            val energy = if (isSpeaking) {
+                (0.22f + 0.78f * (wave1 * 0.65f + wave2 * 0.35f)) * env
+            } else {
+                0.12f + 0.08f * wave2
+            }
+            val hh = (maxHalfH * energy).coerceAtLeast(2.5f * unit)
+            val bx = barsLeft + i * slotW + (slotW - barW) * 0.5f
+            tileFillPaint.color = if (energy > 0.62f && isSpeaking) accentHex else Color.rgb(34, 30, 26)
+            tileFillPaint.alpha = 230
+            canvas.drawRoundRect(RectF(bx, centerY - hh, bx + barW, centerY + hh), 2f * unit, 2f * unit, tileFillPaint)
+        }
+    }
+
     private fun easeOutCubic(t: Float): Float {
         val inv = 1f - t.coerceIn(0f, 1f)
         return 1f - inv * inv * inv

@@ -4056,6 +4056,65 @@ private fun SceneDirectorStage(
                                     )
                                 }
                             }
+                            Text("Viral & 2026 Motion FX (v12.3)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.textBehindSubject,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(textBehindSubject = !st.textBehindSubject) } },
+                                        label = { Text("🔤 Text Behind Subject", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.magnifyingGlassLoupe,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(magnifyingGlassLoupe = !st.magnifyingGlassLoupe) } },
+                                        label = { Text("🔍 Magnifying Loupe", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.liquidGlassBento,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(liquidGlassBento = !st.liquidGlassBento) } },
+                                        label = { Text("🧊 Liquid Glass Bento", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.rgbChromaticSplit,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(rgbChromaticSplit = !st.rgbChromaticSplit) } },
+                                        label = { Text("🌈 RGB Split", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.duochromeWash,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(duochromeWash = !st.duochromeWash) } },
+                                        label = { Text("🎨 Duochrome", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.echoFanOut,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(echoFanOut = !st.echoFanOut) } },
+                                        label = { Text("👥 Echo Fan-Out", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.maskedWipeHeadline,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(maskedWipeHeadline = !st.maskedWipeHeadline) } },
+                                        label = { Text("✨ Masked Wipe Title", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.voiceWaveformOverlay,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(voiceWaveformOverlay = !st.voiceWaveformOverlay) } },
+                                        label = { Text("🎙️ Paper Waveform", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
                             Text("2.5D Layered Paper Diorama Scenery", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 val dioramaOpts = listOf(

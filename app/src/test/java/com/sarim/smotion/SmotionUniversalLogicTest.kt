@@ -833,4 +833,30 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertEquals("STEAM_WISPS", look.style.cutoutAmbientProp)
         assertEquals(1.25f, look.style.foleySfxGain, 0.001f)
     }
+
+    @Test
+    fun viral2026MotionFxAndTransitionsPersist() {
+        assertEquals(MotionPreset.GRID_SHATTER_3D, MotionPreset.fromKey("grid_shatter_3d"))
+        assertEquals(SceneTransitionType.LIQUID_INK_SPLASH, SceneTransitionType.fromKey("liquid_ink_splash"))
+        assertEquals(SceneTransitionType.BURNING_PAPER_EMBER, SceneTransitionType.fromKey("burning_paper_ember"))
+
+        val style = com.sarim.smotion.model.SceneStyleConfig(
+            textBehindSubject = true,
+            magnifyingGlassLoupe = true,
+            liquidGlassBento = true,
+            rgbChromaticSplit = true,
+            duochromeWash = true,
+            echoFanOut = true,
+            maskedWipeHeadline = true
+        )
+        assertTrue(style.textBehindSubject)
+        assertTrue(style.magnifyingGlassLoupe)
+        assertTrue(style.liquidGlassBento)
+        assertTrue(style.rgbChromaticSplit)
+        assertTrue(style.duochromeWash)
+        assertTrue(style.echoFanOut)
+        assertTrue(style.maskedWipeHeadline)
+        val waveStyle = com.sarim.smotion.model.SceneStyleConfig(voiceWaveformOverlay = true)
+        assertTrue(waveStyle.voiceWaveformOverlay)
+    }
 }
