@@ -622,4 +622,42 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         val lines = tokensTxt.trim().lines()
         assertEquals(listOf("_ 0", "^ 1", "$ 2", "a 14", "b 15"), lines)
     }
+
+    @Test
+    fun editorialMontageIntroStyleAndBeatPhasesAreDeterministic() {
+        assertEquals(
+            com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO,
+            com.sarim.smotion.model.VoxGraphicOverlay.fromKey("editorial_montage_intro")
+        )
+        assertEquals(
+            com.sarim.smotion.model.EditorialIntroStyle.KHUA_GALLERY,
+            com.sarim.smotion.model.EditorialIntroStyle.fromKey("khua_gallery")
+        )
+        assertEquals(
+            com.sarim.smotion.model.EditorialIntroStyle.PORTAL_WHIP,
+            com.sarim.smotion.model.EditorialIntroStyle.fromKey("portal_whip")
+        )
+
+        val phases = listOf(0.05f, 0.18f, 0.31f, 0.43f, 0.55f, 0.68f, 0.79f, 0.90f, 0.98f).map { p ->
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.computeBeatState(
+                style = com.sarim.smotion.model.EditorialIntroStyle.KHUA_GALLERY,
+                progress = p,
+                assetCount = 8
+            ).phase
+        }
+        assertEquals(
+            listOf(
+                com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.SHUTTER_OPEN,
+                com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.SPLIT_AND_MATCH_CUTS,
+                com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.APERTURE_SLIT,
+                com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.GOLD_FRAME_ZOOM,
+                com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.PARCHMENT_PEEL_TITLE,
+                com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.KINETIC_DEPTH_TYPE,
+                com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.SPIN_PORTAL,
+                com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.CURTAIN_GALLERY_WALL,
+                com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.ANAMORPHIC_FLASH_OUT
+            ),
+            phases
+        )
+    }
 }

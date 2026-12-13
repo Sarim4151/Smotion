@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.VoxGraphicOverlay
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -176,7 +177,12 @@ fun VisualTimelineStrip(
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(
-                                    if (isActive) Color(0xFF232B3E) else Color(0xFF181D2B)
+                                    when {
+                                        sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO && isActive -> Color(0xFF3A2D12)
+                                        sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO -> Color(0xFF282012)
+                                        isActive -> Color(0xFF232B3E)
+                                        else -> Color(0xFF181D2B)
+                                    }
                                 )
                                 .clickable { onSelectScene(idx) }
                         ) {
@@ -199,11 +205,12 @@ fun VisualTimelineStrip(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val isIntro = sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
                                     Text(
-                                        text = "S${sc.id}${if (sc.approved) "✓" else ""}",
+                                        text = if (isIntro) "★ INTRO" else "S${sc.id}${if (sc.approved) "✓" else ""}",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = if (isActive) Color(0xFFF5B82E) else Color(0xFFE2E8F0)
+                                        color = if (isIntro || isActive) Color(0xFFF5B82E) else Color(0xFFE2E8F0)
                                     )
                                     Text(
                                         text = String.format(Locale.US, "%.1fs", durSec),

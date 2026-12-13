@@ -157,12 +157,27 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     BEFORE_AFTER_WIPE("before_after_wipe", "Before vs After Wipe Card"),
     AUDIO_SPECTRUM_PULSE("audio_spectrum_pulse", "Live Audio Spectrum Visualizer"),
     PNGTUBER_TALKING_AVATAR("pngtuber_talking_avatar", "PNGTuber Reactive Host Avatar"),
-    WHITEBOARD_FLOWCHART("whiteboard_flowchart", "Whiteboard Step Flowchart");
+    WHITEBOARD_FLOWCHART("whiteboard_flowchart", "Whiteboard Step Flowchart"),
+    EDITORIAL_MONTAGE_INTRO("editorial_montage_intro", "Asset Montage Intro (Khua Style)");
 
     companion object {
         fun fromKey(raw: String): VoxGraphicOverlay {
             val n = raw.trim().lowercase()
             return entries.firstOrNull { it.key == n } ?: NONE
+        }
+    }
+}
+
+enum class EditorialIntroStyle(val key: String, val label: String, val subtitle: String) {
+    KHUA_GALLERY("khua_gallery", "Khua Gallery", "Paper slash -> aperture slit -> spin portal -> museum wall -> parchment title"),
+    APERTURE_FLASH("aperture_flash", "Aperture Flash", "Dark cinema slit match-cuts across your video assets + title slam"),
+    MUSEUM_PARALLAX("museum_parallax", "Museum Wall", "2.5D floating ornate frames popping in over hero spotlight"),
+    PORTAL_WHIP("portal_whip", "Spin Portal", "Spinning gold medallion portals cycling all video assets");
+
+    companion object {
+        fun fromKey(raw: String): EditorialIntroStyle {
+            val n = raw.trim().lowercase()
+            return entries.firstOrNull { it.key == n } ?: KHUA_GALLERY
         }
     }
 }

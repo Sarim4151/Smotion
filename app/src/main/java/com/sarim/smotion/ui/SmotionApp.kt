@@ -142,7 +142,9 @@ import com.sarim.smotion.model.AspectFormat
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.MotionPreset
+import com.sarim.smotion.model.EditorialIntroStyle
 import com.sarim.smotion.model.VoxGraphicOverlay
+import com.sarim.smotion.render.EditorialMontageIntroRenderer
 import com.sarim.smotion.ai.AutoTemplatePresetEngine
 import com.sarim.smotion.model.CreatorStylePreset
 import com.sarim.smotion.ai.AutoVfxDirector
@@ -2570,6 +2572,10 @@ private fun SceneDirectorStage(
     onSetParticlePreset: (SceneParticlePreset) -> Unit,
     onSetVfxPreset: (SceneVfxPreset) -> Unit,
     onToggleImpactShake: (Boolean) -> Unit,
+    onSelectIntroStyle: (EditorialIntroStyle) -> Unit,
+    onSelectIntroDuration: (Float) -> Unit,
+    onGenerateOrSyncAssetIntro: () -> Unit,
+    onRemoveAssetIntro: () -> Unit,
     onMoveSceneUp: () -> Unit,
     onMoveSceneDown: () -> Unit,
     onSplitScene: () -> Unit,
@@ -4477,6 +4483,53 @@ private fun SceneDirectorStage(
     }
 
     if (ui.directorTab == DirectorStudioTab.CORE) {
+    // v11.4.1 Unified Master Cinematic Asset Intro (Khua Style)
+    val hasAssetIntro = ui.scenes.any { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+    val harvestedCount = EditorialMontageIntroRenderer.harvestUniqueVideoAssets(ui.scenes, maxAssets = 10).size
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Cinematic Asset Intro (Khua Style)",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                if (harvestedCount > 0) {
+                    "All-in-one 9-shot intro using $harvestedCount real assets from this video: paper shutter, split match-cuts, glowing slit, 3D gold frame, parchment title, depth type, spin portal & velvet gallery wall."
+                } else {
+                    "Import/fetch photos or clips into your scenes so this all-in-one 9-shot Khua-style intro builds automatically from your video's real assets."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                listOf(5.0f, 7.0f, 9.0f).forEach { sec ->
+                    FilterChip(
+                        selected = kotlin.math.abs(ui.introDurationSec - sec) < 0.2f,
+                        onClick = { onSelectIntroDuration(sec) },
+                        label = { Text("${sec}s") }
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = onGenerateOrSyncAssetIntro) {
+                    Text(if (hasAssetIntro) "Sync Assets" else "Add Intro", maxLines = 1)
+                }
+                if (hasAssetIntro) {
+                    OutlinedButton(onClick = onRemoveAssetIntro) {
+                        Text("Remove", maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+
     // v9.2 Timeline Tools: Move Up / Move Down / Split / Duplicate
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -6308,6 +6361,10 @@ private fun SceneDirectorStageHost(
                     onSetParticlePreset = viewModel::setSceneParticlePreset,
                     onSetVfxPreset = viewModel::setSceneVfxPreset,
                     onToggleImpactShake = viewModel::toggleSceneImpactShake,
+                    onSelectIntroStyle = viewModel::setEditorialIntroStyle,
+                    onSelectIntroDuration = viewModel::setEditorialIntroDuration,
+                    onGenerateOrSyncAssetIntro = { viewModel.generateOrUpdateAssetMontageIntro() },
+                    onRemoveAssetIntro = viewModel::removeAssetMontageIntro,
                     onMoveSceneUp = viewModel::moveActiveSceneUp,
                     onMoveSceneDown = viewModel::moveActiveSceneDown,
                     onSplitScene = viewModel::splitActiveScene,

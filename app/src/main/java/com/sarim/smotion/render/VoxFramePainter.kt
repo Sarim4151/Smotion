@@ -165,6 +165,29 @@ class VoxFramePainter(
         val elapsed = (timeMs - scene.startMs).coerceAtLeast(0L)
         val progress = (elapsed / sceneDur).coerceIn(0f, 1f)
 
+        // v11.4.0 Full-bleed Asset Montage Intro (Khua-style kinetic intro built from video's real assets)
+        if (scene.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
+            EditorialMontageIntroRenderer.drawIntroFrame(
+                canvas = canvas,
+                width = width,
+                height = height,
+                elapsedMs = elapsed,
+                progress = progress,
+                theme = theme,
+                scene = scene,
+                layers = layers,
+                customTypeface = customTypeface,
+                channelWatermark = channelWatermark
+            )
+            if (filmGrainVignette) {
+                CinemaPolishAndTransitionsRenderer.applyGlobalColorGrade(canvas, width, height, colorGrade)
+            }
+            if (letterbox235) {
+                CinemaPolishAndTransitionsRenderer.drawAnamorphicLetterbox(canvas, width, height, true)
+            }
+            return
+        }
+
         badgePaint.textSize = 28f * unit
         headlinePaint.textSize = 58f * unit
         quotePaint.textSize = 38f * unit

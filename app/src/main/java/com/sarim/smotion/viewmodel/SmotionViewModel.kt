@@ -55,7 +55,9 @@ import com.sarim.smotion.model.SceneStyleConfig
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneParticlePreset
 import com.sarim.smotion.model.SceneVfxPreset
+import com.sarim.smotion.model.EditorialIntroStyle
 import com.sarim.smotion.model.VoxGraphicOverlay
+import com.sarim.smotion.render.EditorialMontageIntroRenderer
 import com.sarim.smotion.model.HostPuppetPersona
 import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.WorkflowStage
@@ -190,6 +192,8 @@ data class SmotionUiState(
     val mediaGrainIntensity: Float = 0.55f,
     val autoVfxDirectorEnabled: Boolean = true,
     val enableEndScreenOutro: Boolean = false,
+    val selectedIntroStyle: EditorialIntroStyle = EditorialIntroStyle.KHUA_GALLERY,
+    val introDurationSec: Float = 7.0f,
     val retentionAuditReport: AutoVfxDirector.RetentionAuditReport? = null,
     val isSearchingPapers: Boolean = false,
     val researchPapers: List<ResearchPaperAndScienceClient.ResearchPaperResult> = emptyList(),
@@ -3708,6 +3712,115 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 }
             )
         }
+    }
+
+    fun setEditorialIntroStyle(style: EditorialIntroStyle) {
+        _ui.update { it.copy(selectedIntroStyle = style) }
+        val st = _ui.value
+        val first = st.scenes.firstOrNull()
+        if (first != null && first.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
+            generateOrUpdateAssetMontageIntro(style = style, durationSec = st.introDurationSec)
+        }
+    }
+
+    fun setEditorialIntroDuration(durationSec: Float) {
+        val clamped = durationSec.coerceIn(4.0f, 10.0f)
+        _ui.update { it.copy(introDurationSec = clamped) }
+        val st = _ui.value
+        val first = st.scenes.firstOrNull()
+        if (first != null && first.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
+            generateOrUpdateAssetMontageIntro(style = st.selectedIntroStyle, durationSec = clamped)
+        }
+    }
+
+    /**
+     * v11.4.0: Builds or refreshes a full-bleed Khua-style Editorial Asset Montage Intro
+     * at Scene 0 using all unique imported visual assets from the current video's scenes.
+     */
+    fun generateOrUpdateAssetMontageIntro(
+        style: EditorialIntroStyle = _ui.value.selectedIntroStyle,
+        durationSec: Float = _ui.value.introDurationSec
+    ) {
+        val st = _ui.value
+        if (st.scenes.isEmpty()) {
+            _ui.update { it.copy(generalToolStatus = "Create or generate scenes first, then add an Asset Montage Intro.") }
+            return
+        }
+        val clampedSec = durationSec.coerceIn(4.0f, 10.0f)
+        val introDurationMs = (clampedSec * 1000f).toLong()
+        val nonIntroScenes = st.scenes.filter { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+        val harvestedAssets = EditorialMontageIntroRenderer.harvestUniqueVideoAssets(nonIntroScenes, maxAssets = 10)
+
+        val videoTitle = st.projectTitle.trim()
+            .ifBlank { nonIntroScenes.firstOrNull()?.headline?.trim().orEmpty() }
+            .ifBlank { st.channelWatermark.trim() }
+            .ifBlank { "SMOTION" }
+            .take(48)
+
+        val subtitle = st.channelWatermark.trim().ifBlank { "SMOTION STUDIO" }
+
+        val introScene = SceneBeat(
+            id = 1,
+            line = "",
+            headline = videoTitle,
+            surroundings = "Editorial Asset Montage Intro (${style.label})",
+            techniqueNote = "Auto-harvested ${harvestedAssets.size} video assets into ${style.label} montage intro.",
+            animation = MotionPreset.KEN_BURNS,
+            graphicOverlay = VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO,
+            graphicCalloutText = subtitle,
+            sourceCitation = "",
+            sfxCue = SceneSfxCue.WHOOSH_FAST,
+            boardSurface = BoardSurface.NONE,
+            boardLines = emptyList(),
+            scienceDiagram = ScienceDiagramType.NONE,
+            storyAct = StoryAct.NONE,
+            showActBumper = false,
+            startMs = 0L,
+            endMs = introDurationMs,
+            words = emptyList(),
+            assets = harvestedAssets,
+            approved = true,
+            enableParallax3D = false,
+            enableImpactShake = false,
+            chapterTitle = style.key,
+            transitionType = SceneTransitionType.CROSSFADE,
+            cameraMotion = CameraMotionPreset.STATIC_LOCK
+        )
+
+        val combined = listOf(introScene) + nonIntroScenes
+        val reindexed = reindexTimeline(combined)
+        val statusMsg = if (harvestedAssets.isNotEmpty()) {
+            "${style.label} intro ready (${String.format(java.util.Locale.US, "%.1fs", clampedSec)}) using ${harvestedAssets.size} real assets from your video."
+        } else {
+            "${style.label} intro added (${String.format(java.util.Locale.US, "%.1fs", clampedSec)}) with archival title plates — import/fetch scene photos & tap Sync Intro to pull them in."
+        }
+        _ui.update {
+            it.copy(
+                scenes = reindexed,
+                activeSceneIndex = 0,
+                activeAssetSlotIndex = 0,
+                selectedIntroStyle = style,
+                introDurationSec = clampedSec,
+                generalToolStatus = statusMsg
+            )
+        }
+        refreshLivePreview()
+    }
+
+    fun removeAssetMontageIntro() {
+        val st = _ui.value
+        val remaining = st.scenes.filter { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+        if (remaining.size == st.scenes.size || remaining.isEmpty()) return
+        val reindexed = reindexTimeline(remaining)
+        _ui.update {
+            it.copy(
+                scenes = reindexed,
+                activeSceneIndex = 0,
+                activeAssetSlotIndex = 0,
+                generalToolStatus = "Removed Asset Montage Intro."
+            )
+        }
+        refreshLivePreview()
     }
 
     fun moveActiveSceneUp() {
