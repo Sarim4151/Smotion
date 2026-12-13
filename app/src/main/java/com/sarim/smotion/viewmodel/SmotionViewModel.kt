@@ -1884,13 +1884,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val st = _ui.value
         if (st.scenes.isEmpty()) return
         pushUndoSnapshot(st.scenes)
-        val flowed = VoiceoverAligner.applyVarietyFlow(st.scenes)
+        val flowed = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(
+            scenes = st.scenes,
+            fullScript = st.scriptText
+        )
         _ui.update {
             it.copy(
                 scenes = flowed,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
-                plannerStatus = "🎲 Auto-Directed varied camera & torn-paper flow across ${flowed.size} scenes!"
+                plannerStatus = "🪄 Auto-Directed topic & script-aware paper flow across ${flowed.size} scenes!"
             )
         }
         autoSave()
@@ -5872,34 +5875,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val st = _ui.value
         if (st.scenes.isEmpty()) return
         pushUndoSnapshot(st.scenes)
-        var lastTr = ""
-        val upgraded = st.scenes.mapIndexed { idx, sc ->
-            val newStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
-                line = sc.line,
-                headline = sc.headline,
-                overlayKey = sc.graphicOverlay.key,
-                boardSurface = sc.boardSurface.key,
-                sceneIndex = idx,
-                totalScenes = st.scenes.size
-            )
-            val newTrKey = com.sarim.smotion.ai.VoxDirectorPlaybook.inferTransitionType(
-                line = sc.line,
-                boardSurface = sc.boardSurface.key,
-                index = idx,
-                lastTransition = lastTr
-            )
-            lastTr = newTrKey
-            sc.copy(
-                style = newStyle,
-                transitionType = SceneTransitionType.fromKey(newTrKey)
-            )
-        }
+        val upgraded = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(
+            scenes = st.scenes,
+            fullScript = st.scriptText
+        )
         _ui.update {
             it.copy(
                 scenes = upgraded,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
-                plannerStatus = "🪄 Auto-Directed all ${upgraded.size} scenes with script-aware Paper FX!"
+                plannerStatus = "🪄 Auto-Directed all ${upgraded.size} scenes with full topic & script Paper AI!"
             )
         }
         autoSave()
@@ -6561,6 +6546,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     chartDataSpec = fix.updatedScene.chartDataSpec.ifBlank { scene.chartDataSpec },
                     chapterTitle = fix.updatedScene.chapterTitle.ifBlank { scene.chapterTitle },
                     guidedComicPanelPan = fix.updatedScene.guidedComicPanelPan,
+                    style = com.sarim.smotion.ai.VoxDirectorPlaybook.applyPaperStyleFeedback(scene.style, feedback),
                     assets = mergedAssets,
                     approved = false
                 )

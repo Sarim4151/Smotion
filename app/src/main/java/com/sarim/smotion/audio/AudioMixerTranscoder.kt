@@ -270,6 +270,14 @@ object AudioMixerTranscoder {
                             val oriSample = (((scene.startMs + 40L) * SAMPLE_RATE) / 1000L).toInt()
                             addStickerPop(mix, oriSample, gain = 0.16f * sceneFoleyGain)
                         }
+                        MotionPreset.INK_BLEED_REVEAL -> {
+                            val inkSample = (((scene.startMs + 30L) * SAMPLE_RATE) / 1000L).toInt()
+                            PaperFoleySfxEngine.addPaperSlideCard(mix, inkSample, gain = 0.18f * sceneFoleyGain, seed = scene.id * 31 + idx)
+                        }
+                        MotionPreset.GRID_SHATTER_3D -> {
+                            val shSample = (((scene.startMs + 20L) * SAMPLE_RATE) / 1000L).toInt()
+                            addDramaticBoom(mix, shSample, gain = 0.22f * sceneFoleyGain)
+                        }
                         else -> Unit
                     }
                     when (scene.transitionType) {
@@ -278,7 +286,9 @@ object AudioMixerTranscoder {
                             PaperFoleySfxEngine.addPaperSlideCard(mix, pSample, gain = 0.22f * sceneFoleyGain, seed = scene.id * 23 + idx)
                         }
                         SceneTransitionType.TORN_WINDOW_PEEK,
-                        SceneTransitionType.PAPER_PORTAL_ZOOM -> {
+                        SceneTransitionType.PAPER_PORTAL_ZOOM,
+                        SceneTransitionType.BURNING_PAPER_EMBER,
+                        SceneTransitionType.LIQUID_INK_SPLASH -> {
                             val wSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
                             addPaperRipWhoosh(mix, wSample, gain = 0.20f * sceneFoleyGain)
                         }

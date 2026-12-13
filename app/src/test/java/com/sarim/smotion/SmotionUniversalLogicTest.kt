@@ -980,4 +980,61 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         )
         assertEquals("", MotionGraphicsFxEngine.buildThumbnailHookWords("", "   "))
     }
+
+    @Test
+    fun unifiedTopicAndScriptDirectorConnectsAllMotionLayers() {
+        assertEquals(
+            MotionPreset.KRAFT_ENVELOPE_REVEAL.key,
+            com.sarim.smotion.ai.VoxDirectorPlaybook.pickBestAnimationForLine("A classified secret dossier was leaked.", 1)
+        )
+        assertEquals(
+            MotionPreset.CRUMPLED_PAPER_UNFOLD.key,
+            com.sarim.smotion.ai.VoxDirectorPlaybook.pickBestAnimationForLine("The war caused total collapse and chaos.", 2)
+        )
+        assertEquals(
+            MotionPreset.ORIGAMI_DIAMOND_FOLD.key,
+            com.sarim.smotion.ai.VoxDirectorPlaybook.pickBestAnimationForLine("The software architecture scales cleanly.", 3)
+        )
+
+        val scenes = listOf(
+            SceneBeat(
+                id = 1,
+                line = "What if a secret classified file changed history?",
+                headline = "CLASSIFIED FILE",
+                surroundings = "paper",
+                animation = MotionPreset.POP_IN,
+                startMs = 0L,
+                endMs = 3000L,
+                words = emptyList(),
+                assets = emptyList(),
+                style = com.sarim.smotion.model.SceneStyleConfig(subjectScale = 1.35f)
+            ),
+            SceneBeat(
+                id = 2,
+                line = "Inside the leaked newspaper report, investigators found a clue.",
+                headline = "LEAKED REPORT",
+                surroundings = "paper",
+                animation = MotionPreset.POP_IN,
+                startMs = 3000L,
+                endMs = 6000L,
+                words = emptyList(),
+                assets = emptyList()
+            )
+        )
+        val directed = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(scenes)
+        assertEquals(2, directed.size)
+        // Preserves user's manual subjectScale while upgrading animation, transition, and paper FX
+        assertEquals(1.35f, directed[0].style.subjectScale, 0.001f)
+        assertEquals(MotionPreset.KRAFT_ENVELOPE_REVEAL, directed[1].animation)
+        assertTrue(directed[1].style.newspaperClippingPull)
+        assertTrue(directed[1].style.polaroidPinboardString)
+
+        val tweaked = com.sarim.smotion.ai.VoxDirectorPlaybook.applyPaperStyleFeedback(
+            com.sarim.smotion.model.SceneStyleConfig(),
+            "add wax seal and paper plane over mountain forest"
+        )
+        assertTrue(tweaked.waxSealStamp)
+        assertTrue(tweaked.paperPlaneFlight)
+        assertEquals("MOUNTAINS_FOREST", tweaked.paperDioramaPreset)
+    }
 }
