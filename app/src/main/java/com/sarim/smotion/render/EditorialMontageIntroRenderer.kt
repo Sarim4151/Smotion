@@ -78,16 +78,16 @@ object EditorialMontageIntroRenderer {
         val flashAlpha: Float
     )
 
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val matrix = Matrix()
-    private val cam3D = Camera()
-    private val camMatrix = Matrix()
-    private val tmpRect = RectF()
+    private val bgPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG) }
+    private val bmpPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+    private val strokePaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE } }
+    private val fillPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
+    private val textPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
+    private val shadowPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
+    private val matrix by lazy { Matrix() }
+    private val cam3D by lazy { Camera() }
+    private val camMatrix by lazy { Matrix() }
+    private val tmpRect by lazy { RectF() }
 
     /**
      * Exact 120 BPM musical beat clock (500ms/beat, 2000ms/bar) driving every camera pump,
