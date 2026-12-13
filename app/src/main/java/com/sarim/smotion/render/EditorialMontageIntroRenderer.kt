@@ -73,6 +73,18 @@ object EditorialMontageIntroRenderer {
         val flashAlpha: Float
     )
 
+    data class CameraRigState(
+        val txNorm: Float,
+        val tyNorm: Float,
+        val zoom: Float,
+        val rollDeg: Float,
+        val pitchDeg: Float,
+        val yawDeg: Float,
+        val blurStreakStrength: Float,
+        val blurAngleDeg: Float,
+        val isRadialBlur: Boolean
+    )
+
     // Lazy so plain JVM unit tests can call pure-Kotlin math methods without Android Stub! errors
     private val bgPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG) }
     private val bmpPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
@@ -290,6 +302,148 @@ object EditorialMontageIntroRenderer {
         }
     }
 
+    /**
+     * Smotion v11.8.0 Virtual 3D Camera Rig:
+     * Produces continuous whip-pans, Z-axis crash-zoom push-throughs, Dutch-angle camera roll
+     * with damped elastic spring overshoot, organic handheld float, and velocity-driven motion blur.
+     */
+    fun computeCameraRig(
+        phase: IntroBeatPhase,
+        phaseProgress: Float,
+        clock: BeatClock
+    ): CameraRigState {
+        val p = phaseProgress.coerceIn(0f, 1f)
+        // Damped spring overshoot on shot entry (0 -> 0.28)
+        val entrySpring = exp(-7.5 * p.toDouble()).toFloat() * sin(15.0 * p.toDouble()).toFloat()
+        // Smooth exit acceleration window (final 14% of shot)
+        val exitP = ((p - 0.86f) / 0.14f).coerceIn(0f, 1f)
+        val exitWhip = easeInCubic(exitP)
+        // Smooth entry deceleration window (first 16% of shot)
+        val enterP = (1f - (p / 0.16f).coerceIn(0f, 1f))
+        val enterWhip = enterP * enterP
+
+        // Subtle continuous organic cinema camera float
+        val driftX = sin(clock.swayWave * 1.4f) * 0.008f
+        val driftY = cos(clock.swayWave * 1.1f) * 0.008f
+
+        var tx = driftX
+        var ty = driftY
+        var zoom = 1.0f + 0.018f * clock.beatPulse
+        var roll = clock.swayWave * 1.4f
+        var pitch = 0f
+        var yaw = clock.swayWave * 2.2f
+        var blur = 0f
+        var blurAngle = 0f
+        var radial = false
+
+        when (phase) {
+            IntroBeatPhase.SHUTTER_OPEN -> {
+                // Pull-back crash settle into whip-right exit
+                zoom += 0.28f * enterWhip + 0.04f * entrySpring + 0.18f * exitWhip
+                tx += -0.34f * exitWhip
+                roll += -5.5f * enterWhip + 2.2f * entrySpring - 6.5f * exitWhip
+                yaw += -10f * exitWhip
+                blur = max(enterWhip * 0.55f, exitWhip * 0.95f)
+                blurAngle = 0f
+            }
+            IntroBeatPhase.SPLIT_AND_MATCH_CUTS -> {
+                // Arrive from whip-right -> rhythmic Dutch banking -> whip-up exit
+                tx += 0.32f * enterWhip + 0.03f * entrySpring
+                ty += -0.34f * exitWhip
+                val barBank = if (clock.barIndex % 2 == 0) 3.8f else -3.8f
+                roll += 6.0f * enterWhip + barBank * (0.45f + 0.55f * clock.beatPulse) + 5.0f * exitWhip
+                pitch += 10f * exitWhip
+                zoom += 0.12f * enterWhip + 0.14f * exitWhip
+                blur = max(enterWhip * 0.75f, exitWhip * 0.95f)
+                blurAngle = if (exitWhip > enterWhip) 90f else 0f
+            }
+            IntroBeatPhase.APERTURE_SLIT -> {
+                // Arrive from whip-up -> dramatic Z-axis crash-zoom straight THROUGH the glowing eye!
+                ty += 0.28f * enterWhip
+                val crashP = ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                val crashEase = easeInCubic(crashP)
+                zoom += 0.14f * enterWhip + 1.15f * crashEase
+                roll += -4.5f * enterWhip + 8.5f * crashEase
+                pitch += -6f * enterWhip + 8f * crashEase
+                blur = max(enterWhip * 0.65f, crashEase * 1.0f)
+                blurAngle = 90f
+                radial = crashEase > enterWhip
+            }
+            IntroBeatPhase.GOLD_FRAME_ZOOM -> {
+                // Emerge from Z-crash -> silky 3D gallery arc -> whip-left into Chorus Drop
+                zoom += 0.44f * enterWhip + 0.05f * entrySpring + 0.16f * exitWhip
+                tx += 0.36f * exitWhip
+                yaw += -14f * enterWhip + sin(p * PI).toFloat() * 7f + 12f * exitWhip
+                roll += -6.5f * enterWhip + 2.5f * entrySpring + 7.5f * exitWhip
+                blur = max(enterWhip * 0.85f, exitWhip * 0.95f)
+                blurAngle = 0f
+                radial = enterWhip > exitWhip
+            }
+            IntroBeatPhase.PARCHMENT_PEEL_TITLE -> {
+                // BIG CHORUS DROP: heavy crash-slam zoom overshoot + Dutch-angle snap -> diagonal whip exit
+                tx += -0.32f * enterWhip + 0.26f * exitWhip
+                ty += -0.22f * exitWhip
+                zoom += 0.36f * enterWhip + 0.07f * entrySpring + 0.20f * exitWhip
+                roll += -8.5f * enterWhip + 4.2f * entrySpring - 6.5f * exitWhip
+                pitch += 7f * enterWhip - 7f * exitWhip
+                blur = max(enterWhip * 0.95f, exitWhip * 0.90f)
+                blurAngle = if (exitWhip > enterWhip) -35f else 0f
+            }
+            IntroBeatPhase.KINETIC_DEPTH_TYPE -> {
+                // Punchy beat-synced micro-dolly + alternating Dutch tilts -> whip-down into Spin Portal
+                val beatBank = if ((clock.beatIndex / 2) % 2 == 0) 4.8f else -4.8f
+                tx += -0.22f * enterWhip
+                ty += 0.20f * enterWhip + 0.34f * exitWhip
+                zoom += 0.18f * enterWhip + 0.06f * clock.beatPulse + 0.18f * exitWhip
+                roll += beatBank * (0.4f + 0.6f * clock.beatPulse) + 4.5f * entrySpring
+                pitch += -9f * exitWhip
+                blur = max(enterWhip * 0.70f, exitWhip * 0.95f)
+                blurAngle = if (exitWhip > enterWhip) 90f else -35f
+            }
+            IntroBeatPhase.SPIN_PORTAL -> {
+                // Orbital 3D sway + escalating Z-axis vortex pull-in into Torn-Pages Finale
+                ty += -0.28f * enterWhip
+                val vortexP = ((p - 0.70f) / 0.30f).coerceIn(0f, 1f)
+                val vortexEase = easeInCubic(vortexP)
+                zoom += 0.14f * enterWhip + 0.72f * vortexEase
+                roll += sin(p * PI * 2.0).toFloat() * 4.5f - 11f * vortexEase
+                yaw += cos(p * PI * 2.0).toFloat() * 8f
+                blur = max(enterWhip * 0.60f, vortexEase * 0.95f)
+                blurAngle = 90f
+                radial = vortexEase > enterWhip
+            }
+            IntroBeatPhase.CURTAIN_GALLERY_WALL -> {
+                // Pull-back reveal for torn-pages vortex -> elastic lock-on punch right as logo forms at p=0.64!
+                val snapDelta = (p - 0.64f).coerceIn(0f, 0.36f)
+                val logoSnap = if (p >= 0.64f) exp(-11.0 * snapDelta.toDouble()).toFloat() * sin(18.0 * snapDelta.toDouble()).toFloat() else 0f
+                zoom += 0.24f * enterWhip + 0.08f * logoSnap
+                roll += 5.5f * enterWhip + 3.2f * logoSnap
+                blur = max(enterWhip * 0.70f, abs(logoSnap) * 0.45f)
+                radial = true
+            }
+            IntroBeatPhase.ANAMORPHIC_FLASH_OUT -> {
+                // Smooth cinematic push-in on assembled Channel Logo
+                zoom = 1.0f + 0.12f * easeInOutCubic(p)
+                roll = 0f
+                yaw = 0f
+                blur = easeInCubic(p) * 0.45f
+                radial = true
+            }
+        }
+
+        return CameraRigState(
+            txNorm = tx,
+            tyNorm = ty,
+            zoom = zoom.coerceIn(0.95f, 2.5f),
+            rollDeg = roll.coerceIn(-16f, 16f),
+            pitchDeg = pitch.coerceIn(-18f, 18f),
+            yawDeg = yaw.coerceIn(-20f, 20f),
+            blurStreakStrength = blur.coerceIn(0f, 1f),
+            blurAngleDeg = blurAngle,
+            isRadialBlur = radial
+        )
+    }
+
     fun drawIntroFrame(
         canvas: Canvas,
         width: Int,
@@ -315,6 +469,23 @@ object EditorialMontageIntroRenderer {
         val subtitleText = scene.graphicCalloutText.ifBlank { channelWatermark }.trim()
         val clock = computeBeatClock(elapsedMs)
         val beat = computeSongSyncedBeatState(elapsedMs, sceneDurationMs, max(1, bitmaps.size))
+        val rig = computeCameraRig(beat.phase, beat.phaseProgress, clock)
+
+        // Base dark archival canvas fill behind camera transform so zero edge gaps ever show
+        canvas.drawColor(Color.rgb(14, 12, 12))
+
+        // Apply Virtual 3D Camera Rig (overscan-protected whip-pan, crash-zoom, roll & 3D banking)
+        val rigSaved = canvas.save()
+        val overscan = 1.0f + abs(rig.rollDeg) * 0.017f + (abs(rig.txNorm) + abs(rig.tyNorm)) * 0.62f
+        val finalZoom = max(rig.zoom, overscan)
+        canvas.translate(rig.txNorm * w, rig.tyNorm * h)
+        canvas.scale(finalZoom, finalZoom, w * 0.5f, h * 0.5f)
+        if (abs(rig.rollDeg) > 0.05f) {
+            canvas.rotate(rig.rollDeg, w * 0.5f, h * 0.5f)
+        }
+        if (abs(rig.pitchDeg) > 0.1f || abs(rig.yawDeg) > 0.1f) {
+            apply3DPerspective(canvas, w * 0.5f, h * 0.5f, rig.pitchDeg, rig.yawDeg, unit)
+        }
 
         when (beat.phase) {
             IntroBeatPhase.SHUTTER_OPEN -> drawDirectTriptychOpen(
@@ -344,6 +515,13 @@ object EditorialMontageIntroRenderer {
             IntroBeatPhase.ANAMORPHIC_FLASH_OUT -> drawChannelLogoHoldAndFlare(
                 canvas, w, h, unit, beat.phaseProgress, bitmaps, safeLogo, theme, channelWatermark.ifBlank { titleText }, customTypeface
             )
+        }
+
+        canvas.restoreToCount(rigSaved)
+
+        // Velocity-driven directional & radial motion-blur streaks on fast whip-pans & crash-zooms
+        if (rig.blurStreakStrength > 0.06f) {
+            drawCameraMotionBlurStreaks(canvas, w, h, unit, rig)
         }
 
         drawSubtleFilmGrain(canvas, w, h, unit, (elapsedMs / 42L).toInt())
@@ -1284,6 +1462,52 @@ object EditorialMontageIntroRenderer {
         textPaint.color = Color.argb(65, 244, 232, 206)
         textPaint.textSize = (rect.width() * 0.08f).coerceIn(20f * unit, 68f * unit)
         canvas.drawText(label.uppercase().take(18), rect.centerX(), rect.centerY() + textPaint.textSize * 0.32f, textPaint)
+    }
+
+    private fun drawCameraMotionBlurStreaks(
+        canvas: Canvas, w: Float, h: Float, unit: Float, rig: CameraRigState
+    ) {
+        val s = rig.blurStreakStrength.coerceIn(0f, 1f)
+        if (s <= 0.05f) return
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+
+        if (rig.isRadialBlur) {
+            // Radial crash-zoom speed lines radiating from viewport center
+            val maxR = hypot(w, h) * 0.65f
+            val innerR = min(w, h) * (0.28f - 0.10f * s)
+            strokePaint.strokeCap = Paint.Cap.ROUND
+            for (i in 0 until 26) {
+                val ang = (i.toDouble() / 26.0) * 2.0 * PI + (s * 0.25)
+                val alpha = ((45 + (i % 4) * 28) * s).toInt().coerceIn(0, 185)
+                strokePaint.color = Color.argb(alpha, 255, 240, 206)
+                strokePaint.strokeWidth = (3f + (i % 3) * 2.5f) * unit
+                val r1 = innerR + ((i * 37) % 90) * unit
+                val r2 = maxR
+                canvas.drawLine(
+                    cx + (cos(ang) * r1).toFloat(), cy + (sin(ang) * r1).toFloat(),
+                    cx + (cos(ang) * r2).toFloat(), cy + (sin(ang) * r2).toFloat(),
+                    strokePaint
+                )
+            }
+        } else {
+            // Directional whip-pan motion-blur smears aligned to pan angle
+            canvas.save()
+            canvas.rotate(rig.blurAngleDeg, cx, cy)
+            val span = hypot(w, h) * 0.85f
+            val streakLen = span * (0.28f + 0.55f * s)
+            strokePaint.strokeCap = Paint.Cap.ROUND
+            for (i in 0 until 18) {
+                val frac = (i.toFloat() / 17f) - 0.5f
+                val y = cy + frac * span * 0.82f
+                val offset = (((i * 113) % 100) / 100f - 0.5f) * span * 0.35f
+                val alpha = ((38 + (i % 4) * 24) * s).toInt().coerceIn(0, 165)
+                strokePaint.color = Color.argb(alpha, 255, 244, 218)
+                strokePaint.strokeWidth = (4f + (i % 4) * 3.5f) * unit
+                canvas.drawLine(cx + offset - streakLen * 0.5f, y, cx + offset + streakLen * 0.5f, y, strokePaint)
+            }
+            canvas.restore()
+        }
     }
 
     private fun drawSubtleFilmGrain(canvas: Canvas, w: Float, h: Float, unit: Float, seed: Int) {

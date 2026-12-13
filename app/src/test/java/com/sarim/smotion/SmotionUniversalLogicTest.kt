@@ -716,4 +716,20 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             )
         )
     }
+
+    @Test
+    fun virtualCameraRigProducesWhipPansAndCrashZooms() {
+        val clock = com.sarim.smotion.render.EditorialMontageIntroRenderer.computeBeatClock(0L)
+        val whipExit = com.sarim.smotion.render.EditorialMontageIntroRenderer.computeCameraRig(
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.SHUTTER_OPEN, 0.98f, clock
+        )
+        assertTrue("Expected horizontal whip-pan exit", kotlin.math.abs(whipExit.txNorm) > 0.20f)
+        assertTrue("Expected motion blur on fast whip-pan", whipExit.blurStreakStrength > 0.5f)
+
+        val crashZoom = com.sarim.smotion.render.EditorialMontageIntroRenderer.computeCameraRig(
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.APERTURE_SLIT, 0.98f, clock
+        )
+        assertTrue("Expected Z-axis crash-zoom push-through", crashZoom.zoom > 1.8f)
+        assertTrue("Expected radial motion blur on crash-zoom", crashZoom.isRadialBlur)
+    }
 }
