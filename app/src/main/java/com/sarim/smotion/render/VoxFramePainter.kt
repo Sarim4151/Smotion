@@ -307,6 +307,27 @@ class VoxFramePainter(
             ProPaperMotionKit.drawDepthPaperLayers(target, width, height, theme, progress, unit)
         }
         }
+        if (scene.style.stopMotionPaperCycle) {
+            MotionGraphicsFxEngine.drawStopMotionPaperCycle(
+                canvas = canvas,
+                width = width,
+                height = height,
+                elapsedMs = elapsed,
+                stopMotionFps = smFps,
+                unit = unit,
+                seed = scene.id + sceneIndex * 11
+            )
+        }
+        if (scene.style.paperShadowboxTunnel) {
+            MotionGraphicsFxEngine.drawPaperShadowboxTunnel(
+                canvas = canvas,
+                width = width,
+                height = height,
+                progress = progress,
+                accentHex = theme.accentHex,
+                unit = unit
+            )
+        }
         if (!pureCutout && scene.style.paperDioramaPreset != "NONE") {
             MotionGraphicsFxEngine.drawPaperDioramaLayers(
                 canvas = canvas,
@@ -692,6 +713,14 @@ class VoxFramePainter(
                         rot = wiggleDeg * 0.5f
                         ty = sin(effElapsed / 1000.0 * 1.25).toFloat() * 3.5f * unit
                     }
+                    MotionPreset.ORIGAMI_DIAMOND_FOLD,
+                    MotionPreset.CRUMPLED_PAPER_UNFOLD,
+                    MotionPreset.KRAFT_ENVELOPE_REVEAL -> {
+                        val t = easeOutCubic((effElapsed / 620f).coerceIn(0f, 1f))
+                        scale = baseScale * (0.92f + 0.08f * t) * driftScale
+                        rot = wiggleDeg * 0.65f
+                        ty = sin(effElapsed / 1000.0 * 1.2).toFloat() * 4f * unit
+                    }
                 }
 
                 val cx = (heroRect.centerX() + effOffsetX * layout.stageRect.width() * 0.35f)
@@ -737,15 +766,33 @@ class VoxFramePainter(
                 if (scene.style.rgbChromaticSplit) {
                     MotionGraphicsFxEngine.drawRgbChromaticSplit(canvas, mainBmp, effElapsed, localUnit)
                 }
+                if (scene.style.isometricPaperStack) {
+                    MotionGraphicsFxEngine.drawIsometricPaperStack(canvas, mainBmp, localUnit)
+                }
+                val isSpecialPaperReveal = scene.animation == MotionPreset.ORIGAMI_DIAMOND_FOLD ||
+                    scene.animation == MotionPreset.CRUMPLED_PAPER_UNFOLD ||
+                    scene.animation == MotionPreset.KRAFT_ENVELOPE_REVEAL
                 val use3dPureCutout = pureCutout ||
                     scene.animation == MotionPreset.PAPER_UNFOLD_3D ||
-                    scene.animation == MotionPreset.INK_BLEED_REVEAL
+                    scene.animation == MotionPreset.INK_BLEED_REVEAL ||
+                    isSpecialPaperReveal
                 if (scene.animation == MotionPreset.GRID_SHATTER_3D) {
                     MotionGraphicsFxEngine.draw3dGridShatter(
                         canvas = canvas,
                         bmp = mainBmp,
                         elapsedMs = effElapsed,
                         shadowDepth = scene.style.shadow3dDepth,
+                        unit = localUnit,
+                        seed = scene.id + sceneIndex * 11,
+                        basePaint = bitmapPaint
+                    )
+                } else if (isSpecialPaperReveal) {
+                    MotionGraphicsFxEngine.drawSpecialPaperCutoutReveal(
+                        canvas = canvas,
+                        bmp = mainBmp,
+                        shadowDepth = scene.style.shadow3dDepth,
+                        motionPreset = scene.animation,
+                        elapsedMs = effElapsed,
                         unit = localUnit,
                         seed = scene.id + sceneIndex * 11,
                         basePaint = bitmapPaint
@@ -759,7 +806,7 @@ class VoxFramePainter(
                         zLift = zLift,
                         motionPreset = scene.animation,
                         elapsedMs = effElapsed,
-                        unit = unit / scale.coerceAtLeast(0.25f),
+                        unit = localUnit,
                         seed = scene.id + sceneIndex * 11,
                         basePaint = bitmapPaint
                     )
@@ -1010,6 +1057,39 @@ class VoxFramePainter(
                 elapsedMs = effElapsed,
                 stopMotionFps = smFps,
                 accentHex = theme.accentHex,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        }
+        if (scene.style.hoverFloorShadow) {
+            MotionGraphicsFxEngine.drawHoverFloorShadow(
+                canvas = canvas,
+                heroRect = heroDrawn ?: heroRect,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                unit = unit
+            )
+        }
+        if (scene.style.paperUiCursorCard) {
+            MotionGraphicsFxEngine.drawPaperUiCursorCard(
+                canvas = canvas,
+                width = width,
+                height = height,
+                headline = scene.headline,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                accentHex = theme.accentHex,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        }
+        if (scene.style.quietMacroPause) {
+            MotionGraphicsFxEngine.drawQuietMacroPause(
+                canvas = canvas,
+                width = width,
+                height = height,
+                line = scene.line,
+                elapsedMs = effElapsed,
                 unit = unit,
                 customTypeface = customTypeface
             )

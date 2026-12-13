@@ -77,6 +77,22 @@ object CinemaPolishAndTransitionsRenderer {
         unit: Float,
         sceneSeed: Int = 1
     ) {
+        if (transition == SceneTransitionType.PAPER_PORTAL_ZOOM ||
+            transition == SceneTransitionType.TORN_WINDOW_PEEK ||
+            transition == SceneTransitionType.SPIRAL_NOTEBOOK_CURL
+        ) {
+            MotionGraphicsFxEngine.drawPaperStyleTransition(
+                canvas = canvas,
+                width = width,
+                height = height,
+                transitionKey = transition.key,
+                elapsedMs = elapsedMs,
+                accentHex = accentHex,
+                unit = unit,
+                sceneSeed = sceneSeed
+            )
+            return
+        }
         if (transition == SceneTransitionType.LIQUID_INK_SPLASH || transition == SceneTransitionType.BURNING_PAPER_EMBER) {
             MotionGraphicsFxEngine.drawProTransition(
                 canvas = canvas,

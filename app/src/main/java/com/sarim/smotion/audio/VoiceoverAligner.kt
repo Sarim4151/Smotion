@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import com.sarim.smotion.ai.VoxDirectorPlaybook
 import com.sarim.smotion.model.AssetRequirement
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.CaptionWord
@@ -219,6 +220,14 @@ object VoiceoverAligner {
                 endMs = endMs,
                 words = words,
                 assets = assetReqs,
+                style = VoxDirectorPlaybook.inferPaperStyleForScript(
+                    line = scene.line,
+                    headline = scene.headline,
+                    overlayKey = scene.graphicOverlay,
+                    boardSurface = scene.boardSurface,
+                    sceneIndex = idx,
+                    totalScenes = scenes.size
+                ),
                 particlePreset = SceneParticlePreset.fromKey(scene.particlePreset),
                 vfxPreset = SceneVfxPreset.fromKey(scene.vfxPreset),
                 transitionType = SceneTransitionType.fromKey(scene.transitionType),

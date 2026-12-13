@@ -7,6 +7,7 @@ import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.ScienceDiagramType
 import com.sarim.smotion.model.StoryAct
 import com.sarim.smotion.model.CameraMotionPreset
+import com.sarim.smotion.model.SceneStyleConfig
 import com.sarim.smotion.model.SceneTransitionType
 import com.sarim.smotion.model.VoxGraphicOverlay
 
@@ -43,6 +44,14 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
    - "newspaper_quote": Use for famous quotes, journal headlines, NASA/Nature papers, or historical records.
    - "kinetic_highlight": Use for punchy rhetorical questions or thesis statements ("Why does this happen?").
    - "none": Use only when the visual alone should breathe.
+   - "paper_unfold_3d" / "origami_diamond_fold": Geometric, architectural, structural, or transformation beats.
+   - "crumpled_paper_unfold": Mistakes, chaos, collapsed plans, scrapped ideas, or war.
+   - "kraft_envelope_reveal": Letters, classified files, messages, discoveries, or sealed documents.
+   - "ink_bleed_reveal": Dark history, mystery, ink/art/coffee/liquid origin stories.
+   Paper Transitions (choose by script meaning, NEVER random):
+   - "paper_portal_zoom": Entering a deeper layer, zoom-in, core mystery, or inside view.
+   - "torn_window_peek": Hidden truth, peeking behind curtains, undercover or secret reveal.
+   - "spiral_notebook_curl": Study notes, diaries, journals, step-by-step lessons, or timelines.
 
 3. DOCUMENTARY SOURCE CITATION & SFX CUE:
    - "sourceCitation": When referencing science, history, or research, add a crisp editorial footer like "Source: NASA / JPL" or "Source: Nature Physics" (empty string "" if purely conversational).
@@ -198,7 +207,10 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             boardSurface != BoardSurface.NONE.key -> SceneTransitionType.PAPER_WIPE.key
             l.contains("suddenly") || l.contains("explode") || l.contains("flash") || l.contains("lightning") || l.contains("punch") -> SceneTransitionType.FLASH_WHITE.key
             l.contains("fire") || l.contains("burn") || l.contains("ash") || l.contains("ancient") || l.contains("curse") -> SceneTransitionType.TORN_PAPER_BURNT_PARCHMENT.key
-            l.contains("journal") || l.contains("diary") || l.contains("letter") || l.contains("book") || l.contains("written") -> SceneTransitionType.TORN_PAPER_PAGE_PEEL.key
+            l.contains("note") || l.contains("notebook") || l.contains("study") || l.contains("journal") || l.contains("diary") -> SceneTransitionType.SPIRAL_NOTEBOOK_CURL.key
+            l.contains("secret") || l.contains("hidden") || l.contains("peek") || l.contains("behind") -> SceneTransitionType.TORN_WINDOW_PEEK.key
+            l.contains("deep") || l.contains("enter") || l.contains("inside") || l.contains("center") || l.contains("zoom") -> SceneTransitionType.PAPER_PORTAL_ZOOM.key
+            l.contains("letter") || l.contains("book") || l.contains("written") -> SceneTransitionType.TORN_PAPER_PAGE_PEEL.key
             l.contains("secret") || l.contains("truth") || l.contains("reveal") || l.contains("vanished") || l.contains("mystery") -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
             l.contains("first") || l.contains("second") || l.contains("third") || l.contains("theory") || l.contains("step") -> SceneTransitionType.TORN_PAPER_STRIPS.key
             l.contains("chaos") || l.contains("collapse") || l.contains("broken") || l.contains("destroyed") || l.contains("war") -> SceneTransitionType.TORN_PAPER_CRUMPLE.key
@@ -522,5 +534,87 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 techniqueNote = note
             )
         }
+    }
+
+    /**
+     * v12.5.0 Topic & Script-Aware Paper Director (100% deterministic, zero randomness).
+     * Chooses pure cutout mode, 2.5D paper diorama, stop-motion FPS, and tactile paper FX
+     * strictly based on the scene's topic, script line, headline, and narrative position.
+     */
+    fun inferPaperStyleForScript(
+        line: String,
+        headline: String,
+        overlayKey: String,
+        boardSurface: String,
+        sceneIndex: Int,
+        totalScenes: Int
+    ): SceneStyleConfig {
+        val text = "$headline $line".lowercase()
+        val isOpeningHook = sceneIndex == 0
+        val isQuietPause = text.contains("pause") || text.contains("quiet") || text.contains("silence") ||
+            text.contains("imagine") || text.contains("think about") || text.contains("sometimes") ||
+            (line.split(Regex("\s+")).size <= 7 && sceneIndex > 0)
+        val isMystery = text.contains("secret") || text.contains("mystery") || text.contains("hidden") ||
+            text.contains("clue") || text.contains("evidence") || text.contains("investigat") ||
+            text.contains("vanished") || text.contains("truth")
+        val isNature = text.contains("forest") || text.contains("mountain") || text.contains("coffee") ||
+            text.contains("ethiopia") || text.contains("ancient") || text.contains("jungle") ||
+            text.contains("tree") || text.contains("earth") || text.contains("nature")
+        val isOcean = text.contains("ocean") || text.contains("sea") || text.contains("island") ||
+            text.contains("ship") || text.contains("voyage") || text.contains("water") || text.contains("river")
+        val isTechOrUi = text.contains("app") || text.contains("software") || text.contains("saas") ||
+            text.contains("system") || text.contains("click") || text.contains("screen") ||
+            text.contains("ai") || text.contains("digital") || text.contains("startup") || text.contains("website")
+        val isCity = text.contains("city") || text.contains("urban") || text.contains("building") ||
+            text.contains("wall street") || text.contains("economy") || text.contains("company")
+        val isVoiceOrQuote = text.contains("said") || text.contains("audio") || text.contains("voice") ||
+            text.contains("podcast") || text.contains("explain") || text.contains("interview") || text.contains("heard")
+        val isChaosOrWar = text.contains("chaos") || text.contains("collapse") || text.contains("broken") ||
+            text.contains("war") || text.contains("crash") || text.contains("disaster")
+        val isArchitecture = text.contains("layer") || text.contains("stack") || text.contains("build") ||
+            text.contains("structure") || text.contains("pyramid") || text.contains("rank")
+        val isWarmSteam = text.contains("coffee") || text.contains("tea") || text.contains("brew") ||
+            text.contains("fire") || text.contains("steam") || text.contains("hot")
+
+        val diorama = when {
+            isQuietPause -> "NONE"
+            isNature -> "MOUNTAINS_FOREST"
+            isOcean -> "OCEAN_WAVES"
+            isTechOrUi || isCity -> "CITY_SKYLINE"
+            isOpeningHook -> "CLOUDS_SUNBURST"
+            else -> "NONE"
+        }
+
+        val ambientProp = when {
+            isWarmSteam -> "STEAM_WISPS"
+            isOpeningHook || text.contains("magic") || text.contains("discover") || text.contains("gold") -> "SPARKLES"
+            isChaosOrWar || text.contains("fast") || text.contains("speed") || text.contains("suddenly") -> "MOTION_LINES"
+            else -> "NONE"
+        }
+
+        return SceneStyleConfig(
+            pureCutoutMode = boardSurface == BoardSurface.NONE.key && overlayKey == VoxGraphicOverlay.NONE.key,
+            shadow3dDepth = if (isQuietPause) 0.55f else 0.85f,
+            stopMotionFps = if (isChaosOrWar || isNature || isOpeningHook) 10 else 12,
+            highlightSweep = text.contains("percent") || text.contains("%") || text.contains("important") || text.contains("fact") || text.contains("key"),
+            scribbleCallout = isMystery || text.contains("focus") || text.contains("look at"),
+            dashedConnector = text.contains("connect") || text.contains("between") || text.contains("versus") || text.contains("vs"),
+            ransomNoteHeadline = isOpeningHook || isChaosOrWar,
+            maskedWipeHeadline = !isOpeningHook && !isChaosOrWar && (isTechOrUi || isArchitecture),
+            halftoneFilmFinish = isMystery || isChaosOrWar || text.contains("history") || text.contains("19") || text.contains("18"),
+            paperDioramaPreset = diorama,
+            cutoutAmbientProp = ambientProp,
+            textBehindSubject = isOpeningHook || text.contains("giant") || text.contains("massive") || text.contains("power"),
+            magnifyingGlassLoupe = isMystery,
+            paperUiCursorCard = isTechOrUi,
+            isometricPaperStack = isArchitecture || isTechOrUi,
+            hoverFloorShadow = isQuietPause || isOcean || (!isMystery && !isTechOrUi),
+            quietMacroPause = isQuietPause,
+            paperShadowboxTunnel = isMystery && sceneIndex > 0,
+            stopMotionPaperCycle = !isQuietPause,
+            voiceWaveformOverlay = isVoiceOrQuote,
+            rgbChromaticSplit = isChaosOrWar || isTechOrUi,
+            echoFanOut = isOpeningHook && !isQuietPause
+        )
     }
 }

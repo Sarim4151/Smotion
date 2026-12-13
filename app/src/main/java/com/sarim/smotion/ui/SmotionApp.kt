@@ -4115,6 +4115,51 @@ private fun SceneDirectorStage(
                                     )
                                 }
                             }
+                            Text("Pure Paper Craft & Comma/UI FX (v12.5)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.isometricPaperStack,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(isometricPaperStack = !st.isometricPaperStack) } },
+                                        label = { Text("📚 Iso Paper Stack", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.hoverFloorShadow,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(hoverFloorShadow = !st.hoverFloorShadow) } },
+                                        label = { Text("🕳️ Hover Shadow", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.quietMacroPause,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(quietMacroPause = !st.quietMacroPause) } },
+                                        label = { Text("☕ Macro Pause", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.paperUiCursorCard,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(paperUiCursorCard = !st.paperUiCursorCard) } },
+                                        label = { Text("🖱️ Paper UI Cursor", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.paperShadowboxTunnel,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(paperShadowboxTunnel = !st.paperShadowboxTunnel) } },
+                                        label = { Text("🖼️ Shadowbox Tunnel", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.stopMotionPaperCycle,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(stopMotionPaperCycle = !st.stopMotionPaperCycle) } },
+                                        label = { Text("📄 Paper Grain Cycle", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
                             Text("2.5D Layered Paper Diorama Scenery", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 val dioramaOpts = listOf(

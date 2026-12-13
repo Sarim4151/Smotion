@@ -342,7 +342,10 @@ enum class SceneTransitionType(val key: String, val label: String) {
     WHIP_PAN_SLIDE("whip_pan", "Whip-Pan Slide"),
     HARD_CUT("hard_cut", "Hard Cut"),
     LIQUID_INK_SPLASH("liquid_ink_splash", "Liquid Ink Splash"),
-    BURNING_PAPER_EMBER("burning_paper_ember", "Burning Paper Ember");
+    BURNING_PAPER_EMBER("burning_paper_ember", "Burning Paper Ember"),
+    PAPER_PORTAL_ZOOM("paper_portal_zoom", "Paper Portal Zoom-Through"),
+    TORN_WINDOW_PEEK("torn_window_peek", "Torn Paper Window Peek"),
+    SPIRAL_NOTEBOOK_CURL("spiral_notebook_curl", "Spiral Notebook Page Curl");
 
     companion object {
         fun fromKey(raw: String): SceneTransitionType {
@@ -636,7 +639,14 @@ data class SceneStyleConfig(
     val echoFanOut: Boolean = false,
     val maskedWipeHeadline: Boolean = false,
     /** v12.4.0 Live Paper-Style Audio-Reactive Voice Waveform Bars */
-    val voiceWaveformOverlay: Boolean = false
+    val voiceWaveformOverlay: Boolean = false,
+    /** v12.5.0 Pure Paper-Style Motion FX (Comma + SaaSWAVE + Scrapbook) */
+    val isometricPaperStack: Boolean = false,
+    val hoverFloorShadow: Boolean = false,
+    val quietMacroPause: Boolean = false,
+    val paperUiCursorCard: Boolean = false,
+    val paperShadowboxTunnel: Boolean = false,
+    val stopMotionPaperCycle: Boolean = false
 )
 
 @Serializable
@@ -695,7 +705,10 @@ enum class MotionPreset(val key: String, val label: String) {
     TORN_PAPER_CUTOUT_JITTER("torn_paper_jitter", "Hand-Cut Stop-Motion Boil"),
     PAPER_UNFOLD_3D("paper_unfold_3d", "3D Paper Unfold"),
     INK_BLEED_REVEAL("ink_bleed_reveal", "Ink-Bleed Reveal"),
-    GRID_SHATTER_3D("grid_shatter_3d", "3D Grid Shatter");
+    GRID_SHATTER_3D("grid_shatter_3d", "3D Grid Shatter"),
+    ORIGAMI_DIAMOND_FOLD("origami_diamond_fold", "Origami Diamond Fold"),
+    CRUMPLED_PAPER_UNFOLD("crumpled_paper_unfold", "Crumpled Paper Unfold"),
+    KRAFT_ENVELOPE_REVEAL("kraft_envelope_reveal", "Kraft Envelope Reveal");
 
     companion object {
         fun fromKey(raw: String): MotionPreset {

@@ -1408,6 +1408,488 @@ object MotionGraphicsFxEngine {
         }
     }
 
+
+    // ==================== v12.5.0 PURE PAPER-STYLE MOTION GRAPHICS (1-11) ====================
+
+    /**
+     * #11 Stop-Motion Multi-Paper Texture Cycling (wrinkled, speckled, fibrous, kraft paper at 8-10 FPS).
+     */
+    fun drawStopMotionPaperCycle(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        unit: Float,
+        seed: Int
+    ) {
+        val fps = if (stopMotionFps > 0) stopMotionFps else 9
+        val step = (posterizeTimeMs(elapsedMs, fps) / (1000L / fps).coerceAtLeast(1L)).toInt()
+        val mode = kotlin.math.abs(step + seed) % 4
+        when (mode) {
+            0 -> {
+                // Wrinkled crease lines
+                paperFiberPaint.strokeWidth = 1.6f * unit
+                paperFiberPaint.color = Color.argb(26, 56, 42, 28)
+                for (i in 0 until 10) {
+                    val x0 = hashFloat(step * 13 + i * 7) * width
+                    val y0 = hashFloat(step * 19 + i * 11) * height
+                    val x1 = x0 + (hashFloat(step + i * 29) - 0.5f) * 240f * unit
+                    val y1 = y0 + (hashFloat(step + i * 31) - 0.5f) * 200f * unit
+                    canvas.drawLine(x0, y0, x1, y1, paperFiberPaint)
+                }
+            }
+            1 -> {
+                // Speckled recycled paper pulp dots
+                for (i in 0 until 45) {
+                    val px = hashFloat(step * 23 + i * 13) * width
+                    val py = hashFloat(step * 29 + i * 17) * height
+                    tileFillPaint.color = if (i % 2 == 0) Color.argb(28, 44, 34, 24) else Color.argb(30, 255, 250, 240)
+                    canvas.drawCircle(px, py, (1.2f + hashFloat(i * 7) * 1.8f) * unit, tileFillPaint)
+                }
+            }
+            2 -> {
+                // Fibrous cotton rag threads
+                paperFiberPaint.strokeWidth = 1.1f * unit
+                for (i in 0 until 24) {
+                    val fx = hashFloat(step * 37 + i * 19) * width
+                    val fy = hashFloat(step * 41 + i * 23) * height
+                    val ang = hashFloat(i * 13 + step) * PI.toFloat() * 2f
+                    val len = (14f + hashFloat(i * 5) * 22f) * unit
+                    paperFiberPaint.color = Color.argb(30, 92, 74, 54)
+                    canvas.drawLine(fx, fy, fx + cos(ang) * len, fy + sin(ang) * len, paperFiberPaint)
+                }
+            }
+            else -> {
+                // Warm kraft wash grain
+                tileFillPaint.color = Color.argb(18, 176, 134, 88)
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), tileFillPaint)
+            }
+        }
+    }
+
+    /**
+     * #10 Paper Shadowbox Tunnel (4 concentric cut-paper frames receding in 3D depth with cast shadows).
+     */
+    fun drawPaperShadowboxTunnel(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        progress: Float,
+        accentHex: Int,
+        unit: Float
+    ) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val drift = (progress - 0.5f) * 22f * unit
+        val tints = intArrayOf(
+            Color.argb(56, 232, 222, 200),
+            Color.argb(66, 218, 204, 178),
+            Color.argb(74, 198, 182, 154),
+            Color.argb(82, Color.red(accentHex), Color.green(accentHex), Color.blue(accentHex))
+        )
+        for (i in 0 until 4) {
+            val insetX = w * (0.04f + i * 0.055f)
+            val insetY = h * (0.05f + i * 0.055f)
+            val cxOffset = drift * (i + 1) * 0.35f
+            val outer = RectF(0f, 0f, w, h)
+            val hole = RectF(insetX + cxOffset, insetY, w - insetX + cxOffset, h - insetY)
+            val framePath = Path().apply {
+                fillType = Path.FillType.EVEN_ODD
+                addRect(outer, Path.Direction.CW)
+                addRoundRect(hole, 18f * unit, 18f * unit, Path.Direction.CCW)
+            }
+            canvas.save()
+            canvas.translate(5f * unit, 7f * unit)
+            tileShadowPaint.color = Color.argb(46, 18, 13, 10)
+            canvas.drawPath(framePath, tileShadowPaint)
+            canvas.restore()
+
+            tileFillPaint.color = tints[i]
+            canvas.drawPath(framePath, tileFillPaint)
+        }
+    }
+
+    /**
+     * #2 Isometric Paper-Stack Extrusion & Long Cast Shadow behind cutout.
+     */
+    fun drawIsometricPaperStack(
+        canvas: Canvas,
+        bmp: Bitmap,
+        unit: Float
+    ) {
+        if (bmp.isRecycled) return
+        val hw = bmp.width * 0.5f
+        val hh = bmp.height * 0.5f
+
+        // Long architectural cast shadow stretching down-right
+        shadowPaintAmbient.colorFilter = PorterDuffColorFilter(Color.argb(56, 16, 12, 10), PorterDuff.Mode.SRC_IN)
+        for (s in 6 downTo 1) {
+            canvas.save()
+            canvas.translate(s * 9f * unit, s * 11f * unit)
+            canvas.drawBitmap(bmp, -hw, -hh, shadowPaintAmbient)
+            canvas.restore()
+        }
+
+        // 4 stacked cream/kraft paper slabs creating 3D isometric thickness
+        val slabColors = intArrayOf(
+            Color.rgb(188, 176, 156),
+            Color.rgb(208, 196, 176),
+            Color.rgb(226, 216, 198),
+            Color.rgb(244, 238, 224)
+        )
+        for (i in 0 until 4) {
+            val off = (4 - i) * 5.5f * unit
+            shadowPaintContact.colorFilter = PorterDuffColorFilter(slabColors[i], PorterDuff.Mode.SRC_IN)
+            canvas.drawBitmap(bmp, -hw + off * 0.7f, -hh + off, shadowPaintContact)
+        }
+    }
+
+    /**
+     * #3 Hovering Cutout + Breathing Oval Floor Shadow underneath subject.
+     */
+    fun drawHoverFloorShadow(
+        canvas: Canvas,
+        heroRect: RectF?,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        unit: Float
+    ) {
+        val box = heroRect ?: return
+        val effTime = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val breathe = sin(effTime / 1000.0 * 1.8).toFloat() // -1..1
+        val rx = box.width() * (0.34f - 0.04f * breathe)
+        val ry = 14f * unit * (1f - 0.14f * breathe)
+        val cy = box.bottom + 24f * unit
+        val alpha = (92 - 24 * breathe).toInt().coerceIn(40, 125)
+        tileShadowPaint.color = Color.argb(alpha, 18, 13, 10)
+        canvas.drawOval(RectF(box.centerX() - rx, cy - ry, box.centerX() + rx, cy + ry), tileShadowPaint)
+    }
+
+    /**
+     * #4 Quiet Macro Pause Card ("Comma" style curved dark paper rim + calm centered pause line).
+     */
+    fun drawQuietMacroPause(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        line: String,
+        elapsedMs: Long,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val t = easeOutCubic((elapsedMs / 520f).coerceIn(0f, 1f))
+        val w = width.toFloat()
+        val h = height.toFloat()
+        // Dramatic curved paper rim across the top (inspired by "Comma" cup macro shot)
+        val rimPath = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(w, 0f)
+            lineTo(w, h * 0.16f * t)
+            quadTo(w * 0.5f, h * 0.04f * t, 0f, h * 0.16f * t)
+            close()
+        }
+        canvas.save()
+        canvas.translate(0f, 6f * unit)
+        tileShadowPaint.color = Color.argb(95, 16, 12, 10)
+        canvas.drawPath(rimPath, tileShadowPaint)
+        canvas.restore()
+        tileFillPaint.color = Color.rgb(30, 26, 24)
+        canvas.drawPath(rimPath, tileFillPaint)
+
+        // Quiet minimalist pause caption pill
+        val msg = line.trim().take(44)
+        if (msg.isNotEmpty()) {
+            tileTextPaint.typeface = customTypeface ?: Typeface.SERIF
+            tileTextPaint.textSize = 20f * unit
+            tileTextPaint.color = Color.argb((220 * t).toInt(), 36, 30, 26)
+            canvas.drawText("“$msg”", w * 0.5f, h * 0.86f, tileTextPaint)
+        }
+    }
+
+    /**
+     * #5 3D-Tilted Paper UI Card & Animated Paper-Cutout Cursor Click (SaaSWAVE style adapted to paper).
+     */
+    fun drawPaperUiCursorCard(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        headline: String,
+        elapsedMs: Long,
+        stopMotionFps: Int,
+        accentHex: Int,
+        unit: Float,
+        customTypeface: Typeface?
+    ) {
+        val effTime = posterizeTimeMs(elapsedMs, if (stopMotionFps > 0) stopMotionFps else 12)
+        val t = easeOutCubic(((effTime - 160L) / 480f).coerceIn(0f, 1f))
+        if (t <= 0.02f) return
+
+        val cardW = width * 0.29f
+        val cardH = 82f * unit
+        val cx = width * 0.78f
+        val cy = height * 0.30f + (1f - t) * 28f * unit
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(4.5f)
+
+        val rect = RectF(-cardW * 0.5f, -cardH * 0.5f, cardW * 0.5f, cardH * 0.5f)
+        // 3D cast shadow
+        canvas.save()
+        canvas.translate(6f * unit, 8f * unit)
+        tileShadowPaint.color = Color.argb((88 * t).toInt(), 18, 14, 10)
+        canvas.drawRoundRect(rect, 10f * unit, 10f * unit, tileShadowPaint)
+        canvas.restore()
+
+        // Textured cream paper UI card
+        tileFillPaint.color = Color.argb((244 * t).toInt(), 248, 242, 228)
+        canvas.drawRoundRect(rect, 10f * unit, 10f * unit, tileFillPaint)
+        scribblePaint.color = Color.argb((190 * t).toInt(), 42, 36, 30)
+        scribblePaint.strokeWidth = 2f * unit
+        canvas.drawRoundRect(rect, 10f * unit, 10f * unit, scribblePaint)
+
+        // Browser dots
+        for (d in 0..2) {
+            tileFillPaint.color = if (d == 0) accentHex else Color.rgb(180, 170, 154)
+            canvas.drawCircle(rect.left + (14f + d * 11f) * unit, rect.top + 14f * unit, 3.4f * unit, tileFillPaint)
+        }
+
+        // Card text
+        tileTextPaint.typeface = customTypeface ?: Typeface.DEFAULT_BOLD
+        tileTextPaint.textAlign = Paint.Align.LEFT
+        tileTextPaint.textSize = 13f * unit
+        tileTextPaint.color = Color.argb((235 * t).toInt(), 28, 24, 20)
+        canvas.drawText(headline.ifBlank { "SYSTEM ACTIVE" }.uppercase().take(18), rect.left + 14f * unit, rect.top + 42f * unit, tileTextPaint)
+
+        // Clickable paper button pill
+        val btn = RectF(rect.left + 14f * unit, rect.bottom - 26f * unit, rect.left + 106f * unit, rect.bottom - 8f * unit)
+        val clickT = ((effTime - 620L) / 260f).coerceIn(0f, 1f)
+        val clickScale = if (clickT in 0.1f..0.7f) 0.90f else 1f
+        canvas.save()
+        canvas.scale(clickScale, clickScale, btn.centerX(), btn.centerY())
+        tileFillPaint.color = accentHex
+        canvas.drawRoundRect(btn, 5f * unit, 5f * unit, tileFillPaint)
+        tileTextPaint.textAlign = Paint.Align.CENTER
+        tileTextPaint.textSize = 10f * unit
+        tileTextPaint.color = Color.WHITE
+        canvas.drawText("EXPLORE", btn.centerX(), btn.centerY() + 3.5f * unit, tileTextPaint)
+        canvas.restore()
+
+        // Animated paper-cutout arrow cursor gliding in to click the pill
+        val glide = easeOutCubic(((effTime - 260L) / 420f).coerceIn(0f, 1f))
+        val curX = btn.right - 10f * unit + (1f - glide) * 76f * unit
+        val curY = btn.centerY() + (1f - glide) * 52f * unit
+        val cursorPath = Path().apply {
+            moveTo(curX, curY)
+            lineTo(curX + 4f * unit, curY + 20f * unit)
+            lineTo(curX + 10f * unit, curY + 14f * unit)
+            lineTo(curX + 19f * unit, curY + 13f * unit)
+            close()
+        }
+        canvas.save()
+        canvas.translate(3f * unit, 4f * unit)
+        tileShadowPaint.color = Color.argb(95, 16, 12, 8)
+        canvas.drawPath(cursorPath, tileShadowPaint)
+        canvas.restore()
+        tileFillPaint.color = Color.rgb(252, 248, 238)
+        canvas.drawPath(cursorPath, tileFillPaint)
+        scribblePaint.color = Color.rgb(28, 24, 20)
+        scribblePaint.strokeWidth = 2f * unit
+        canvas.drawPath(cursorPath, scribblePaint)
+
+        canvas.restore()
+    }
+
+    /**
+     * #4, #6, #9 Paper Cutout Entrance Reveals:
+     *  - ORIGAMI_DIAMOND_FOLD: rotating diamond paper mask opening into cutout
+     *  - CRUMPLED_PAPER_UNFOLD: stop-motion crumpled paper ball snapping flat with wrinkle lines
+     *  - KRAFT_ENVELOPE_REVEAL: kraft paper envelope flap opening and sliding photo out
+     */
+    fun drawSpecialPaperCutoutReveal(
+        canvas: Canvas,
+        bmp: Bitmap,
+        shadowDepth: Float,
+        motionPreset: MotionPreset,
+        elapsedMs: Long,
+        unit: Float,
+        seed: Int,
+        basePaint: Paint
+    ) {
+        if (bmp.isRecycled) return
+        val hw = bmp.width * 0.5f
+        val hh = bmp.height * 0.5f
+
+        when (motionPreset) {
+            MotionPreset.ORIGAMI_DIAMOND_FOLD -> {
+                val t = easeOutCubic((elapsedMs / 640f).coerceIn(0f, 1f))
+                canvas.save()
+                if (t < 0.96f) {
+                    val r = max(hw, hh) * (0.25f + 1.25f * t)
+                    val rot = (1f - t) * 45f
+                    val dPath = Path().apply {
+                        moveTo(0f, -r)
+                        lineTo(r, 0f)
+                        lineTo(0f, r)
+                        lineTo(-r, 0f)
+                        close()
+                    }
+                    val m = Matrix().apply { setRotate(rot) }
+                    dPath.transform(m)
+                    canvas.clipPath(dPath)
+                }
+                draw3dCutoutWithShadow(canvas, bmp, shadowDepth, 0.35f, MotionPreset.POP_IN, elapsedMs, unit, seed, basePaint)
+                canvas.restore()
+            }
+            MotionPreset.CRUMPLED_PAPER_UNFOLD -> {
+                val stepT = TornPaperMotionRenderer.stopMotionEase((elapsedMs / 620f).coerceIn(0f, 1f), steps = 6)
+                canvas.save()
+                val sc = 0.38f + 0.62f * stepT
+                canvas.scale(sc, sc)
+                draw3dCutoutWithShadow(canvas, bmp, shadowDepth, 0.3f, MotionPreset.POP_IN, elapsedMs, unit, seed, basePaint)
+                if (stepT < 0.92f) {
+                    paperFiberPaint.color = Color.argb(((1f - stepT) * 140f).toInt(), 42, 32, 24)
+                    paperFiberPaint.strokeWidth = 2.6f * unit
+                    for (i in 0 until 8) {
+                        val x0 = (hashFloat(seed + i * 11) - 0.5f) * bmp.width * 0.85f
+                        val y0 = (hashFloat(seed + i * 17) - 0.5f) * bmp.height * 0.85f
+                        val x1 = (hashFloat(seed + i * 23) - 0.5f) * bmp.width * 0.85f
+                        val y1 = (hashFloat(seed + i * 29) - 0.5f) * bmp.height * 0.85f
+                        canvas.drawLine(x0, y0, x1, y1, paperFiberPaint)
+                    }
+                }
+                canvas.restore()
+            }
+            MotionPreset.KRAFT_ENVELOPE_REVEAL -> {
+                val t = easeOutCubic((elapsedMs / 720f).coerceIn(0f, 1f))
+                val slideUp = (1f - t) * hh * 0.72f
+                // Draw kraft envelope pocket behind bottom half during entrance
+                if (elapsedMs < 1300L) {
+                    val envFade = if (elapsedMs > 850L) (1f - (elapsedMs - 850L) / 450f).coerceIn(0f, 1f) else 1f
+                    val envRect = RectF(-hw * 1.08f, hh * 0.15f, hw * 1.08f, hh * 1.05f)
+                    tileFillPaint.color = Color.argb((235 * envFade).toInt(), 184, 144, 98)
+                    canvas.drawRoundRect(envRect, 8f * unit, 8f * unit, tileFillPaint)
+                }
+                canvas.save()
+                canvas.translate(0f, slideUp)
+                draw3dCutoutWithShadow(canvas, bmp, shadowDepth, 0.35f, MotionPreset.POP_IN, elapsedMs, unit, seed, basePaint)
+                canvas.restore()
+            }
+            else -> {
+                draw3dCutoutWithShadow(canvas, bmp, shadowDepth, 0.35f, motionPreset, elapsedMs, unit, seed, basePaint)
+            }
+        }
+    }
+
+    /**
+     * #1, #7, #8 Paper-Style Transitions:
+     *  - paper_portal_zoom ("Comma" dark center-hole match-cut zoom-through)
+     *  - torn_window_peek (jagged ripped window in center of paper sheet)
+     *  - spiral_notebook_curl (lined spiral notebook page peeling from corner)
+     */
+    fun drawPaperStyleTransition(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        transitionKey: String,
+        elapsedMs: Long,
+        accentHex: Int,
+        unit: Float,
+        sceneSeed: Int
+    ) {
+        if (elapsedMs < 0L || elapsedMs > 580L) return
+        val t = easeOutCubic((elapsedMs / 580f).coerceIn(0f, 1f))
+        val w = width.toFloat()
+        val h = height.toFloat()
+
+        when (transitionKey) {
+            "paper_portal_zoom" -> {
+                val inv = 1f - t
+                if (inv <= 0.02f) return
+                val holeR = max(w, h) * (0.04f + 0.95f * t)
+                val mask = Path().apply {
+                    fillType = Path.FillType.EVEN_ODD
+                    addRect(0f, 0f, w, h, Path.Direction.CW)
+                    addCircle(w * 0.5f, h * 0.5f, holeR, Path.Direction.CCW)
+                }
+                tileFillPaint.color = Color.argb((244 * inv).toInt().coerceIn(0, 255), 240, 234, 218)
+                canvas.drawPath(mask, tileFillPaint)
+                scribblePaint.color = Color.argb((210 * inv).toInt().coerceIn(0, 255), 28, 24, 22)
+                scribblePaint.strokeWidth = 6f * unit
+                canvas.drawCircle(w * 0.5f, h * 0.5f, holeR, scribblePaint)
+            }
+            "torn_window_peek" -> {
+                val inv = 1f - t
+                if (inv <= 0.02f) return
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                val rx = w * (0.10f + 0.65f * t)
+                val ry = h * (0.10f + 0.65f * t)
+                val hole = Path()
+                val pts = 24
+                for (i in 0..pts) {
+                    val a = (i.toFloat() / pts) * PI.toFloat() * 2f
+                    val jag = 1f + (hashFloat(sceneSeed + i * 19) - 0.5f) * 0.24f
+                    val px = cx + cos(a) * rx * jag
+                    val py = cy + sin(a) * ry * jag
+                    if (i == 0) hole.moveTo(px, py) else hole.lineTo(px, py)
+                }
+                hole.close()
+                val sheet = Path().apply {
+                    fillType = Path.FillType.EVEN_ODD
+                    addRect(0f, 0f, w, h, Path.Direction.CW)
+                    addPath(hole)
+                }
+                canvas.save()
+                canvas.translate(5f * unit, 7f * unit)
+                tileShadowPaint.color = Color.argb((120 * inv).toInt(), 18, 12, 8)
+                canvas.drawPath(sheet, tileShadowPaint)
+                canvas.restore()
+                tileFillPaint.color = Color.argb((246 * inv).toInt().coerceIn(0, 255), 244, 236, 216)
+                canvas.drawPath(sheet, tileFillPaint)
+                scribblePaint.color = Color.argb((185 * inv).toInt(), 252, 248, 240)
+                scribblePaint.strokeWidth = 5f * unit
+                canvas.drawPath(hole, scribblePaint)
+            }
+            "spiral_notebook_curl" -> {
+                val inv = 1f - t
+                if (inv <= 0.02f) return
+                val pageW = w * inv
+                // Lined notebook sheet sliding/curling left
+                val pageRect = RectF(0f, 0f, pageW, h)
+                canvas.save()
+                canvas.translate(8f * unit, 0f)
+                tileShadowPaint.color = Color.argb((110 * inv).toInt(), 16, 12, 8)
+                canvas.drawRect(pageRect, tileShadowPaint)
+                canvas.restore()
+                tileFillPaint.color = Color.rgb(250, 246, 234)
+                canvas.drawRect(pageRect, tileFillPaint)
+
+                // Ruled blue notebook lines + red margin
+                paperFiberPaint.color = Color.argb(120, 96, 146, 206)
+                paperFiberPaint.strokeWidth = 1.6f * unit
+                var y = 64f * unit
+                while (y < h) {
+                    canvas.drawLine(0f, y, pageW, y, paperFiberPaint)
+                    y += 38f * unit
+                }
+                // Spiral binder holes along left edge
+                tileFillPaint.color = Color.rgb(44, 38, 34)
+                var hy = 52f * unit
+                while (hy < h - 30f * unit && pageW > 28f * unit) {
+                    canvas.drawCircle(18f * unit, hy, 7f * unit, tileFillPaint)
+                    hy += 56f * unit
+                }
+                // Folded curl lip on right edge
+                val curlW = min(38f * unit, pageW * 0.25f)
+                tileFillPaint.color = accentHex
+                tileFillPaint.alpha = 190
+                canvas.drawRect(pageW - curlW, 0f, pageW, h, tileFillPaint)
+            }
+        }
+    }
+
     private fun easeOutCubic(t: Float): Float {
         val inv = 1f - t.coerceIn(0f, 1f)
         return 1f - inv * inv * inv

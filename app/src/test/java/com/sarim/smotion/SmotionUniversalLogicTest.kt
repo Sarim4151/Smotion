@@ -859,4 +859,49 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         val waveStyle = com.sarim.smotion.model.SceneStyleConfig(voiceWaveformOverlay = true)
         assertTrue(waveStyle.voiceWaveformOverlay)
     }
+
+    @Test
+    fun topicAwarePaperDirectorAndNewPaperPresets() {
+        assertEquals(MotionPreset.ORIGAMI_DIAMOND_FOLD, MotionPreset.fromKey("origami_diamond_fold"))
+        assertEquals(MotionPreset.CRUMPLED_PAPER_UNFOLD, MotionPreset.fromKey("crumpled_paper_unfold"))
+        assertEquals(MotionPreset.KRAFT_ENVELOPE_REVEAL, MotionPreset.fromKey("kraft_envelope_reveal"))
+        assertEquals(SceneTransitionType.PAPER_PORTAL_ZOOM, SceneTransitionType.fromKey("paper_portal_zoom"))
+        assertEquals(SceneTransitionType.TORN_WINDOW_PEEK, SceneTransitionType.fromKey("torn_window_peek"))
+        assertEquals(SceneTransitionType.SPIRAL_NOTEBOOK_CURL, SceneTransitionType.fromKey("spiral_notebook_curl"))
+
+        val coffeeStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
+            line = "Coffee was first discovered in ancient Ethiopian coffee forests.",
+            headline = "ANCIENT COFFEE",
+            overlayKey = "none",
+            boardSurface = "none",
+            sceneIndex = 1,
+            totalScenes = 5
+        )
+        assertTrue(coffeeStyle.pureCutoutMode)
+        assertEquals("MOUNTAINS_FOREST", coffeeStyle.paperDioramaPreset)
+        assertEquals("STEAM_WISPS", coffeeStyle.cutoutAmbientProp)
+
+        val mysteryStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
+            line = "A secret clue was hidden inside the classified file.",
+            headline = "HIDDEN EVIDENCE",
+            overlayKey = "none",
+            boardSurface = "none",
+            sceneIndex = 2,
+            totalScenes = 5
+        )
+        assertTrue(mysteryStyle.magnifyingGlassLoupe)
+        assertTrue(mysteryStyle.paperShadowboxTunnel)
+
+        val saasStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
+            line = "The software system scales every digital workflow.",
+            headline = "SAAS SYSTEM",
+            overlayKey = "none",
+            boardSurface = "none",
+            sceneIndex = 2,
+            totalScenes = 5
+        )
+        assertTrue(saasStyle.paperUiCursorCard)
+        assertTrue(saasStyle.isometricPaperStack)
+        assertEquals("CITY_SKYLINE", saasStyle.paperDioramaPreset)
+    }
 }
