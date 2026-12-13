@@ -555,7 +555,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         val isOpeningHook = sceneIndex == 0
         val isQuietPause = text.contains("pause") || text.contains("quiet") || text.contains("silence") ||
             text.contains("imagine") || text.contains("think about") || text.contains("sometimes") ||
-            (line.split(Regex("\\s+")).size <= 7 && sceneIndex > 0)
+            (line.trim().split(Regex("\\s+")).size <= 4 && sceneIndex > 0)
         val isMystery = text.contains("secret") || text.contains("mystery") || text.contains("hidden") ||
             text.contains("clue") || text.contains("evidence") || text.contains("investigat") ||
             text.contains("vanished") || text.contains("truth")
@@ -617,7 +617,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             voiceWaveformOverlay = isVoiceOrQuote,
             rgbChromaticSplit = isChaosOrWar || isTechOrUi,
             echoFanOut = isOpeningHook && !isQuietPause,
-            waxSealStamp = text.contains("seal") || text.contains("royal") || text.contains("myth") || text.contains("fact") || text.contains("verified") || text.contains("verdict"),
+            waxSealStamp = text.contains("seal") || text.contains("royal") || text.contains("myth") || text.contains("fact") || text.contains("verified") || text.contains("verdict") || text.contains("classified"),
             newspaperClippingPull = text.contains("news") || text.contains("article") || text.contains("report") || text.contains("headline") || text.contains("press") || text.contains("journal"),
             redactedTapeReveal = text.contains("classified") || text.contains("redacted") || text.contains("censor") || text.contains("cover-up") || text.contains("secret file"),
             polaroidPinboardString = isMystery && !isQuietPause,
