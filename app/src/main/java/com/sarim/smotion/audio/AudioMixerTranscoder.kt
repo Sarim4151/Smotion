@@ -306,6 +306,18 @@ object AudioMixerTranscoder {
                         val tapeSample = (((scene.startMs + 420L) * SAMPLE_RATE) / 1000L).toInt()
                         addPaperRipWhoosh(mix, tapeSample, gain = 0.18f * sceneFoleyGain)
                     }
+                    if (scene.style.newspaperClippingPull) {
+                        val newsSample = (((scene.startMs + 180L) * SAMPLE_RATE) / 1000L).toInt()
+                        PaperFoleySfxEngine.addPaperSlideCard(mix, newsSample, gain = 0.18f * sceneFoleyGain, seed = scene.id * 37 + idx)
+                    }
+                    if (scene.style.polaroidPinboardString) {
+                        val pinSample = (((scene.startMs + 320L) * SAMPLE_RATE) / 1000L).toInt()
+                        PaperFoleySfxEngine.addPaperPopSticker(mix, pinSample, gain = 0.16f * sceneFoleyGain, seed = scene.id * 43 + idx)
+                    }
+                    if (scene.style.paperPlaneFlight) {
+                        val planeSample = (((scene.startMs + 220L) * SAMPLE_RATE) / 1000L).toInt()
+                        addPaperRipWhoosh(mix, planeSample, gain = 0.14f * sceneFoleyGain)
+                    }
                 }
 
                 // v10.22 Synced micro-foley for user-added text labels, hand-drawn annotations & emphasized words

@@ -621,6 +621,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         scriptDomain: ScriptSemanticDirector.ScriptDomain? = null
     ): SceneStyleConfig {
         val text = "$headline $line".lowercase()
+        val words = text.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
+        fun hasWord(w: String) = w in words || "${w}s" in words
         val isOpeningHook = sceneIndex == 0
         val isQuietPause = text.contains("pause") || text.contains("quiet") || text.contains("silence") ||
             text.contains("imagine") || text.contains("think about") || text.contains("sometimes") ||
@@ -636,22 +638,22 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             text.contains("vanished") || text.contains("truth") || (isMysteryDomain && sceneIndex > 0 && sceneIndex % 3 == 1)
         val isNature = text.contains("forest") || text.contains("mountain") || text.contains("coffee") ||
             text.contains("ethiopia") || text.contains("ancient") || text.contains("jungle") ||
-            text.contains("tree") || text.contains("earth") || text.contains("nature")
-        val isOcean = text.contains("ocean") || text.contains("sea") || text.contains("island") ||
-            text.contains("ship") || text.contains("voyage") || text.contains("water") || text.contains("river")
-        val isTechOrUi = text.contains("app") || text.contains("software") || text.contains("saas") ||
-            text.contains("system") || text.contains("click") || text.contains("screen") ||
-            text.contains("ai") || text.contains("digital") || text.contains("startup") || text.contains("website")
-        val isCity = text.contains("city") || text.contains("urban") || text.contains("building") ||
+            hasWord("tree") || hasWord("earth") || text.contains("nature")
+        val isOcean = text.contains("ocean") || hasWord("sea") || text.contains("island") ||
+            hasWord("ship") || text.contains("voyage") || hasWord("water") || hasWord("river")
+        val isTechOrUi = hasWord("app") || text.contains("software") || hasWord("saas") ||
+            text.contains("system") || hasWord("click") || text.contains("screen") ||
+            hasWord("ai") || text.contains("digital") || text.contains("startup") || text.contains("website")
+        val isCity = hasWord("city") || text.contains("urban") || text.contains("building") ||
             text.contains("wall street") || text.contains("economy") || text.contains("company")
-        val isVoiceOrQuote = text.contains("said") || text.contains("audio") || text.contains("voice") ||
-            text.contains("podcast") || text.contains("explain") || text.contains("interview") || text.contains("heard")
+        val isVoiceOrQuote = hasWord("said") || text.contains("audio") || text.contains("voice") ||
+            text.contains("podcast") || text.contains("explain") || text.contains("interview") || hasWord("heard")
         val isChaosOrWar = text.contains("chaos") || text.contains("collapse") || text.contains("broken") ||
-            text.contains("war") || text.contains("crash") || text.contains("disaster")
+            hasWord("war") || text.contains("crash") || text.contains("disaster")
         val isArchitecture = text.contains("layer") || text.contains("stack") || text.contains("build") ||
-            text.contains("structure") || text.contains("pyramid") || text.contains("rank")
-        val isWarmSteam = text.contains("coffee") || text.contains("tea") || text.contains("brew") ||
-            text.contains("fire") || text.contains("steam") || text.contains("hot")
+            text.contains("structure") || text.contains("pyramid") || hasWord("rank")
+        val isWarmSteam = text.contains("coffee") || hasWord("tea") || text.contains("brew") ||
+            hasWord("fire") || text.contains("steam") || hasWord("hot")
 
         val diorama = when {
             isQuietPause -> "NONE"
@@ -675,10 +677,10 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             stopMotionFps = if (isChaosOrWar || isNature || isOpeningHook) 10 else 12,
             highlightSweep = text.contains("percent") || text.contains("%") || text.contains("important") || text.contains("fact") || text.contains("key"),
             scribbleCallout = isMystery || text.contains("focus") || text.contains("look at"),
-            dashedConnector = text.contains("connect") || text.contains("between") || text.contains("versus") || text.contains("vs"),
+            dashedConnector = text.contains("connect") || text.contains("between") || text.contains("versus") || hasWord("vs"),
             ransomNoteHeadline = isOpeningHook || isChaosOrWar,
             maskedWipeHeadline = !isOpeningHook && !isChaosOrWar && (isTechOrUi || isArchitecture),
-            halftoneFilmFinish = isMystery || isChaosOrWar || text.contains("history") || text.contains("19") || text.contains("18"),
+            halftoneFilmFinish = isMystery || isChaosOrWar || text.contains("history") || Regex("\\b(18|19)\\d{2}\\b").containsMatchIn(text),
             paperDioramaPreset = diorama,
             cutoutAmbientProp = ambientProp,
             textBehindSubject = isOpeningHook || text.contains("giant") || text.contains("massive") || text.contains("power"),
@@ -736,10 +738,29 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 propScale = sc.style.propScale,
                 showHeadline = sc.style.showHeadline,
                 showCaptions = sc.style.showCaptions,
+                collageLook = sc.style.collageLook,
+                visualTemplate = sc.style.visualTemplate,
+                watermarkText = sc.style.watermarkText,
+                showAtmosphere = sc.style.showAtmosphere,
+                headlineScale = sc.style.headlineScale,
+                headlineOffsetY = sc.style.headlineOffsetY,
+                captionScale = sc.style.captionScale,
+                captionOffsetY = sc.style.captionOffsetY,
+                useKeyframes = sc.style.useKeyframes,
+                kfStartX = sc.style.kfStartX,
+                kfStartY = sc.style.kfStartY,
+                kfStartScale = sc.style.kfStartScale,
+                kfStartRot = sc.style.kfStartRot,
+                kfEndX = sc.style.kfEndX,
+                kfEndY = sc.style.kfEndY,
+                kfEndScale = sc.style.kfEndScale,
+                kfEndRot = sc.style.kfEndRot,
                 emphasizedWords = sc.style.emphasizedWords,
                 mapRouteSpec = sc.style.mapRouteSpec,
                 timelineSpec = sc.style.timelineSpec,
                 dataChartSpec = sc.style.dataChartSpec,
+                offlineOverlayPack = sc.style.offlineOverlayPack,
+                offlineSymbolId = sc.style.offlineSymbolId,
                 foleySfxGain = sc.style.foleySfxGain
             )
             val animKey = pickBestAnimationForLine(

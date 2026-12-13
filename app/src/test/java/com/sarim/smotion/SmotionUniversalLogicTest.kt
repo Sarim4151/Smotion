@@ -1037,4 +1037,44 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertTrue(tweaked.paperPlaneFlight)
         assertEquals("MOUNTAINS_FOREST", tweaked.paperDioramaPreset)
     }
+
+    @Test
+    fun inferPaperStyleForScript_avoidsSubstringFalsePositivesAndPreservesManualSettings() {
+        val style = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
+            line = "Research said it happened toward a team photo with 19% growth.",
+            headline = "NEW DATA",
+            overlayKey = "none",
+            boardSurface = "none",
+            sceneIndex = 1,
+            totalScenes = 4
+        )
+        assertFalse(style.paperUiCursorCard)
+        assertFalse(style.rgbChromaticSplit)
+        assertFalse(style.halftoneFilmFinish)
+        assertEquals("NONE", style.paperDioramaPreset)
+        assertEquals("NONE", style.cutoutAmbientProp)
+
+        val scene = SceneBeat(
+            id = 1,
+            line = "The software architecture scales cleanly.",
+            headline = "CLEAN SCALE",
+            surroundings = "paper",
+            animation = MotionPreset.POP_IN,
+            startMs = 0L,
+            endMs = 3000L,
+            words = emptyList(),
+            assets = emptyList(),
+            style = com.sarim.smotion.model.SceneStyleConfig(
+                watermarkText = "@Sarim",
+                headlineScale = 1.25f,
+                useKeyframes = true,
+                kfEndScale = 1.4f
+            )
+        )
+        val directed = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(listOf(scene))
+        assertEquals("@Sarim", directed[0].style.watermarkText)
+        assertEquals(1.25f, directed[0].style.headlineScale, 0.001f)
+        assertTrue(directed[0].style.useKeyframes)
+        assertEquals(1.4f, directed[0].style.kfEndScale, 0.001f)
+    }
 }
