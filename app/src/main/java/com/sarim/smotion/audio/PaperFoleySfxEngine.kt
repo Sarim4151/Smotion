@@ -99,7 +99,7 @@ object PaperFoleySfxEngine {
                     seed = seed
                 )
                 scene.transitionType == SceneTransitionType.SPIRAL_NOTEBOOK_CURL ||
-                    scene.animation == MotionPreset.KRAFT_ENVELOPE_REVEAL -> PlannedPaperCue(
+                    scene.animation == MotionPreset.KRAFT_ENVELOPE_REVEAL || scene.animation == MotionPreset.POPUP_BOOK_FOLD || scene.animation == MotionPreset.PULL_TAB_REVEAL -> PlannedPaperCue(
                     cue = SceneSfxCue.PAGE_FLIP,
                     offsetMs = 0L,
                     gain = 0.25f,

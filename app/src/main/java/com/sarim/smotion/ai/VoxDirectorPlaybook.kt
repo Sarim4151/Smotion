@@ -47,6 +47,8 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
    - "paper_unfold_3d" / "origami_diamond_fold": Geometric, architectural, structural, or transformation beats.
    - "crumpled_paper_unfold": Mistakes, chaos, collapsed plans, scrapped ideas, or war.
    - "kraft_envelope_reveal": Letters, classified files, messages, discoveries, or sealed documents.
+   - "popup_book_fold": Opening chapters, layered scenes, pop-up diorama reveals, or historical monuments.
+   - "pull_tab_reveal": Pulling back a hidden fact, mechanical reveal, or surprise stat.
    - "ink_bleed_reveal": Dark history, mystery, ink/art/coffee/liquid origin stories.
    Paper Transitions (choose by script meaning, NEVER random):
    - "paper_portal_zoom": Entering a deeper layer, zoom-in, core mystery, or inside view.
@@ -614,7 +616,12 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             stopMotionPaperCycle = !isQuietPause,
             voiceWaveformOverlay = isVoiceOrQuote,
             rgbChromaticSplit = isChaosOrWar || isTechOrUi,
-            echoFanOut = isOpeningHook && !isQuietPause
+            echoFanOut = isOpeningHook && !isQuietPause,
+            waxSealStamp = text.contains("seal") || text.contains("royal") || text.contains("myth") || text.contains("fact") || text.contains("verified") || text.contains("verdict"),
+            newspaperClippingPull = text.contains("news") || text.contains("article") || text.contains("report") || text.contains("headline") || text.contains("press") || text.contains("journal"),
+            redactedTapeReveal = text.contains("classified") || text.contains("redacted") || text.contains("censor") || text.contains("cover-up") || text.contains("secret file"),
+            polaroidPinboardString = isMystery && !isQuietPause,
+            paperPlaneFlight = text.contains("travel") || text.contains("flight") || text.contains("journey") || text.contains("route") || text.contains("spread") || text.contains("exported")
         )
     }
 }

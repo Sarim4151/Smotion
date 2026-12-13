@@ -1927,32 +1927,61 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
 
     /**
-     * v10.46 1-Tap HD YouTube Thumbnail Frame Grabber (1280x720 PNG -> Pictures/Smotion).
+     * v12.8.0 1-Tap Paper-Style YouTube Thumbnail Exporter (1920x1080 / 1080x1920 PNG -> Pictures/Smotion).
+     * Automatically hides captions, boosts cutout 3D drop shadow, and stamps a 2-3 word paper-cut hook banner.
      */
-    fun exportActiveSceneThumbnailPng() {
+    fun exportActiveSceneThumbnailPng() = exportActiveSceneThumbnailPng("")
+
+    fun exportActiveSceneThumbnailPng(customHookTitle: String) {
         val st = _ui.value
         val idx = st.activeSceneIndex
         val scene = st.scenes.getOrNull(idx) ?: return
         val ctx = getApplication<Application>()
+        _ui.update { it.copy(plannerStatus = "🖼️ Rendering 1080p paper-style thumbnail...") }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val thumbW = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 1280
-                val thumbH = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 1280 else 720
+                val thumbW = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 1080 else 1920
+                val thumbH = if (st.aspectFormat == AspectFormat.VERTICAL_9_16) 1920 else 1080
+                val thumbScene = scene.copy(
+                    showCaptions = false,
+                    style = scene.style.copy(
+                        shadow3dDepth = maxOf(scene.style.shadow3dDepth, 1.25f),
+                        paperCutoutBorder = true
+                    )
+                )
+                val hookTitle = customHookTitle.trim().ifBlank {
+                    com.sarim.smotion.render.MotionGraphicsFxEngine.buildThumbnailHookWords(
+                        headline = scene.headline,
+                        line = scene.line
+                    )
+                }
                 val bmp = previewMutex.withLock {
-                    val layers = getOrLoadPreviewLayersLocked(ctx, scene, st)
+                    val layers = getOrLoadPreviewLayersLocked(ctx, thumbScene, st)
                     val painter = buildPreviewPainter(ctx, st)
                     val out = Bitmap.createBitmap(thumbW, thumbH, Bitmap.Config.ARGB_8888)
-                    val sampleTime = scene.startMs + ((scene.endMs - scene.startMs) * st.previewProgress.coerceIn(0f, 1f)).toLong()
+                    val canvas = Canvas(out)
+                    val sampleTime = thumbScene.startMs + ((thumbScene.endMs - thumbScene.startMs) * st.previewProgress.coerceIn(0f, 1f)).toLong()
                     painter.drawFrame(
-                        canvas = Canvas(out),
+                        canvas = canvas,
                         width = thumbW,
                         height = thumbH,
                         timeMs = sampleTime,
-                        scene = scene,
+                        scene = thumbScene,
                         sceneIndex = idx,
                         totalScenes = st.scenes.size,
                         layers = layers
                     )
+                    if (hookTitle.isNotBlank()) {
+                        com.sarim.smotion.render.MotionGraphicsFxEngine.drawThumbnailHookOverlay(
+                            canvas = canvas,
+                            width = thumbW,
+                            height = thumbH,
+                            hookTitle = hookTitle,
+                            accentHex = st.theme.accentHex,
+                            unit = minOf(thumbW, thumbH) / 720f,
+                            customTypeface = cachedTypeface
+                        )
+                    }
                     out
                 }
                 val safeTitle = st.projectTitle.replace(Regex("[^A-Za-z0-9_-]"), "_").take(20).ifBlank { "Smotion" }
@@ -1971,7 +2000,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
                 bmp.recycle()
-                _ui.update { it.copy(plannerStatus = "📸 Saved ${thumbW}×${thumbH} Thumbnail PNG to Pictures/Smotion/$fileName") }
+                _ui.update { it.copy(plannerStatus = "🖼️ Saved ${thumbW}×${thumbH} Paper Thumbnail PNG to Pictures/Smotion/$fileName") }
             } catch (t: Throwable) {
                 SmotionLogStore.e("Thumbnail", "Failed to save thumbnail PNG", t)
                 _ui.update { it.copy(errorMessage = "Thumbnail save failed: ${t.message}") }

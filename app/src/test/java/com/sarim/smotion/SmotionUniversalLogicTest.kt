@@ -936,4 +936,46 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         val plan = com.sarim.smotion.audio.PaperFoleySfxEngine.planSmartAutoFoley(scenes)
         assertEquals(com.sarim.smotion.model.SceneSfxCue.PAGE_FLIP, plan[1]?.cue)
     }
+
+    @Test
+    fun paperBookStampDetectiveAndPlaneDirectorLogic() {
+        assertEquals(MotionPreset.POPUP_BOOK_FOLD, MotionPreset.fromKey("popup_book_fold"))
+        assertEquals(MotionPreset.PULL_TAB_REVEAL, MotionPreset.fromKey("pull_tab_reveal"))
+
+        val investigativeStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
+            line = "The classified secret file was leaked in a newspaper report.",
+            headline = "CLASSIFIED",
+            overlayKey = "none",
+            boardSurface = "none",
+            sceneIndex = 1,
+            totalScenes = 4
+        )
+        assertTrue(investigativeStyle.redactedTapeReveal)
+        assertTrue(investigativeStyle.newspaperClippingPull)
+        assertTrue(investigativeStyle.waxSealStamp)
+        assertTrue(investigativeStyle.polaroidPinboardString)
+
+        val travelStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
+            line = "Coffee spread on a long trade route journey across continents.",
+            headline = "GLOBAL ROUTE",
+            overlayKey = "none",
+            boardSurface = "none",
+            sceneIndex = 2,
+            totalScenes = 4
+        )
+        assertTrue(travelStyle.paperPlaneFlight)
+    }
+
+    @Test
+    fun thumbnailHookWords_extractsCrisp2To3WordPaperHook() {
+        assertEquals(
+            "SECRET PAPER TRAIL",
+            MotionGraphicsFxEngine.buildThumbnailHookWords("The Secret Paper Trail Revealed", "")
+        )
+        assertEquals(
+            "WALL STREET CRASH",
+            MotionGraphicsFxEngine.buildThumbnailHookWords("", "How the Wall Street Crash changed banking")
+        )
+        assertEquals("", MotionGraphicsFxEngine.buildThumbnailHookWords("", "   "))
+    }
 }

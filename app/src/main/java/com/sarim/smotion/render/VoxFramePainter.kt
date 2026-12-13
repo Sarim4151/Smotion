@@ -715,7 +715,9 @@ class VoxFramePainter(
                     }
                     MotionPreset.ORIGAMI_DIAMOND_FOLD,
                     MotionPreset.CRUMPLED_PAPER_UNFOLD,
-                    MotionPreset.KRAFT_ENVELOPE_REVEAL -> {
+                    MotionPreset.KRAFT_ENVELOPE_REVEAL,
+                    MotionPreset.POPUP_BOOK_FOLD,
+                    MotionPreset.PULL_TAB_REVEAL -> {
                         val t = easeOutCubic((effElapsed / 620f).coerceIn(0f, 1f))
                         scale = baseScale * (0.92f + 0.08f * t) * driftScale
                         rot = wiggleDeg * 0.65f
@@ -771,7 +773,9 @@ class VoxFramePainter(
                 }
                 val isSpecialPaperReveal = scene.animation == MotionPreset.ORIGAMI_DIAMOND_FOLD ||
                     scene.animation == MotionPreset.CRUMPLED_PAPER_UNFOLD ||
-                    scene.animation == MotionPreset.KRAFT_ENVELOPE_REVEAL
+                    scene.animation == MotionPreset.KRAFT_ENVELOPE_REVEAL ||
+                    scene.animation == MotionPreset.POPUP_BOOK_FOLD ||
+                    scene.animation == MotionPreset.PULL_TAB_REVEAL
                 val use3dPureCutout = pureCutout ||
                     scene.animation == MotionPreset.PAPER_UNFOLD_3D ||
                     scene.animation == MotionPreset.INK_BLEED_REVEAL ||
@@ -1092,6 +1096,64 @@ class VoxFramePainter(
                 elapsedMs = effElapsed,
                 unit = unit,
                 customTypeface = customTypeface
+            )
+        }
+        if (scene.style.polaroidPinboardString) {
+            MotionGraphicsFxEngine.drawPolaroidPinboardString(
+                canvas = canvas,
+                width = width,
+                height = height,
+                heroRect = heroDrawn ?: heroRect,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                unit = unit
+            )
+        }
+        if (scene.style.newspaperClippingPull) {
+            MotionGraphicsFxEngine.drawNewspaperClippingPull(
+                canvas = canvas,
+                width = width,
+                height = height,
+                headline = scene.headline,
+                line = scene.line,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        }
+        if (scene.style.redactedTapeReveal) {
+            MotionGraphicsFxEngine.drawRedactedTapeReveal(
+                canvas = canvas,
+                width = width,
+                height = height,
+                headline = scene.headline,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        }
+        if (scene.style.waxSealStamp) {
+            MotionGraphicsFxEngine.drawWaxSealAndRubberStamp(
+                canvas = canvas,
+                width = width,
+                height = height,
+                line = scene.line,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                unit = unit
+            )
+        }
+        if (scene.style.paperPlaneFlight) {
+            MotionGraphicsFxEngine.drawOrigamiPaperPlane(
+                canvas = canvas,
+                width = width,
+                height = height,
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                accentHex = theme.accentHex,
+                unit = unit
             )
         }
         if (scene.style.voiceWaveformOverlay) {

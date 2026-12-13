@@ -646,7 +646,13 @@ data class SceneStyleConfig(
     val quietMacroPause: Boolean = false,
     val paperUiCursorCard: Boolean = false,
     val paperShadowboxTunnel: Boolean = false,
-    val stopMotionPaperCycle: Boolean = false
+    val stopMotionPaperCycle: Boolean = false,
+    /** v12.7.0 Paper-Craft Book, Stamp & Detective FX (1-7) */
+    val waxSealStamp: Boolean = false,
+    val newspaperClippingPull: Boolean = false,
+    val redactedTapeReveal: Boolean = false,
+    val polaroidPinboardString: Boolean = false,
+    val paperPlaneFlight: Boolean = false
 )
 
 @Serializable
@@ -708,7 +714,9 @@ enum class MotionPreset(val key: String, val label: String) {
     GRID_SHATTER_3D("grid_shatter_3d", "3D Grid Shatter"),
     ORIGAMI_DIAMOND_FOLD("origami_diamond_fold", "Origami Diamond Fold"),
     CRUMPLED_PAPER_UNFOLD("crumpled_paper_unfold", "Crumpled Paper Unfold"),
-    KRAFT_ENVELOPE_REVEAL("kraft_envelope_reveal", "Kraft Envelope Reveal");
+    KRAFT_ENVELOPE_REVEAL("kraft_envelope_reveal", "Kraft Envelope Reveal"),
+    POPUP_BOOK_FOLD("popup_book_fold", "Pop-Up Book Accordion"),
+    PULL_TAB_REVEAL("pull_tab_reveal", "Pull-Tab Paper Reveal");
 
     companion object {
         fun fromKey(raw: String): MotionPreset {

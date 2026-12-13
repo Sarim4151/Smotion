@@ -256,7 +256,9 @@ object AudioMixerTranscoder {
                     }
                     when (scene.animation) {
                         MotionPreset.PAPER_UNFOLD_3D,
-                        MotionPreset.KRAFT_ENVELOPE_REVEAL -> {
+                        MotionPreset.KRAFT_ENVELOPE_REVEAL,
+                        MotionPreset.POPUP_BOOK_FOLD,
+                        MotionPreset.PULL_TAB_REVEAL -> {
                             val foldSample = (((scene.startMs + 30L) * SAMPLE_RATE) / 1000L).toInt()
                             addPaperRipWhoosh(mix, foldSample, gain = 0.20f * sceneFoleyGain)
                         }
@@ -285,6 +287,14 @@ object AudioMixerTranscoder {
                     if (scene.style.paperUiCursorCard) {
                         val clickSample = (((scene.startMs + 620L) * SAMPLE_RATE) / 1000L).toInt()
                         addStickerPop(mix, clickSample, gain = 0.15f * sceneFoleyGain)
+                    }
+                    if (scene.style.waxSealStamp) {
+                        val stampSample = (((scene.startMs + 280L) * SAMPLE_RATE) / 1000L).toInt()
+                        addDramaticBoom(mix, stampSample, gain = 0.20f * sceneFoleyGain)
+                    }
+                    if (scene.style.redactedTapeReveal) {
+                        val tapeSample = (((scene.startMs + 420L) * SAMPLE_RATE) / 1000L).toInt()
+                        addPaperRipWhoosh(mix, tapeSample, gain = 0.18f * sceneFoleyGain)
                     }
                 }
 
