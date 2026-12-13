@@ -2234,7 +2234,7 @@ object MotionGraphicsFxEngine {
         val stopWords = setOf(
             "THE", "A", "AN", "AND", "OR", "OF", "IN", "ON", "TO", "FOR",
             "IS", "ARE", "WAS", "WERE", "BE", "THIS", "THAT", "IT", "ITS",
-            "WITH", "FROM", "BY", "AS", "AT", "INTO", "ABOUT"
+            "WITH", "FROM", "BY", "AS", "AT", "INTO", "ABOUT", "HOW"
         )
         val punchy = if (tokens.size > 3) {
             val filtered = tokens.filter { it.uppercase() !in stopWords }

@@ -1,5 +1,7 @@
 package com.sarim.smotion
 
+import com.sarim.smotion.render.MotionGraphicsFxEngine
+
 import com.sarim.smotion.audio.LocalNeuralVoiceEngine
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.PhononNativeBridge
