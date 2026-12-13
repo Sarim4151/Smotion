@@ -187,7 +187,7 @@ object AudioPackManager {
             ScriptSemanticDirector.ScriptDomain.TRUE_CRIME -> "mystery_pulse"
             ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE -> "dark_horror_tension"
             ScriptSemanticDirector.ScriptDomain.GEOPOLITICS_ECONOMICS -> "finance_momentum"
-            ScriptSemanticDirector.ScriptDomain.ANIME_COMICS -> "gaming_anime_hype"
+            ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO -> "gaming_anime_hype"
             ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE -> "curious_science"
             ScriptSemanticDirector.ScriptDomain.PSYCHOLOGY_MIND -> "chill_lofi_story"
             else -> "curious_science"
