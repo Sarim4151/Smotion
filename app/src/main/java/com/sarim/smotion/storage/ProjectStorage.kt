@@ -44,6 +44,7 @@ data class SavedAssetDto(
     val useStickerCutout: Boolean = true,
     val removeLightBackground: Boolean = true,
     val skipped: Boolean = false,
+    val fromVault: Boolean = false,
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
     val scale: Float = 1f,
@@ -157,7 +158,13 @@ class ProjectStorage(context: Context) {
 
     fun save(dto: SavedProjectDto) {
         try {
-            file.writeText(json.encodeToString(dto), Charsets.UTF_8)
+            val encoded = json.encodeToString(dto)
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(encoded, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(encoded, Charsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
         } catch (_: Throwable) {
         }
     }
@@ -219,6 +226,7 @@ class ProjectStorage(context: Context) {
                 useStickerCutout = a.useStickerCutout,
                 removeLightBackground = a.removeLightBackground,
                 skipped = a.skipped,
+                fromVault = a.fromVault,
                 offsetX = a.offsetX,
                 offsetY = a.offsetY,
                 scale = a.scale,
@@ -275,6 +283,7 @@ class ProjectStorage(context: Context) {
                 useStickerCutout = a.useStickerCutout,
                 removeLightBackground = a.removeLightBackground,
                 skipped = a.skipped,
+                fromVault = a.fromVault,
                 offsetX = a.offsetX,
                 offsetY = a.offsetY,
                 scale = a.scale,

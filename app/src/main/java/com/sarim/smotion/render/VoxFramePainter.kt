@@ -938,11 +938,12 @@ class VoxFramePainter(
                     canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, bitmapPaint)
                 }
                 canvas.restore()
-                if (i == 0 && scene.style.dashedConnector && heroDrawn != null) {
+                val hd = heroDrawn
+                if (i == 0 && scene.style.dashedConnector && hd != null) {
                     MotionGraphicsFxEngine.drawDashedConnector(
                         canvas = canvas,
-                        fromX = heroDrawn!!.centerX(),
-                        fromY = heroDrawn!!.centerY(),
+                        fromX = hd.centerX(),
+                        fromY = hd.centerY(),
                         toX = heroRect.left + heroRect.width() * fx + depth + bx + userDx,
                         toY = heroRect.top + heroRect.height() * fy + bob + by + userDy,
                         elapsedMs = effElapsed,
@@ -1009,11 +1010,12 @@ class VoxFramePainter(
                 canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, bitmapPaint)
             }
             canvas.restore()
-            if (idx == 0 && scene.style.dashedConnector && heroDrawn != null && layers.count { it.role == AssetRole.MAIN_SUBJECT } <= 1) {
+            val hdProp = heroDrawn
+            if (idx == 0 && scene.style.dashedConnector && hdProp != null && layers.count { it.role == AssetRole.MAIN_SUBJECT } <= 1) {
                 MotionGraphicsFxEngine.drawDashedConnector(
                     canvas = canvas,
-                    fromX = heroDrawn!!.centerX(),
-                    fromY = heroDrawn!!.centerY(),
+                    fromX = hdProp.centerX(),
+                    fromY = hdProp.centerY(),
                     toX = anchorX + bx,
                     toY = anchorY + by,
                     elapsedMs = effElapsed,

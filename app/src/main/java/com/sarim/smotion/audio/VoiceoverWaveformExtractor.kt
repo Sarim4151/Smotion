@@ -84,11 +84,11 @@ object VoiceoverWaveformExtractor {
             var outputDone = false
             var decodedBuffers = 0
 
-            while (!outputDone && decodedBuffers < 1200) {
+            while (!outputDone && decodedBuffers < 20000) {
                 if (!inputDone) {
                     val inIdx = codec.dequeueInputBuffer(4000L)
                     if (inIdx >= 0) {
-                        val buf = codec.getInputBuffer(inIdx)!!
+                        val buf = codec.getInputBuffer(inIdx) ?: continue
                         val sz = extractor.readSampleData(buf, 0)
                         if (sz < 0) {
                             codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)

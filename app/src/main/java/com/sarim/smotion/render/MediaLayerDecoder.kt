@@ -30,9 +30,14 @@ class DecodedMediaLayer(
 ) {
     fun frameAt(elapsedMs: Long): Bitmap? {
         if (frames.isEmpty()) return null
-        if (frames.size == 1) return frames[0]
-        val idx = ((elapsedMs / max(33L, frameDurationMs)) % frames.size).toInt()
-        return frames[idx.coerceIn(0, frames.lastIndex)]
+        val candidate = if (frames.size == 1) {
+            frames[0]
+        } else {
+            val safeElapsed = elapsedMs.coerceAtLeast(0L)
+            val idx = ((safeElapsed / max(33L, frameDurationMs)) % frames.size).toInt()
+            frames[idx.coerceIn(0, frames.lastIndex)]
+        }
+        return if (!candidate.isRecycled) candidate else null
     }
 
     fun recycle() {
@@ -112,9 +117,9 @@ object MediaLayerDecoder {
                 } else {
                     wrapInTornPaperSticker(cleaned)
                 }
-                if (cleaned !== graded && !cleaned.isRecycled) cleaned.recycle()
-                if (graded !== frame && !graded.isRecycled) graded.recycle()
-                if (!frame.isRecycled) frame.recycle()
+                if (cleaned !== graded && cleaned !== wrapped && !cleaned.isRecycled) cleaned.recycle()
+                if (graded !== frame && graded !== wrapped && !graded.isRecycled) graded.recycle()
+                if (frame !== wrapped && !frame.isRecycled) frame.recycle()
                 wrapped
             } else {
                 // v13.3.1: In Clean mode, still strip uniform light/white square backdrop on non-BG images

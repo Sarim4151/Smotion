@@ -6782,6 +6782,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val startOffsetMs = (durMs * startFrac).toLong().coerceIn(0L, (durMs - 50L).coerceAtLeast(0L))
 
         val isIntroPreview = scene.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
+        val priorIntroMs = state.scenes
+            .filter { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO && it.startMs < scene.startMs }
+            .sumOf { (it.endMs - it.startMs).coerceAtLeast(0L) }
         val bundledIntroUri = if (isIntroPreview) {
             preloadIntroAudioEnvelope()
             state.customIntroMusicUri ?: com.sarim.smotion.audio.AudioMixerTranscoder.ensureBundledKhuaIntroUri(ctx)
@@ -6789,7 +6792,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         previewAudioPlayer.startSlice(
             context = ctx,
             uri = if (isIntroPreview) bundledIntroUri else state.voiceoverUri,
-            startMs = if (isIntroPreview) startOffsetMs else scene.startMs + startOffsetMs,
+            startMs = if (isIntroPreview) startOffsetMs else (scene.startMs - priorIntroMs).coerceAtLeast(0L) + startOffsetMs,
             voiceGain = if (isIntroPreview) 1.0f else state.voiceGain,
             bgmUri = if (isIntroPreview) null else state.bgmUri,
             bgmGain = state.bgmGain
@@ -6808,7 +6811,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     val elapsedWall = (SystemClock.elapsedRealtime() - wallStartMs).coerceAtLeast(0L)
                     val tMs = if (elapsedWall >= curDurMs) {
                         wallStartMs = SystemClock.elapsedRealtime()
-                        previewAudioPlayer.seekTo(curScene.startMs)
+                        val isCurIntro = curScene.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
+                        val curPriorIntroMs = curState.scenes
+                            .filter { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO && it.startMs < curScene.startMs }
+                            .sumOf { (it.endMs - it.startMs).coerceAtLeast(0L) }
+                        previewAudioPlayer.seekTo(if (isCurIntro) 0L else (curScene.startMs - curPriorIntroMs).coerceAtLeast(0L))
                         0L
                     } else {
                         elapsedWall

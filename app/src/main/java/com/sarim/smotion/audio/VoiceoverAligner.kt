@@ -519,11 +519,20 @@ object VoiceoverAligner {
         audioUri: Uri
     ): List<SceneBeat> = withContext(Dispatchers.Default) {
         if (scenes.isEmpty()) return@withContext scenes
+        // v13.3.5: Preserve any Editorial Montage Intro scene duration & position; align only spoken scenes to voiceover!
+        val introEntries = scenes.mapIndexedNotNull { idx, sc ->
+            if (sc.graphicOverlay == com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) idx to sc else null
+        }
+        val spokenScenes = scenes.filter {
+            it.graphicOverlay != com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
+        }
+        if (spokenScenes.isEmpty()) return@withContext scenes
+
         val totalDurationMs = readAudioDurationMs(context, audioUri)
-            ?: scenes.maxOfOrNull { it.endMs }?.coerceAtLeast(3000L)
+            ?: spokenScenes.maxOfOrNull { it.endMs }?.coerceAtLeast(3000L)
             ?: return@withContext scenes
         val profile = detectSpeechProfile(context, audioUri, totalDurationMs)
-        val weights = scenes.map { scene ->
+        val weights = spokenScenes.map { scene ->
             scene.line.split(Regex("\\s+"))
                 .filter { it.isNotBlank() }
                 .sumOf { spokenWeight(it) }
@@ -536,13 +545,37 @@ object VoiceoverAligner {
             endAnchorMs = profile.lastSpeechMs,
             totalDurationMs = totalDurationMs
         )
-        scenes.mapIndexed { idx, scene ->
+        val alignedSpoken = spokenScenes.mapIndexed { idx, scene ->
             val startMs = boundaries[idx]
             val endMs = boundaries[idx + 1].coerceAtLeast(startMs + 500L)
             scene.copy(
                 startMs = startMs,
                 endMs = endMs,
                 words = buildWordTimings(scene.line, startMs, endMs)
+            )
+        }
+        if (introEntries.isEmpty()) return@withContext alignedSpoken
+
+        val combined = alignedSpoken.toMutableList()
+        for ((origIdx, intro) in introEntries.sortedBy { it.first }) {
+            combined.add(origIdx.coerceIn(0, combined.size), intro)
+        }
+        var cursorMs = 0L
+        combined.mapIndexed { idx, sc ->
+            val dur = (sc.endMs - sc.startMs).coerceAtLeast(500L)
+            val newStart = cursorMs
+            val newEnd = cursorMs + dur
+            cursorMs = newEnd
+            val delta = newStart - sc.startMs
+            sc.copy(
+                id = idx + 1,
+                startMs = newStart,
+                endMs = newEnd,
+                words = if (sc.graphicOverlay == com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
+                    emptyList()
+                } else {
+                    sc.words.map { w -> w.copy(startMs = w.startMs + delta, endMs = w.endMs + delta) }
+                }
             )
         }
     }
@@ -567,7 +600,7 @@ object VoiceoverAligner {
         )
         scenes.forEach { sc ->
             val dur = (sc.endMs - sc.startMs).coerceAtLeast(500L)
-            if (dur <= maxSceneMs) {
+            if (dur <= maxSceneMs || sc.graphicOverlay == com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
                 out += sc
             } else {
                 val parts = ((dur + maxSceneMs - 1L) / maxSceneMs).toInt().coerceIn(2, 4)
