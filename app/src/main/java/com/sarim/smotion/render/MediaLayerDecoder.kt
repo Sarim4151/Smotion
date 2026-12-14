@@ -84,7 +84,9 @@ object MediaLayerDecoder {
 
         val isVideoOrGif = kind == MediaKind.VIDEO_CLIP || kind == MediaKind.GIF
         val stylized = rawFrames.first.mapIndexed { frameIdx, frame ->
-            val graded = if (grainIntensity > 0.04f) {
+            // v13.3.2: Only apply archival film grain + vignette border to opaque BACKGROUND layers;
+            // running it on transparent cutouts painted a black rectangular frame onto the transparent alpha box.
+            val graded = if (grainIntensity > 0.04f && req.role == AssetRole.BACKGROUND) {
                 applyArchivalFilmGrain(frame, frameIdx, grainIntensity.coerceIn(0f, 1f))
             } else {
                 frame
