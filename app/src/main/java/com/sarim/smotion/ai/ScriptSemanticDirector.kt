@@ -580,7 +580,7 @@ object ScriptSemanticDirector {
         if (firstHook.isNotBlank()) {
             val cleaned = firstHook
                 .replace(Regex("[.]{2,}"), " ")
-                .replace(Regex("\s+"), " ")
+                .replace(Regex("\\s+"), " ")
                 .trim()
             if (cleaned.length <= 54) return cleaned
             val shortHook = cleaned.split(" ").take(8).joinToString(" ").trimEnd(',', ';', ':', '-')
