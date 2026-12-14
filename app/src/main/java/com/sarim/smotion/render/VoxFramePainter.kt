@@ -432,13 +432,17 @@ class VoxFramePainter(
         // Determine active non-overlapping middle-stage slots
         val mainLayer = layers.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
         val rawMainBmp = mainLayer?.frameAt(elapsed)
-        val mainAssetCfg = scene.assets.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
+        val mainAssetCfg = mainLayer?.let { ml -> scene.assets.firstOrNull { it.assetId == ml.assetId } }
+            ?: scene.assets.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
         val useCutout = mainAssetCfg?.useStickerCutout ?: true
         val mainEdgeStyle = mainAssetCfg?.cutoutEdgeStyle ?: "TORN_PAPER"
-        val mainBmp = if (rawMainBmp != null && useCutout && mainEdgeStyle == "TORN_PAPER") {
-            StickerCutoutProcessor.makeVoxSticker(rawMainBmp, seed = scene.id)
-        } else {
-            rawMainBmp
+        val isCleanAlphaHero = !useCutout || mainEdgeStyle == "CLEAN_ALPHA" || mainEdgeStyle == "NONE"
+        val isThinWhiteHero = mainEdgeStyle == "THIN_WHITE_DIECUT"
+        val mainBmp = when {
+            rawMainBmp == null -> null
+            isCleanAlphaHero -> rawMainBmp
+            mainEdgeStyle == "TORN_PAPER" -> StickerCutoutProcessor.makeVoxSticker(rawMainBmp, seed = scene.id)
+            else -> rawMainBmp
         }
 
         val hasBoard = scene.boardSurface != BoardSurface.NONE
@@ -452,7 +456,7 @@ class VoxFramePainter(
         // Auto paper-map zoom when the line names a place and nothing else claims the overlay slot.
         val autoMapPlace = if (retentionMotion) RetentionMotionKit.autoMapPlace(scene) else null
         val hasOverlay = effectiveOverlay != VoxGraphicOverlay.NONE || autoMapPlace != null
-        val showProceduralProp = mainBmp == null && !hasBoard && !hasDiagram
+        val showProceduralProp = mainBmp == null && !hasBoard && !hasDiagram && !scene.style.hideAutoProp
         val hasHero = mainBmp != null || showProceduralProp
 
         // v10.19: Alternate left/right editorial composition on odd scenes in landscape so scenes feel dynamic
@@ -788,6 +792,8 @@ class VoxFramePainter(
                     scene.animation == MotionPreset.POPUP_BOOK_FOLD ||
                     scene.animation == MotionPreset.PULL_TAB_REVEAL
                 val use3dPureCutout = pureCutout ||
+                    isCleanAlphaHero ||
+                    isThinWhiteHero ||
                     scene.animation == MotionPreset.PAPER_UNFOLD_3D ||
                     scene.animation == MotionPreset.INK_BLEED_REVEAL ||
                     isSpecialPaperReveal
@@ -885,8 +891,14 @@ class VoxFramePainter(
             }
             extras.forEachIndexed { i, layer ->
                 val raw = layer.frameAt(elapsed) ?: return@forEachIndexed
-                val bmp = if (useCutout) StickerCutoutProcessor.makeVoxSticker(raw, seed = scene.id * 31 + i) else raw
                 val assetCfg = scene.assets.firstOrNull { it.assetId == layer.assetId }
+                val extraEdge = assetCfg?.cutoutEdgeStyle ?: "TORN_PAPER"
+                val extraClean = (assetCfg?.useStickerCutout == false) || extraEdge == "CLEAN_ALPHA" || extraEdge == "NONE"
+                val bmp = if (!extraClean && extraEdge == "TORN_PAPER") {
+                    StickerCutoutProcessor.makeVoxSticker(raw, seed = scene.id * 31 + i)
+                } else {
+                    raw
+                }
                 val defaultEnterAt = if (retentionMotion) RetentionMotionKit.onBeat(scene.startMs, 220L * ((i % 6) + 1), beatGrid) else 220L * ((i % 6) + 1)
                 val enterAt = if (assetCfg != null && assetCfg.enterDelayMs >= 0L) assetCfg.enterDelayMs else defaultEnterAt
                 val exitAt = assetCfg?.exitAtMs ?: -1L

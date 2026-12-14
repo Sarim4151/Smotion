@@ -676,7 +676,14 @@ object VoiceoverAligner {
                     else -> fallbackPool
                 }
 
-                val bestAlt = candidatePool.minByOrNull { usedCounts[it.uriString] ?: 0 }
+                val semanticAlt = com.sarim.smotion.storage.ProjectAssetsPackStore.matchProjectAssetForScene(
+                    projectAssets = candidatePool,
+                    sceneId = cur.id,
+                    role = targetRole,
+                    sceneLine = cur.line,
+                    promptHint = ""
+                )
+                val bestAlt = semanticAlt ?: candidatePool.minByOrNull { usedCounts[it.uriString] ?: 0 }
                 val parsedAltUri = bestAlt?.let { uriParser(it.uriString) }
                 val altCam = if (cur.cameraMotion == prev.cameraMotion) {
                     camCycle[(camCycle.indexOf(prev.cameraMotion).coerceAtLeast(0) + 1) % camCycle.size]

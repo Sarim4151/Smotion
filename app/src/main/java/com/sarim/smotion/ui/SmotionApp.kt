@@ -293,7 +293,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v13.2.2",
+                                    text = "v13.3.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -3081,6 +3081,33 @@ private fun SceneDirectorStage(
                                     )
                                 }
                             }
+                            if (!scene.style.hideAutoProp || scene.graphicOverlay != VoxGraphicOverlay.NONE || scene.boardSurface != BoardSurface.NONE || scene.scienceDiagram != ScienceDiagramType.NONE) {
+                                item {
+                                    ElevatedAssistChip(
+                                        onClick = {
+                                            onManualEdit(null, null, null, VoxGraphicOverlay.NONE, null, null, null, null, null)
+                                            onEditBoardAndDiagram(BoardSurface.NONE, null, ScienceDiagramType.NONE, null, null)
+                                            onUpdateSceneStyle(false) { st -> st.copy(hideAutoProp = true) }
+                                        },
+                                        label = { Text("✕ Clear Graphic", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
+                    } else if (!scene.style.hideAutoProp || scene.graphicOverlay != VoxGraphicOverlay.NONE || scene.boardSurface != BoardSurface.NONE || scene.scienceDiagram != ScienceDiagramType.NONE) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ElevatedAssistChip(
+                                onClick = {
+                                    onManualEdit(null, null, null, VoxGraphicOverlay.NONE, null, null, null, null, null)
+                                    onEditBoardAndDiagram(BoardSurface.NONE, null, ScienceDiagramType.NONE, null, null)
+                                    onUpdateSceneStyle(false) { st -> st.copy(hideAutoProp = true) }
+                                },
+                                label = { Text("✕ Remove Auto-Graphic", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                            )
                         }
                     }
                 }
@@ -4871,7 +4898,7 @@ private fun SceneDirectorStage(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
                             "AUTO" to "Auto Pack",
-                            "NONE" to "Clean",
+                            "CLEAN_ALPHA" to "Clean",
                             "PAPER_GRAIN_VIGNETTE" to "Aged Parchment",
                             "INK_BLEED_BORDER" to "Ink Deckle",
                             "FILM_35MM_DUST" to "35mm Cinema",

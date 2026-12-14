@@ -222,15 +222,20 @@ object ProjectAssetsPackStore {
         sceneId: Int,
         role: AssetRole,
         sceneLine: String,
-        promptHint: String
+        promptHint: String,
+        excludeUris: Set<String> = emptySet()
     ): VaultAsset? {
         if (projectAssets.isEmpty()) return null
 
         val sceneTag = "s$sceneId"
-        val roleMatches = projectAssets.filter { it.role == role }
-        val pool = roleMatches.ifEmpty {
-            if (role == AssetRole.MAIN_SUBJECT) projectAssets.filter { it.role != AssetRole.BACKGROUND }
-            else emptyList()
+        val available = if (excludeUris.isEmpty()) projectAssets else projectAssets.filterNot { it.uriString in excludeUris }
+        if (available.isEmpty()) return null
+
+        // v13.3.0: For BACKGROUND strictly prefer BACKGROUND; for MAIN_SUBJECT & PROP_OVERLAY
+        // search ALL non-background assets so filename matches like "cash_wallet.png" are never hidden by role walls.
+        val pool = when (role) {
+            AssetRole.BACKGROUND -> available.filter { it.role == AssetRole.BACKGROUND }
+            AssetRole.MAIN_SUBJECT, AssetRole.PROP_OVERLAY -> available.filter { it.role != AssetRole.BACKGROUND }
         }
         if (pool.isEmpty()) return null
 
@@ -255,29 +260,36 @@ object ProjectAssetsPackStore {
                 (it.startsWith("s") && it.drop(1).all(Char::isDigit)) || it.startsWith("scene_")
             }
             val labelNorm = asset.label.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").trim()
-            val assetTokens = expandSemanticTokens(nonSceneTags + labelNorm.split(Regex("\\s+")))
+            val rawLabelWords = labelNorm.split(Regex("\\s+")).filter { it.length >= 2 && it !in stopWords }
+            val assetTokens = expandSemanticTokens(nonSceneTags + rawLabelWords)
 
             var score = 0
+            // Exact filename phrase in spoken narration gets top priority
             if (labelNorm.length >= 3 && lineLower.contains(labelNorm)) {
-                score += 12
+                score += 24
             }
             for (at in assetTokens) {
                 when {
-                    at in lineTokens -> score += 6
-                    lineTokens.any { lt -> sharesSemanticConcept(at, lt) } -> score += 3
+                    at in lineTokens -> score += 14
+                    lineTokens.any { lt -> sharesSemanticConcept(at, lt) } -> score += 4
                     at in hintTokens -> score += 2
                 }
             }
-            // Scene number tag gives a helpful tie-breaker bonus when narration aligns
+            // Gentle role preference so hero files win hero slots when scores tie
+            if (asset.role == role && score > 0) {
+                score += 2
+            }
+            // Scene number tag acts as tie-breaker without overriding stronger filename word matches
             if (sceneTag in asset.tags) {
-                score += 5
+                score += 4
             }
             if (score > bestScore) {
                 bestScore = score
                 best = asset
             }
         }
-        return if (bestScore >= 3) best else pool.firstOrNull { sceneTag in it.tags }
+        return if (bestScore >= 4) best else pool.firstOrNull { sceneTag in it.tags && it.role == role }
+            ?: pool.firstOrNull { sceneTag in it.tags }
     }
 
     /**

@@ -2342,17 +2342,22 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 var autoBound = 0
                 var reboundScenes = if (curState.scenes.isNotEmpty()) {
                     curState.scenes.map { sc ->
+                        val usedInScene = mutableSetOf<String>()
                         sc.copy(
                             assets = sc.assets.map { req ->
-                                if (req.importedUri != null && !req.fromVault) req
-                                else {
+                                if (req.importedUri != null && !req.fromVault) {
+                                    usedInScene.add(req.importedUri.toString())
+                                    req
+                                } else {
                                     val match = ProjectAssetsPackStore.matchProjectAssetForScene(
                                         projectAssets = res.assets,
                                         sceneId = sc.id,
                                         role = req.role,
                                         sceneLine = sc.line,
-                                        promptHint = req.promptToUser
+                                        promptHint = req.promptToUser,
+                                        excludeUris = usedInScene
                                     )
+                                    if (match != null) usedInScene.add(match.uriString)
                                     if (match != null) {
                                         autoBound++
                                         val wordEnterMs = ProjectAssetsPackStore.computeSpokenWordEnterDelayMs(match, sc)
@@ -5984,8 +5989,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     if (a.assetId == assetId) {
                         a.copy(
                             importedUri = savedUri,
-                            useStickerCutout = true,
-                            cutoutEdgeStyle = "THIN_WHITE_DIECUT"
+                            useStickerCutout = false,
+                            cutoutEdgeStyle = "CLEAN_ALPHA"
                         )
                     } else a
                 }
@@ -6010,6 +6015,22 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             } else a
         }
         updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets))
+    }
+
+    /** v13.3.0 1-Tap Clear Auto-Graphic: hides forced fallback cartoon prop and clears procedural overlays/boards/diagrams */
+    fun clearActiveSceneAutoGraphics() {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        updateSceneAt(
+            st.activeSceneIndex,
+            scene.copy(
+                graphicOverlay = VoxGraphicOverlay.NONE,
+                boardSurface = BoardSurface.NONE,
+                scienceDiagram = ScienceDiagramType.NONE,
+                style = scene.style.copy(hideAutoProp = true)
+            )
+        )
+        _ui.update { it.copy(plannerStatus = "Cleared auto-graphic & fallback prop on Scene ${scene.id}.") }
     }
 
     /** v12.2.0 Feature #4: Append alternate pose frame URI (up to 3) for 2-3 frame talking/action cutout swap */

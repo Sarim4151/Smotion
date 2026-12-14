@@ -593,6 +593,8 @@ data class SceneStyleConfig(
     /** Custom background watermark word; blank = auto from headline; "NONE" = hide watermark. */
     val watermarkText: String = "",
     val showAtmosphere: Boolean = true,
+    /** v13.3.0 Hide automatic fallback cartoon prop when no hero asset is assigned */
+    val hideAutoProp: Boolean = false,
     val headlineScale: Float = 1.0f,
     val headlineOffsetY: Float = 0.0f,
     val captionScale: Float = 1.0f,
