@@ -293,16 +293,18 @@ object StudioVoicePrecisionEngine {
 
         var lpState = 0f
         val lpAlpha = 0.26f
+        var smoothG = frameGain.firstOrNull() ?: 1f
         for (f in 0 until numFrames) {
             val s = f * frameSize
             val e = min(n, s + frameSize)
-            val g = frameGain[f]
-            val presenceBoost = if (g > 0.7f) 0.22f else -0.18f
+            val targetG = frameGain[f]
             for (i in s until e) {
+                smoothG += 0.008f * (targetG - smoothG)
+                val presenceBoost = -0.06f + 0.16f * smoothG
                 val sample = work[i]
                 lpState += lpAlpha * (sample - lpState)
                 val high = sample - lpState
-                work[i] = (sample + high * presenceBoost) * g
+                work[i] = (sample + high * presenceBoost) * smoothG
             }
         }
 

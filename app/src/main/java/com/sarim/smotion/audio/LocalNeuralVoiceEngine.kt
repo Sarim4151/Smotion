@@ -1264,17 +1264,19 @@ object LocalNeuralVoiceEngine {
     }
 
     private fun moodDelivery(mood: SentenceMood, expr: Float, basePauseMs: Int): MoodDelivery {
+        // v13.2.1: Keep pitchMul = 1.0f so natural neural prosody is preserved without
+        // granular OLA comb-filter / metallic artifacts; express emotion cleanly via pacing, pauses & dynamics.
         val target = when (mood) {
-            SentenceMood.ENERGETIC -> MoodDelivery(1.06f, 1.028f, 1.08f, (basePauseMs * 0.72f).toInt())
-            SentenceMood.ENTHUSIASTIC -> MoodDelivery(1.045f, 1.036f, 1.10f, (basePauseMs * 0.82f).toInt())
-            SentenceMood.CALM -> MoodDelivery(0.95f, 0.976f, 0.93f, (basePauseMs * 1.32f).toInt())
-            SentenceMood.SUSPENSE -> MoodDelivery(0.96f, 0.966f, 0.96f, (basePauseMs * 1.42f).toInt())
-            SentenceMood.DOCUMENTARY -> MoodDelivery(1.01f, 1.000f, 1.00f, basePauseMs)
+            SentenceMood.ENERGETIC -> MoodDelivery(1.055f, 1.000f, 1.06f, (basePauseMs * 0.74f).toInt())
+            SentenceMood.ENTHUSIASTIC -> MoodDelivery(1.040f, 1.000f, 1.08f, (basePauseMs * 0.84f).toInt())
+            SentenceMood.CALM -> MoodDelivery(0.955f, 1.000f, 0.95f, (basePauseMs * 1.30f).toInt())
+            SentenceMood.SUSPENSE -> MoodDelivery(0.960f, 1.000f, 0.96f, (basePauseMs * 1.40f).toInt())
+            SentenceMood.DOCUMENTARY -> MoodDelivery(1.005f, 1.000f, 1.00f, basePauseMs)
         }
         fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
         return MoodDelivery(
             speedMul = lerp(1.0f, target.speedMul, expr),
-            pitchMul = lerp(1.0f, target.pitchMul, expr),
+            pitchMul = 1.0f,
             gainMul = lerp(1.0f, target.gainMul, expr),
             pauseMs = lerp(basePauseMs.toFloat(), target.pauseMs.toFloat(), expr).toInt()
         )
@@ -1285,23 +1287,50 @@ object LocalNeuralVoiceEngine {
      * Smotion's Voice Speed slider and Emotion pacing without altering vocal pitch.
      */
     private fun timeStretchSmooth(samples: FloatArray, speed: Float): FloatArray {
+        // v13.2.1: WSOLA phase-aligned overlap-add (eliminates metallic comb-filter buzz on Phonon TTS)
         val rate = speed.coerceIn(0.75f, 1.35f)
-        if (abs(rate - 1f) <= 0.02f || samples.size < 1024) return samples
-        val win = 512
-        val hopOut = 256
+        if (abs(rate - 1f) <= 0.02f || samples.size < 1536) return samples
+        val win = 640
+        val hopOut = 320
+        val searchRadius = 96
         val hopIn = (hopOut * rate).toDouble()
         val outLen = ((samples.size / rate).toInt()).coerceAtLeast(win)
         val out = FloatArray(outLen)
         val norm = FloatArray(outLen)
+        val hann = FloatArray(win) { k ->
+            0.5f - 0.5f * kotlin.math.cos(2.0 * Math.PI * k / win).toFloat()
+        }
         var inPos = 0.0
         var outPos = 0
+        var prevInEnd = 0
         while (outPos + win < outLen && inPos.toInt() + win < samples.size) {
-            val baseIn = inPos.toInt()
+            val targetIn = inPos.toInt()
+            var bestIn = targetIn
+            if (outPos > 0 && prevInEnd + hopOut < samples.size) {
+                var bestCorr = Float.NEGATIVE_INFINITY
+                val minOff = max(0, targetIn - searchRadius)
+                val maxOff = min(samples.size - win - 1, targetIn + searchRadius)
+                var cand = minOff
+                while (cand <= maxOff) {
+                    var corr = 0f
+                    var k = 0
+                    while (k < hopOut) {
+                        corr += samples[prevInEnd + k] * samples[cand + k]
+                        k += 2
+                    }
+                    if (corr > bestCorr) {
+                        bestCorr = corr
+                        bestIn = cand
+                    }
+                    cand += 2
+                }
+            }
             for (k in 0 until win) {
-                val w = 0.5f - 0.5f * kotlin.math.cos(2.0 * Math.PI * k / win).toFloat()
-                out[outPos + k] += samples[baseIn + k] * w
+                val w = hann[k]
+                out[outPos + k] += samples[bestIn + k] * w
                 norm[outPos + k] += w
             }
+            prevInEnd = bestIn + hopOut
             outPos += hopOut
             inPos += hopIn
         }
@@ -1378,15 +1407,17 @@ object LocalNeuralVoiceEngine {
      * 3) Gentle 200 Hz warm chest presence + soft-knee dynamics + -1 dBFS normalization
      */
     private fun applyBroadcastMastering(samples: FloatArray, sampleRate: Int, isStudio24k: Boolean = false) {
+        // v13.2.1: Transparent studio vocal mastering — no global tanh saturation harmonics.
         if (samples.isEmpty()) return
         val dt = 1.0f / max(8000, sampleRate)
         val hpRc = 1.0f / (2.0f * Math.PI.toFloat() * 65.0f)
         val hpAlpha = hpRc / (hpRc + dt)
-        val lpCutoffHz = if (isStudio24k) 11500.0f else 7600.0f
+        val lpCutoffHz = if (isStudio24k) 11800.0f else 7800.0f
         val lpRc = 1.0f / (2.0f * Math.PI.toFloat() * lpCutoffHz)
         val lpAlpha = dt / (lpRc + dt)
-        val warmRc = 1.0f / (2.0f * Math.PI.toFloat() * 210.0f)
+        val warmRc = 1.0f / (2.0f * Math.PI.toFloat() * 200.0f)
         val warmAlpha = dt / (warmRc + dt)
+        val warmMix = if (isStudio24k) 0.07f else 0.12f
 
         var prevIn = 0f
         var hpOut = 0f
@@ -1397,9 +1428,14 @@ object LocalNeuralVoiceEngine {
             val x = samples[i]
             hpOut = hpAlpha * (hpOut + x - prevIn)
             prevIn = x
-            lpOut += lpAlpha * (hpOut - lpOut)
-            warmOut += warmAlpha * (lpOut - warmOut)
-            samples[i] = lpOut + warmOut * 0.18f
+            val body = if (isStudio24k) {
+                hpOut
+            } else {
+                lpOut += lpAlpha * (hpOut - lpOut)
+                lpOut
+            }
+            warmOut += warmAlpha * (body - warmOut)
+            samples[i] = body + warmOut * warmMix
         }
 
         var peak = 0.001f
@@ -1407,10 +1443,16 @@ object LocalNeuralVoiceEngine {
             val a = abs(s)
             if (a > peak) peak = a
         }
-        val gain = min(2.4f, 0.89f / peak)
+        val gain = min(2.2f, 0.89f / peak)
         for (i in samples.indices) {
-            val boosted = samples[i] * gain
-            samples[i] = tanh(boosted * 1.06f).coerceIn(-0.96f, 0.96f)
+            var v = samples[i] * gain
+            val a = abs(v)
+            if (a > 0.88f) {
+                val excess = a - 0.88f
+                val limited = 0.88f + 0.08f * (excess / (1f + excess * 4f))
+                v = if (v >= 0f) limited else -limited
+            }
+            samples[i] = v.coerceIn(-0.96f, 0.96f)
         }
     }
 

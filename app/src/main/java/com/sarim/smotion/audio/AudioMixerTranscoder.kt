@@ -771,28 +771,50 @@ object AudioMixerTranscoder {
     }
 
     private fun enhanceDocumentaryVoice(raw: FloatArray): FloatArray {
+        // v13.2.1: True envelope-following documentary broadcast compressor (10ms attack / 120ms release)
+        // Replaces instantaneous sample-by-sample waveshaping that caused metallic distortion.
         val out = FloatArray(raw.size)
-        val alpha = 0.988f
+        val hpAlpha = 0.990f
+        val attackCoeff = exp(-1.0 / (0.010 * SAMPLE_RATE)).toFloat()
+        val releaseCoeff = exp(-1.0 / (0.120 * SAMPLE_RATE)).toFloat()
+        val threshold = 0.26f
+        val invRatio = 1f / 2.2f
+
         var prevIn = 0f
         var prevOut = 0f
+        var env = 0f
         var sumSq = 0.0
         for (i in raw.indices) {
-            val hp = alpha * (prevOut + raw[i] - prevIn)
+            val hp = hpAlpha * (prevOut + raw[i] - prevIn)
             prevIn = raw[i]
             prevOut = hp
-            val a = abs(hp)
-            val comp = if (a > 0.25f) {
-                val excess = a - 0.25f
-                val compressed = 0.25f + excess * 0.45f
-                if (hp >= 0f) compressed else -compressed
-            } else hp
+
+            val level = abs(hp)
+            env = if (level > env) {
+                attackCoeff * env + (1f - attackCoeff) * level
+            } else {
+                releaseCoeff * env + (1f - releaseCoeff) * level
+            }
+            val compGain = if (env > threshold) {
+                (threshold + (env - threshold) * invRatio) / env
+            } else {
+                1f
+            }
+            val comp = hp * compGain
             out[i] = comp
             sumSq += (comp * comp).toDouble()
         }
         val rms = kotlin.math.sqrt(sumSq / max(1, out.size)).toFloat()
-        val gain = if (rms > 0.005f) (0.19f / rms).coerceIn(0.6f, 2.8f) else 1.0f
+        val gain = if (rms > 0.005f) (0.18f / rms).coerceIn(0.65f, 2.4f) else 1.0f
         for (i in out.indices) {
-            out[i] = (out[i] * gain).coerceIn(-0.92f, 0.92f)
+            var v = out[i] * gain
+            val a = abs(v)
+            if (a > 0.90f) {
+                val excess = a - 0.90f
+                val limited = 0.90f + 0.06f * (excess / (1f + excess * 4f))
+                v = if (v >= 0f) limited else -limited
+            }
+            out[i] = v.coerceIn(-0.96f, 0.96f)
         }
         return out
     }
@@ -954,6 +976,11 @@ object AudioMixerTranscoder {
 
             val out = FloatArray(maxOutSamples)
             var outCursor = 0
+            var prev3 = 0f
+            var prev2 = 0f
+            var prev1 = 0f
+            var hasTail = false
+            var srcPos = 0.0
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
@@ -999,16 +1026,55 @@ object AudioMixerTranscoder {
                                 sb.get(shorts)
                                 val ch = max(1, srcCh)
                                 val frameCount = shorts.size / ch
-                                val ratio = srcRate.toDouble() / SAMPLE_RATE.toDouble()
-                                val targetFrames = (frameCount / ratio).toInt()
-                                for (k in 0 until targetFrames) {
-                                    if (outCursor >= maxOutSamples) break
-                                    val srcFrame = min(frameCount - 1, (k * ratio).toInt())
-                                    var sum = 0f
-                                    for (c in 0 until ch) {
-                                        sum += shorts[srcFrame * ch + c] / 32768f
+                                if (frameCount > 0) {
+                                    val mono = FloatArray(frameCount)
+                                    val invCh = 1f / (ch * 32768f)
+                                    for (f in 0 until frameCount) {
+                                        var sum = 0f
+                                        val baseIdx = f * ch
+                                        for (c in 0 until ch) sum += shorts[baseIdx + c]
+                                        mono[f] = sum * invCh
                                     }
-                                    out[outCursor++] = sum / ch
+                                    if (srcRate == SAMPLE_RATE) {
+                                        val copyLen = min(frameCount, maxOutSamples - outCursor)
+                                        System.arraycopy(mono, 0, out, outCursor, copyLen)
+                                        outCursor += copyLen
+                                    } else {
+                                        // v13.2.1: Exact 3-sample-carryover Catmull-Rom cubic interpolation (zero drift, zero chunk clicks)
+                                        if (!hasTail) {
+                                            prev3 = mono[0]
+                                            prev2 = mono[0]
+                                            prev1 = mono[0]
+                                            srcPos = 2.0
+                                            hasTail = true
+                                        }
+                                        val ext = FloatArray(frameCount + 3)
+                                        ext[0] = prev3
+                                        ext[1] = prev2
+                                        ext[2] = prev1
+                                        System.arraycopy(mono, 0, ext, 3, frameCount)
+                                        val step = srcRate.toDouble() / SAMPLE_RATE.toDouble()
+                                        val limit = frameCount.toDouble()
+                                        while (srcPos < limit && outCursor < maxOutSamples) {
+                                            val base = srcPos.toInt()
+                                            val i1 = base + 1
+                                            val t = (srcPos - base).toFloat()
+                                            val y0 = ext[i1 - 1]
+                                            val y1 = ext[i1]
+                                            val y2 = ext[i1 + 1]
+                                            val y3 = ext[i1 + 2]
+                                            val a0 = -0.5f * y0 + 1.5f * y1 - 1.5f * y2 + 0.5f * y3
+                                            val a1 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3
+                                            val a2 = -0.5f * y0 + 0.5f * y2
+                                            val sample = (((a0 * t + a1) * t + a2) * t + y1).coerceIn(-1f, 1f)
+                                            out[outCursor++] = sample
+                                            srcPos += step
+                                        }
+                                        srcPos -= limit
+                                        prev3 = ext[frameCount]
+                                        prev2 = ext[frameCount + 1]
+                                        prev1 = ext[frameCount + 2]
+                                    }
                                 }
                             }
                             decoder.releaseOutputBuffer(outIdx, false)
@@ -1025,7 +1091,35 @@ object AudioMixerTranscoder {
                     eosStallTries = 0
                 }
             }
-            out.copyOf(outCursor)
+            val decoded = out.copyOf(outCursor)
+            if (decoded.isNotEmpty() && srcRate in 8000 until SAMPLE_RATE) {
+                // v13.2.1: 2-pole Butterworth anti-aliasing low-pass after upsampling (e.g. 24kHz -> 44.1kHz)
+                val fc = (srcRate * 0.44).coerceIn(3500.0, 19000.0)
+                val omega = 2.0 * PI * fc / SAMPLE_RATE.toDouble()
+                val sn = sin(omega)
+                val cs = kotlin.math.cos(omega)
+                val alpha = sn / kotlin.math.sqrt(2.0)
+                val a0 = 1.0 + alpha
+                val b0 = ((1.0 - cs) / 2.0) / a0
+                val b1 = (1.0 - cs) / a0
+                val b2 = ((1.0 - cs) / 2.0) / a0
+                val a1 = (-2.0 * cs) / a0
+                val a2 = (1.0 - alpha) / a0
+                var x1 = 0.0
+                var x2 = 0.0
+                var y1 = 0.0
+                var y2 = 0.0
+                for (i in decoded.indices) {
+                    val x0 = decoded[i].toDouble()
+                    val y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+                    x2 = x1
+                    x1 = x0
+                    y2 = y1
+                    y1 = y0
+                    decoded[i] = y0.toFloat().coerceIn(-1f, 1f)
+                }
+            }
+            decoded
         } catch (_: Throwable) {
             null
         } finally {
