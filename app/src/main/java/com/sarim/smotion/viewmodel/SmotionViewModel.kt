@@ -2471,6 +2471,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         pushUndoSnapshot(st.scenes)
         var matched = 0
         val rebound = st.scenes.map { sc ->
+            val usedInScene = mutableSetOf<String>()
             sc.copy(
                 assets = sc.assets.map { req ->
                     val hit = ProjectAssetsPackStore.matchProjectAssetForScene(
@@ -2478,9 +2479,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         sceneId = sc.id,
                         role = req.role,
                         sceneLine = sc.line,
-                        promptHint = req.promptToUser
+                        promptHint = req.promptToUser,
+                        excludeUris = usedInScene
                     )
                     if (hit != null) {
+                        usedInScene.add(hit.uriString)
                         matched++
                         val wordEnterMs = ProjectAssetsPackStore.computeSpokenWordEnterDelayMs(hit, sc)
                         req.copy(
@@ -5426,6 +5429,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 var autoMatched = 0
                 val projectPack = ProjectAssetsPackStore.loadProjectAssets(ctx, state.activeProjectId)
                 val vaultMatched = rawAligned.map { sc ->
+                    val usedInScene = mutableSetOf<String>()
                     sc.copy(
                         assets = sc.assets.map { req ->
                             val projectMatch = if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
@@ -5435,7 +5439,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 sceneId = sc.id,
                                 role = req.role,
                                 sceneLine = sc.line,
-                                promptHint = req.promptToUser
+                                promptHint = req.promptToUser,
+                                excludeUris = usedInScene
                             )
                             val match = projectMatch
                                 ?: if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
@@ -5445,6 +5450,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
                                 req.copy(importedUri = state.talkingHeadUri, mediaKind = com.sarim.smotion.model.MediaKind.VIDEO_CLIP)
                             } else if (projectMatch != null) {
+                                usedInScene.add(projectMatch.uriString)
                                 autoMatched++
                                 val wordEnterMs = ProjectAssetsPackStore.computeSpokenWordEnterDelayMs(projectMatch, sc)
                                 req.copy(
@@ -5452,6 +5458,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                     importedUri = Uri.parse(projectMatch.uriString),
                                     mediaKind = projectMatch.mediaKind,
                                     fromVault = true,
+                                    skipped = false,
                                     enterDelayMs = wordEnterMs
                                 )
                             } else if (req.role == AssetRole.BACKGROUND && state.collageKitEnabled) {

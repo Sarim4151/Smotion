@@ -92,9 +92,9 @@ object MediaLayerDecoder {
 
             val edgeMode = req.cutoutEdgeStyle
             val needsTornPaper = if (isVideoOrGif) {
-                applyTornPaperToVideoGif && edgeMode != "CLEAN_ALPHA"
+                applyTornPaperToVideoGif && (edgeMode != "CLEAN_ALPHA" && edgeMode != "NONE")
             } else {
-                req.useStickerCutout && req.role != AssetRole.BACKGROUND && edgeMode != "CLEAN_ALPHA"
+                req.useStickerCutout && req.role != AssetRole.BACKGROUND && (edgeMode != "CLEAN_ALPHA" && edgeMode != "NONE")
             }
 
             if (needsTornPaper) {
@@ -115,12 +115,21 @@ object MediaLayerDecoder {
                 if (!frame.isRecycled) frame.recycle()
                 wrapped
             } else {
-                if (graded !== frame && !frame.isRecycled) frame.recycle()
-                if (req.role == AssetRole.BACKGROUND && graded.config != Bitmap.Config.RGB_565) {
-                    // Backgrounds are fully opaque: RGB_565 halves their memory (6 GB RAM guard).
-                    graded.copy(Bitmap.Config.RGB_565, false)?.also { graded.recycle() } ?: graded
+                // v13.3.1: In Clean mode, still strip uniform light/white square backdrop on non-BG images
+                // so tapping Clean gives a true transparent cutout with zero white square behind it.
+                val cleanResult = if (!isVideoOrGif && req.role != AssetRole.BACKGROUND && req.removeLightBackground) {
+                    stripUniformBorderBackground(graded).also { stripped ->
+                        if (stripped !== graded && !graded.isRecycled) graded.recycle()
+                    }
                 } else {
                     graded
+                }
+                if (cleanResult !== frame && !frame.isRecycled) frame.recycle()
+                if (req.role == AssetRole.BACKGROUND && cleanResult.config != Bitmap.Config.RGB_565) {
+                    // Backgrounds are fully opaque: RGB_565 halves their memory (6 GB RAM guard).
+                    cleanResult.copy(Bitmap.Config.RGB_565, false)?.also { cleanResult.recycle() } ?: cleanResult
+                } else {
+                    cleanResult
                 }
             }
         }
