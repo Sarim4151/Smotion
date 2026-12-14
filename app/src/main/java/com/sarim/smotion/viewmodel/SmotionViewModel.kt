@@ -466,6 +466,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         autoSave()
     }
 
+    /**
+     * v13.4.2 1-Tap Whole-Project Cinematic AE Mode Toggle:
+     * Instantly switches every non-intro scene in the project (even already-saved projects)
+     * into full Cinematic AE Editorial mode (or cleanly back to Paper Collage mode) with Undo support.
+     */
+    fun toggleWholeProjectCinematicAeMode() {
+        val st = _ui.value
+        val currentlyAe = st.stylePreset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL ||
+            (st.scenes.isNotEmpty() && st.scenes.filter { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+                .all { it.style.cinematicAeMode })
+        if (st.scenes.isNotEmpty()) {
+            pushUndoSnapshot(st.scenes)
+        }
+        selectStylePreset(
+            if (currentlyAe) CreatorStylePreset.WHAT_IF_AND_WHY
+            else CreatorStylePreset.CINEMATIC_AE_EDITORIAL
+        )
+    }
+
     fun selectStylePreset(preset: CreatorStylePreset) {
         val isAe = preset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL
         val aeTransitions = listOf(

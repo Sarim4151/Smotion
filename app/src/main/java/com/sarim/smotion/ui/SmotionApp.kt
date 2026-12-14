@@ -70,6 +70,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -293,7 +294,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v13.4.1",
+                                    text = "v13.4.2",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -2644,6 +2645,7 @@ private fun SceneDirectorStage(
     onApplyCustomStylePreset: (String) -> Unit,
     onDeleteCustomStylePreset: (String) -> Unit,
     onAutoDirectAllScenes: () -> Unit,
+    onToggleWholeProjectAeMode: () -> Unit,
     onGenerateAiImage: () -> Unit,
     onAiImagePromptChange: (String) -> Unit,
     onEnhanceAiPrompt: () -> Unit,
@@ -2755,13 +2757,33 @@ private fun SceneDirectorStage(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val isWholeProjectAe = ui.stylePreset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL ||
+                        scene.style.cinematicAeMode
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             playheadLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isWholeProjectAe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (isWholeProjectAe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.clickable { onToggleWholeProjectAeMode() }
+                        ) {
+                            Text(
+                                text = if (isWholeProjectAe) "✨ AE ON" else "✨ AE Mode",
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isWholeProjectAe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -7260,6 +7282,7 @@ private fun SceneDirectorStageHost(
                     onApplyCustomStylePreset = viewModel::applyCustomStylePreset,
                     onDeleteCustomStylePreset = viewModel::deleteCustomStylePreset,
                     onAutoDirectAllScenes = viewModel::autoDirectAllScenesWithPaperAi,
+                    onToggleWholeProjectAeMode = viewModel::toggleWholeProjectCinematicAeMode,
                     onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
                     onAiImagePromptChange = viewModel::updateAiImagePromptDraft,
                     onEnhanceAiPrompt = viewModel::enhanceAiImagePromptWithLocalAi,
