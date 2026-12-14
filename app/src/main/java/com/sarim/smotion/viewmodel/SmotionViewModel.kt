@@ -5555,9 +5555,42 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     filled
                 } else {
                     layered
-                }.map { sc ->
+                }.mapIndexed { idx, sc ->
                     val s1 = if (!state.globalCaptionsEnabled) sc.copy(style = sc.style.copy(showCaptions = false)) else sc
-                    if (state.hideSourceCitationsByDefault) s1.copy(sourceCitation = "") else s1
+                    val s2 = if (state.hideSourceCitationsByDefault) s1.copy(sourceCitation = "") else s1
+                    if (state.stylePreset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL &&
+                        s2.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
+                    ) {
+                        val aeTr = listOf(
+                            SceneTransitionType.AE_LIGHT_LEAK_WIPE,
+                            SceneTransitionType.AE_RADIAL_SPIN_BLUR,
+                            SceneTransitionType.AE_PETAL_FOREGROUND_WIPE,
+                            SceneTransitionType.AE_WHIP_BLUR_PAN
+                        )
+                        val aeCam = listOf(
+                            CameraMotionPreset.PAN_LEFT_RIGHT,
+                            CameraMotionPreset.ZOOM_IN,
+                            CameraMotionPreset.PAN_RIGHT_LEFT,
+                            CameraMotionPreset.ZOOM_OUT
+                        )
+                        s2.copy(
+                            transitionType = aeTr[idx % aeTr.size],
+                            cameraMotion = aeCam[idx % aeCam.size],
+                            assets = s2.assets.map { a ->
+                                if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
+                            },
+                            style = s2.style.copy(
+                                cinematicAeMode = true,
+                                aeForegroundBokeh = true,
+                                aeGlowingEditorialType = true,
+                                aeSubjectColorMatch = true,
+                                rackFocusDof = true,
+                                pureCutoutMode = true,
+                                polaroidPinboardString = false,
+                                stopMotionFps = 0
+                            )
+                        )
+                    } else s2
                 }
 
                 val statusSummary = buildString {
@@ -6048,9 +6081,30 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             dedupFixes = fixes
         }
 
-        // Run Topic & Script-Aware Paper AI (respecting CLEAN_ALPHA cutouts & hideAutoProp)
+        // If Cinematic AE Editorial preset is active, ensure every non-intro scene is in AE mode with CLEAN_ALPHA cutouts
+        val preparedNonIntro = if (st.stylePreset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL) {
+            reboundNonIntro.map { sc ->
+                sc.copy(
+                    assets = sc.assets.map { a ->
+                        if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
+                    },
+                    style = sc.style.copy(
+                        cinematicAeMode = true,
+                        aeForegroundBokeh = true,
+                        aeGlowingEditorialType = true,
+                        aeSubjectColorMatch = true,
+                        rackFocusDof = true,
+                        pureCutoutMode = true,
+                        polaroidPinboardString = false,
+                        stopMotionFps = 0
+                    )
+                )
+            }
+        } else reboundNonIntro
+
+        // Run Topic & Script-Aware Paper AI (respecting CLEAN_ALPHA cutouts, hideAutoProp & AE Editorial mode)
         val directedNonIntro = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(
-            scenes = reboundNonIntro,
+            scenes = preparedNonIntro,
             fullScript = st.scriptText
         )
 

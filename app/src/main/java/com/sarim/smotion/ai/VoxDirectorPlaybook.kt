@@ -27,6 +27,12 @@ object VoxDirectorPlaybook {
 You are the Lead Motion Graphics Director for the YouTube documentary & science research channel "What, If and Why?".
 Follow these strict editorial motion-graphics rules for EVERY scene:
 
+0. CINEMATIC AE EDITORIAL TRANSITIONS (use when cinematic/dramatic/luxury mood fits):
+   - "ae_light_leak": Warm anamorphic crimson-gold light-leak flare wipe across emotional or dramatic beats.
+   - "ae_radial_spin": Speed-ramped radial spin-zoom motion blur into intense reveals or twists.
+   - "ae_petal_wipe": Soft-blurred foreground petal sweep across poetic, atmospheric, or visual transitions.
+   - "ae_whip_blur": Fast directional whip-pan motion blur for energetic momentum shifts.
+
 1. MOTION PRESET SELECTION (NEVER repeat the same animation on two consecutive scenes):
    - "pop_in": Opening hooks, surprising reveals, new scientific objects or specimens.
    - "ken_burns": Atmospheric documentary footage, cosmos, oceans, labs, historical archives, emotional pauses.
@@ -840,6 +846,24 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         if (f.contains("cloud") || f.contains("sunburst")) st = st.copy(paperDioramaPreset = "CLOUDS_SUNBURST")
         if (f.contains("isometric") || f.contains("stack")) st = st.copy(isometricPaperStack = true)
         if (f.contains("cursor") || f.contains("ui card")) st = st.copy(paperUiCursorCard = true)
+        if (f.contains("cinematic ae") || f.contains("after effects") || f.contains("alight motion") || f.contains("ae look") || f.contains("ae mode")) {
+            st = st.copy(
+                cinematicAeMode = true,
+                aeForegroundBokeh = true,
+                aeGlowingEditorialType = true,
+                aeSubjectColorMatch = true,
+                rackFocusDof = true,
+                pureCutoutMode = true,
+                polaroidPinboardString = false,
+                stopMotionFps = 0
+            )
+        }
+        if (f.contains("no ae") || f.contains("disable ae") || f.contains("paper collage")) {
+            st = st.copy(cinematicAeMode = false, aeForegroundBokeh = false, aeGlowingEditorialType = false, aeSubjectColorMatch = false)
+        }
+        if (f.contains("bokeh") || f.contains("petal") || f.contains("floral")) st = st.copy(aeForegroundBokeh = !f.contains("no bokeh") && !f.contains("remove bokeh"))
+        if (f.contains("glowing text") || f.contains("editorial text") || f.contains("behind text")) st = st.copy(aeGlowingEditorialType = !f.contains("no glowing"))
+        if (f.contains("color match") || f.contains("blend subject") || f.contains("color grade")) st = st.copy(aeSubjectColorMatch = !f.contains("no color"))
         if (f.contains("shadowbox") || f.contains("tunnel")) st = st.copy(paperShadowboxTunnel = true)
         return st
     }
