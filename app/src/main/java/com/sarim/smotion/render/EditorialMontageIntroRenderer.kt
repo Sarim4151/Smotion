@@ -487,8 +487,8 @@ object EditorialMontageIntroRenderer {
         val beat = computeSongSyncedBeatState(elapsedMs, sceneDurationMs, max(1, bitmaps.size))
         val rig = computeCameraRig(beat.phase, beat.phaseProgress, clock)
 
-        // Base dark archival canvas fill behind camera transform so zero edge gaps ever show
-        canvas.drawColor(Color.rgb(14, 12, 12))
+        // Painterly hand-brushed canvas backdrop behind camera transform so zero edge gaps ever show
+        drawPaintedCanvasBackdrop(canvas, w, h, unit, clock, beat)
 
         // Apply Virtual 3D Camera Rig (overscan-protected whip-pan, crash-zoom, roll & 3D banking)
         val rigSaved = canvas.save()
@@ -534,6 +534,9 @@ object EditorialMontageIntroRenderer {
         }
 
         canvas.restoreToCount(rigSaved)
+
+        // Painterly Khua-style gouache brush-stroke sweeps & organic pigment splatters synced to beats
+        drawPainterlyBrushStrokes(canvas, w, h, unit, clock, beat, elapsedMs)
 
         // Velocity-driven directional & radial motion-blur streaks on fast whip-pans & crash-zooms
         if (rig.blurStreakStrength > 0.06f) {
@@ -883,34 +886,60 @@ object EditorialMontageIntroRenderer {
         canvas.drawPath(tornParch, shadowPaint)
         canvas.restore()
 
-        // Aged parchment fill
+        // Painterly ochre/crimson under-brush smear behind the cream gouache ribbon
+        canvas.save()
+        canvas.translate(-12f * unit, 10f * unit)
+        fillPaint.color = Color.argb(210, 178, 56, 36)
+        canvas.drawPath(tornParch, fillPaint)
+        canvas.restore()
+
+        // Hand-painted warm gouache cream fill with horizontal impasto brush streaks
         bgPaint.shader = LinearGradient(
             rect.left, rect.top, rect.right, rect.bottom,
-            intArrayOf(Color.rgb(245, 232, 202), Color.rgb(228, 206, 164), Color.rgb(240, 224, 190)),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+            intArrayOf(Color.rgb(248, 238, 214), Color.rgb(236, 218, 178), Color.rgb(244, 230, 198)),
+            floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
         )
         canvas.drawPath(tornParch, bgPaint)
         bgPaint.shader = null
 
-        // Burned sepia edge stroke
-        strokePaint.color = Color.argb(180, 112, 62, 26)
+        // Dry-brush bristle texture streaks across the painted ribbon
+        canvas.save()
+        canvas.clipPath(tornParch)
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        for (b in 0 until 10) {
+            val byLine = rect.top + rect.height() * (0.08f + b * 0.092f)
+            strokePaint.color = if (b % 2 == 0) Color.argb(38, 196, 152, 86) else Color.argb(42, 255, 252, 242)
+            strokePaint.strokeWidth = (5f + (b % 3) * 3f) * unit
+            canvas.drawLine(rect.left - 12f * unit, byLine, rect.right + 12f * unit, byLine + (if (b % 2 == 0) 4f else -3f) * unit, strokePaint)
+        }
+        canvas.restore()
+
+        // Expressive painted sepia-gold edge stroke
+        strokePaint.color = Color.argb(195, 118, 66, 28)
         strokePaint.strokeWidth = 6f * unit
         canvas.drawPath(tornParch, strokePaint)
 
-        // Bold crimson editorial serif headline
+        // Auto-fit bold editorial serif headline so full project title never clips
         textPaint.typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        textPaint.color = Color.rgb(142, 22, 24)
-        val lines = wrapTextLines(title.uppercase(), maxCharsPerLine = if (h > w) 14 else 18, maxLines = 2)
-        val fontSize = (if (lines.size == 1) 74f else 56f) * unit
+        textPaint.color = Color.rgb(138, 24, 26)
+        val lines = wrapTextLines(title.uppercase(), maxCharsPerLine = if (h > w) 16 else 22, maxLines = 3)
+        val maxTextW = rect.width() * 0.86f
+        var fontSize = (when (lines.size) { 1 -> 74f; 2 -> 56f; else -> 44f }) * unit
         textPaint.textSize = fontSize
-        val startY = pcy - (lines.size - 1) * fontSize * 0.52f + fontSize * 0.28f
+        val widest = lines.maxOfOrNull { textPaint.measureText(it) } ?: 1f
+        if (widest > maxTextW && widest > 1f) {
+            fontSize *= (maxTextW / widest)
+            textPaint.textSize = fontSize
+        }
+        val blockCenterY = pcy - (if (subtitle.isNotBlank()) 12f * unit else 0f)
+        val startY = blockCenterY - (lines.size - 1) * fontSize * 0.54f + fontSize * 0.30f
         lines.forEachIndexed { idx, line ->
-            canvas.drawText(line, pcx, startY + idx * fontSize * 1.06f, textPaint)
+            canvas.drawText(line, pcx, startY + idx * fontSize * 1.12f, textPaint)
         }
         if (subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)) {
             textPaint.textSize = 24f * unit
-            textPaint.color = Color.rgb(74, 52, 34)
-            canvas.drawText(subtitle.uppercase().take(36), pcx, rect.bottom - 26f * unit, textPaint)
+            textPaint.color = Color.rgb(72, 48, 30)
+            canvas.drawText(subtitle.uppercase().take(36), pcx, rect.bottom - 24f * unit, textPaint)
         }
         canvas.restore()
     }
@@ -1338,6 +1367,19 @@ object EditorialMontageIntroRenderer {
             bmpPaint.alpha = 255
             canvas.restore()
         }
+
+        // Painterly dry-brush gouache corner accents (Khua paint-collage texture)
+        val dabColor = when (seed % 3) {
+            0 -> Color.argb((a * 0.62f).toInt(), 212, 152, 54)   // warm ochre paint
+            1 -> Color.argb((a * 0.56f).toInt(), 176, 52, 42)    // crimson gouache
+            else -> Color.argb((a * 0.52f).toInt(), 62, 118, 154) // prussian blue wash
+        }
+        strokePaint.color = dabColor
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        strokePaint.strokeWidth = max(4f * unit, paperBorder * 0.52f)
+        val dabLen = min(rect.width(), rect.height()) * 0.16f
+        canvas.drawLine(rect.left + 4f * unit, rect.top + 6f * unit, rect.left + dabLen, rect.top + 2f * unit, strokePaint)
+        canvas.drawLine(rect.right - dabLen, rect.bottom - 3f * unit, rect.right - 4f * unit, rect.bottom - 7f * unit, strokePaint)
     }
 
     private fun buildTornRectPath(rect: RectF, seed: Int, amp: Float): Path {
@@ -1585,4 +1627,110 @@ object EditorialMontageIntroRenderer {
     private fun easeInOutCubic(t: Float): Float { val x = t.coerceIn(0f, 1f); return if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f }
     private fun easeOutExpo(t: Float): Float { val x = t.coerceIn(0f, 1f); return if (x >= 1f) 1f else 1f - 2f.pow(-10f * x) }
     private fun easeOutBack(t: Float): Float { val x = t.coerceIn(0f, 1f); val c1 = 1.70158f; val c3 = c1 + 1f; return 1f + c3 * (x - 1f).pow(3) + c1 * (x - 1f).pow(2) }
+
+    // -------------------------------------------------------------------------
+    // PAINTERLY GOUACHE & IMPASTO BRUSH-STROKE ENGINE (Khua Reference Paint Look)
+    // -------------------------------------------------------------------------
+    private fun drawPaintedCanvasBackdrop(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        unit: Float,
+        clock: BeatClock,
+        beat: BeatState
+    ) {
+        // Warm oil-painted dark canvas base gradient
+        bgPaint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(Color.rgb(24, 21, 24), Color.rgb(34, 27, 24), Color.rgb(18, 22, 28)),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        bgPaint.shader = null
+
+        // Broad translucent underpainting brush washes across the canvas
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        val palette = intArrayOf(
+            Color.argb(34, 198, 134, 54),
+            Color.argb(28, 162, 48, 42),
+            Color.argb(30, 58, 102, 138),
+            Color.argb(24, 232, 214, 178)
+        )
+        for (i in 0 until 8) {
+            val phaseShift = sin((clock.beatIndex * 0.35 + i * 1.1)).toFloat() * 34f * unit
+            val y = h * (0.10f + i * 0.115f) + phaseShift
+            strokePaint.color = palette[(i + beat.assetIndex) % palette.size]
+            strokePaint.strokeWidth = (46f + (i % 3) * 22f) * unit
+            canvas.drawLine(-40f * unit, y, w + 40f * unit, y + (if (i % 2 == 0) 28f else -24f) * unit, strokePaint)
+        }
+    }
+
+    private fun drawPainterlyBrushStrokes(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        unit: Float,
+        clock: BeatClock,
+        beat: BeatState,
+        elapsedMs: Long
+    ) {
+        // 1. Beat-synced sweeping impasto paint strokes along frame edges & transitions
+        val sweep = (1f - (beat.phaseProgress / 0.28f).coerceIn(0f, 1f)) * 0.85f + clock.beatPulse * 0.35f
+        val strokeAlpha = (sweep.coerceIn(0f, 1f) * 165f).toInt()
+        if (strokeAlpha > 10) {
+            strokePaint.strokeCap = Paint.Cap.ROUND
+            val paintColors = intArrayOf(
+                Color.argb(strokeAlpha, 226, 164, 62),  // warm cadmium ochre
+                Color.argb(strokeAlpha, 186, 48, 42),   // deep vermilion red
+                Color.argb(strokeAlpha, 242, 230, 202), // cream gouache highlight
+                Color.argb(strokeAlpha, 66, 128, 162)   // cerulean accent
+            )
+            val seed = (elapsedMs / 250L).toInt()
+            for (i in 0 until 4) {
+                val c = paintColors[(seed + i) % paintColors.size]
+                val isTop = i % 2 == 0
+                val yBase = if (isTop) h * (0.04f + i * 0.03f) else h * (0.96f - (i - 1) * 0.03f)
+                val xStart = if (i < 2) -20f * unit else w * 0.56f
+                val xEnd = if (i < 2) w * (0.34f + 0.18f * sweep) else w + 20f * unit
+                // Main thick brush stroke
+                strokePaint.color = c
+                strokePaint.strokeWidth = (18f + (i % 2) * 10f) * unit
+                canvas.drawLine(xStart, yBase, xEnd, yBase + (if (isTop) 10f else -10f) * unit, strokePaint)
+                // Fine dry-brush bristle streak beside it
+                strokePaint.color = Color.argb((strokeAlpha * 0.65f).toInt(), Color.red(c), Color.green(c), Color.blue(c))
+                strokePaint.strokeWidth = 4.5f * unit
+                canvas.drawLine(xStart + 18f * unit, yBase + 14f * unit, xEnd - 12f * unit, yBase + 18f * unit, strokePaint)
+            }
+        }
+
+        // 2. Organic hand-flicked gouache paint splatters pulsing gently on beat hits
+        val splatAlpha = ((0.22f + clock.beatPulse * 0.48f) * 255f).toInt().coerceIn(0, 190)
+        val splatSeed = clock.barIndex * 31 + beat.phase.ordinal * 17
+        val splatPalette = intArrayOf(
+            Color.argb(splatAlpha, 244, 232, 204),
+            Color.argb(splatAlpha, 218, 158, 56),
+            Color.argb(splatAlpha, 184, 52, 44)
+        )
+        for (i in 0 until 14) {
+            val h1 = ((splatSeed + i * 73) * 1103515245 + 12345) and 0x7fffffff
+            val h2 = ((splatSeed + i * 137) * 1103515245 + 12345) and 0x7fffffff
+            // Keep splatters mostly near frame perimeter so center subject stays crisp
+            val edgeBand = (h1 % 100) / 100f
+            val sx = if (i % 2 == 0) {
+                if (edgeBand < 0.5f) w * (0.03f + edgeBand * 0.28f) else w * (0.83f + (edgeBand - 0.5f) * 0.28f)
+            } else {
+                w * (0.05f + edgeBand * 0.90f)
+            }
+            val sy = if (i % 2 == 1) {
+                val eb2 = (h2 % 100) / 100f
+                if (eb2 < 0.5f) h * (0.03f + eb2 * 0.22f) else h * (0.86f + (eb2 - 0.5f) * 0.22f)
+            } else {
+                h * (0.06f + ((h2 % 100) / 100f) * 0.88f)
+            }
+            val r = (2.5f + (h1 % 7) * 1.4f) * unit * (0.85f + clock.beatPulse * 0.35f)
+            fillPaint.color = splatPalette[i % splatPalette.size]
+            canvas.drawCircle(sx, sy, r, fillPaint)
+        }
+    }
 }

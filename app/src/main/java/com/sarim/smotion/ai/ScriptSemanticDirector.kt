@@ -576,12 +576,19 @@ object ScriptSemanticDirector {
     }
 
     private fun synthesizeEpisodeTitle(profile: ScriptContextProfile, sentences: List<String>): String {
+        val firstHook = sentences.firstOrNull()?.trim().orEmpty()
+        if (firstHook.isNotBlank()) {
+            val cleaned = firstHook
+                .replace(Regex("[.]{2,}"), " ")
+                .replace(Regex("\s+"), " ")
+                .trim()
+            if (cleaned.length <= 54) return cleaned
+            val shortHook = cleaned.split(" ").take(8).joinToString(" ").trimEnd(',', ';', ':', '-')
+            if (shortHook.length >= 10) return shortHook
+        }
         val leadEntity = profile.globalEntities.firstOrNull()
-        val year = profile.yearsMentioned.firstOrNull()
         return when {
-            leadEntity != null && year != null -> "The $year Mystery of $leadEntity"
-            leadEntity != null -> "What Happened to $leadEntity?"
-            sentences.isNotEmpty() -> buildCleanHeadline(sentences.first(), NarrativeIntent.HOOK_QUESTION)
+            leadEntity != null -> "What, If and Why: $leadEntity"
             else -> "What, If and Why?"
         }
     }

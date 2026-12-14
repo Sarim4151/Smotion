@@ -293,7 +293,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v11.3.0",
+                                    text = "v13.1.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -2882,7 +2882,7 @@ private fun SceneDirectorStage(
                             )
                         }
                         // v12.0.0 CapCut-style dashed gold selection bounding box & 4 corner handles (editor-only, hidden on play/export)
-                        if (!ui.isPlayingPreview) {
+                        if (!ui.isPlayingPreview && scene.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
                             val vidAspect = if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 9f / 16f else 16f / 9f
                             val selBox = computePreviewLayerBox(
                                 targetKey = touchTarget,
@@ -3641,6 +3641,34 @@ private fun SceneDirectorStage(
                 onSkipAll = onSkipAllMissingAssets
             )
 
+    // v13.1.0 Pro Tabbed Settings Bar — Every Setting Has Its Own Clean Tab
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(DirectorStudioTab.entries) { tab ->
+                val isSelected = ui.directorTab == tab
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelectDirectorTab(tab) },
+                    label = {
+                        Text(
+                            tab.label,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    if (ui.directorTab == DirectorStudioTab.LAYERS) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -3895,55 +3923,132 @@ private fun SceneDirectorStage(
         }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(6.dp))
-                Text("Ask AI to Fix Only Scene ${scene.id}", fontWeight = FontWeight.Bold)
-            }
-            OutlinedTextField(
-                value = fixFeedback,
-                onValueChange = { fixFeedback = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("e.g. Add a rolling stat counter, make background darker, ask for a laptop...") }
+    } // end LAYERS tab
+
+    if (ui.directorTab == DirectorStudioTab.INTRO) {
+    // v11.4.1 Unified Master Cinematic Asset Intro (Khua Style)
+    val hasAssetIntro = ui.scenes.any { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+    val harvestedCount = EditorialMontageIntroRenderer.harvestUniqueVideoAssets(ui.scenes, maxAssets = 10).size
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Cinematic Painted Intro (Khua Style)",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = saveAsLesson, onCheckedChange = { saveAsLesson = it })
-                Text("Save to AI Memory so it learns for future scenes", style = MaterialTheme.typography.bodySmall)
-            }
-            OutlinedButton(
-                onClick = {
-                    onAiFixScene(fixFeedback, saveAsLesson)
-                    fixFeedback = ""
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = fixFeedback.isNotBlank() && !ui.isFixingScene
-            ) {
-                if (ui.isFixingScene) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(18.dp).width(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Fixing Scene ${scene.id}...")
+            Text(
+                if (harvestedCount > 0) {
+                    "Built-in 120 BPM Latin-jazz intro song + beat-synced 9-shot montage using $harvestedCount real assets from this video (auto-mixed in preview & export)."
                 } else {
-                    Text("Fix Scene ${scene.id} with Local AI")
+                    "Built-in 120 BPM Latin-jazz intro song ready — import/fetch scene photos or clips and tap Add Intro to sync every beat to your real assets."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                listOf(7.0f, 15.0f, 45.0f).forEach { sec ->
+                    FilterChip(
+                        selected = kotlin.math.abs(ui.introDurationSec - sec) < 0.5f,
+                        onClick = { onSelectIntroDuration(sec) },
+                        label = { Text(if (sec >= 44f) "45s Song" else "${sec.toInt()}s") }
+                    )
                 }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = onGenerateOrSyncAssetIntro) {
+                    Text(if (hasAssetIntro) "Sync Assets" else "Add Intro", maxLines = 1)
+                }
+                if (hasAssetIntro) {
+                    OutlinedButton(onClick = onRemoveAssetIntro) {
+                        Text("Remove", maxLines = 1)
+                    }
+                }
+            }
+            val introSongPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) onPickIntroMusic(uri) }
+            val introLogoPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) onPickChannelLogo(uri) }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = { introSongPicker.launch(arrayOf("audio/*")) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        if (ui.customIntroMusicUri != null) "🎵 ${ui.customIntroMusicLabel?.take(12) ?: "Custom Song"}" else "🎵 Intro Song",
+                        maxLines = 1
+                    )
+                }
+                if (ui.customIntroMusicUri != null) {
+                    OutlinedButton(onClick = onClearIntroMusic) {
+                        Text("Default", maxLines = 1)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { introLogoPicker.launch(arrayOf("image/*")) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (ui.hasChannelLogo) "✓ Channel Logo" else "🎨 Channel Logo", maxLines = 1)
+                }
+            }
+            val nonIntroCount = ui.scenes.count { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+            val currentPos = ui.scenes.indexOfFirst { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+                .takeIf { it >= 0 } ?: ui.introAfterSceneIndex.coerceIn(0, nonIntroCount)
+            val posText = when (currentPos) {
+                0 -> "Start (Before S1)"
+                1 -> "After S1 (Video Hook)"
+                else -> "After Scene $currentPos"
+            }
+            Text(
+                "Intro Position: $posText",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FilterChip(
+                    selected = currentPos == 0,
+                    onClick = { onMoveIntroPosition(0) },
+                    label = { Text("Start") }
+                )
+                if (nonIntroCount >= 1) {
+                    FilterChip(
+                        selected = currentPos == 1,
+                        onClick = { onMoveIntroPosition(1) },
+                        label = { Text("After Hook (S1)") }
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = { onMoveIntroPosition((currentPos - 1).coerceAtLeast(0)) },
+                    enabled = currentPos > 0
+                ) { Text("◀") }
+                OutlinedButton(
+                    onClick = { onMoveIntroPosition((currentPos + 1).coerceAtMost(nonIntroCount)) },
+                    enabled = currentPos < nonIntroCount
+                ) { Text("▶") }
             }
         }
     }
 
-    Button(
-        onClick = { showManualEditor = !showManualEditor },
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Icon(Icons.Default.Edit, contentDescription = null)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            if (showManualEditor) "Hide Full Scene ${scene.id} Editor"
-            else "Edit Text, Templates & Everything in Scene ${scene.id}"
-        )
-    }
+    } // end INTRO tab
 
-    if (showManualEditor) {
+    if (ui.directorTab == DirectorStudioTab.EDITOR) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -5040,148 +5145,48 @@ private fun SceneDirectorStage(
                 }
             }
         }
-    }
+    } // end EDITOR tab
 
-    // v9.6 Clean Genre Studio Tabs (Declutters Stage 2 on phone screens)
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Studio Workspace Tabs", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(DirectorStudioTab.entries) { tab ->
-                    FilterChip(
-                        selected = ui.directorTab == tab,
-                        onClick = { onSelectDirectorTab(tab) },
-                        label = { Text(tab.label, fontWeight = if (ui.directorTab == tab) FontWeight.Bold else FontWeight.Normal) }
-                    )
-                }
+    if (ui.directorTab == DirectorStudioTab.AI_FIX) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(6.dp))
+                Text("Ask AI to Fix Only Scene ${scene.id}", fontWeight = FontWeight.Bold)
             }
-        }
-    }
-
-    if (ui.directorTab == DirectorStudioTab.CORE) {
-    // v11.4.1 Unified Master Cinematic Asset Intro (Khua Style)
-    val hasAssetIntro = ui.scenes.any { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
-    val harvestedCount = EditorialMontageIntroRenderer.harvestUniqueVideoAssets(ui.scenes, maxAssets = 10).size
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "Cinematic Asset Intro (Khua Style)",
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleSmall
+            OutlinedTextField(
+                value = fixFeedback,
+                onValueChange = { fixFeedback = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("e.g. Add a rolling stat counter, make background darker, ask for a laptop...") }
             )
-            Text(
-                if (harvestedCount > 0) {
-                    "Built-in 120 BPM Latin-jazz intro song + beat-synced 9-shot montage using $harvestedCount real assets from this video (auto-mixed in preview & export)."
-                } else {
-                    "Built-in 120 BPM Latin-jazz intro song ready — import/fetch scene photos or clips and tap Add Intro to sync every beat to your real assets."
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = saveAsLesson, onCheckedChange = { saveAsLesson = it })
+                Text("Save to AI Memory so it learns for future scenes", style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(
+                onClick = {
+                    onAiFixScene(fixFeedback, saveAsLesson)
+                    fixFeedback = ""
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                enabled = fixFeedback.isNotBlank() && !ui.isFixingScene
             ) {
-                listOf(7.0f, 15.0f, 45.0f).forEach { sec ->
-                    FilterChip(
-                        selected = kotlin.math.abs(ui.introDurationSec - sec) < 0.5f,
-                        onClick = { onSelectIntroDuration(sec) },
-                        label = { Text(if (sec >= 44f) "45s Song" else "${sec.toInt()}s") }
-                    )
+                if (ui.isFixingScene) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(18.dp).width(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Fixing Scene ${scene.id}...")
+                } else {
+                    Text("Fix Scene ${scene.id} with Local AI")
                 }
-                Spacer(Modifier.weight(1f))
-                Button(onClick = onGenerateOrSyncAssetIntro) {
-                    Text(if (hasAssetIntro) "Sync Assets" else "Add Intro", maxLines = 1)
-                }
-                if (hasAssetIntro) {
-                    OutlinedButton(onClick = onRemoveAssetIntro) {
-                        Text("Remove", maxLines = 1)
-                    }
-                }
-            }
-            val introSongPicker = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.OpenDocument()
-            ) { uri -> if (uri != null) onPickIntroMusic(uri) }
-            val introLogoPicker = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.OpenDocument()
-            ) { uri -> if (uri != null) onPickChannelLogo(uri) }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedButton(
-                    onClick = { introSongPicker.launch(arrayOf("audio/*")) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        if (ui.customIntroMusicUri != null) "🎵 ${ui.customIntroMusicLabel?.take(12) ?: "Custom Song"}" else "🎵 Intro Song",
-                        maxLines = 1
-                    )
-                }
-                if (ui.customIntroMusicUri != null) {
-                    OutlinedButton(onClick = onClearIntroMusic) {
-                        Text("Default", maxLines = 1)
-                    }
-                }
-                OutlinedButton(
-                    onClick = { introLogoPicker.launch(arrayOf("image/*")) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (ui.hasChannelLogo) "✓ Channel Logo" else "🎨 Channel Logo", maxLines = 1)
-                }
-            }
-            val nonIntroCount = ui.scenes.count { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
-            val currentPos = ui.scenes.indexOfFirst { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
-                .takeIf { it >= 0 } ?: ui.introAfterSceneIndex.coerceIn(0, nonIntroCount)
-            val posText = when (currentPos) {
-                0 -> "Start (Before S1)"
-                1 -> "After S1 (Video Hook)"
-                else -> "After Scene $currentPos"
-            }
-            Text(
-                "Intro Position: $posText",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                FilterChip(
-                    selected = currentPos == 0,
-                    onClick = { onMoveIntroPosition(0) },
-                    label = { Text("Start") }
-                )
-                if (nonIntroCount >= 1) {
-                    FilterChip(
-                        selected = currentPos == 1,
-                        onClick = { onMoveIntroPosition(1) },
-                        label = { Text("After Hook (S1)") }
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                OutlinedButton(
-                    onClick = { onMoveIntroPosition((currentPos - 1).coerceAtLeast(0)) },
-                    enabled = currentPos > 0
-                ) { Text("◀") }
-                OutlinedButton(
-                    onClick = { onMoveIntroPosition((currentPos + 1).coerceAtMost(nonIntroCount)) },
-                    enabled = currentPos < nonIntroCount
-                ) { Text("▶") }
             }
         }
     }
 
+    } // end AI_FIX tab
+
+    if (ui.directorTab == DirectorStudioTab.TIMELINE) {
     // v9.2 Timeline Tools: Move Up / Move Down / Split / Duplicate
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -5212,6 +5217,9 @@ private fun SceneDirectorStage(
         }
     }
 
+    } // end TIMELINE tab
+
+    if (ui.directorTab == DirectorStudioTab.VFX) {
     // v9.2 AI Auto-VFX & Procedural Particle Director Card
     val autoResolved = AutoVfxDirector.resolveForScene(
         scene = scene,
@@ -5278,6 +5286,9 @@ private fun SceneDirectorStage(
         }
     }
 
+    } // end VFX tab
+
+    if (ui.directorTab == DirectorStudioTab.POLISH) {
     // v9.6 Cinema Polish, Captions, Transitions, Camera Motion, Pacing & Batch Auto-Fill
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -5426,7 +5437,7 @@ private fun SceneDirectorStage(
             }
         }
     }
-    } // end CORE tab
+    } // end POLISH tab
 
     if (ui.directorTab == DirectorStudioTab.SCIENCE_DOCS) {
     // v9.3 Research Paper, Science Data, PDF Paper Importer, Scientist Dossier & Chapter Studio

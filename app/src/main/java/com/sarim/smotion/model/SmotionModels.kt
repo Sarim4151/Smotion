@@ -445,8 +445,14 @@ enum class ExportQualityProfile(val label: String, val is720p: Boolean, val fps:
 }
 
 enum class DirectorStudioTab(val label: String) {
-    CORE("Core"),
-    SCIENCE_DOCS("Science & Docs"),
+    LAYERS("Layers"),
+    INTRO("Intro"),
+    EDITOR("Editor"),
+    AI_FIX("AI Fix"),
+    TIMELINE("Timeline"),
+    VFX("VFX"),
+    POLISH("Polish"),
+    SCIENCE_DOCS("Research"),
     MYTHOLOGY("Mythology"),
     COMICS("Comics");
 }

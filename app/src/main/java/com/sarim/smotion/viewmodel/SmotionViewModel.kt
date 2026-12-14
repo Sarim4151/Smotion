@@ -215,7 +215,7 @@ data class SmotionUiState(
     val mythToolStatus: String? = null,
     val isGeneratingComicPage: Boolean = false,
     val comicToolStatus: String? = null,
-    val directorTab: DirectorStudioTab = DirectorStudioTab.CORE,
+    val directorTab: DirectorStudioTab = DirectorStudioTab.LAYERS,
     val colorGrade: CinemaColorGrade = CinemaColorGrade.ORIGINAL,
     val captionStyle: CaptionStylePreset = CaptionStylePreset.VOX_CLASSIC_BAR,
     val captionVerticalPos: Float = 0.0f,
@@ -3877,7 +3877,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             .ifBlank { nonIntroScenes.firstOrNull()?.headline?.trim().orEmpty() }
             .ifBlank { st.channelWatermark.trim() }
             .ifBlank { "SMOTION" }
-            .take(48)
+            .take(64)
 
         val subtitle = st.channelWatermark.trim().ifBlank { "SMOTION STUDIO" }
 
@@ -5523,7 +5523,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 _ui.update {
                     it.copy(
                         isPlanning = false,
-                        projectTitle = result.plan.title,
+                        projectTitle = it.projectTitle.trim().takeIf { cur ->
+                            cur.isNotBlank() &&
+                                !cur.equals("New Episode", ignoreCase = true) &&
+                                !cur.equals("What, If and Why?", ignoreCase = true) &&
+                                !cur.equals("What, If and Why? Documentary", ignoreCase = true) &&
+                                !cur.equals("Untitled", ignoreCase = true)
+                        } ?: result.plan.title,
                         theme = autoTpl?.theme ?: it.theme,
                         colorGrade = autoTpl?.colorGrade ?: it.colorGrade,
                         captionStyle = autoTpl?.captionStyle ?: it.captionStyle,
