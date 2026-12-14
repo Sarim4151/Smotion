@@ -27,6 +27,11 @@ object StickerCutoutProcessor {
 
     private val cache = object : LruCache<String, Bitmap>(16) {}
 
+    /** v13.3.4 Flushes cached cutout stickers after Auto-Direct or style repairs. */
+    fun clearCache() {
+        cache.evictAll()
+    }
+
     fun makeVoxSticker(source: Bitmap, seed: Int = 7): Bitmap {
         val key = "${System.identityHashCode(source)}_${source.width}x${source.height}_$seed"
         cache.get(key)?.let { if (!it.isRecycled) return it }

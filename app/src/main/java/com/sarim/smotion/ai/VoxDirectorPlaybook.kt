@@ -1,4 +1,5 @@
 package com.sarim.smotion.ai
+import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.MotionPreset
 
@@ -719,6 +720,11 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         var lastTr = ""
         var lastCam = ""
         return scenes.mapIndexed { idx, sc ->
+            // v13.3.4 Never overwrite Editorial Montage Intro motion/style during Auto-Direct
+            if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
+                return@mapIndexed sc
+            }
+            val hasCleanCutout = sc.assets.any { it.role != AssetRole.BACKGROUND && it.cutoutEdgeStyle == "CLEAN_ALPHA" }
             val inferredStyle = inferPaperStyleForScript(
                 line = sc.line,
                 headline = sc.headline,
@@ -761,7 +767,10 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 dataChartSpec = sc.style.dataChartSpec,
                 offlineOverlayPack = sc.style.offlineOverlayPack,
                 offlineSymbolId = sc.style.offlineSymbolId,
-                foleySfxGain = sc.style.foleySfxGain
+                foleySfxGain = sc.style.foleySfxGain,
+                hideAutoProp = sc.style.hideAutoProp,
+                pureCutoutMode = if (hasCleanCutout) true else inferredStyle.pureCutoutMode,
+                polaroidPinboardString = if (hasCleanCutout) false else inferredStyle.polaroidPinboardString
             )
             val animKey = pickBestAnimationForLine(
                 line = "${sc.headline} ${sc.line}",

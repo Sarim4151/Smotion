@@ -1890,23 +1890,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
      * v10.46 1-Tap Auto-Direct Flow: alternates camera motions & torn-paper transitions across all scenes.
      */
     fun autoDirectVarietyFlow() {
-        val st = _ui.value
-        if (st.scenes.isEmpty()) return
-        pushUndoSnapshot(st.scenes)
-        val flowed = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(
-            scenes = st.scenes,
-            fullScript = st.scriptText
-        )
-        _ui.update {
-            it.copy(
-                scenes = flowed,
-                canUndo = undoStack.isNotEmpty(),
-                canRedo = redoStack.isNotEmpty(),
-                plannerStatus = "🪄 Auto-Directed topic & script-aware paper flow across ${flowed.size} scenes!"
-            )
-        }
-        autoSave()
-        refreshLivePreview()
+        autoDirectAllScenesWithPaperAi()
     }
 
     /**
@@ -3899,7 +3883,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             .ifBlank { nonIntroScenes.firstOrNull()?.headline?.trim().orEmpty() }
             .ifBlank { st.channelWatermark.trim() }
             .ifBlank { "SMOTION" }
-            .take(64)
+            .take(120)
 
         val subtitle = st.channelWatermark.trim().ifBlank { "SMOTION STUDIO" }
 
@@ -5931,16 +5915,131 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val st = _ui.value
         if (st.scenes.isEmpty()) return
         pushUndoSnapshot(st.scenes)
-        val upgraded = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(
-            scenes = st.scenes,
+        StickerCutoutProcessor.clearCache()
+
+        val ctx = getApplication<Application>()
+        val projectPack = ProjectAssetsPackStore.loadProjectAssets(ctx, st.activeProjectId)
+            .ifEmpty { st.projectAssets }
+
+        // Separate any Editorial Montage Intro scene so non-intro scenes align 1..N with s01/s02 filenames
+        val introEntries = st.scenes.mapIndexedNotNull { idx, sc ->
+            if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) idx to sc else null
+        }
+        val nonIntroScenes = st.scenes.filter { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+
+        var reboundAssets = 0
+        var timingSynced = 0
+        var reboundNonIntro = nonIntroScenes.mapIndexed { nonIntroIdx, sc ->
+            val narrativeSceneNum = nonIntroIdx + 1
+            val usedInScene = mutableSetOf<String>()
+            val fixedAssets = sc.assets.map { req ->
+                val uriStr = req.importedUri?.toString().orEmpty()
+                val isPackOrAutoAsset = req.importedUri == null || req.fromVault || uriStr.contains("/project_packs/")
+                if (!isPackOrAutoAsset) {
+                    usedInScene.add(uriStr)
+                    val syncedDelay = ProjectAssetsPackStore.computeSpokenWordEnterDelayMsForSlot(req, sc)
+                    if (syncedDelay != req.enterDelayMs) timingSynced++
+                    req.copy(enterDelayMs = syncedDelay)
+                } else if (projectPack.isNotEmpty()) {
+                    val match = ProjectAssetsPackStore.matchProjectAssetForScene(
+                        projectAssets = projectPack,
+                        sceneId = narrativeSceneNum,
+                        role = req.role,
+                        sceneLine = sc.line,
+                        promptHint = req.promptToUser,
+                        excludeUris = usedInScene
+                    )
+                    if (match != null) {
+                        usedInScene.add(match.uriString)
+                        reboundAssets++
+                        val wordEnterMs = ProjectAssetsPackStore.computeSpokenWordEnterDelayMs(match, sc)
+                        timingSynced++
+                        req.copy(
+                            promptToUser = match.label,
+                            importedUri = Uri.parse(match.uriString),
+                            mediaKind = match.mediaKind,
+                            fromVault = true,
+                            skipped = false,
+                            enterDelayMs = wordEnterMs
+                        )
+                    } else if (req.importedUri != null) {
+                        usedInScene.add(uriStr)
+                        val syncedDelay = ProjectAssetsPackStore.computeSpokenWordEnterDelayMsForSlot(req, sc)
+                        if (syncedDelay != req.enterDelayMs) timingSynced++
+                        req.copy(enterDelayMs = syncedDelay)
+                    } else {
+                        req
+                    }
+                } else if (req.importedUri != null) {
+                    usedInScene.add(uriStr)
+                    val syncedDelay = ProjectAssetsPackStore.computeSpokenWordEnterDelayMsForSlot(req, sc)
+                    if (syncedDelay != req.enterDelayMs) timingSynced++
+                    req.copy(enterDelayMs = syncedDelay)
+                } else {
+                    req
+                }
+            }
+            sc.copy(assets = fixedAssets)
+        }
+
+        // Prevent back-to-back repeated visuals across non-intro scenes
+        var dedupFixes = 0
+        if (projectPack.isNotEmpty() && reboundNonIntro.size >= 2) {
+            val (guarded, fixes) = VoiceoverAligner.enforceNoRepeatVisuals(reboundNonIntro, projectPack)
+            reboundNonIntro = guarded
+            dedupFixes = fixes
+        }
+
+        // Run Topic & Script-Aware Paper AI (respecting CLEAN_ALPHA cutouts & hideAutoProp)
+        val directedNonIntro = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(
+            scenes = reboundNonIntro,
             fullScript = st.scriptText
         )
+
+        // Rebuild full scene list & refresh any saved Editorial Montage Intro (full title + freshly harvested assets)
+        val fullProjectTitle = st.projectTitle.trim().take(120)
+        val rebuilt = directedNonIntro.toMutableList()
+        var introFixed = false
+        for ((origIdx, intro) in introEntries.sortedBy { it.first }) {
+            val harvested = EditorialMontageIntroRenderer.harvestUniqueVideoAssets(directedNonIntro, maxAssets = 10)
+            val fixedHeadline = if (fullProjectTitle.isNotBlank() &&
+                (intro.headline.isBlank() ||
+                    (intro.headline.length < fullProjectTitle.length &&
+                        fullProjectTitle.startsWith(intro.headline.trim(), ignoreCase = true)))
+            ) {
+                fullProjectTitle
+            } else {
+                intro.headline.ifBlank { fullProjectTitle.ifBlank { "SMOTION" } }
+            }
+            val repairedIntro = intro.copy(
+                headline = fixedHeadline,
+                assets = if (harvested.isNotEmpty()) harvested else intro.assets,
+                animation = MotionPreset.KEN_BURNS,
+                transitionType = SceneTransitionType.CROSSFADE,
+                cameraMotion = CameraMotionPreset.STATIC_LOCK
+            )
+            rebuilt.add(origIdx.coerceIn(0, rebuilt.size), repairedIntro)
+            introFixed = true
+        }
+
+        val summaryBits = buildList {
+            if (reboundAssets > 0) add("$reboundAssets assets matched")
+            if (dedupFixes > 0) add("$dedupFixes repeats fixed")
+            if (timingSynced > 0) add("timing synced")
+            if (introFixed) add("intro repaired")
+        }.joinToString(", ")
+
         _ui.update {
             it.copy(
-                scenes = upgraded,
+                scenes = rebuilt,
+                projectAssets = projectPack,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
-                plannerStatus = "🪄 Auto-Directed all ${upgraded.size} scenes with full topic & script Paper AI!"
+                plannerStatus = if (summaryBits.isNotBlank()) {
+                    "🪄 Auto-Directed & repaired ${rebuilt.size} scenes ($summaryBits)!"
+                } else {
+                    "🪄 Auto-Directed & repaired all ${rebuilt.size} scenes with Paper AI!"
+                }
             )
         }
         autoSave()
