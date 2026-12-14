@@ -119,6 +119,33 @@ object CinemaPolishAndTransitionsRenderer {
             )
             return
         }
+        when (transition) {
+            SceneTransitionType.AE_LIGHT_LEAK_WIPE -> {
+                if (elapsedMs in 0L..500L) {
+                    CinematicEditorialAeEngine.drawAnamorphicLightLeakWipe(canvas, width, height, elapsedMs, unit)
+                }
+                return
+            }
+            SceneTransitionType.AE_RADIAL_SPIN_BLUR -> {
+                if (elapsedMs in 0L..440L) {
+                    CinematicEditorialAeEngine.drawRadialSpinBlurTransition(canvas, width, height, elapsedMs, accentHex, unit)
+                }
+                return
+            }
+            SceneTransitionType.AE_PETAL_FOREGROUND_WIPE -> {
+                if (elapsedMs in 0L..520L) {
+                    CinematicEditorialAeEngine.drawForegroundPetalWipe(canvas, width, height, elapsedMs, unit)
+                }
+                return
+            }
+            SceneTransitionType.AE_WHIP_BLUR_PAN -> {
+                if (elapsedMs in 0L..380L) {
+                    CinematicEditorialAeEngine.drawWhipBlurPanTransition(canvas, width, height, elapsedMs, accentHex, unit)
+                }
+                return
+            }
+            else -> Unit
+        }
         if (elapsedMs < 0L || elapsedMs > 380L) return
         val w = width.toFloat()
         val h = height.toFloat()

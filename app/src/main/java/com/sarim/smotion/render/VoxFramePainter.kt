@@ -226,8 +226,22 @@ class VoxFramePainter(
             0f to 0f
         }
         val cameraSaved = canvas.save()
+        val isAeMode = scene.style.cinematicAeMode
         if (scene.guidedComicPanelPan) {
             ComicAndMangaOverlaysRenderer.applyGuidedPanelCamera(canvas, width, height, progress)
+        } else if (isAeMode) {
+            CinematicEditorialAeEngine.applyAeSpeedRampedCamera(
+                canvas = canvas,
+                width = width,
+                height = height,
+                preset = scene.cameraMotion,
+                progress = progress,
+                elapsedMs = elapsed,
+                energyScale = motionEnergyScale
+            )
+            if (shakeDx != 0f || shakeDy != 0f) {
+                canvas.translate(shakeDx * 0.4f, shakeDy * 0.4f)
+            }
         } else {
             CinemaPolishAndTransitionsRenderer.applyCameraMotionPreset(
                 canvas = canvas,
@@ -253,17 +267,29 @@ class VoxFramePainter(
         // 1. Tactile Paper-Cutout Collage World OR imported background photo/video/GIF
         val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
         val bgBitmap = bgLayer?.frameAt(elapsed)
-        val pureCutout = scene.style.pureCutoutMode
-        val smFps = scene.style.stopMotionFps
+        val pureCutout = scene.style.pureCutoutMode || isAeMode
+        val smFps = if (isAeMode) 0 else scene.style.stopMotionFps
         val effElapsed = MotionGraphicsFxEngine.posterizeTimeMs(elapsed, smFps)
         fun drawBackgroundTo(target: Canvas) {
         if (bgBitmap != null) {
             target.drawColor(theme.bgHex)
             drawCoverParallax(target, bgBitmap, width, height, progress)
-            if (scene.style.backgroundDim > 0.01f) {
+            if (isAeMode) {
+                CinematicEditorialAeEngine.drawBackdropColorWash(target, width, height, sceneIndex)
+            } else if (scene.style.backgroundDim > 0.01f) {
                 dimPaint.alpha = (scene.style.backgroundDim.coerceIn(0f, 0.85f) * 255).toInt()
                 target.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
             }
+        } else if (isAeMode) {
+            CinematicEditorialAeEngine.drawCinemaEditorialBackdrop(
+                canvas = target,
+                width = width,
+                height = height,
+                sceneIndex = sceneIndex,
+                progress = progress,
+                elapsedMs = elapsed,
+                unit = unit
+            )
         } else if (pureCutout) {
             // v12.1.0 Pure Cutout Stage: clean warm textured paper desk, zero arch/gate/map clutter
             MotionGraphicsFxEngine.drawCleanPaperDesk(
@@ -396,8 +422,8 @@ class VoxFramePainter(
             unit = unit
         )
 
-        // v10.36 Stop-Motion Paper Grain Boil (~7 fps) & Ambient Desk Dust Motes
-        TornPaperMotionRenderer.drawStopMotionPaperGrainAndDust(
+        // v10.36 Stop-Motion Paper Grain Boil (~7 fps) & Ambient Desk Dust Motes (skipped in smooth AE mode)
+        if (!isAeMode) TornPaperMotionRenderer.drawStopMotionPaperGrainAndDust(
             canvas = canvas,
             width = width,
             height = height,
@@ -485,7 +511,7 @@ class VoxFramePainter(
 
         // 2 & 3. Vintage Torn-Newspaper Masthead Headline + Top-Right Circular Channel Seal (NO debug "SCENE X/Y"!)
         val titleSheetHero = collageLook == CollageMotionKit.Look.TITLE_CARD && mainBmp == null && showProceduralProp
-        if (scene.style.showHeadline && !titleSheetHero) {
+        if (scene.style.showHeadline && !titleSheetHero && !(isAeMode && (scene.style.aeGlowingEditorialType || isAeMode))) {
             val hText = scene.headline.ifBlank { channelWatermark }
             if (sceneIndex == 0 && elapsed <= 300L) {
                 ProPaperMotionKit.drawMatchCutTextFlash(canvas, width, height, hText, elapsed, unit, theme.accentHex, customTypeface)
@@ -749,8 +775,19 @@ class VoxFramePainter(
                 } else if (retentionMotion) {
                     RetentionMotionKit.boil(posterStep, scene.id, unit)
                 } else Triple(0f, 0f, 0f)
-                // v12.3.0 #1: Text Behind Subject ("Depth Sandwich") drawn directly behind cutout
-                if (scene.style.textBehindSubject) {
+                // v13.4.0 AE Glowing Editorial Behind-Subject Typography OR v12.3.0 Text Behind Subject
+                if (isAeMode || scene.style.aeGlowingEditorialType) {
+                    CinematicEditorialAeEngine.drawAeBehindSubjectTypography(
+                        canvas = canvas,
+                        rawText = scene.headline.ifBlank { scene.line.take(36) },
+                        width = width,
+                        height = height,
+                        sceneIndex = sceneIndex,
+                        elapsedMs = elapsed,
+                        unit = unit,
+                        customTypeface = customTypeface
+                    )
+                } else if (scene.style.textBehindSubject) {
                     MotionGraphicsFxEngine.drawTextBehindSubject(
                         canvas = canvas,
                         rawText = scene.headline.ifBlank { scene.line.take(26) },
@@ -794,6 +831,11 @@ class VoxFramePainter(
                     scene.animation == MotionPreset.PAPER_UNFOLD_3D ||
                     scene.animation == MotionPreset.INK_BLEED_REVEAL ||
                     isSpecialPaperReveal
+                val heroDrawPaint = if (isAeMode || scene.style.aeSubjectColorMatch) {
+                    CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex)
+                } else {
+                    bitmapPaint
+                }
                 if (scene.animation == MotionPreset.GRID_SHATTER_3D) {
                     MotionGraphicsFxEngine.draw3dGridShatter(
                         canvas = canvas,
@@ -802,7 +844,7 @@ class VoxFramePainter(
                         shadowDepth = scene.style.shadow3dDepth,
                         unit = localUnit,
                         seed = scene.id + sceneIndex * 11,
-                        basePaint = bitmapPaint
+                        basePaint = heroDrawPaint
                     )
                 } else if (isSpecialPaperReveal) {
                     MotionGraphicsFxEngine.drawSpecialPaperCutoutReveal(
@@ -813,7 +855,7 @@ class VoxFramePainter(
                         elapsedMs = effElapsed,
                         unit = localUnit,
                         seed = scene.id + sceneIndex * 11,
-                        basePaint = bitmapPaint
+                        basePaint = heroDrawPaint
                     )
                 } else if (use3dPureCutout) {
                     val zLift = (0.35f + 0.25f * sin(effElapsed / 1000.0 * 1.4).toFloat()).coerceIn(0f, 0.8f)
@@ -826,7 +868,7 @@ class VoxFramePainter(
                         elapsedMs = effElapsed,
                         unit = localUnit,
                         seed = scene.id + sceneIndex * 11,
-                        basePaint = bitmapPaint
+                        basePaint = heroDrawPaint
                     )
                 } else {
                     DynamicSceneTemplatesRenderer.drawFramedHero(
@@ -838,7 +880,7 @@ class VoxFramePainter(
                         progress = progress,
                         accentHex = theme.accentHex,
                         unit = unit,
-                        basePaint = bitmapPaint,
+                        basePaint = heroDrawPaint,
                         shadowPaint = liftShadowPaint,
                         extraBitmaps = layers.filter { it.role == AssetRole.PROP_OVERLAY }.mapNotNull { it.frameAt(elapsed) },
                         calloutText = scene.graphicCalloutText
@@ -1223,6 +1265,17 @@ class VoxFramePainter(
                     RetentionMotionKit.onBeat(scene.startMs, RetentionMotionKit.POINTER_AT_MS, beatGrid), unit, scene.id
                 )
             }
+        }
+        if (isAeMode || scene.style.aeForegroundBokeh) {
+            CinematicEditorialAeEngine.drawForegroundBokehFraming(
+                canvas = canvas,
+                width = width,
+                height = height,
+                sceneIndex = sceneIndex,
+                progress = progress,
+                elapsedMs = elapsed,
+                unit = unit
+            )
         }
         canvas.restoreToCount(exitSaved)
 

@@ -345,7 +345,11 @@ enum class SceneTransitionType(val key: String, val label: String) {
     BURNING_PAPER_EMBER("burning_paper_ember", "Burning Paper Ember"),
     PAPER_PORTAL_ZOOM("paper_portal_zoom", "Paper Portal Zoom-Through"),
     TORN_WINDOW_PEEK("torn_window_peek", "Torn Paper Window Peek"),
-    SPIRAL_NOTEBOOK_CURL("spiral_notebook_curl", "Spiral Notebook Page Curl");
+    SPIRAL_NOTEBOOK_CURL("spiral_notebook_curl", "Spiral Notebook Page Curl"),
+    AE_LIGHT_LEAK_WIPE("ae_light_leak", "AE Anamorphic Light Leak"),
+    AE_RADIAL_SPIN_BLUR("ae_radial_spin", "AE Radial Spin-Zoom Blur"),
+    AE_PETAL_FOREGROUND_WIPE("ae_petal_wipe", "AE Foreground Petal Wipe"),
+    AE_WHIP_BLUR_PAN("ae_whip_blur", "AE Whip-Pan Motion Blur");
 
     companion object {
         fun fromKey(raw: String): SceneTransitionType {
@@ -661,7 +665,12 @@ data class SceneStyleConfig(
     val newspaperClippingPull: Boolean = false,
     val redactedTapeReveal: Boolean = false,
     val polaroidPinboardString: Boolean = false,
-    val paperPlaneFlight: Boolean = false
+    val paperPlaneFlight: Boolean = false,
+    /** v13.4.0 Cinematic AE Editorial Look: 3-plane bokeh depth, 2-color grading, glowing behind-text, smooth speed-ramp */
+    val cinematicAeMode: Boolean = false,
+    val aeForegroundBokeh: Boolean = false,
+    val aeGlowingEditorialType: Boolean = false,
+    val aeSubjectColorMatch: Boolean = false
 )
 
 @Serializable
@@ -856,6 +865,13 @@ enum class CreatorStylePreset(
         theme = VoxTheme.COMIC_POP,
         posterize12Fps = true,
         filmGrain = false
+    ),
+    CINEMATIC_AE_EDITORIAL(
+        label = "Cinematic AE Editorial",
+        subtitle = "Smooth 30fps • 3-plane bokeh • glowing behind-text • light leaks",
+        theme = VoxTheme.EDITORIAL_DARK,
+        posterize12Fps = false,
+        filmGrain = true
     )
 }
 

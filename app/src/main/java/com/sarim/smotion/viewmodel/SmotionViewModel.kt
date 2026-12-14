@@ -467,12 +467,70 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectStylePreset(preset: CreatorStylePreset) {
-        _ui.update {
-            it.copy(
+        val isAe = preset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL
+        val aeTransitions = listOf(
+            SceneTransitionType.AE_LIGHT_LEAK_WIPE,
+            SceneTransitionType.AE_RADIAL_SPIN_BLUR,
+            SceneTransitionType.AE_PETAL_FOREGROUND_WIPE,
+            SceneTransitionType.AE_WHIP_BLUR_PAN
+        )
+        val aeCameras = listOf(
+            CameraMotionPreset.PAN_LEFT_RIGHT,
+            CameraMotionPreset.ZOOM_IN,
+            CameraMotionPreset.PAN_RIGHT_LEFT,
+            CameraMotionPreset.ZOOM_OUT
+        )
+        StickerCutoutProcessor.clearCache()
+        _ui.update { st ->
+            val updatedScenes = if (st.scenes.isNotEmpty()) {
+                var nonIntroIdx = 0
+                st.scenes.map { sc ->
+                    if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
+                        sc
+                    } else if (isAe) {
+                        val idx = nonIntroIdx++
+                        sc.copy(
+                            transitionType = aeTransitions[idx % aeTransitions.size],
+                            cameraMotion = aeCameras[idx % aeCameras.size],
+                            assets = sc.assets.map { a ->
+                                if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
+                            },
+                            style = sc.style.copy(
+                                cinematicAeMode = true,
+                                aeForegroundBokeh = true,
+                                aeGlowingEditorialType = true,
+                                aeSubjectColorMatch = true,
+                                rackFocusDof = true,
+                                pureCutoutMode = true,
+                                polaroidPinboardString = false,
+                                stopMotionFps = 0
+                            )
+                        )
+                    } else if (sc.style.cinematicAeMode) {
+                        sc.copy(
+                            style = sc.style.copy(
+                                cinematicAeMode = false,
+                                aeForegroundBokeh = false,
+                                aeGlowingEditorialType = false,
+                                aeSubjectColorMatch = false
+                            )
+                        )
+                    } else {
+                        sc
+                    }
+                }
+            } else st.scenes
+            st.copy(
                 stylePreset = preset,
                 theme = preset.theme,
                 posterize12Fps = preset.posterize12Fps,
-                filmGrainVignette = preset.filmGrain
+                filmGrainVignette = preset.filmGrain,
+                scenes = updatedScenes,
+                plannerStatus = if (isAe) {
+                    "✨ Applied Cinematic AE Editorial look (3-plane bokeh, glowing behind-text & light leaks) to ${updatedScenes.size} scenes!"
+                } else {
+                    "Applied ${preset.label} style preset."
+                }
             )
         }
         refreshLivePreview()

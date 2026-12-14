@@ -293,7 +293,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v13.3.5",
+                                    text = "v13.4.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -4457,6 +4457,44 @@ private fun SceneDirectorStage(
                                         selected = scene.style.paperPlaneFlight,
                                         onClick = { onUpdateSceneStyle(false) { st -> st.copy(paperPlaneFlight = !st.paperPlaneFlight) } },
                                         label = { Text("✈️ Paper Plane", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.cinematicAeMode,
+                                        onClick = { onUpdateSceneStyle(false) { st ->
+                                            val next = !st.cinematicAeMode
+                                            st.copy(
+                                                cinematicAeMode = next,
+                                                aeForegroundBokeh = next,
+                                                aeGlowingEditorialType = next,
+                                                aeSubjectColorMatch = next,
+                                                rackFocusDof = if (next) true else st.rackFocusDof,
+                                                stopMotionFps = if (next) 0 else st.stopMotionFps
+                                            )
+                                        } },
+                                        label = { Text("✨ AE Cinematic Mode", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.aeForegroundBokeh,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(aeForegroundBokeh = !st.aeForegroundBokeh) } },
+                                        label = { Text("🌸 AE Bokeh Depth", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.aeGlowingEditorialType,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(aeGlowingEditorialType = !st.aeGlowingEditorialType) } },
+                                        label = { Text("✍️ AE Glowing Behind-Text", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = scene.style.aeSubjectColorMatch,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(aeSubjectColorMatch = !st.aeSubjectColorMatch) } },
+                                        label = { Text("🎨 AE Color Match", style = MaterialTheme.typography.labelSmall) }
                                     )
                                 }
                             }

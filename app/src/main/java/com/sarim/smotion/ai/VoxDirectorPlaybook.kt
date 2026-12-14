@@ -769,8 +769,14 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 offlineSymbolId = sc.style.offlineSymbolId,
                 foleySfxGain = sc.style.foleySfxGain,
                 hideAutoProp = sc.style.hideAutoProp,
-                pureCutoutMode = if (hasCleanCutout) true else inferredStyle.pureCutoutMode,
-                polaroidPinboardString = if (hasCleanCutout) false else inferredStyle.polaroidPinboardString
+                pureCutoutMode = if (hasCleanCutout || sc.style.cinematicAeMode) true else inferredStyle.pureCutoutMode,
+                polaroidPinboardString = if (hasCleanCutout || sc.style.cinematicAeMode) false else inferredStyle.polaroidPinboardString,
+                stopMotionFps = if (sc.style.cinematicAeMode) 0 else inferredStyle.stopMotionFps,
+                rackFocusDof = if (sc.style.cinematicAeMode) true else inferredStyle.rackFocusDof,
+                cinematicAeMode = sc.style.cinematicAeMode,
+                aeForegroundBokeh = sc.style.aeForegroundBokeh,
+                aeGlowingEditorialType = sc.style.aeGlowingEditorialType,
+                aeSubjectColorMatch = sc.style.aeSubjectColorMatch
             )
             val animKey = pickBestAnimationForLine(
                 line = "${sc.headline} ${sc.line}",
@@ -795,9 +801,16 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             lastAnim = animKey
             lastTr = trKey
             lastCam = camKey
+            val aeTransitions = listOf(
+                SceneTransitionType.AE_LIGHT_LEAK_WIPE,
+                SceneTransitionType.AE_RADIAL_SPIN_BLUR,
+                SceneTransitionType.AE_PETAL_FOREGROUND_WIPE,
+                SceneTransitionType.AE_WHIP_BLUR_PAN
+            )
+            val finalTransition = if (sc.style.cinematicAeMode) aeTransitions[idx % aeTransitions.size] else SceneTransitionType.fromKey(trKey)
             sc.copy(
                 animation = MotionPreset.fromKey(animKey),
-                transitionType = SceneTransitionType.fromKey(trKey),
+                transitionType = finalTransition,
                 cameraMotion = CameraMotionPreset.fromKey(camKey),
                 style = mergedStyle,
                 techniqueNote = "Unified ${profile.domain.label} AI: ${animKey.replace('_', ' ')} + ${trKey.replace('_', ' ')}"
