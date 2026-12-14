@@ -886,60 +886,86 @@ object EditorialMontageIntroRenderer {
         canvas.drawPath(tornParch, shadowPaint)
         canvas.restore()
 
-        // Painterly ochre/crimson under-brush smear behind the cream gouache ribbon
-        canvas.save()
-        canvas.translate(-12f * unit, 10f * unit)
-        fillPaint.color = Color.argb(210, 178, 56, 36)
-        canvas.drawPath(tornParch, fillPaint)
-        canvas.restore()
-
-        // Hand-painted warm gouache cream fill with horizontal impasto brush streaks
-        bgPaint.shader = LinearGradient(
-            rect.left, rect.top, rect.right, rect.bottom,
-            intArrayOf(Color.rgb(248, 238, 214), Color.rgb(236, 218, 178), Color.rgb(244, 230, 198)),
-            floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.drawPath(tornParch, bgPaint)
-        bgPaint.shader = null
-
-        // Dry-brush bristle texture streaks across the painted ribbon
-        canvas.save()
-        canvas.clipPath(tornParch)
+        // v13.3.3 True Khua Painterly Gouache Brush-Swath Title Banner (NO ruled notebook lines!)
         strokePaint.strokeCap = Paint.Cap.ROUND
-        for (b in 0 until 10) {
-            val byLine = rect.top + rect.height() * (0.08f + b * 0.092f)
-            strokePaint.color = if (b % 2 == 0) Color.argb(38, 196, 152, 86) else Color.argb(42, 255, 252, 242)
-            strokePaint.strokeWidth = (5f + (b % 3) * 3f) * unit
-            canvas.drawLine(rect.left - 12f * unit, byLine, rect.right + 12f * unit, byLine + (if (b % 2 == 0) 4f else -3f) * unit, strokePaint)
+        // 1. Bold diagonal vermilion & cadmium-gold under-brush sweeps protruding organically behind the banner
+        val underColors = intArrayOf(
+            Color.argb(232, 184, 46, 38),  // vermilion red paint
+            Color.argb(226, 218, 152, 44), // cadmium ochre gold
+            Color.argb(215, 42, 92, 128)   // cerulean oil accent
+        )
+        for (uIdx in 0 until 5) {
+            val frac = uIdx / 4f
+            val sy = rect.top + rect.height() * (0.10f + frac * 0.80f)
+            val extL = (36f + (uIdx % 3) * 26f) * unit
+            val extR = (32f + ((uIdx + 1) % 3) * 28f) * unit
+            val tilt = (if (uIdx % 2 == 0) 14f else -12f) * unit
+            strokePaint.color = underColors[uIdx % underColors.size]
+            strokePaint.strokeWidth = (rect.height() * 0.28f).coerceAtLeast(36f * unit)
+            canvas.drawLine(rect.left - extL, sy - tilt, rect.right + extR, sy + tilt, strokePaint)
         }
-        canvas.restore()
 
-        // Expressive painted sepia-gold edge stroke
-        strokePaint.color = Color.argb(195, 118, 66, 28)
-        strokePaint.strokeWidth = 6f * unit
-        canvas.drawPath(tornParch, strokePaint)
+        // 2. Layered thick cream/ivory impasto gouache brush strokes forming the painted title canvas
+        val impastoTones = intArrayOf(
+            Color.rgb(250, 241, 218),
+            Color.rgb(242, 228, 196),
+            Color.rgb(255, 248, 232),
+            Color.rgb(236, 216, 176)
+        )
+        for (b in 0 until 7) {
+            val frac = b / 6f
+            val by = rect.top + rect.height() * (0.12f + frac * 0.76f)
+            val jagL = ((b * 19) % 28 - 10) * unit
+            val jagR = (((b + 2) * 23) % 28 - 10) * unit
+            strokePaint.color = impastoTones[b % impastoTones.size]
+            strokePaint.strokeWidth = (rect.height() * 0.26f).coerceAtLeast(32f * unit)
+            canvas.drawLine(
+                rect.left - jagL, by + (if (b % 2 == 0) -6f else 6f) * unit,
+                rect.right + jagR, by + (if (b % 2 == 0) 6f else -5f) * unit,
+                strokePaint
+            )
+        }
 
-        // Auto-fit bold editorial serif headline so full project title never clips
+        // 3. Expressive dry-brush bristle highlights & tactile gouache paint dabs along perimeter
+        for (d in 0 until 10) {
+            val isLeft = d % 2 == 0
+            val dx = if (isLeft) rect.left - (14f + (d * 7) % 24) * unit else rect.right + (14f + (d * 9) % 24) * unit
+            val dy = rect.top + rect.height() * (0.12f + (d / 9f) * 0.76f)
+            fillPaint.color = if (d % 3 == 0) Color.argb(215, 218, 152, 44) else if (d % 3 == 1) Color.argb(205, 184, 46, 38) else Color.argb(220, 250, 241, 218)
+            canvas.drawCircle(dx, dy, (4.5f + (d % 3) * 3.5f) * unit, fillPaint)
+        }
+
+        // 4. Auto-fit FULL project/intro title (up to 5 lines, scales by both width & height — NEVER drops words!)
         textPaint.typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        textPaint.color = Color.rgb(138, 24, 26)
-        val lines = wrapTextLines(title.uppercase(), maxCharsPerLine = if (h > w) 16 else 22, maxLines = 3)
-        val maxTextW = rect.width() * 0.86f
-        var fontSize = (when (lines.size) { 1 -> 74f; 2 -> 56f; else -> 44f }) * unit
+        val lines = wrapTextLines(title.uppercase(), maxCharsPerLine = if (h > w) 17 else 24, maxLines = 5)
+        val maxTextW = rect.width() * 0.88f
+        val reservedSubH = if (subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)) 36f * unit else 8f * unit
+        val maxTextH = (rect.height() * 0.78f - reservedSubH).coerceAtLeast(48f * unit)
+        var fontSize = (when (lines.size) { 1 -> 74f; 2 -> 58f; 3 -> 48f; 4 -> 40f; else -> 34f }) * unit
         textPaint.textSize = fontSize
         val widest = lines.maxOfOrNull { textPaint.measureText(it) } ?: 1f
         if (widest > maxTextW && widest > 1f) {
             fontSize *= (maxTextW / widest)
-            textPaint.textSize = fontSize
         }
-        val blockCenterY = pcy - (if (subtitle.isNotBlank()) 12f * unit else 0f)
-        val startY = blockCenterY - (lines.size - 1) * fontSize * 0.54f + fontSize * 0.30f
+        val totalH = lines.size * fontSize * 1.14f
+        if (totalH > maxTextH && totalH > 1f) {
+            fontSize *= (maxTextH / totalH)
+        }
+        textPaint.textSize = fontSize
+        val blockCenterY = pcy - (if (subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)) 14f * unit else 0f)
+        val startY = blockCenterY - (lines.size - 1) * fontSize * 0.56f + fontSize * 0.30f
         lines.forEachIndexed { idx, line ->
-            canvas.drawText(line, pcx, startY + idx * fontSize * 1.12f, textPaint)
+            val ly = startY + idx * fontSize * 1.14f
+            // Subtle painterly shadow behind lettering
+            textPaint.color = Color.argb(68, 42, 18, 12)
+            canvas.drawText(line, pcx + 2.5f * unit, ly + 3f * unit, textPaint)
+            textPaint.color = Color.rgb(122, 20, 24)
+            canvas.drawText(line, pcx, ly, textPaint)
         }
         if (subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)) {
-            textPaint.textSize = 24f * unit
-            textPaint.color = Color.rgb(72, 48, 30)
-            canvas.drawText(subtitle.uppercase().take(36), pcx, rect.bottom - 24f * unit, textPaint)
+            textPaint.textSize = 22f * unit
+            textPaint.color = Color.rgb(62, 40, 24)
+            canvas.drawText(subtitle.uppercase().take(36), pcx, rect.bottom - 18f * unit, textPaint)
         }
         canvas.restore()
     }
@@ -1603,6 +1629,7 @@ object EditorialMontageIntroRenderer {
     }
 
     private fun wrapTextLines(text: String, maxCharsPerLine: Int, maxLines: Int): List<String> {
+        // v13.3.3: Never truncate or drop trailing words (e.g. "7 DAYS?") — keep the entire title intact.
         val words = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         if (words.isEmpty()) return listOf("SMOTION")
         val lines = mutableListOf<String>()
@@ -1610,15 +1637,14 @@ object EditorialMontageIntroRenderer {
         for (w in words) {
             if (current.isEmpty()) {
                 current.append(w)
-            } else if (current.length + 1 + w.length <= maxCharsPerLine) {
+            } else if (current.length + 1 + w.length <= maxCharsPerLine || lines.size >= maxLines - 1) {
                 current.append(' ').append(w)
             } else {
                 lines += current.toString()
                 current = StringBuilder(w)
-                if (lines.size >= maxLines - 1) break
             }
         }
-        if (current.isNotEmpty() && lines.size < maxLines) lines += current.toString()
+        if (current.isNotEmpty()) lines += current.toString()
         return lines
     }
 
@@ -1676,8 +1702,9 @@ object EditorialMontageIntroRenderer {
         elapsedMs: Long
     ) {
         // 1. Beat-synced sweeping impasto paint strokes along frame edges & transitions
-        val sweep = (1f - (beat.phaseProgress / 0.28f).coerceIn(0f, 1f)) * 0.85f + clock.beatPulse * 0.35f
-        val strokeAlpha = (sweep.coerceIn(0f, 1f) * 165f).toInt()
+        // v13.3.3: Keep painterly gouache brush strokes vividly present throughout every shot (pulsing on beat)
+        val sweep = 0.55f + (1f - (beat.phaseProgress / 0.45f).coerceIn(0f, 1f)) * 0.35f + clock.beatPulse * 0.25f
+        val strokeAlpha = (sweep.coerceIn(0.45f, 1f) * 195f).toInt()
         if (strokeAlpha > 10) {
             strokePaint.strokeCap = Paint.Cap.ROUND
             val paintColors = intArrayOf(

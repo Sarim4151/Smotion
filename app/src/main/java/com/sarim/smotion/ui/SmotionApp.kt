@@ -293,7 +293,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v13.3.2",
+                                    text = "v13.3.3",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -3975,6 +3975,37 @@ private fun SceneDirectorStage(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
             )
+            // v13.3.3 Editable Intro Title directly inside the Intro tab
+            val introSceneIdx = ui.scenes.indexOfFirst { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+            if (introSceneIdx >= 0) {
+                val isViewingIntro = ui.activeSceneIndex == introSceneIdx
+                if (isViewingIntro) {
+                    OutlinedTextField(
+                        value = scene.headline,
+                        onValueChange = { newTitle ->
+                            onManualEdit(newTitle, null, null, null, null, null, null, null, null)
+                        },
+                        label = { Text("Intro Title Text (Full Title)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = false,
+                        maxLines = 3
+                    )
+                    if (ui.projectTitle.isNotBlank() && scene.headline != ui.projectTitle) {
+                        TextButton(
+                            onClick = { onManualEdit(ui.projectTitle, null, null, null, null, null, null, null, null) }
+                        ) {
+                            Text("Reset to Project Title")
+                        }
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { onSelectScene(introSceneIdx) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("✏️ Jump to Intro Scene to Edit Title")
+                    }
+                }
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
