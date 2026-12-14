@@ -581,7 +581,17 @@ class VoxFramePainter(
         }
         var heroDrawn: RectF? = null
         if (heroRect != null) {
-            if (mainBmp != null) {
+            // v13.2.2: Primary Hero (#1) respects spoken-word enterDelayMs & manual In/Out timing
+            val primaryHeroLayer = layers.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
+            val primaryHeroCfg = primaryHeroLayer?.let { l -> scene.assets.firstOrNull { it.assetId == l.assetId } }
+            val heroEnterAt = primaryHeroCfg?.enterDelayMs?.takeIf { it >= 0L } ?: 0L
+            val heroExitAt = primaryHeroCfg?.exitAtMs ?: -1L
+            val heroVisible = elapsed >= heroEnterAt && (heroExitAt <= heroEnterAt || elapsed <= heroExitAt)
+            val heroExitFactor = if (heroExitAt > heroEnterAt && elapsed > heroExitAt - 220L) {
+                ((heroExitAt - elapsed).toFloat() / 220f).coerceIn(0f, 1f)
+            } else 1f
+            val heroElapsed = (elapsed - heroEnterAt).coerceAtLeast(0L)
+            if (mainBmp != null && heroVisible && heroExitFactor > 0.01f) {
                 val kfT = progress * progress * (3f - 2f * progress)
                 val effSubjectScale = if (scene.style.useKeyframes) {
                     scene.style.kfStartScale + (scene.style.kfEndScale - scene.style.kfStartScale) * kfT
@@ -617,7 +627,7 @@ class VoxFramePainter(
                 }
                 when (anim) {
                     MotionPreset.POP_IN -> {
-                        val t = (elapsed / 520f).coerceIn(0f, 1f)
+                        val t = (heroElapsed / 520f).coerceIn(0f, 1f)
                         val spring = springOvershoot(t)
                         scale = baseScale * (0.72f + 0.28f * spring) * driftScale
                         squash = sin(t * PI).toFloat() * 0.045f
@@ -632,27 +642,27 @@ class VoxFramePainter(
                         rot = (smoothEase - 0.5f) * 1.1f * dir
                     }
                     MotionPreset.SLIDE_TAPE -> {
-                        val slide = easeOutCubic((elapsed / 540f).coerceIn(0f, 1f))
+                        val slide = easeOutCubic((heroElapsed / 540f).coerceIn(0f, 1f))
                         ty = (1f - slide) * min(140f * unit, heroRect.height() * 0.32f) + sin(timeSec * 1.0).toFloat() * 3.5f * unit
                         scale = baseScale * (0.94f + 0.06f * slide) * driftScale
                         rot = (1.6f * (1f - slide)) + wiggleDeg
                     }
                     MotionPreset.TILT_WIGGLE -> {
-                        val t = (elapsed / 480f).coerceIn(0f, 1f)
+                        val t = (heroElapsed / 480f).coerceIn(0f, 1f)
                         val spring = springOvershoot(t)
                         scale = baseScale * (0.80f + 0.20f * spring) * driftScale
                         rot = sin(timeSec * 1.15).toFloat() * 1.5f
                         ty = sin(timeSec * 1.35).toFloat() * 5f * unit
                     }
                     MotionPreset.PAPER_WIPE -> {
-                        val slide = easeOutCubic((elapsed / 480f).coerceIn(0f, 1f))
+                        val slide = easeOutCubic((heroElapsed / 480f).coerceIn(0f, 1f))
                         val fromSide = if (sceneIndex % 2 == 0) -1f else 1f
                         tx = (1f - slide) * heroRect.width() * 0.38f * fromSide
                         scale = baseScale * driftScale
                         rot = (1f - slide) * 6f * fromSide + wiggleDeg
                     }
                     MotionPreset.COLLAGE_BURST -> {
-                        val t = (elapsed / 460f).coerceIn(0f, 1f)
+                        val t = (heroElapsed / 460f).coerceIn(0f, 1f)
                         val spring = springOvershoot(t)
                         scale = baseScale * (0.68f + 0.32f * spring) * driftScale
                         squash = sin(t * PI).toFloat() * 0.05f
@@ -660,26 +670,26 @@ class VoxFramePainter(
                         ty = sin(timeSec * 1.2).toFloat() * 4.5f * unit
                     }
                     MotionPreset.TORN_PAPER_REVEAL -> {
-                        val stepT = TornPaperMotionRenderer.stopMotionEase((elapsed / 520f).coerceIn(0f, 1f), steps = 5)
+                        val stepT = TornPaperMotionRenderer.stopMotionEase((heroElapsed / 520f).coerceIn(0f, 1f), steps = 5)
                         scale = baseScale * (0.72f + 0.28f * stepT) * driftScale
                         squash = sin(stepT * PI).toFloat() * 0.065f
                         rot = ((if (sceneIndex % 2 == 0) -6.5f else 6.5f) * (1f - stepT)) + wiggleDeg
                         ty = (1f - stepT) * 42f * unit + sin(timeSec * 1.15).toFloat() * 3.5f * unit
                     }
                     MotionPreset.TORN_PAPER_SLAP_DOWN -> {
-                        val stepT = TornPaperMotionRenderer.stopMotionEase((elapsed / 320f).coerceIn(0f, 1f), steps = 4)
+                        val stepT = TornPaperMotionRenderer.stopMotionEase((heroElapsed / 320f).coerceIn(0f, 1f), steps = 4)
                         scale = baseScale * (1.36f - 0.36f * stepT) * driftScale
-                        squash = if (elapsed in 160L..320L) -0.06f * sin(((elapsed - 160L) / 160f) * PI).toFloat() else 0f
+                        squash = if (heroElapsed in 160L..320L) -0.06f * sin(((heroElapsed - 160L) / 160f) * PI).toFloat() else 0f
                         rot = ((if (sceneIndex % 2 == 0) 11f else -11f) * (1f - stepT)) + wiggleDeg * 0.6f
                     }
                     MotionPreset.TORN_PAPER_ACCORDION_FOLD -> {
-                        val stepT = TornPaperMotionRenderer.stopMotionEase((elapsed / 560f).coerceIn(0f, 1f), steps = 6)
+                        val stepT = TornPaperMotionRenderer.stopMotionEase((heroElapsed / 560f).coerceIn(0f, 1f), steps = 6)
                         scale = baseScale * (0.86f + 0.14f * stepT) * driftScale
                         squash = -(1f - stepT) * 0.58f
                         rot = wiggleDeg * 0.7f
                     }
                     MotionPreset.TORN_PAPER_FLIP_IN -> {
-                        val stepT = TornPaperMotionRenderer.stopMotionEase((elapsed / 480f).coerceIn(0f, 1f), steps = 6)
+                        val stepT = TornPaperMotionRenderer.stopMotionEase((heroElapsed / 480f).coerceIn(0f, 1f), steps = 6)
                         scale = baseScale * (0.90f + 0.10f * stepT) * driftScale
                         val flipMag = kotlin.math.abs(stepT * 2f - 1f).coerceAtLeast(0.08f)
                         squash = -(1f - flipMag) * 0.88f
@@ -758,8 +768,9 @@ class VoxFramePainter(
                 canvas.rotate(rot + br + effRotDeg)
                 val isHorizontalOnlyFold = scene.animation == MotionPreset.TORN_PAPER_ACCORDION_FOLD ||
                     scene.animation == MotionPreset.TORN_PAPER_FLIP_IN
-                val sx = scale * (1f + squash).coerceAtLeast(0.08f)
-                val sy = if (isHorizontalOnlyFold) scale else scale * (1f - squash).coerceAtLeast(0.5f)
+                val exitScale = 0.65f + 0.35f * heroExitFactor
+                val sx = scale * exitScale * (1f + squash).coerceAtLeast(0.08f)
+                val sy = (if (isHorizontalOnlyFold) scale else scale * (1f - squash).coerceAtLeast(0.5f)) * exitScale
                 canvas.scale(sx, sy)
                 val localUnit = unit / scale.coerceAtLeast(0.25f)
                 if (scene.style.echoFanOut) {
@@ -840,6 +851,8 @@ class VoxFramePainter(
                     seed = scene.id + sceneIndex * 11
                 )
                 canvas.restore()
+            } else if (mainBmp != null) {
+                // Hero asset is assigned but waiting for its spoken-word enterDelayMs or exited
             } else if (titleSheetHero) {
                 CollageMotionKit.drawTitleSheet(canvas, heroRect, scene.headline.ifBlank { scene.line.take(40) }, elapsed, progress, unit, customTypeface)
             } else if (showProceduralProp) {

@@ -733,7 +733,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             _ui.update { st ->
                 val syncedScenes = if (st.scenes.isNotEmpty() && analysis.speechEnvelope.isNotEmpty()) {
                     st.scenes.map { sc ->
-                        sc.copy(
+                        val alignedScene = sc.copy(
                             words = VoiceoverWaveformExtractor.alignWordsToSpeechBursts(
                                 words = sc.words,
                                 sceneStartMs = sc.startMs,
@@ -742,6 +742,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 binMs = analysis.binMs
                             )
                         )
+                        // v13.2.2: Automatically re-time imported cutouts/props to the real spoken-word timestamps
+                        val retimedAssets = alignedScene.assets.map { a ->
+                            if (a.importedUri != null && a.role != AssetRole.BACKGROUND && a.exitAtMs < 0L) {
+                                val wordDelay = ProjectAssetsPackStore.computeSpokenWordEnterDelayMsForSlot(a, alignedScene)
+                                if (wordDelay >= 0L) a.copy(enterDelayMs = wordDelay) else a
+                            } else a
+                        }
+                        alignedScene.copy(assets = retimedAssets)
                     }
                 } else st.scenes
                 st.copy(

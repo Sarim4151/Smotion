@@ -286,6 +286,50 @@ object ProjectAssetsPackStore {
      * when the word matching [asset] is spoken in the narration, returning `enterDelayMs`
      * with a 120ms anticipation pre-roll so the sticker pops right on the spoken word.
      */
+    /**
+     * v13.2.2 Re-syncs an already-assigned scene asset slot to real speech-aligned `scene.words`
+     * timestamps (e.g., when the voiceover is generated or imported AFTER the asset ZIP).
+     */
+    fun computeSpokenWordEnterDelayMsForSlot(asset: com.sarim.smotion.model.AssetRequirement, scene: SceneBeat): Long {
+        if (asset.role == AssetRole.BACKGROUND) return -1L
+        val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(800L)
+        if (scene.words.isEmpty()) return asset.enterDelayMs
+        val uriName = asset.importedUri?.lastPathSegment
+            ?.substringAfterLast('/')
+            ?.substringBeforeLast('.')
+            .orEmpty()
+        val rawText = "$uriName ${asset.promptToUser}".lowercase()
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 2 && it !in stopWords && !(it.startsWith("s") && it.drop(1).all(Char::isDigit)) }
+        val assetTokens = expandSemanticTokens(rawText)
+        if (assetTokens.isEmpty()) return asset.enterDelayMs
+
+        var bestWordStartMs: Long? = null
+        var bestWordScore = 0
+        for (cw in scene.words) {
+            val wToks = expandSemanticTokens(listOf(cw.word))
+            if (wToks.isEmpty()) continue
+            var wScore = 0
+            for (wt in wToks) {
+                if (wt in assetTokens) {
+                    wScore += 6
+                } else if (assetTokens.any { at -> sharesSemanticConcept(wt, at) }) {
+                    wScore += 3
+                }
+            }
+            if (wScore > bestWordScore) {
+                bestWordScore = wScore
+                bestWordStartMs = cw.startMs
+            }
+        }
+        return if (bestWordStartMs != null && bestWordScore >= 3) {
+            (bestWordStartMs - scene.startMs - 120L).coerceIn(0L, (sceneDur - 350L).coerceAtLeast(0L))
+        } else {
+            asset.enterDelayMs
+        }
+    }
+
     fun computeSpokenWordEnterDelayMs(asset: VaultAsset, scene: SceneBeat): Long {
         if (asset.role == AssetRole.BACKGROUND) return -1L
         val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(800L)

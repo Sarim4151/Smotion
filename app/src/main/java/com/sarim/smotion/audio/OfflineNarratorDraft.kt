@@ -145,7 +145,7 @@ object OfflineNarratorDraft {
         enginePackageName: String? = null,
         voiceName: String? = null,
         speechRate: Float = 0.84f,
-        pitch: Float = 0.92f,
+        pitch: Float = 1.0f,
         sentencePauseMs: Int = 520,
         languageTag: String = "en"
     ): Uri? = synthesizeDraftWavWithTiming(
@@ -165,7 +165,7 @@ object OfflineNarratorDraft {
         enginePackageName: String? = null,
         voiceName: String? = null,
         speechRate: Float = 0.84f,
-        pitch: Float = 0.92f,
+        pitch: Float = 1.0f,
         sentencePauseMs: Int = 520,
         languageTag: String = "en"
     ): DraftTtsResult = withContext(Dispatchers.IO) {
@@ -347,23 +347,37 @@ object OfflineNarratorDraft {
     }
 
     private fun applyWarmDocumentaryMastering(pcm: ByteArray): ByteArray {
-        val out = ByteArray(pcm.size)
+        // v13.2.2: Transparent studio normalization — removes tanh(warm * 1.28f) metallic saturation
+        val count = pcm.size / 2
+        if (count == 0) return pcm
         val inBuf = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
-        val outBuf = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        val work = FloatArray(count)
         var lpState = 0f
         var hpState = 0f
         var prevIn = 0f
-        val count = pcm.size / 2
+        var peak = 0.001f
         for (i in 0 until count) {
             val x = inBuf.getShort(i * 2).toFloat() / 32768f
-            // Gentle sub-rumble filter + warm low-mid presence boost
-            hpState = 0.985f * (hpState + x - prevIn)
+            hpState = 0.988f * (hpState + x - prevIn)
             prevIn = x
-            lpState += 0.14f * (hpState - lpState)
-            val warm = hpState + lpState * 0.24f
-            // Broadcast soft-knee limiter for smooth, rich voiceover loudness
-            val mastered = tanh((warm * 1.28f).toDouble()).toFloat()
-            val s16 = (mastered * 31500f).toInt().coerceIn(-32767, 32767).toShort()
+            lpState += 0.12f * (hpState - lpState)
+            val warm = hpState + lpState * 0.10f
+            work[i] = warm
+            val a = kotlin.math.abs(warm)
+            if (a > peak) peak = a
+        }
+        val gain = kotlin.math.min(2.0f, 0.89f / peak)
+        val out = ByteArray(pcm.size)
+        val outBuf = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until count) {
+            var v = work[i] * gain
+            val a = kotlin.math.abs(v)
+            if (a > 0.88f) {
+                val excess = a - 0.88f
+                val limited = 0.88f + 0.08f * (excess / (1f + excess * 4f))
+                v = if (v >= 0f) limited else -limited
+            }
+            val s16 = (v.coerceIn(-0.96f, 0.96f) * 32767f).toInt().coerceIn(-32767, 32767).toShort()
             outBuf.putShort(i * 2, s16)
         }
         return out
