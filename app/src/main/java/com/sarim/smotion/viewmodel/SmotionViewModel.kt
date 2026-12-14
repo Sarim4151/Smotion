@@ -2347,11 +2347,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                     )
                                     if (match != null) {
                                         autoBound++
+                                        val wordEnterMs = ProjectAssetsPackStore.computeSpokenWordEnterDelayMs(match, sc)
                                         req.copy(
+                                            promptToUser = match.label,
                                             importedUri = Uri.parse(match.uriString),
                                             mediaKind = match.mediaKind,
                                             fromVault = true,
-                                            skipped = false
+                                            skipped = false,
+                                            enterDelayMs = wordEnterMs
                                         )
                                     } else req
                                 }
@@ -2466,11 +2469,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     )
                     if (hit != null) {
                         matched++
+                        val wordEnterMs = ProjectAssetsPackStore.computeSpokenWordEnterDelayMs(hit, sc)
                         req.copy(
+                            promptToUser = hit.label,
                             importedUri = Uri.parse(hit.uriString),
                             mediaKind = hit.mediaKind,
                             fromVault = true,
-                            skipped = false
+                            skipped = false,
+                            enterDelayMs = wordEnterMs
                         )
                     } else req
                 }
@@ -5427,10 +5433,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 req.copy(importedUri = state.talkingHeadUri, mediaKind = com.sarim.smotion.model.MediaKind.VIDEO_CLIP)
                             } else if (projectMatch != null) {
                                 autoMatched++
+                                val wordEnterMs = ProjectAssetsPackStore.computeSpokenWordEnterDelayMs(projectMatch, sc)
                                 req.copy(
+                                    promptToUser = projectMatch.label,
                                     importedUri = Uri.parse(projectMatch.uriString),
                                     mediaKind = projectMatch.mediaKind,
-                                    fromVault = true
+                                    fromVault = true,
+                                    enterDelayMs = wordEnterMs
                                 )
                             } else if (req.role == AssetRole.BACKGROUND && state.collageKitEnabled) {
                                 // Paper Collage Studio Look: the procedural paper world IS the background.

@@ -293,7 +293,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v13.1.0",
+                                    text = "v13.2.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -4047,6 +4047,75 @@ private fun SceneDirectorStage(
     }
 
     } // end INTRO tab
+
+    if (ui.directorTab == DirectorStudioTab.BG_TEXT) {
+    // v13.2.0 Dedicated Background Text & Watermark Editor Tab
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Background Text & Watermark", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Edit the giant editorial text drawn behind your cutouts in Scene ${scene.id}, hide it, or apply to every scene.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = scene.style.watermarkText,
+                onValueChange = { onUpdateSceneStyle(false) { st -> st.copy(watermarkText = it) } },
+                label = { Text("Background Text (blank = auto, NONE = hide)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { onUpdateSceneStyle(false) { st -> st.copy(watermarkText = "") } },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Auto", maxLines = 1) }
+                OutlinedButton(
+                    onClick = { onUpdateSceneStyle(false) { st -> st.copy(watermarkText = "NONE") } },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Hide", maxLines = 1) }
+                Button(
+                    onClick = {
+                        val cur = scene.style.watermarkText
+                        onUpdateSceneStyle(true) { st -> st.copy(watermarkText = cur) }
+                    },
+                    modifier = Modifier.weight(1.3f)
+                ) { Text("Apply All", maxLines = 1) }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Background Atmosphere & Dust", style = MaterialTheme.typography.labelMedium)
+                Switch(
+                    checked = scene.style.showAtmosphere,
+                    onCheckedChange = { v -> onUpdateSceneStyle(false) { st -> st.copy(showAtmosphere = v) } }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Show Channel Stamp", style = MaterialTheme.typography.labelMedium)
+                Switch(checked = ui.showChannelWatermark, onCheckedChange = onToggleChannelWatermark)
+            }
+            if (ui.showChannelWatermark) {
+                OutlinedTextField(
+                    value = ui.channelWatermark,
+                    onValueChange = onEditChannelWatermark,
+                    label = { Text("Channel Stamp Text (All Scenes)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+            }
+        }
+    }
+    } // end BG_TEXT tab
 
     if (ui.directorTab == DirectorStudioTab.EDITOR) {
         Card(modifier = Modifier.fillMaxWidth()) {

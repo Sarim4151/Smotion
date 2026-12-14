@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MediaKind
+import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.VaultAsset
 import org.json.JSONArray
 import org.json.JSONObject
@@ -154,10 +155,67 @@ object ProjectAssetsPackStore {
         )
     }
 
+    private val semanticGroups: List<Set<String>> = listOf(
+        setOf("internet", "wifi", "network", "online", "offline", "signal", "router", "tower", "blackout", "dark", "disappear", "disappeared"),
+        setOf("phone", "smartphone", "mobile", "brick", "screen", "message", "messages", "text", "silent"),
+        setOf("atm", "atms", "card", "credit", "debit", "payment", "payments", "terminal", "terminals", "checkout", "bank", "banking"),
+        setOf("cash", "money", "wallet", "wallets", "bill", "bills", "banknote", "banknotes", "coin", "coins", "dollar"),
+        setOf("stock", "stocks", "market", "markets", "trade", "chart", "economy", "finance", "freeze", "frozen"),
+        setOf("gps", "navigation", "compass", "pin", "route", "routing", "direction", "directions"),
+        setOf("truck", "trucks", "delivery", "cargo", "highway", "highways", "traffic", "gridlock", "road", "car", "cars"),
+        setOf("plane", "planes", "airplane", "airliner", "jet", "jets", "flight", "flights", "airport", "airports", "runway", "grounded"),
+        setOf("radar", "dispatch", "controller", "controllers", "aviation", "sky", "air"),
+        setOf("hospital", "hospitals", "doctor", "doctors", "nurse", "nurses", "patient", "medical", "clipboard", "clipboards", "triage", "emergency", "monitor"),
+        setOf("warehouse", "robot", "robots", "box", "boxes", "shipping", "supply", "chain", "inventory", "barcode", "scanner", "scanners"),
+        setOf("supermarket", "grocery", "shelf", "shelves", "store", "stores", "food", "empty", "restocking"),
+        setOf("fuel", "gas", "gasoline", "pump", "tanker", "tankers", "station", "stations", "oil"),
+        setOf("power", "grid", "electricity", "electric", "substation", "substations", "voltage", "lightbulb", "bulb", "utility", "utilities"),
+        setOf("radio", "radios", "fm", "map", "maps", "newspaper", "newspapers", "printed", "analog", "paper", "news"),
+        setOf("neighbor", "neighbors", "porch", "porches", "community", "street", "dusk", "bell", "bells", "notification", "scrolling", "feed"),
+        setOf("undersea", "ocean", "sea", "seabed", "fiber", "optic", "cable", "cables", "submarine", "trench", "glass", "data"),
+        setOf("anchor", "anchors", "ship", "earthquake", "earthquakes", "seismic", "seismograph", "landslide", "landslides", "quake"),
+        setOf("solar", "flare", "sun", "carrington", "storm", "satellite", "satellites", "orbit", "orbiting", "magnetic", "radiation"),
+        setOf("server", "servers", "rack", "dns", "gear", "gears", "switch", "reboot", "rebooting", "reconnect", "engineer", "engineers"),
+        setOf("globe", "earth", "world", "planet", "fragile", "stopwatch", "clock", "week", "days", "day", "hour", "minute", "second", "seconds"),
+        setOf("mars", "spacesuit", "astronaut", "rocket", "capsule", "oxygen", "co2", "carbon", "dioxide", "thermometer", "freezing", "dust", "dome", "lava", "tunnel", "ice", "water", "potato", "potatoes", "led", "gravity", "bone", "bones", "shrink")
+    )
+
+    private fun stemToken(raw: String): String {
+        val w = raw.lowercase().replace(Regex("[^a-z0-9]"), "")
+        return when {
+            w.length > 5 && w.endsWith("ing") -> w.dropLast(3)
+            w.length > 4 && w.endsWith("ies") -> w.dropLast(3) + "y"
+            w.length > 4 && w.endsWith("es") -> w.dropLast(2)
+            w.length > 4 && w.endsWith("ed") -> w.dropLast(2)
+            w.length > 3 && w.endsWith("s") && !w.endsWith("ss") -> w.dropLast(1)
+            else -> w
+        }
+    }
+
+    private fun expandSemanticTokens(tokens: Collection<String>): Set<String> {
+        val out = mutableSetOf<String>()
+        for (t in tokens) {
+            val clean = t.lowercase().replace(Regex("[^a-z0-9]"), "")
+            if (clean.length < 2 || clean in stopWords) continue
+            out.add(clean)
+            val st = stemToken(clean)
+            if (st.length >= 2) out.add(st)
+        }
+        return out
+    }
+
+    private fun sharesSemanticConcept(a: String, b: String): Boolean {
+        if (a == b) return true
+        if (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))) return true
+        return semanticGroups.any { grp -> a in grp && b in grp }
+    }
+
     /**
-     * Pure-Kotlin project-priority asset matcher (100% JVM unit-testable).
-     * 1) Checks exact scene number tag ("s$sceneId") matching role first.
-     * 2) Scores exact label substring + keyword overlap against scene line + AI prompt.
+     * v13.2.0 Narration-First Semantic Asset Matcher:
+     * 1) Scores every asset in the role pool directly against the spoken narration (`sceneLine`)
+     *    using exact words, stems, and semantic concept matching — so even when a script splits
+     *    into more scenes than numbered files, every scene gets the asset matching what is spoken!
+     * 2) Uses explicit scene tag (`s$sceneId`) as a strong bonus (+5) when scene numbers align.
      */
     fun matchProjectAssetForScene(
         projectAssets: List<VaultAsset>,
@@ -176,34 +234,102 @@ object ProjectAssetsPackStore {
         }
         if (pool.isEmpty()) return null
 
-        // Priority 1: Explicit scene number match (e.g. 01_..., s01_..., scene_01_...)
-        pool.firstOrNull { sceneTag in it.tags }?.let { return it }
-
-        // Priority 2: Exact label or keyword overlap against script line & AI prompt
-        val haystack = "$sceneLine $promptHint".lowercase()
-        val queryWords = haystack
+        val lineLower = sceneLine.lowercase()
+        val lineRawTokens = lineLower
             .replace(Regex("[^a-z0-9\\s]"), " ")
             .split(Regex("\\s+"))
             .filter { it.length >= 2 && it !in stopWords }
-            .toSet()
+        val lineTokens = expandSemanticTokens(lineRawTokens)
+
+        val hintTokens = expandSemanticTokens(
+            promptHint.lowercase()
+                .replace(Regex("[^a-z0-9\\s]"), " ")
+                .split(Regex("\\s+"))
+                .filter { it.length >= 2 && it !in stopWords }
+        )
 
         var best: VaultAsset? = null
         var bestScore = 0
         for (asset in pool) {
-            val labelNorm = asset.label.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").trim()
-            val labelWords = labelNorm.split(Regex("\\s+")).filter { it.length >= 2 && it !in stopWords }
-            var score = 0
-            if (labelNorm.length >= 3 && haystack.contains(labelNorm)) {
-                score += 8
+            val nonSceneTags = asset.tags.filterNot {
+                (it.startsWith("s") && it.drop(1).all(Char::isDigit)) || it.startsWith("scene_")
             }
-            val overlap = asset.tags.count { it in queryWords } + labelWords.count { it in queryWords }
-            score += overlap * 3
+            val labelNorm = asset.label.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").trim()
+            val assetTokens = expandSemanticTokens(nonSceneTags + labelNorm.split(Regex("\\s+")))
+
+            var score = 0
+            if (labelNorm.length >= 3 && lineLower.contains(labelNorm)) {
+                score += 12
+            }
+            for (at in assetTokens) {
+                when {
+                    at in lineTokens -> score += 6
+                    lineTokens.any { lt -> sharesSemanticConcept(at, lt) } -> score += 3
+                    at in hintTokens -> score += 2
+                }
+            }
+            // Scene number tag gives a helpful tie-breaker bonus when narration aligns
+            if (sceneTag in asset.tags) {
+                score += 5
+            }
             if (score > bestScore) {
                 bestScore = score
                 best = asset
             }
         }
-        return if (bestScore >= 3) best else null
+        return if (bestScore >= 3) best else pool.firstOrNull { sceneTag in it.tags }
+    }
+
+    /**
+     * v13.2.0 Spoken-Word Enter-Timing Engine:
+     * Scans `scene.words` (voiceover-aligned word timestamps) to find the exact millisecond
+     * when the word matching [asset] is spoken in the narration, returning `enterDelayMs`
+     * with a 120ms anticipation pre-roll so the sticker pops right on the spoken word.
+     */
+    fun computeSpokenWordEnterDelayMs(asset: VaultAsset, scene: SceneBeat): Long {
+        if (asset.role == AssetRole.BACKGROUND) return -1L
+        val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(800L)
+        if (scene.words.isEmpty()) {
+            return if (asset.role == AssetRole.PROP_OVERLAY) (sceneDur * 0.35f).toLong().coerceAtMost(sceneDur - 400L) else 0L
+        }
+
+        val nonSceneTags = asset.tags.filterNot {
+            (it.startsWith("s") && it.drop(1).all(Char::isDigit)) || it.startsWith("scene_")
+        }
+        val labelWords = asset.label.lowercase()
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
+        val assetTokens = expandSemanticTokens(nonSceneTags + labelWords)
+
+        var bestWordStartMs: Long? = null
+        var bestWordScore = 0
+        for (cw in scene.words) {
+            val wToks = expandSemanticTokens(listOf(cw.word))
+            if (wToks.isEmpty()) continue
+            var wScore = 0
+            for (wt in wToks) {
+                if (wt in assetTokens) {
+                    wScore += 6
+                } else if (assetTokens.any { at -> sharesSemanticConcept(wt, at) }) {
+                    wScore += 3
+                }
+            }
+            if (wScore > bestWordScore) {
+                bestWordScore = wScore
+                bestWordStartMs = cw.startMs
+            }
+        }
+
+        if (bestWordStartMs != null && bestWordScore >= 3) {
+            val relMs = (bestWordStartMs - scene.startMs - 120L).coerceAtLeast(0L)
+            return relMs.coerceAtMost((sceneDur - 350L).coerceAtLeast(0L))
+        }
+        // Clean default: Main Subject enters immediately; Prop enters smoothly ~35% into the scene
+        return if (asset.role == AssetRole.PROP_OVERLAY) {
+            (sceneDur * 0.35f).toLong().coerceIn(250L, (sceneDur - 350L).coerceAtLeast(250L))
+        } else {
+            0L
+        }
     }
 
     fun buildAssetCatalogPromptHint(projectAssets: List<VaultAsset>): String {
