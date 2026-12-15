@@ -168,6 +168,10 @@ data class SmotionUiState(
     val isImportingPack: Boolean = false,
     val vaultStorageMb: Float = 0f,
     val hasChannelLogo: Boolean = false,
+    val hasDualHost1Image: Boolean = false,
+    val hasDualHost2Image: Boolean = false,
+    val dualHost1KokoroSid: Int = 3,
+    val dualHost2KokoroSid: Int = 16,
     val showRetentionBar: Boolean = true,
     val enablePaperTearHook: Boolean = true,
     val showSubscribeStamp: Boolean = true,
@@ -306,6 +310,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private var cachedTypefaceLoaded: Boolean = false
     private var cachedLogoBmp: Bitmap? = null
     private var cachedLogoLoaded: Boolean = false
+    private var cachedHost1Bmp: Bitmap? = null
+    private var cachedHost2Bmp: Bitmap? = null
+    private var cachedHostsLoaded: Boolean = false
     private val prefs = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE)
 
     private val undoStack = ArrayDeque<List<SceneBeat>>()
@@ -485,8 +492,89 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    /**
+     * v13.5.0 1-Tap Whole-Project Dual-Host Animated Shorts ("Nicomeetssiren" Banter Mode) Toggle:
+     * Switches to 9:16 vertical Shorts, top keyword storybook captions, smooth 2D parallax pans,
+     * auto-parsed [HOST1:]/[HOST2:] (or alternating) speakers, and 2-character foreground host stage!
+     */
+    fun toggleWholeProjectDualHostMode() {
+        val st = _ui.value
+        val currentlyDual = st.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS ||
+            (st.scenes.isNotEmpty() && st.scenes.filter { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+                .all { it.style.dualHostBanterEnabled })
+        if (st.scenes.isNotEmpty()) {
+            pushUndoSnapshot(st.scenes)
+        }
+        if (currentlyDual) {
+            selectStylePreset(CreatorStylePreset.WHAT_IF_AND_WHY)
+        } else {
+            val h1File = java.io.File(getApplication<Application>().filesDir, "smotion_dual_host_1.png")
+            val h2File = java.io.File(getApplication<Application>().filesDir, "smotion_dual_host_2.png")
+            _ui.update {
+                it.copy(
+                    aspectFormat = AspectFormat.VERTICAL_9_16,
+                    captionStyle = CaptionStylePreset.STORYBOOK_TOP_KEYWORD,
+                    hasDualHost1Image = h1File.exists(),
+                    hasDualHost2Image = h2File.exists()
+                )
+            }
+            selectStylePreset(CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS)
+        }
+    }
+
+    fun setDualHostImage(hostSlot: Int, uri: Uri) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val fileName = if (hostSlot == 1) "smotion_dual_host_1.png" else "smotion_dual_host_2.png"
+            val dst = java.io.File(ctx.filesDir, fileName)
+            val saved = runCatching {
+                val bmp = MediaLayerDecoder.decodeScaledBitmap(ctx, uri, 640) ?: return@runCatching false
+                dst.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 95, out) }
+                if (!bmp.isRecycled) bmp.recycle()
+                true
+            }.getOrDefault(false)
+            if (saved) {
+                cachedHostsLoaded = false
+                cachedHost1Bmp = null
+                cachedHost2Bmp = null
+                _ui.update {
+                    it.copy(
+                        hasDualHost1Image = if (hostSlot == 1) true else it.hasDualHost1Image,
+                        hasDualHost2Image = if (hostSlot == 2) true else it.hasDualHost2Image,
+                        generalToolStatus = "Saved Host $hostSlot cutout PNG for Dual-Host Shorts!"
+                    )
+                }
+                refreshLivePreview()
+            }
+        }
+    }
+
+    fun clearDualHostImage(hostSlot: Int) {
+        val ctx = getApplication<Application>()
+        val fileName = if (hostSlot == 1) "smotion_dual_host_1.png" else "smotion_dual_host_2.png"
+        runCatching { java.io.File(ctx.filesDir, fileName).delete() }
+        cachedHostsLoaded = false
+        if (hostSlot == 1) cachedHost1Bmp = null else cachedHost2Bmp = null
+        _ui.update {
+            it.copy(
+                hasDualHost1Image = if (hostSlot == 1) false else it.hasDualHost1Image,
+                hasDualHost2Image = if (hostSlot == 2) false else it.hasDualHost2Image,
+                generalToolStatus = "Reset Host $hostSlot to built-in 2D storybook host."
+            )
+        }
+        refreshLivePreview()
+    }
+
+    fun setDualHostVoiceSid(hostSlot: Int, sid: Int) {
+        _ui.update {
+            if (hostSlot == 1) it.copy(dualHost1KokoroSid = sid, generalToolStatus = "Host 1 voice updated (Kokoro #$sid).")
+            else it.copy(dualHost2KokoroSid = sid, generalToolStatus = "Host 2 voice updated (Kokoro #$sid).")
+        }
+    }
+
     fun selectStylePreset(preset: CreatorStylePreset) {
         val isAe = preset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL
+        val isDualHost = preset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS
         val aeTransitions = listOf(
             SceneTransitionType.AE_LIGHT_LEAK_WIPE,
             SceneTransitionType.AE_RADIAL_SPIN_BLUR,
@@ -525,7 +613,40 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 stopMotionFps = 0
                             )
                         )
-                    } else if (sc.style.cinematicAeMode) {
+                    } else if (isDualHost) {
+                        val idx = nonIntroIdx++
+                        val (parsedTag, cleanLine) = com.sarim.smotion.render.StorybookBanterShortsEngine.parseSpeakerTag(sc.line)
+                        val speaker = when {
+                            parsedTag > 0 -> parsedTag
+                            sc.style.activeSpeakerHost in 1..2 -> sc.style.activeSpeakerHost
+                            else -> if (idx % 2 == 0) 1 else 2
+                        }
+                        val atmos = if (sc.style.storybookAtmosphere != "NONE") {
+                            sc.style.storybookAtmosphere
+                        } else {
+                            com.sarim.smotion.render.StorybookBanterShortsEngine.inferAtmosphereForText(cleanLine)
+                        }
+                        sc.copy(
+                            line = cleanLine.ifBlank { sc.line },
+                            transitionType = SceneTransitionType.CROSSFADE,
+                            cameraMotion = aeCameras[idx % aeCameras.size],
+                            assets = sc.assets.map { a ->
+                                if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
+                            },
+                            style = sc.style.copy(
+                                dualHostBanterEnabled = true,
+                                activeSpeakerHost = speaker,
+                                storybookAtmosphere = atmos,
+                                showHeadline = false,
+                                showCaptions = true,
+                                cinematicAeMode = false,
+                                aeForegroundBokeh = false,
+                                aeGlowingEditorialType = false,
+                                pureCutoutMode = true,
+                                stopMotionFps = 0
+                            )
+                        )
+                    } else if (sc.style.cinematicAeMode || sc.style.dualHostBanterEnabled) {
                         val revertedTr = if (sc.transitionType in aeTransitions) SceneTransitionType.PAPER_WIPE else sc.transitionType
                         sc.copy(
                             transitionType = revertedTr,
@@ -534,6 +655,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 aeForegroundBokeh = false,
                                 aeGlowingEditorialType = false,
                                 aeSubjectColorMatch = false,
+                                dualHostBanterEnabled = false,
+                                activeSpeakerHost = 0,
+                                storybookAtmosphere = "NONE",
+                                showHeadline = true,
                                 stopMotionFps = if (preset.posterize12Fps) 12 else 0
                             )
                         )
@@ -548,10 +673,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 posterize12Fps = preset.posterize12Fps,
                 filmGrainVignette = preset.filmGrain,
                 scenes = updatedScenes,
-                plannerStatus = if (isAe) {
-                    "✨ Applied Cinematic AE Editorial look (3-plane bokeh, glowing behind-text & light leaks) to ${updatedScenes.size} scenes!"
-                } else {
-                    "Applied ${preset.label} style preset."
+                collageKitEnabled = !isAe && !isDualHost && st.collageKitEnabled,
+                retentionMotionEnabled = !isAe && !isDualHost && st.retentionMotionEnabled,
+                captionStyle = if (isDualHost) CaptionStylePreset.STORYBOOK_TOP_KEYWORD else st.captionStyle,
+                plannerStatus = when {
+                    isAe -> "✨ Applied Cinematic AE Editorial look (3-plane bokeh, glowing behind-text & light leaks) to ${updatedScenes.size} scenes!"
+                    isDualHost -> "🎭 Applied Dual-Host Animated Shorts mode (2-host banter, top keyword captions & 2D parallax) to ${updatedScenes.size} scenes!"
+                    else -> "Applied ${preset.label} style preset."
                 }
             )
         }
@@ -1292,6 +1420,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 sentencePauseMs = st.sentencePauseMs,
                 emotionMode = st.voiceEmotionMode,
                 expressiveness = st.voiceExpressiveness,
+                host1KokoroSid = st.dualHost1KokoroSid,
+                host2KokoroSid = st.dualHost2KokoroSid,
                 onProgress = { msg -> _ui.update { it.copy(neuralVoiceStatus = msg) } }
             )
             if (res.uri != null) {
@@ -7300,6 +7430,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             cachedLogoBmp = runCatching { CustomLogoManager.loadLogo(ctx) }.getOrNull()
             cachedLogoLoaded = true
         }
+        if (!cachedHostsLoaded) {
+            cachedHost1Bmp = runCatching {
+                val f = java.io.File(ctx.filesDir, "smotion_dual_host_1.png")
+                if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.absolutePath) else null
+            }.getOrNull()
+            cachedHost2Bmp = runCatching {
+                val f = java.io.File(ctx.filesDir, "smotion_dual_host_2.png")
+                if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.absolutePath) else null
+            }.getOrNull()
+            cachedHostsLoaded = true
+        }
         return VoxFramePainter(
             theme = state.theme,
             posterize12Fps = state.posterize12Fps,
@@ -7326,7 +7467,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             collageKitEnabled = state.collageKitEnabled,
             retentionMotion = state.retentionMotionEnabled,
             beatGrid = state.beatGrid,
-            motionEnergyScale = state.motionEnergy.scale
+            motionEnergyScale = state.motionEnergy.scale,
+            host1Bitmap = cachedHost1Bmp,
+            host2Bitmap = cachedHost2Bmp
         )
     }
 

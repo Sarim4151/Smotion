@@ -2646,6 +2646,10 @@ private fun SceneDirectorStage(
     onDeleteCustomStylePreset: (String) -> Unit,
     onAutoDirectAllScenes: () -> Unit,
     onToggleWholeProjectAeMode: () -> Unit,
+    onToggleWholeProjectDualHostMode: () -> Unit,
+    onPickDualHostImage: (Int, Uri) -> Unit,
+    onClearDualHostImage: (Int) -> Unit,
+    onSelectDualHostVoice: (Int, Int) -> Unit,
     onGenerateAiImage: () -> Unit,
     onAiImagePromptChange: (String) -> Unit,
     onEnhanceAiPrompt: () -> Unit,
@@ -2781,6 +2785,22 @@ private fun SceneDirectorStage(
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isWholeProjectAe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        val isWholeProjectDualHost = ui.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS ||
+                            (ui.scenes.isNotEmpty() && ui.scenes.filter { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }.all { it.style.dualHostBanterEnabled })
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isWholeProjectDualHost) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (isWholeProjectDualHost) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.clickable { onToggleWholeProjectDualHostMode() }
+                        ) {
+                            Text(
+                                text = if (isWholeProjectDualHost) "🎭 Banter ON" else "🎭 Banter",
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isWholeProjectDualHost) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -4534,6 +4554,100 @@ private fun SceneDirectorStage(
                                         selected = scene.style.paperDioramaPreset == key,
                                         onClick = { onUpdateSceneStyle(false) { st -> st.copy(paperDioramaPreset = key) } },
                                         label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            // v13.5.0 Dual-Host Animated Shorts (Nicomeetssiren-style Banter) Controls
+                            Text("🎭 Dual-Host Animated Shorts (Banter & Storybook)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            val host1Picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) onPickDualHostImage(1, uri)
+                            }
+                            val host2Picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) onPickDualHostImage(2, uri)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = { host1Picker.launch(arrayOf("image/*")) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(if (ui.hasDualHost1Image) "✓ Host 1 PNG" else "🖼 Host 1 PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                                if (ui.hasDualHost1Image) {
+                                    TextButton(onClick = { onClearDualHostImage(1) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                        Text("✕", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { host2Picker.launch(arrayOf("image/*")) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(if (ui.hasDualHost2Image) "✓ Host 2 PNG" else "🖼 Host 2 PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                                if (ui.hasDualHost2Image) {
+                                    TextButton(onClick = { onClearDualHostImage(2) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                        Text("✕", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val spkOpts = listOf(
+                                    Triple(false, 0, "Hosts Off"),
+                                    Triple(true, 1, "🗣 Host 1 Speaks"),
+                                    Triple(true, 2, "🗣 Host 2 Speaks"),
+                                    Triple(true, 0, "👥 Both Idle")
+                                )
+                                items(spkOpts) { (en, spk, lbl) ->
+                                    FilterChip(
+                                        selected = scene.style.dualHostBanterEnabled == en && (!en || scene.style.activeSpeakerHost == spk),
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(dualHostBanterEnabled = en, activeSpeakerHost = spk) } },
+                                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val atmOpts = listOf(
+                                    "NONE" to "No Atmos",
+                                    "UNDERWATER_RAYS" to "🌊 Underwater",
+                                    "SUNSET_FIREFLIES" to "✨ Sunset",
+                                    "FLOATING_BIRDS" to "🕊 Birds"
+                                )
+                                items(atmOpts) { (key, lbl) ->
+                                    FilterChip(
+                                        selected = scene.style.storybookAtmosphere == key,
+                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(storybookAtmosphere = key) } },
+                                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = scene.style.characterNameplate,
+                                onValueChange = { txt -> onUpdateSceneStyle(false) { st -> st.copy(characterNameplate = txt.take(28)) } },
+                                label = { Text("Serif Character Nameplate (e.g. CANENS / NERITES)", style = MaterialTheme.typography.labelSmall) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text("2-Voice Kokoro Dialogue (use [HOST1:] & [HOST2:] in Script)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val hostVoicePresets = listOf(
+                                    Triple(3, 16, "Bella + Michael"),
+                                    Triple(0, 16, "Heart + Michael"),
+                                    Triple(15, 2, "Fenrir + Bella"),
+                                    Triple(21, 26, "George + Emma")
+                                )
+                                items(hostVoicePresets) { (h1, h2, lbl) ->
+                                    FilterChip(
+                                        selected = ui.dualHost1KokoroSid == h1 && ui.dualHost2KokoroSid == h2,
+                                        onClick = {
+                                            onSelectDualHostVoice(1, h1)
+                                            onSelectDualHostVoice(2, h2)
+                                        },
+                                        label = { Text("🎙 $lbl", style = MaterialTheme.typography.labelSmall) }
                                     )
                                 }
                             }
@@ -7283,6 +7397,10 @@ private fun SceneDirectorStageHost(
                     onDeleteCustomStylePreset = viewModel::deleteCustomStylePreset,
                     onAutoDirectAllScenes = viewModel::autoDirectAllScenesWithPaperAi,
                     onToggleWholeProjectAeMode = viewModel::toggleWholeProjectCinematicAeMode,
+                    onToggleWholeProjectDualHostMode = viewModel::toggleWholeProjectDualHostMode,
+                    onPickDualHostImage = viewModel::setDualHostImage,
+                    onClearDualHostImage = viewModel::clearDualHostImage,
+                    onSelectDualHostVoice = viewModel::setDualHostVoiceSid,
                     onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
                     onAiImagePromptChange = viewModel::updateAiImagePromptDraft,
                     onEnhanceAiPrompt = viewModel::enhanceAiImagePromptWithLocalAi,

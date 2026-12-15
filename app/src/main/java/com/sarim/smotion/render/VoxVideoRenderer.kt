@@ -507,6 +507,14 @@ object VoxVideoRenderer {
         var submittedFrameCount = 0L
 
         val bufferInfo = MediaCodec.BufferInfo()
+        val dualHost1Bmp = runCatching {
+            val f = java.io.File(context.filesDir, "smotion_dual_host_1.png")
+            if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.absolutePath) else null
+        }.getOrNull()
+        val dualHost2Bmp = runCatching {
+            val f = java.io.File(context.filesDir, "smotion_dual_host_2.png")
+            if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.absolutePath) else null
+        }.getOrNull()
         val painter = VoxFramePainter(
             theme = theme,
             posterize12Fps = posterize12Fps,
@@ -532,7 +540,9 @@ object VoxVideoRenderer {
             collageKitEnabled = collageKitEnabled,
             retentionMotion = retentionMotion,
             beatGrid = beatGrid,
-            motionEnergyScale = motionEnergyScale
+            motionEnergyScale = motionEnergyScale,
+            host1Bitmap = dualHost1Bmp,
+            host2Bitmap = dualHost2Bmp
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
@@ -565,6 +575,8 @@ object VoxVideoRenderer {
                     } else null
 
                     activeLayers.forEach { it.recycle() }
+            runCatching { if (dualHost1Bmp != null && !dualHost1Bmp.isRecycled) dualHost1Bmp.recycle() }
+            runCatching { if (dualHost2Bmp != null && !dualHost2Bmp.isRecycled) dualHost2Bmp.recycle() }
                     var subjects = 0
                     activeLayers = activeScene.assets.mapNotNull { req ->
                         val extraLayer = req.role == AssetRole.MAIN_SUBJECT && subjects++ > 0

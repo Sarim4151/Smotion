@@ -319,7 +319,8 @@ enum class CaptionStylePreset(val key: String, val label: String) {
     HORMOZI_BOLD_POP("hormozi_pop", "Hormozi Bold Pop"),
     DOCUMENTARY_MINIMAL("doc_minimal", "Minimal Documentary"),
     COMIC_INK("comic_ink", "Comic Ink Box"),
-    TORN_PAPER_ALPHABETS("torn_paper_alphabets", "Torn-Paper Alphabets");
+    TORN_PAPER_ALPHABETS("torn_paper_alphabets", "Torn-Paper Alphabets"),
+    STORYBOOK_TOP_KEYWORD("storybook_top_keyword", "Storybook Top Keyword");
 }
 
 enum class SceneTransitionType(val key: String, val label: String) {
@@ -670,7 +671,12 @@ data class SceneStyleConfig(
     val cinematicAeMode: Boolean = false,
     val aeForegroundBokeh: Boolean = false,
     val aeGlowingEditorialType: Boolean = false,
-    val aeSubjectColorMatch: Boolean = false
+    val aeSubjectColorMatch: Boolean = false,
+    /** v13.5.0 Dual-Host Animated Shorts ("Nicomeetssiren" Storybook Banter Mode) */
+    val dualHostBanterEnabled: Boolean = false,
+    val activeSpeakerHost: Int = 0,
+    val characterNameplate: String = "",
+    val storybookAtmosphere: String = "NONE"
 )
 
 @Serializable
@@ -872,6 +878,13 @@ enum class CreatorStylePreset(
         theme = VoxTheme.EDITORIAL_DARK,
         posterize12Fps = false,
         filmGrain = true
+    ),
+    DUAL_HOST_ANIMATED_SHORTS(
+        label = "Dual-Host Animated Shorts",
+        subtitle = "2-host banter • top keyword captions • serif nameplates • 2D parallax",
+        theme = VoxTheme.CREAM_VINTAGE,
+        posterize12Fps = false,
+        filmGrain = false
     )
 }
 

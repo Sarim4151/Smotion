@@ -69,7 +69,9 @@ class VoxFramePainter(
     /** Pacing punch-ins, hook slam, exits, auto map/stat/pointer, key-word captions. */
     private val retentionMotion: Boolean = true,
     private val beatGrid: BeatGrid.Grid? = null,
-    private val motionEnergyScale: Float = 1.0f
+    private val motionEnergyScale: Float = 1.0f,
+    private val host1Bitmap: Bitmap? = null,
+    private val host2Bitmap: Bitmap? = null
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1005,6 +1007,19 @@ class VoxFramePainter(
             CollageMotionKit.drawForeground(canvas, width, height, scene, collageLook, elapsed, posterStep, unit)
         }
 
+        // 4C. v13.5.0 Storybook 2D Parallax Atmosphere (Underwater God-Rays, Sunset Fireflies, Gliding Birds)
+        if (scene.style.storybookAtmosphere != "NONE") {
+            StorybookBanterShortsEngine.drawStorybookAtmosphere(
+                canvas = canvas,
+                width = width,
+                height = height,
+                preset = scene.style.storybookAtmosphere,
+                elapsedMs = elapsed,
+                unit = unit,
+                seed = scene.id * 31 + sceneIndex * 7
+            )
+        }
+
         // 5. Supporting Prop / Motion GIF Overlays (v13.4.6: always visible on entry frame, never clipped off-stage)
         val propLayers = layers.filter { it.role == AssetRole.PROP_OVERLAY }
         val propAssets = scene.assets.filter { it.role == AssetRole.PROP_OVERLAY }
@@ -1350,6 +1365,36 @@ class VoxFramePainter(
 
         // 7b. v10.31 Universal cinema depth vignette + bottom caption contrast scrim
         CinemaPolishAndTransitionsRenderer.drawCinemaDepthVignette(canvas, width, height, scene.style.showCaptions)
+
+        // 7c. v13.5.0 Floating Classical Serif Character Nameplate + Dual-Host Foreground Banter Stage
+        if (scene.style.characterNameplate.isNotBlank()) {
+            StorybookBanterShortsEngine.drawFloatingCharacterNameplate(
+                canvas = canvas,
+                width = width,
+                height = height,
+                nameplate = scene.style.characterNameplate,
+                elapsedMs = elapsed,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        }
+        if (scene.style.dualHostBanterEnabled) {
+            val envIdx = if (speechEnvelope.isNotEmpty() && envelopeBinMs > 0) {
+                ((timeMs.coerceAtLeast(0L) / envelopeBinMs.toLong()).toInt()).coerceIn(0, speechEnvelope.lastIndex)
+            } else -1
+            val liveEnergy = if (envIdx >= 0) speechEnvelope[envIdx] else 0f
+            StorybookBanterShortsEngine.drawDualHostForegroundStage(
+                canvas = canvas,
+                width = width,
+                height = height,
+                elapsedMs = elapsed,
+                scene = scene,
+                speechEnergy = liveEnergy,
+                host1Bitmap = host1Bitmap,
+                host2Bitmap = host2Bitmap,
+                unit = unit
+            )
+        }
 
         // 8. Word-synced captions (all styles + per-scene scale & vertical offset)
         if (scene.style.showCaptions) {
