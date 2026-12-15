@@ -1,6 +1,7 @@
 package com.sarim.smotion.render
 
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
@@ -27,6 +28,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.atan2
 
 /**
  * Smotion v11.7.0 — Multi-Asset Khua-Style 3D Editorial Intro Engine (120 BPM Song-Synced).
@@ -769,14 +772,16 @@ object EditorialMontageIntroRenderer {
         canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
         bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, customTypeface: Typeface?
     ) {
-        // Warm sage museum gallery wall
-        bgPaint.shader = RadialGradient(
-            w * 0.5f, h * 0.44f, max(w, h) * 0.75f,
-            intArrayOf(Color.rgb(174, 182, 166), Color.rgb(112, 122, 108), Color.rgb(54, 62, 54)),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        // Rich 2-color luxury AE cinema editorial backdrop (deep velvet/navy + mandala + golden dust)
+        CinematicEditorialAeEngine.drawCinemaEditorialBackdrop(
+            canvas = canvas,
+            width = w.toInt().coerceAtLeast(1),
+            height = h.toInt().coerceAtLeast(1),
+            sceneIndex = assetIndex,
+            progress = p,
+            elapsedMs = (p * 4000f).toLong() + clock.beatIndex * 500L,
+            unit = unit
         )
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
-        bgPaint.shader = null
 
         val zoomOut = easeOutExpo(p)
         val isPortrait = h > w
@@ -1125,113 +1130,206 @@ object EditorialMontageIntroRenderer {
     // SHOT 8 (37–43s FINALE): ALL User Assets Move Together as Torn Pages
     // and Physically Assemble into the User's Channel Logo!
     // -------------------------------------------------------------------------
+    private data class LogoMosaicCell(
+        val nx: Float, // -1..1
+        val ny: Float, // -1..1
+        val color: Int,
+        val lum: Float
+    )
+
+    private var cachedLogoId: Int = 0
+    private var cachedLogoCells: List<LogoMosaicCell> = emptyList()
+
+    /**
+     * v13.4.4 Samples the channel logo bitmap on an 11x11 grid so the video's own assets
+     * physically fly in and arrange themselves into the exact shape & colors of the logo!
+     * When no custom logo is uploaded, arranges assets into a bold "?" emblem inside a ring.
+     */
+    private fun getLogoMosaicCells(channelLogoBitmap: Bitmap?): List<LogoMosaicCell> {
+        val logoId = if (channelLogoBitmap != null && !channelLogoBitmap.isRecycled) System.identityHashCode(channelLogoBitmap) else -1
+        if (logoId == cachedLogoId && cachedLogoCells.isNotEmpty()) return cachedLogoCells
+
+        val grid = 11
+        val cells = ArrayList<LogoMosaicCell>(96)
+        if (channelLogoBitmap != null && !channelLogoBitmap.isRecycled && channelLogoBitmap.width > 4 && channelLogoBitmap.height > 4) {
+            val bw = channelLogoBitmap.width
+            val bh = channelLogoBitmap.height
+            for (gy in 0 until grid) {
+                for (gx in 0 until grid) {
+                    val nx = ((gx + 0.5f) / grid) * 2f - 1f
+                    val ny = ((gy + 0.5f) / grid) * 2f - 1f
+                    val dist = sqrt((nx * nx + ny * ny).toDouble()).toFloat()
+                    if (dist > 0.96f) continue
+                    val px = ((gx + 0.5f) / grid * bw).toInt().coerceIn(0, bw - 1)
+                    val py = ((gy + 0.5f) / grid * bh).toInt().coerceIn(0, bh - 1)
+                    val c = channelLogoBitmap.getPixel(px, py)
+                    val a = Color.alpha(c)
+                    if (a < 40) continue
+                    val lum = (Color.red(c) * 0.299f + Color.green(c) * 0.587f + Color.blue(c) * 0.114f) / 255f
+                    cells.add(LogoMosaicCell(nx, ny, Color.rgb(Color.red(c), Color.green(c), Color.blue(c)), lum))
+                }
+            }
+        }
+
+        // Fallback: arrange assets into a signature "?" + circular ring emblem if no logo PNG is present
+        if (cells.size < 12) {
+            cells.clear()
+            for (gy in 0 until grid) {
+                for (gx in 0 until grid) {
+                    val nx = ((gx + 0.5f) / grid) * 2f - 1f
+                    val ny = ((gy + 0.5f) / grid) * 2f - 1f
+                    val dist = sqrt((nx * nx + ny * ny).toDouble()).toFloat()
+                    val onRing = dist in 0.72f..0.95f
+                    val onQTop = (gy == 2 && gx in 4..6) || (gy == 3 && (gx == 3 || gx == 7)) || (gy == 4 && gx == 7)
+                    val onQMid = (gy == 5 && gx in 5..6) || (gy == 6 && gx == 5)
+                    val onQDot = (gy == 8 && gx == 5)
+                    if (onRing || onQTop || onQMid || onQDot) {
+                        val col = if (onRing) Color.rgb(228, 186, 102) else Color.rgb(252, 240, 206)
+                        cells.add(LogoMosaicCell(nx, ny, col, if (onRing) 0.75f else 0.95f))
+                    }
+                }
+            }
+        }
+
+        cachedLogoId = logoId
+        cachedLogoCells = cells
+        return cells
+    }
+
     private fun drawTornPagesLogoConvergence(
         canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
         bitmaps: List<Bitmap>, channelLogoBitmap: Bitmap?, theme: VoxTheme,
         channelName: String, customTypeface: Typeface?
     ) {
-        // Rich dark editorial craft-table background with warm spotlight at center
-        bgPaint.shader = RadialGradient(
-            w * 0.5f, h * 0.5f, max(w, h) * 0.72f,
-            intArrayOf(Color.rgb(42, 34, 28), Color.rgb(20, 17, 15), Color.rgb(10, 9, 10)),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        // Rich dark luxury AE backdrop with subtle mandala & golden dust
+        CinematicEditorialAeEngine.drawCinemaEditorialBackdrop(
+            canvas = canvas,
+            width = w.toInt().coerceAtLeast(1),
+            height = h.toInt().coerceAtLeast(1),
+            sceneIndex = 0,
+            progress = p,
+            elapsedMs = (p * 5000f).toLong() + clock.beatIndex * 400L,
+            unit = unit
         )
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
-        bgPaint.shader = null
 
         val cx = w * 0.5f
-        val cy = h * 0.5f
-        val pageCount = max(6, min(10, if (bitmaps.isNotEmpty()) bitmaps.size * 2 else 8))
+        val cy = h * 0.46f
+        val mosaicRadius = min(w, h) * 0.27f
+        val cells = getLogoMosaicCells(channelLogoBitmap)
+        val grid = 11f
+        val baseTileSize = (mosaicRadius * 2f / grid) * 0.94f
 
-        // Phase A (0.00 -> 0.68): All torn asset pages swirl in from the perimeter toward center
-        // Phase B (0.62 -> 1.00): Pages lock into a tight torn-paper mosaic ring & form the Channel Logo!
-        val convergeP = easeInOutCubic((p / 0.70f).coerceIn(0f, 1f))
-        val logoRevealP = easeOutBack(((p - 0.56f) / 0.34f).coerceIn(0f, 1f))
-        val settleScale = 1f + 0.03f * clock.beatPulse
+        // Phase A (0.00 -> 0.76): Every video asset tile flies in from outside & physically arranges to FORM the logo!
+        // Phase B (0.64 -> 1.00): Tiles lock seamlessly into the logo silhouette with color-harmonizing glaze — NO opaque logo on top!
+        val settleScale = 1f + 0.025f * clock.beatPulse
+        val startSpread = max(w, h) * 0.72f
+        val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val glazePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val tileRect = RectF()
+        val tileCorner = 3.5f * unit
 
-        val startRadius = max(w, h) * 0.66f
-        val endRadius = min(w, h) * 0.16f
-        val baseCardW = min(w, h) * 0.34f
-        val baseCardH = min(w, h) * 0.25f
+        cells.forEachIndexed { idx, cell ->
+            // Stagger each tile slightly by distance from center for a sweeping wave-assembly effect
+            val stagger = ((idx * 17) % 19) / 19f * 0.20f
+            val localP = ((p - stagger) / 0.62f).coerceIn(0f, 1f)
+            val eased = easeOutExpo(localP)
 
-        for (i in 0 until pageCount) {
-            val baseAngle = (i.toFloat() / pageCount.toFloat()) * (2f * PI.toFloat()) - PI.toFloat() * 0.5f
-            val swirlAngle = baseAngle + (1f - convergeP) * 1.45f
-            val curRadius = startRadius * (1f - convergeP) + endRadius * convergeP
-            val px = cx + cos(swirlAngle) * curRadius
-            val py = cy + sin(swirlAngle) * curRadius
+            val angle = atan2(cell.ny.toDouble(), cell.nx.toDouble()).toFloat() + (1f - eased) * 1.65f
+            val targetX = cx + cell.nx * mosaicRadius * settleScale
+            val targetY = cy + cell.ny * mosaicRadius * settleScale
+            val startX = cx + cos(angle) * startSpread
+            val startY = cy + sin(angle) * startSpread
 
-            // Shrink & tuck torn pages tightly into the logo mosaic as they converge
-            val cardScale = (1.12f - 0.42f * convergeP) * settleScale
-            val cw = baseCardW * cardScale
-            val ch = baseCardH * cardScale
-            val rotDeg = ((i * 47 % 60) - 30) * (1f - convergeP * 0.65f) + sin(swirlAngle) * 14f
-            val pageAlpha = (1f - ((p - 0.78f) / 0.22f).coerceIn(0f, 0.38f)).coerceIn(0.45f, 1f)
+            val curX = startX * (1f - eased) + targetX * eased
+            val curY = startY * (1f - eased) + targetY * eased
+            val curScale = (1.85f - 0.85f * eased) * settleScale
+            val curRot = ((idx * 37 % 80) - 40) * (1f - eased)
+            val half = (baseTileSize * curScale) * 0.5f
 
+            val bmp = assetAt(bitmaps, idx)
             canvas.save()
-            apply3DPerspective(
-                canvas, px, py,
-                rotX = (1f - convergeP) * (if (i % 2 == 0) 24f else -24f),
-                rotY = (1f - convergeP) * (if (i % 3 == 0) -28f else 28f),
-                unit = unit
-            )
-            canvas.rotate(rotDeg, px, py)
-            drawTornPaperAssetCard(
-                canvas = canvas,
-                rect = RectF(px - cw * 0.5f, py - ch * 0.5f, px + cw * 0.5f, py + ch * 0.5f),
-                bmp = assetAt(bitmaps, i),
-                cropVariant = i % 4,
-                zoom = 1.08f,
-                seed = 800 + i * 29,
-                paperBorder = 11f * unit,
-                alpha = pageAlpha,
-                theme = theme,
-                label = channelName,
-                unit = unit,
-                customTypeface = customTypeface
-            )
+            canvas.translate(curX, curY)
+            if (abs(curRot) > 0.3f) canvas.rotate(curRot)
+            tileRect.set(-half, -half, half, half)
+
+            val clip = Path().apply { addRoundRect(tileRect, tileCorner, tileCorner, Path.Direction.CW) }
+            canvas.clipPath(clip)
+            if (bmp != null && !bmp.isRecycled) {
+                tilePaint.alpha = (80 + 175 * eased).toInt().coerceIn(0, 255)
+                drawBitmapCoverInRect(canvas, bmp, tileRect, idx % 4, 1.08f)
+            } else {
+                glazePaint.color = cell.color
+                glazePaint.alpha = (180 * eased).toInt().coerceIn(0, 255)
+                canvas.drawRect(tileRect, glazePaint)
+            }
+
+            // Color-harmonize each asset tile toward the logo's pixel color as it locks into formation
+            // so the assets themselves visibly FORM the logo (never covered by an opaque sticker!)
+            val tintStrength = ((p - 0.42f) / 0.45f).coerceIn(0f, 1f)
+            if (tintStrength > 0.02f) {
+                glazePaint.color = cell.color
+                glazePaint.alpha = (tintStrength * 118f).toInt().coerceIn(0, 125)
+                canvas.drawRect(tileRect, glazePaint)
+            }
             canvas.restore()
         }
 
-        // Golden convergence burst flash right as the torn pages snap into the Channel Logo
-        val snapFlash = exp(-18.0 * abs(p - 0.64f).toDouble()).toFloat()
+        // Luminous golden lock-in halo around the assembled asset-mosaic logo
+        val lockP = easeOutCubic(((p - 0.58f) / 0.34f).coerceIn(0f, 1f))
+        if (lockP > 0.02f) {
+            val ringGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = Color.argb((lockP * 135).toInt(), 246, 214, 136)
+                strokeWidth = 10f * unit
+                maskFilter = BlurMaskFilter(max(4f, 14f * unit), BlurMaskFilter.Blur.NORMAL)
+            }
+            canvas.drawCircle(cx, cy, mosaicRadius * 1.03f * settleScale, ringGlow)
+
+            strokePaint.color = Color.argb((lockP * 225).toInt(), 252, 232, 176)
+            strokePaint.strokeWidth = 3.2f * unit
+            canvas.drawCircle(cx, cy, mosaicRadius * 1.03f * settleScale, strokePaint)
+
+            // Clean luxury editorial channel title below the asset-formed logo
+            val label = channelName.trim().ifBlank { "SMOTION" }.uppercase()
+            val titleY = cy + mosaicRadius * 1.28f
+            val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                textSize = 42f * unit
+                letterSpacing = 0.14f
+                color = Color.argb((lockP * 245).toInt(), 252, 238, 204)
+            }
+            val titleGlow = Paint(titleP).apply {
+                color = Color.argb((lockP * 110).toInt(), 240, 194, 96)
+                maskFilter = BlurMaskFilter(max(3f, 12f * unit), BlurMaskFilter.Blur.NORMAL)
+            }
+            canvas.drawText(label.take(28), cx, titleY, titleGlow)
+            canvas.drawText(label.take(28), cx, titleY, titleP)
+        }
+
+        // Subtle golden convergence shimmer right as tiles snap into place
+        val snapFlash = exp(-18.0 * abs(p - 0.68f).toDouble()).toFloat()
         if (snapFlash > 0.04f) {
             bgPaint.shader = RadialGradient(
-                cx, cy, min(w, h) * 0.42f,
-                intArrayOf(Color.argb((snapFlash * 220).toInt(), 255, 232, 168), Color.TRANSPARENT),
+                cx, cy, mosaicRadius * 1.45f,
+                intArrayOf(Color.argb((snapFlash * 150).toInt(), 255, 232, 168), Color.TRANSPARENT),
                 floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
             )
-            canvas.drawCircle(cx, cy, min(w, h) * 0.42f, bgPaint)
+            canvas.drawCircle(cx, cy, mosaicRadius * 1.45f, bgPaint)
             bgPaint.shader = null
         }
 
-        // Formed Channel Logo Emblem emerging right out of the converged torn pages!
-        if (logoRevealP > 0.01f) {
-            drawAssembledTornPageChannelLogo(
-                canvas = canvas,
-                cx = cx,
-                cy = cy,
-                unit = unit,
-                revealScale = (0.55f + 0.45f * logoRevealP) * settleScale,
-                alpha = logoRevealP.coerceIn(0f, 1f),
-                channelLogoBitmap = channelLogoBitmap,
-                channelName = channelName,
-                customTypeface = customTypeface
-            )
-        }
-
-        drawMuseumVignette(canvas, w, h, 0.44f)
+        drawMuseumVignette(canvas, w, h, 0.42f)
     }
 
     // -------------------------------------------------------------------------
-    // SHOT 9 (43–45s 2s Fade-Out): Channel Logo Hold + Golden Anamorphic Flare Sweep
+    // SHOT 9 (43–45s 2s Fade-Out): Asset-Formed Logo Hold + Golden Anamorphic Flare Sweep
     // -------------------------------------------------------------------------
     private fun drawChannelLogoHoldAndFlare(
         canvas: Canvas, w: Float, h: Float, unit: Float, p: Float,
         bitmaps: List<Bitmap>, channelLogoBitmap: Bitmap?, theme: VoxTheme,
         channelName: String, customTypeface: Typeface?
     ) {
-        // Keep the converged torn-page mosaic + assembled Channel Logo cleanly visible
         drawTornPagesLogoConvergence(
             canvas = canvas,
             w = w,
@@ -1246,98 +1344,23 @@ object EditorialMontageIntroRenderer {
             customTypeface = customTypeface
         )
 
-        // Golden anamorphic lens flare sweeping into Scene 1
-        val sweepY = h * (0.58f - 0.14f * p)
-        val flareH = (48f + 190f * p) * unit
+        // Warm golden anamorphic light-leak flare sweeping into the next scene
+        val sweepX = w * (1.15f - 1.35f * easeOutExpo(p))
+        val flareW = w * 0.34f
+        val fade = sin(p * PI.toFloat()).coerceIn(0f, 1f)
         bgPaint.shader = LinearGradient(
-            0f, sweepY - flareH, 0f, sweepY + flareH,
-            intArrayOf(Color.TRANSPARENT, Color.argb(225, 255, 224, 152), Color.WHITE, Color.argb(225, 255, 224, 152), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.35f, 0.5f, 0.65f, 1f), Shader.TileMode.CLAMP
+            sweepX - flareW, 0f, sweepX + flareW, 0f,
+            intArrayOf(
+                Color.TRANSPARENT,
+                Color.argb((180 * fade).toInt(), 218, 64, 42),
+                Color.argb((240 * fade).toInt(), 255, 234, 178),
+                Color.argb((180 * fade).toInt(), 218, 64, 42),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0f, 0.32f, 0.5f, 0.68f, 1f), Shader.TileMode.CLAMP
         )
-        canvas.drawRect(0f, sweepY - flareH, w, sweepY + flareH, bgPaint)
+        canvas.drawRect(sweepX - flareW, 0f, sweepX + flareW, h, bgPaint)
         bgPaint.shader = null
-    }
-
-    private fun drawAssembledTornPageChannelLogo(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        unit: Float,
-        revealScale: Float,
-        alpha: Float,
-        channelLogoBitmap: Bitmap?,
-        channelName: String,
-        customTypeface: Typeface?
-    ) {
-        val a = (alpha * 255).toInt().coerceIn(0, 255)
-        canvas.save()
-        canvas.scale(revealScale, revealScale, cx, cy)
-
-        val sealRadius = 210f * unit
-        // Jagged torn-paper backing seal behind the logo
-        val sealRect = RectF(cx - sealRadius, cy - sealRadius, cx + sealRadius, cy + sealRadius)
-        val tornSeal = buildTornCirclePath(cx, cy, sealRadius, seed = 909, amp = 14f * unit)
-
-        canvas.save()
-        canvas.translate(8f * unit, 14f * unit)
-        shadowPaint.color = Color.argb((a * 0.62f).toInt(), 8, 6, 6)
-        canvas.drawPath(tornSeal, shadowPaint)
-        canvas.restore()
-
-        fillPaint.color = Color.argb(a, 245, 236, 218)
-        canvas.drawPath(tornSeal, fillPaint)
-
-        // Inner dark editorial medallion with gold rim
-        val innerR = sealRadius * 0.84f
-        fillPaint.color = Color.argb(a, 18, 16, 18)
-        canvas.drawCircle(cx, cy, innerR, fillPaint)
-        strokePaint.color = Color.argb(a, 232, 190, 104)
-        strokePaint.strokeWidth = 8f * unit
-        canvas.drawCircle(cx, cy, innerR, strokePaint)
-
-        if (channelLogoBitmap != null && !channelLogoBitmap.isRecycled) {
-            val clipCircle = Path().apply { addCircle(cx, cy, innerR - 6f * unit, Path.Direction.CW) }
-            canvas.save()
-            canvas.clipPath(clipCircle)
-            bmpPaint.alpha = a
-            val dst = RectF(cx - innerR + 6f * unit, cy - innerR + 6f * unit, cx + innerR - 6f * unit, cy + innerR - 6f * unit)
-            drawBitmapCoverInRect(canvas, channelLogoBitmap, dst, 0, 1.0f)
-            bmpPaint.alpha = 255
-            canvas.restore()
-        } else {
-            // Bold monogram + channel title crest when no custom logo PNG is uploaded yet
-            val cleanName = channelName.trim().ifBlank { "SMOTION" }
-            val initials = cleanName.split(Regex("\\s+"))
-                .filter { it.isNotBlank() }
-                .take(3)
-                .joinToString("") { it.first().uppercaseChar().toString() }
-                .ifBlank { "SM" }
-            textPaint.typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            textPaint.color = Color.argb(a, 248, 208, 114)
-            textPaint.textSize = 112f * unit
-            canvas.drawText(initials, cx, cy + 38f * unit, textPaint)
-        }
-
-        // Torn-paper nameplate ribbon below the formed logo
-        val label = channelName.trim().ifBlank { "SMOTION" }.uppercase()
-        val ribbonW = max(380f * unit, min(780f * unit, label.length * 28f * unit + 90f * unit))
-        val ribbonH = 66f * unit
-        val ribbonTop = cy + sealRadius + 24f * unit
-        val ribbonRect = RectF(cx - ribbonW * 0.5f, ribbonTop, cx + ribbonW * 0.5f, ribbonTop + ribbonH)
-        val tornRibbon = buildTornRectPath(ribbonRect, seed = 941, amp = 6f * unit)
-
-        fillPaint.color = Color.argb(a, 245, 236, 218)
-        canvas.drawPath(tornRibbon, fillPaint)
-        strokePaint.color = Color.argb(a, 142, 92, 34)
-        strokePaint.strokeWidth = 3f * unit
-        canvas.drawPath(tornRibbon, strokePaint)
-
-        textPaint.typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        textPaint.color = Color.argb(a, 24, 18, 14)
-        textPaint.textSize = 34f * unit
-        canvas.drawText(label.take(28), cx, ribbonRect.centerY() + 12f * unit, textPaint)
-
-        canvas.restore()
     }
 
     // -------------------------------------------------------------------------
@@ -1489,22 +1512,25 @@ object EditorialMontageIntroRenderer {
         alpha: Float, isHeroFrame: Boolean, theme: VoxTheme, label: String, customTypeface: Typeface?
     ) {
         val a = (alpha * 255).toInt().coerceIn(0, 255)
-        val border = (if (isHeroFrame) 22f else 14f) * unit
-        shadowPaint.color = Color.argb((a * 0.55f).toInt(), 10, 8, 6)
-        tmpRect.set(rect.left + 10f * unit, rect.top + 14f * unit, rect.right + 10f * unit, rect.bottom + 14f * unit)
-        canvas.drawRect(tmpRect, shadowPaint)
+        val radius = (if (isHeroFrame) 18f else 13f) * unit
+        val border = (if (isHeroFrame) 5f else 3.5f) * unit
 
-        bgPaint.shader = LinearGradient(
-            rect.left, rect.top, rect.right, rect.bottom,
-            intArrayOf(Color.argb(a, 184, 140, 62), Color.argb(a, 242, 206, 122), Color.argb(a, 138, 96, 36)),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(rect, bgPaint)
-        bgPaint.shader = null
+        // Deep soft luxury cinema drop shadow
+        val softShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((a * 0.68f).toInt(), 4, 4, 8)
+            maskFilter = BlurMaskFilter(max(4f, 20f * unit), BlurMaskFilter.Blur.NORMAL)
+        }
+        tmpRect.set(rect.left + 6f * unit, rect.top + 14f * unit, rect.right + 6f * unit, rect.bottom + 14f * unit)
+        canvas.drawRoundRect(tmpRect, radius, radius, softShadow)
+
+        // Sleek obsidian matte backing card
+        fillPaint.color = Color.argb(a, 16, 15, 20)
+        canvas.drawRoundRect(rect, radius, radius, fillPaint)
 
         val inner = RectF(rect.left + border, rect.top + border, rect.right - border, rect.bottom - border)
+        val clipPath = Path().apply { addRoundRect(inner, (radius - border).coerceAtLeast(2f), (radius - border).coerceAtLeast(2f), Path.Direction.CW) }
         canvas.save()
-        canvas.clipRect(inner)
+        canvas.clipPath(clipPath)
         bmpPaint.alpha = a
         if (bmp != null && !bmp.isRecycled) {
             drawBitmapCoverInRect(canvas, bmp, inner, cropVariant, 1.06f)
@@ -1514,9 +1540,10 @@ object EditorialMontageIntroRenderer {
         bmpPaint.alpha = 255
         canvas.restore()
 
-        strokePaint.color = Color.argb(a, 255, 228, 156)
-        strokePaint.strokeWidth = 3f * unit
-        canvas.drawRect(inner, strokePaint)
+        // Ultra-fine champagne gold hairline editorial rim
+        strokePaint.color = Color.argb((a * 0.85f).toInt(), 246, 218, 148)
+        strokePaint.strokeWidth = (if (isHeroFrame) 3.2f else 2.2f) * unit
+        canvas.drawRoundRect(rect, radius, radius, strokePaint)
     }
 
     private fun drawAssetOrPlate(
@@ -1665,31 +1692,16 @@ object EditorialMontageIntroRenderer {
         clock: BeatClock,
         beat: BeatState
     ) {
-        // Warm oil-painted dark canvas base gradient
-        bgPaint.shader = LinearGradient(
-            0f, 0f, w, h,
-            intArrayOf(Color.rgb(24, 21, 24), Color.rgb(34, 27, 24), Color.rgb(18, 22, 28)),
-            floatArrayOf(0f, 0.5f, 1f),
-            Shader.TileMode.CLAMP
+        // v13.4.4: Rich 2-color luxury AE cinema backdrop with rotating mandala/sunburst & golden bokeh dust (zero flat stripes!)
+        CinematicEditorialAeEngine.drawCinemaEditorialBackdrop(
+            canvas = canvas,
+            width = w.toInt().coerceAtLeast(1),
+            height = h.toInt().coerceAtLeast(1),
+            sceneIndex = beat.assetIndex + beat.phase.ordinal,
+            progress = beat.phaseProgress,
+            elapsedMs = clock.beatIndex * 500L + (beat.phaseProgress * 2000f).toLong(),
+            unit = unit
         )
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
-        bgPaint.shader = null
-
-        // Broad translucent underpainting brush washes across the canvas
-        strokePaint.strokeCap = Paint.Cap.ROUND
-        val palette = intArrayOf(
-            Color.argb(34, 198, 134, 54),
-            Color.argb(28, 162, 48, 42),
-            Color.argb(30, 58, 102, 138),
-            Color.argb(24, 232, 214, 178)
-        )
-        for (i in 0 until 8) {
-            val phaseShift = sin((clock.beatIndex * 0.35 + i * 1.1)).toFloat() * 34f * unit
-            val y = h * (0.10f + i * 0.115f) + phaseShift
-            strokePaint.color = palette[(i + beat.assetIndex) % palette.size]
-            strokePaint.strokeWidth = (46f + (i % 3) * 22f) * unit
-            canvas.drawLine(-40f * unit, y, w + 40f * unit, y + (if (i % 2 == 0) 28f else -24f) * unit, strokePaint)
-        }
     }
 
     private fun drawPainterlyBrushStrokes(
@@ -1701,63 +1713,28 @@ object EditorialMontageIntroRenderer {
         beat: BeatState,
         elapsedMs: Long
     ) {
-        // 1. Beat-synced sweeping impasto paint strokes along frame edges & transitions
-        // v13.3.3: Keep painterly gouache brush strokes vividly present throughout every shot (pulsing on beat)
-        val sweep = 0.55f + (1f - (beat.phaseProgress / 0.45f).coerceIn(0f, 1f)) * 0.35f + clock.beatPulse * 0.25f
-        val strokeAlpha = (sweep.coerceIn(0.45f, 1f) * 195f).toInt()
-        if (strokeAlpha > 10) {
-            strokePaint.strokeCap = Paint.Cap.ROUND
-            val paintColors = intArrayOf(
-                Color.argb(strokeAlpha, 226, 164, 62),  // warm cadmium ochre
-                Color.argb(strokeAlpha, 186, 48, 42),   // deep vermilion red
-                Color.argb(strokeAlpha, 242, 230, 202), // cream gouache highlight
-                Color.argb(strokeAlpha, 66, 128, 162)   // cerulean accent
-            )
-            val seed = (elapsedMs / 250L).toInt()
-            for (i in 0 until 4) {
-                val c = paintColors[(seed + i) % paintColors.size]
-                val isTop = i % 2 == 0
-                val yBase = if (isTop) h * (0.04f + i * 0.03f) else h * (0.96f - (i - 1) * 0.03f)
-                val xStart = if (i < 2) -20f * unit else w * 0.56f
-                val xEnd = if (i < 2) w * (0.34f + 0.18f * sweep) else w + 20f * unit
-                // Main thick brush stroke
-                strokePaint.color = c
-                strokePaint.strokeWidth = (18f + (i % 2) * 10f) * unit
-                canvas.drawLine(xStart, yBase, xEnd, yBase + (if (isTop) 10f else -10f) * unit, strokePaint)
-                // Fine dry-brush bristle streak beside it
-                strokePaint.color = Color.argb((strokeAlpha * 0.65f).toInt(), Color.red(c), Color.green(c), Color.blue(c))
-                strokePaint.strokeWidth = 4.5f * unit
-                canvas.drawLine(xStart + 18f * unit, yBase + 14f * unit, xEnd - 12f * unit, yBase + 18f * unit, strokePaint)
-            }
-        }
-
-        // 2. Organic hand-flicked gouache paint splatters pulsing gently on beat hits
-        val splatAlpha = ((0.22f + clock.beatPulse * 0.48f) * 255f).toInt().coerceIn(0, 190)
-        val splatSeed = clock.barIndex * 31 + beat.phase.ordinal * 17
-        val splatPalette = intArrayOf(
-            Color.argb(splatAlpha, 244, 232, 204),
-            Color.argb(splatAlpha, 218, 158, 56),
-            Color.argb(splatAlpha, 184, 52, 44)
+        // v13.4.4: Replaced flat horizontal bars with lush 3-plane AE foreground depth bokeh + beat-synced anamorphic light leaks!
+        val wi = w.toInt().coerceAtLeast(1)
+        val hi = h.toInt().coerceAtLeast(1)
+        CinematicEditorialAeEngine.drawForegroundBokehFraming(
+            canvas = canvas,
+            width = wi,
+            height = hi,
+            sceneIndex = beat.assetIndex + beat.phase.ordinal,
+            progress = beat.phaseProgress,
+            elapsedMs = elapsedMs,
+            unit = unit
         )
-        for (i in 0 until 14) {
-            val h1 = ((splatSeed + i * 73) * 1103515245 + 12345) and 0x7fffffff
-            val h2 = ((splatSeed + i * 137) * 1103515245 + 12345) and 0x7fffffff
-            // Keep splatters mostly near frame perimeter so center subject stays crisp
-            val edgeBand = (h1 % 100) / 100f
-            val sx = if (i % 2 == 0) {
-                if (edgeBand < 0.5f) w * (0.03f + edgeBand * 0.28f) else w * (0.83f + (edgeBand - 0.5f) * 0.28f)
-            } else {
-                w * (0.05f + edgeBand * 0.90f)
-            }
-            val sy = if (i % 2 == 1) {
-                val eb2 = (h2 % 100) / 100f
-                if (eb2 < 0.5f) h * (0.03f + eb2 * 0.22f) else h * (0.86f + (eb2 - 0.5f) * 0.22f)
-            } else {
-                h * (0.06f + ((h2 % 100) / 100f) * 0.88f)
-            }
-            val r = (2.5f + (h1 % 7) * 1.4f) * unit * (0.85f + clock.beatPulse * 0.35f)
-            fillPaint.color = splatPalette[i % splatPalette.size]
-            canvas.drawCircle(sx, sy, r, fillPaint)
+        // Subtle warm anamorphic light-leak flash on fresh shot transitions
+        if (beat.phaseProgress < 0.16f && beat.phase != IntroBeatPhase.ANAMORPHIC_FLASH_OUT) {
+            val leakMs = ((beat.phaseProgress / 0.16f) * 440f).toLong()
+            CinematicEditorialAeEngine.drawAnamorphicLightLeakWipe(
+                canvas = canvas,
+                width = wi,
+                height = hi,
+                elapsedMs = leakMs,
+                unit = unit
+            )
         }
     }
 }
