@@ -6265,6 +6265,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets))
     }
 
+    /** v13.9.0 Switch per-asset animation choreography preset ("AUTO", "SLAP_DOWN", "PEEL_SLIDE", etc.) */
+    fun setAssetAnimation(assetId: String, animStyle: String) {
+        val st = _ui.value
+        val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
+        val updatedAssets = scene.assets.map { a ->
+            if (a.assetId == assetId) a.copy(assetAnimation = animStyle) else a
+        }
+        updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets))
+    }
+
     /** v13.3.0 1-Tap Clear Auto-Graphic: hides forced fallback cartoon prop and clears procedural overlays/boards/diagrams */
     fun clearActiveSceneAutoGraphics() {
         val st = _ui.value

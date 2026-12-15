@@ -52,6 +52,7 @@ data class SavedAssetDto(
     val enterDelayMs: Long = -1L,
     val exitAtMs: Long = -1L,
     val cutoutEdgeStyle: String = "TORN_PAPER",
+    val assetAnimation: String = "AUTO",
     val altFrameUris: List<String> = emptyList()
 )
 
@@ -234,6 +235,7 @@ class ProjectStorage(context: Context) {
                 enterDelayMs = a.enterDelayMs,
                 exitAtMs = a.exitAtMs,
                 cutoutEdgeStyle = a.cutoutEdgeStyle,
+                assetAnimation = a.assetAnimation,
                 altFrameUris = a.altFrameUris
             )
         },
@@ -291,6 +293,7 @@ class ProjectStorage(context: Context) {
                 enterDelayMs = a.enterDelayMs,
                 exitAtMs = a.exitAtMs,
                 cutoutEdgeStyle = a.cutoutEdgeStyle,
+                assetAnimation = a.assetAnimation,
                 altFrameUris = a.altFrameUris
             )
         },

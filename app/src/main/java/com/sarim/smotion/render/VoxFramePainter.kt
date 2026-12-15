@@ -17,6 +17,7 @@ import com.sarim.smotion.ai.AutoVfxDirector
 import com.sarim.smotion.audio.BeatGrid
 import com.sarim.smotion.audio.VoiceoverWaveformExtractor
 import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.CaptionStylePreset
 import com.sarim.smotion.model.CinemaColorGrade
 import com.sarim.smotion.model.HostPuppetPersona
@@ -660,7 +661,8 @@ class VoxFramePainter(
                 val anim = scene.animation
                 val smoothEase = progress * progress * (3f - 2f * progress)
                 val speechPulse = sampleSpeechEnergy(timeMs)
-                val driftScale = (1f + 0.072f * smoothEase) * (1f + speechPulse * 0.026f)
+                val heroBeatPulse = RetentionMotionKit.beatPulse(timeMs, beatGrid)
+                val driftScale = (1f + 0.072f * smoothEase) * (1f + speechPulse * 0.028f + heroBeatPulse * 0.022f)
                 var landingLift = 0f
                 // v13.7.0 Livelier 2.5D foreground counter-parallax so cutouts float over the paper desk
                 if (!scene.style.useKeyframes) {
@@ -962,49 +964,69 @@ class VoxFramePainter(
                 val exitFactor = if (exitAt > enterAt && elapsed > exitAt - 220L) {
                     ((exitAt - elapsed).toFloat() / 220f).coerceIn(0f, 1f)
                 } else 1f
-                val t = (((elapsed - enterAt).coerceAtLeast(0L) + 80L) / 380f).coerceIn(0f, 1f)
                 if (exitFactor <= 0.01f) return@forEachIndexed
-                val spring = (0.28f + 0.72f * springOvershoot(t)) * (0.65f + 0.35f * exitFactor)
-                val extraLandingLift = (1f - easeOutCubic(t)).coerceIn(0f, 1f)
+                val extraElapsed = (elapsed - enterAt).coerceAtLeast(0L)
                 val extraSpeech = sampleSpeechEnergy(timeMs)
-                val squash = sin(t * PI).toFloat() * 0.11f
+                val extraBeat = RetentionMotionKit.beatPulse(timeMs, beatGrid)
                 val target = min(heroRect.width(), heroRect.height()) * scaleFactor
                 val userScale = (assetCfg?.scale ?: 1f).coerceIn(0.25f, 3.0f)
                 val userDx = (assetCfg?.offsetX ?: 0f) * layout.stageRect.width()
                 val userDy = (assetCfg?.offsetY ?: 0f) * layout.stageRect.height()
                 val userRot = assetCfg?.rotationDeg ?: 0f
-                val sc = min(target / bmp.width, target / bmp.height) * spring * userScale * (1f + extraSpeech * 0.022f)
                 val baseSpot = spots[i % spots.size]
                 val ring = i / spots.size
                 val fx = (baseSpot.first + (if (ring % 2 == 1) 0.06f else -0.04f) * ring).coerceIn(0.10f, 0.90f)
                 val fy = (baseSpot.second + (if (ring % 2 == 1) -0.05f else 0.05f) * ring).coerceIn(0.18f, 0.84f)
-                val enterSlideX = (if (fx < 0.5f) -1f else 1f) * extraLandingLift * 72f * unit
-                val enterSlideY = extraLandingLift * 36f * unit
-                val depth = (progress - 0.5f) * (38f + 22f * i) * unit
-                val bob = sin(posterStep * 0.52 + i).toFloat() * 5.5f * unit
+                val sideSign = if (fx < 0.5f) -1f else 1f
+                val pose = AssetAnimationEngine.computePose(
+                    styleKey = assetCfg?.assetAnimation ?: "AUTO",
+                    role = AssetRole.MAIN_SUBJECT,
+                    mediaKind = assetCfg?.mediaKind ?: MediaKind.IMAGE,
+                    assetElapsedMs = extraElapsed,
+                    progress = progress,
+                    timeSec = timeSec,
+                    exitFactor = exitFactor,
+                    sideSign = sideSign,
+                    sceneIndex = sceneIndex,
+                    assetIndex = i + 1,
+                    speechEnergy = extraSpeech,
+                    beatPulse = extraBeat,
+                    unit = unit
+                )
+                val baseSc = min(target / bmp.width.coerceAtLeast(1), target / bmp.height.coerceAtLeast(1)) * userScale
+                val scX = (baseSc * pose.scaleX).coerceAtLeast(0.05f)
+                val scY = (baseSc * pose.scaleY).coerceAtLeast(0.05f)
+                val scRef = min(scX, scY).coerceAtLeast(0.25f)
+                val depth = (progress - 0.5f) * (28f + 16f * i) * unit
                 val (bx, by, br) = if (retentionMotion && !isAeMode) RetentionMotionKit.boil(posterStep, scene.id * 7 + i + 1, unit) else Triple(0f, 0f, 0f)
                 canvas.save()
                 canvas.clipRect(layout.stageRect)
-                canvas.translate(heroRect.left + heroRect.width() * fx + depth + bx + userDx + enterSlideX, heroRect.top + heroRect.height() * fy + bob + by + userDy + enterSlideY)
-                canvas.rotate((if (i % 2 == 0) -5f else 5f) + (if (fx < 0.5f) -6f else 6f) * extraLandingLift + wiggleDeg * 1.2f + br + userRot)
-                canvas.scale(sc * (1f + squash), sc * (1f - squash))
+                canvas.translate(
+                    heroRect.left + heroRect.width() * fx + depth + bx + userDx + pose.tx,
+                    heroRect.top + heroRect.height() * fy + by + userDy + pose.ty
+                )
+                canvas.rotate((if (i % 2 == 0) -4f else 4f) + pose.rotDeg + wiggleDeg * 1.1f + br + userRot)
+                canvas.scale(scX, scY)
+                val drawPaint = (if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else Paint(bitmapPaint)).apply {
+                    alpha = (pose.alpha * 255f).toInt().coerceIn(0, 255)
+                }
                 if (pureCutout || scene.style.shadow3dDepth > 0.05f) {
                     MotionGraphicsFxEngine.draw3dCutoutWithShadow(
                         canvas = canvas,
                         bmp = bmp,
                         shadowDepth = scene.style.shadow3dDepth,
-                        zLift = (0.28f + extraLandingLift * 0.95f + extraSpeech * 0.14f).coerceIn(0.1f, 1.6f),
+                        zLift = pose.zLift,
                         motionPreset = MotionPreset.POP_IN,
                         elapsedMs = effElapsed,
-                        unit = unit / sc.coerceAtLeast(0.25f),
+                        unit = unit / scRef,
                         seed = scene.id * 17 + i,
-                        basePaint = if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else bitmapPaint
+                        basePaint = drawPaint
                     )
                 } else {
                     if (retentionMotion) {
-                        canvas.drawBitmap(bmp, -bmp.width / 2f + 10f * unit / sc, -bmp.height / 2f + 14f * unit / sc, liftShadowPaint)
+                        canvas.drawBitmap(bmp, -bmp.width / 2f + 10f * unit / scRef, -bmp.height / 2f + 14f * unit / scRef, liftShadowPaint)
                     }
-                    canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else bitmapPaint)
+                    canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, drawPaint)
                 }
                 canvas.restore()
                 val hd = heroDrawn
@@ -1013,8 +1035,8 @@ class VoxFramePainter(
                         canvas = canvas,
                         fromX = hd.centerX(),
                         fromY = hd.centerY(),
-                        toX = heroRect.left + heroRect.width() * fx + depth + bx + userDx,
-                        toY = heroRect.top + heroRect.height() * fy + bob + by + userDy,
+                        toX = heroRect.left + heroRect.width() * fx + depth + bx + userDx + pose.tx,
+                        toY = heroRect.top + heroRect.height() * fy + by + userDy + pose.ty,
                         elapsedMs = effElapsed,
                         stopMotionFps = smFps,
                         accentHex = theme.accentHex,
@@ -1045,44 +1067,60 @@ class VoxFramePainter(
             } else 1f
             if (propExitFactor <= 0.01f) return@forEachIndexed
             val propElapsed = (elapsed - propDelay).coerceAtLeast(0L)
-            val propT = ((propElapsed + 80L) / 380f).coerceIn(0f, 1f)
-            val propLandingLift = (1f - easeOutCubic(propT)).coerceIn(0f, 1f)
             val propSpeech = sampleSpeechEnergy(timeMs)
-            val spring = (0.28f + 0.72f * springOvershoot(propT)) * (0.65f + 0.35f * propExitFactor)
-
+            val propBeat = RetentionMotionKit.beatPulse(timeMs, beatGrid)
             val targetProp = min(propContainer.width(), propContainer.height()) *
                 scene.style.propScale.coerceIn(0.24f, 0.48f)
             val pUserScale = (propCfg?.scale ?: 1f).coerceIn(0.25f, 3.0f)
             val pUserDx = (propCfg?.offsetX ?: 0f) * layout.stageRect.width()
             val pUserDy = (propCfg?.offsetY ?: 0f) * layout.stageRect.height()
             val pUserRot = propCfg?.rotationDeg ?: 0f
-            val pScale = min(targetProp / propBmp.width.coerceAtLeast(1), targetProp / propBmp.height.coerceAtLeast(1)) * spring * pUserScale * (1f + propSpeech * 0.025f)
             val propSide = if (idx % 2 == 0) 1f else -1f
-            val propParallax = (progress - 0.5f) * 44f * unit * propSide
-            val propBob = sin(timeSec * 1.45 + idx * 1.7).toFloat() * 5.5f * unit
-            val anchorX = (if (idx % 2 == 0) propContainer.right - targetProp * 0.45f else propContainer.left + targetProp * 0.45f) + pUserDx + propParallax + propSide * propLandingLift * 68f * unit
-            val anchorY = (if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f) + pUserDy + propBob + propLandingLift * 28f * unit
-            val pRot = (if (idx % 2 == 0) 6f else -7f) + propSide * 7.5f * propLandingLift + wiggleDeg * 1.4f + pUserRot
+            val propPose = AssetAnimationEngine.computePose(
+                styleKey = propCfg?.assetAnimation ?: "AUTO",
+                role = AssetRole.PROP_OVERLAY,
+                mediaKind = propCfg?.mediaKind ?: MediaKind.GIF,
+                assetElapsedMs = propElapsed,
+                progress = progress,
+                timeSec = timeSec,
+                exitFactor = propExitFactor,
+                sideSign = propSide,
+                sceneIndex = sceneIndex,
+                assetIndex = idx,
+                speechEnergy = propSpeech,
+                beatPulse = propBeat,
+                unit = unit
+            )
+            val basePScale = min(targetProp / propBmp.width.coerceAtLeast(1), targetProp / propBmp.height.coerceAtLeast(1)) * pUserScale
+            val pScaleX = (basePScale * propPose.scaleX).coerceAtLeast(0.05f)
+            val pScaleY = (basePScale * propPose.scaleY).coerceAtLeast(0.05f)
+            val pScaleRef = min(pScaleX, pScaleY).coerceAtLeast(0.25f)
+            val anchorX = (if (idx % 2 == 0) propContainer.right - targetProp * 0.45f else propContainer.left + targetProp * 0.45f) + pUserDx + propPose.tx
+            val anchorY = (if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f) + pUserDy + propPose.ty
+            val pRot = (if (idx % 2 == 0) 5f else -6f) + propPose.rotDeg + wiggleDeg * 1.25f + pUserRot
 
             val (bx, by, br) = if (retentionMotion && !isAeMode) RetentionMotionKit.boil(posterStep, scene.id * 13 + idx + 5, unit) else Triple(0f, 0f, 0f)
             canvas.save()
             canvas.translate(anchorX + bx, anchorY + by)
             canvas.rotate(pRot + br)
-            canvas.scale(pScale, pScale)
+            canvas.scale(pScaleX, pScaleY)
+            val propPaint = (if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else Paint(bitmapPaint)).apply {
+                alpha = (propPose.alpha * 255f).toInt().coerceIn(0, 255)
+            }
             if (pureCutout || scene.style.shadow3dDepth > 0.05f) {
                 MotionGraphicsFxEngine.draw3dCutoutWithShadow(
                     canvas = canvas,
                     bmp = propBmp,
                     shadowDepth = scene.style.shadow3dDepth * 0.92f,
-                    zLift = (0.26f + propLandingLift * 0.9f + propSpeech * 0.14f).coerceIn(0.1f, 1.55f),
+                    zLift = propPose.zLift,
                     motionPreset = MotionPreset.POP_IN,
                     elapsedMs = effElapsed,
-                    unit = unit / pScale.coerceAtLeast(0.25f),
+                    unit = unit / pScaleRef,
                     seed = scene.id * 23 + idx,
-                    basePaint = if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else bitmapPaint
+                    basePaint = propPaint
                 )
             } else {
-                canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else bitmapPaint)
+                canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, propPaint)
             }
             canvas.restore()
             val hdProp = heroDrawn

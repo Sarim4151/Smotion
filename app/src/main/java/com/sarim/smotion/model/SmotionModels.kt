@@ -518,6 +518,8 @@ data class AssetRequirement(
     val exitAtMs: Long = -1L,
     /** v12.2.0 Cutout edge style: "TORN_PAPER", "THIN_WHITE_DIECUT", or "CLEAN_ALPHA" */
     val cutoutEdgeStyle: String = "TORN_PAPER",
+    /** v13.9.0 Per-asset animation choreography preset ("AUTO", "SLAP_DOWN", "PEEL_SLIDE", "ELASTIC_POP", "STAMP_SLAM", "CARD_FLIP", "PENDULUM_SWING", "FLOAT_BREATHE", "ORBIT_SWAY", "IMPACT_SHAKE") */
+    val assetAnimation: String = "AUTO",
     /** v12.2.0 2-3 Frame Talking/Action Cutout Swap alternate pose URIs */
     val altFrameUris: List<String> = emptyList()
 ) {
@@ -714,6 +716,26 @@ data class SceneBeat(
     val customTextOverlays: List<CustomTextOverlay> = emptyList(),
     val customAnnotations: List<CustomAnnotationOverlay> = emptyList()
 )
+
+enum class AssetAnimationStyle(val key: String, val label: String) {
+    AUTO("AUTO", "Auto AI"),
+    SLAP_DOWN("SLAP_DOWN", "Paper Slap"),
+    PEEL_SLIDE("PEEL_SLIDE", "Peel Slide"),
+    ELASTIC_POP("ELASTIC_POP", "Elastic Pop"),
+    STAMP_SLAM("STAMP_SLAM", "Stamp Slam"),
+    CARD_FLIP("CARD_FLIP", "3D Flip"),
+    PENDULUM_SWING("PENDULUM_SWING", "Pendulum"),
+    FLOAT_BREATHE("FLOAT_BREATHE", "Float Breathe"),
+    ORBIT_SWAY("ORBIT_SWAY", "Orbit Sway"),
+    IMPACT_SHAKE("IMPACT_SHAKE", "Impact Shake");
+
+    companion object {
+        fun fromKey(raw: String): AssetAnimationStyle {
+            val norm = raw.trim().uppercase()
+            return entries.firstOrNull { it.key == norm } ?: AUTO
+        }
+    }
+}
 
 enum class MotionPreset(val key: String, val label: String) {
     POP_IN("pop_in", "Sticker Pop-In"),

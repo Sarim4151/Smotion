@@ -27,12 +27,15 @@ object VoxDirectorPlaybook {
 You are the Lead Motion Graphics Director for the YouTube documentary & science research channel "What, If and Why?".
 Follow these strict editorial motion-graphics rules for EVERY scene:
 
-0. VIRAL SHORTS & RETENTION PACING RULES (v13.8.0 Pro Paper-Style Director):
-   - HOOK (Scene 1): NEVER start with fade-from-black. Use a punchy scroll-stopper ("torn_paper_slap", "paper_unfold_3d", or "pop_in") + "zoom_in" camera + crisp "paper_tear_board" or "dramatic_boom" SFX.
-   - PATTERN INTERRUPT: NEVER repeat the same motion preset, transition, camera move, or overlay on two consecutive scenes.
-   - CLEAN CLUTTER CAP: Prioritize 1 hero cutout + 1 animated prop/GIF + at most 1 editorial overlay per scene so text and cutouts stay crisp on 9:16 mobile screens.
+0. VIRAL SHORTS & AUDIENCE-GROWTH RETENTION RULES (v13.9.0 Pro Paper-Style Director):
+   - 0-2s SCROLL-STOPPER HOOK (Scene 1): NEVER start with fade-from-black. Open with instant visual impact ("torn_paper_slap", "paper_unfold_3d", or "pop_in") + "zoom_in" camera + crisp "dramatic_boom" or "paper_rip" SFX + bold 2-4 word headline.
+   - 2-3s PATTERN INTERRUPT RHYTHM: NEVER repeat the same motion preset, transition, camera move, or overlay on two consecutive scenes. Keep every frame alive with beat/voice-reactive asset motion.
+   - MID-POINT RE-HOOK (Middle Scene): At 45-55% of the Short, escalate energy with a sharp tear/portal transition ("torn_paper_center_rip" or "paper_portal_zoom") + highlighter/scribble callout so viewers stay past the drop-off zone.
+   - LOOPABLE PAYOFF ENDING (Final Scene): Deliver the core twist/verdict cleanly with authoritative framing ("zoom_out" or "static_lock") + wax seal / verdict punch so viewers rewatch and share.
+   - STAGGERED PER-ASSET CHOREOGRAPHY: Give every asset in a scene its own distinct animation (Paper Slap, 3D Flip, Peel Slide, Elastic Pop, Stamp Slam, Pendulum, Float Breathe, Orbit Sway, Impact Shake) and stagger props/GIFs 180-320ms after the hero so the eye tracks motion effortlessly.
+   - CLEAN CLUTTER CAP: Keep 1 hero cutout + 1 animated prop/GIF + at most 1 editorial overlay and 2 heavy FX per scene so 9:16 mobile Shorts look crisp and studio-grade.
    - MYTH-BUSTING vs MYTHOLOGY: "that's a myth" / "debunked" / "was a lie" -> use "verdict_stamp_card" or "hypothesis_split" (NEVER Greek myth family trees unless deities like Zeus/Odin/Shiva are named).
-   - RESEARCH PAPERS & STUDIES: Cite the exact journal ("Source: Nature Communications", "Source: Psychological Science") and use "academic_paper_highlight".
+   - RESEARCH PAPERS & STUDIES: Cite the exact journal ("Source: Nature Communications", "Source: Psychological Science") and use "academic_paper_highlight" with blurred background lines so viewers stay locked on your narration.
    - CINEMATIC AE TRANSITIONS (zero flowers/petals): "ae_light_leak", "ae_radial_spin", "ae_whip_blur".
 
 1. MOTION PRESET SELECTION (NEVER repeat the same animation on two consecutive scenes):
@@ -227,9 +230,110 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             l.contains("punch") || l.contains("smash") || overlayKey == VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA.key -> SceneSfxCue.COMIC_PUNCH_IMPACT.key
             l.contains("laser") || l.contains("beam") || l.contains("repulsor") -> SceneSfxCue.LASER_REPULSOR_BLAST.key
             l.contains("power up") || l.contains("super saiyan") || l.contains("transform") -> SceneSfxCue.ENERGY_POWERUP_CHARGE.key
+            index == 0 && (l.contains("myth") || l.contains("lie") || l.contains("wrong") || l.contains("shock") || l.contains("never")) -> SceneSfxCue.DRAMATIC_BOOM.key
+            overlayKey == VoxGraphicOverlay.VERDICT_STAMP_CARD.key -> SceneSfxCue.DRAMATIC_BOOM.key
+            overlayKey == VoxGraphicOverlay.ACADEMIC_PAPER_HIGHLIGHT.key || l.contains("nature communications") || l.contains("journal") -> SceneSfxCue.TYPEWRITER_DING.key
+            overlayKey == VoxGraphicOverlay.STAT_COUNTER.key || l.contains("scan") || l.contains("brain") || l.contains("quantum") -> SceneSfxCue.SCI_FI_PING.key
+            animationKey == MotionPreset.TORN_PAPER_SLAP_DOWN.key || animationKey == MotionPreset.PAPER_WIPE.key -> SceneSfxCue.PAPER_RIP.key
             // Default to AUTO so v9.7 Smart Non-Repetitive Paper Foley + Board Paper-Tear Sync handles pacing cleanly!
             else -> SceneSfxCue.AUTO.key
         }
+    }
+
+    /**
+     * v13.9.0 Audience-Growth Power Word Extractor: picks 2-3 high-retention words per line
+     * so kinetic captions automatically highlight key numbers, twists, and emotional triggers.
+     */
+    fun inferEmphasizedWords(line: String, headline: String = ""): String {
+        val stopWords = setOf(
+            "the", "and", "that", "this", "with", "from", "your", "have", "were", "they",
+            "into", "just", "than", "then", "when", "what", "will", "been", "about", "there",
+            "their", "which", "would", "could", "should", "after", "before", "every", "still",
+            "really", "actually", "almost", "around", "through", "between", "because", "while"
+        )
+        val powerTerms = setOf(
+            "myth", "lie", "wrong", "truth", "secret", "never", "always", "shock", "debunked",
+            "brain", "study", "paper", "journal", "science", "proven", "rewires", "peaks",
+            "billion", "million", "thousand", "percent", "first", "last", "only", "hidden",
+            "deadly", "impossible", "instant", "ancient", "future", "eras", "stages", "ages"
+        )
+        val picked = LinkedHashSet<String>()
+        Regex("""\d[\d,\.]*(?:%|x|k|m|b)?""", RegexOption.IGNORE_CASE).findAll(line).forEach {
+            if (picked.size < 3) picked.add(it.value)
+        }
+        val words = line.split(Regex("""[^\p{L}\p{N}%'-]+""")).filter { it.length >= 3 }
+        for (w in words) {
+            if (picked.size >= 3) break
+            if (w.lowercase() in powerTerms) picked.add(w)
+        }
+        if (picked.size < 2 && headline.isNotBlank()) {
+            headline.split(Regex("""[^\p{L}\p{N}%'-]+"""))
+                .filter { it.length >= 4 && it.lowercase() !in stopWords }
+                .forEach { if (picked.size < 3) picked.add(it) }
+        }
+        if (picked.size < 2) {
+            words.filter { it.length >= 5 && it.lowercase() !in stopWords }
+                .sortedByDescending { it.length }
+                .forEach { if (picked.size < 2) picked.add(it) }
+        }
+        return picked.take(3).joinToString(", ")
+    }
+
+    /**
+     * v13.9.0 Per-Asset Animation Choreographer: selects a distinct Paper Style animation
+     * for each asset based on role, media kind (GIF vs cutout), script energy, and scene index,
+     * avoiding duplicate styles inside the same scene.
+     */
+    fun inferAssetAnimation(
+        role: AssetRole,
+        mediaKindName: String,
+        promptHint: String,
+        line: String,
+        sceneIndex: Int,
+        totalScenes: Int,
+        assetIndex: Int,
+        usedInScene: Set<String> = emptySet()
+    ): String {
+        if (role == AssetRole.BACKGROUND) return "AUTO"
+        val combined = "$promptHint $line".lowercase()
+        val isGif = mediaKindName.equals("GIF", ignoreCase = true) || combined.contains("gif")
+        val isFinal = totalScenes > 1 && sceneIndex == totalScenes - 1
+        val isMidRehook = totalScenes >= 4 && sceneIndex == totalScenes / 2
+
+        val preferred = when {
+            combined.contains("myth") || combined.contains("lie") || combined.contains("verdict") || combined.contains("debunked") || combined.contains("stamp") ->
+                if (role == AssetRole.PROP_OVERLAY) "STAMP_SLAM" else "IMPACT_SHAKE"
+            combined.contains("paper") || combined.contains("study") || combined.contains("journal") || combined.contains("nature") || combined.contains("report") ->
+                if (assetIndex % 2 == 0) "CARD_FLIP" else "PEEL_SLIDE"
+            isGif && (combined.contains("pulse") || combined.contains("brain") || combined.contains("glow") || combined.contains("spark") || combined.contains("orbit")) ->
+                if (sceneIndex % 2 == 0) "FLOAT_BREATHE" else "ORBIT_SWAY"
+            isGif ->
+                if (sceneIndex % 2 == 0) "ELASTIC_POP" else "PENDULUM_SWING"
+            sceneIndex == 0 ->
+                if (role == AssetRole.PROP_OVERLAY) "ELASTIC_POP" else "SLAP_DOWN"
+            isMidRehook ->
+                if (role == AssetRole.PROP_OVERLAY) "IMPACT_SHAKE" else "SLAP_DOWN"
+            isFinal ->
+                if (role == AssetRole.PROP_OVERLAY) "STAMP_SLAM" else "FLOAT_BREATHE"
+            combined.contains("swing") || combined.contains("hang") || combined.contains("photo") || combined.contains("polaroid") ->
+                "PENDULUM_SWING"
+            combined.contains("space") || combined.contains("brain") || combined.contains("dream") || combined.contains("mind") || combined.contains("float") ->
+                "FLOAT_BREATHE"
+            combined.contains("shock") || combined.contains("explode") || combined.contains("fast") || combined.contains("suddenly") ->
+                "IMPACT_SHAKE"
+            combined.contains("age ") || combined.contains("era") || combined.contains("stage") || combined.contains("timeline") ->
+                "PEEL_SLIDE"
+            role == AssetRole.PROP_OVERLAY -> listOf("ELASTIC_POP", "ORBIT_SWAY", "PENDULUM_SWING", "FLOAT_BREATHE", "PEEL_SLIDE")[(sceneIndex + assetIndex) % 5]
+            else -> listOf("SLAP_DOWN", "CARD_FLIP", "PEEL_SLIDE", "FLOAT_BREATHE", "ELASTIC_POP")[(sceneIndex + assetIndex) % 5]
+        }
+
+        if (preferred !in usedInScene) return preferred
+        val fallbacks = if (role == AssetRole.PROP_OVERLAY) {
+            listOf("ELASTIC_POP", "FLOAT_BREATHE", "ORBIT_SWAY", "PENDULUM_SWING", "PEEL_SLIDE", "STAMP_SLAM", "IMPACT_SHAKE")
+        } else {
+            listOf("SLAP_DOWN", "PEEL_SLIDE", "CARD_FLIP", "FLOAT_BREATHE", "ELASTIC_POP", "PENDULUM_SWING", "STAMP_SLAM")
+        }
+        return fallbacks.firstOrNull { it !in usedInScene } ?: preferred
     }
 
     fun inferTransitionType(line: String, boardSurface: String, index: Int, lastTransition: String): String {
@@ -893,13 +997,72 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 SceneTransitionType.AE_RADIAL_SPIN_BLUR,
                 SceneTransitionType.AE_WHIP_BLUR_PAN
             )
-            val finalTransition = if (sc.style.cinematicAeMode) aeTransitions[idx % aeTransitions.size] else SceneTransitionType.fromKey(trKey)
+            // v13.9.0 Mid-Point Re-Hook & Loopable Payoff Ending boost for Shorts audience retention
+            val isMidRehook = scenes.size >= 4 && idx == scenes.size / 2
+            val isFinalPayoff = scenes.size > 1 && idx == scenes.size - 1
+            val finalTrKey = when {
+                isMidRehook && trKey == lastTr -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
+                isMidRehook && trKey == SceneTransitionType.PAPER_WIPE.key -> SceneTransitionType.PAPER_PORTAL_ZOOM.key
+                else -> trKey
+            }
+            val finalTransition = if (sc.style.cinematicAeMode) aeTransitions[idx % aeTransitions.size] else SceneTransitionType.fromKey(finalTrKey)
+            val autoEmph = sc.style.emphasizedWords.ifBlank { inferEmphasizedWords(sc.line, sc.headline) }
+            val retentionStyle = mergedStyle.copy(
+                emphasizedWords = autoEmph,
+                highlightSweep = mergedStyle.highlightSweep || isMidRehook || isFinalPayoff
+            )
+
+            // v13.9.0 Auto-choreograph per-asset animations & rhythmic staggered entrances (respecting manual overrides)
+            val usedAssetAnims = mutableSetOf<String>()
+            var extraHeroOrder = 0
+            var propOrder = 0
+            val choreographedAssets = sc.assets.mapIndexed { aIdx, asset ->
+                if (asset.role == AssetRole.BACKGROUND) {
+                    asset
+                } else {
+                    val chosenAnim = if (asset.assetAnimation.isBlank() || asset.assetAnimation.equals("AUTO", ignoreCase = true)) {
+                        inferAssetAnimation(
+                            role = asset.role,
+                            mediaKindName = asset.mediaKind.name,
+                            promptHint = "${asset.promptToUser} ${asset.mediaHint}",
+                            line = sc.line,
+                            sceneIndex = idx,
+                            totalScenes = scenes.size,
+                            assetIndex = aIdx,
+                            usedInScene = usedAssetAnims
+                        )
+                    } else asset.assetAnimation
+                    usedAssetAnims.add(chosenAnim)
+                    val staggeredDelay = if (asset.enterDelayMs >= 0L) {
+                        asset.enterDelayMs
+                    } else {
+                        when (asset.role) {
+                            AssetRole.MAIN_SUBJECT -> {
+                                val d = if (extraHeroOrder == 0) 0L else (220L * extraHeroOrder).coerceAtMost(660L)
+                                extraHeroOrder++
+                                d
+                            }
+                            AssetRole.PROP_OVERLAY -> {
+                                val d = (170L + 160L * propOrder).coerceAtMost(650L)
+                                propOrder++
+                                d
+                            }
+                            else -> asset.enterDelayMs
+                        }
+                    }
+                    asset.copy(
+                        assetAnimation = chosenAnim,
+                        enterDelayMs = staggeredDelay
+                    )
+                }
+            }
             sc.copy(
                 animation = MotionPreset.fromKey(animKey),
                 transitionType = finalTransition,
                 cameraMotion = CameraMotionPreset.fromKey(camKey),
-                style = mergedStyle,
-                techniqueNote = "Unified ${profile.domain.label} AI: ${animKey.replace('_', ' ')} + ${trKey.replace('_', ' ')}"
+                assets = choreographedAssets,
+                style = retentionStyle,
+                techniqueNote = "Pro Shorts AI (${profile.domain.label}): ${animKey.replace('_', ' ')} + ${finalTrKey.replace('_', ' ')} + ${usedAssetAnims.size} animated asset(s)"
             )
         }
     }

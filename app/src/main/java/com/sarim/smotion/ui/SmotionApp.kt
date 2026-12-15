@@ -294,7 +294,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v13.8.0",
+                                    text = "v13.9.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -2639,6 +2639,7 @@ private fun SceneDirectorStage(
     onSetAssetTiming: (String, Long, Long) -> Unit,
     onRemoveBgForAsset: (String) -> Unit,
     onSetAssetEdgeStyle: (String, String) -> Unit,
+    onSetAssetAnimation: (String, String) -> Unit,
     onAddAltPoseFrame: (String, Uri) -> Unit,
     onClearAltPoseFrames: (String) -> Unit,
     onSaveCustomStylePreset: (String) -> Unit,
@@ -3080,6 +3081,13 @@ private fun SceneDirectorStage(
                                     selected = selectedAsset.cutoutEdgeStyle == edgeKey,
                                     onClick = { onSetAssetEdgeStyle(selectedAsset.assetId, edgeKey) },
                                     label = { Text(edgeLbl, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                )
+                            }
+                            items(com.sarim.smotion.model.AssetAnimationStyle.entries) { animOpt ->
+                                FilterChip(
+                                    selected = selectedAsset.assetAnimation.equals(animOpt.key, ignoreCase = true),
+                                    onClick = { onSetAssetAnimation(selectedAsset.assetId, animOpt.key) },
+                                    label = { Text("✨ ${animOpt.label}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                                 )
                             }
                             item {
@@ -7276,6 +7284,7 @@ private fun SceneDirectorStageHost(
                     onSetAssetTiming = viewModel::setAssetTiming,
                     onRemoveBgForAsset = viewModel::removeBgForSceneAsset,
                     onSetAssetEdgeStyle = viewModel::setAssetCutoutEdgeStyle,
+                    onSetAssetAnimation = viewModel::setAssetAnimation,
                     onAddAltPoseFrame = viewModel::addAltPoseFrameForAsset,
                     onClearAltPoseFrames = viewModel::clearAltPoseFramesForAsset,
                     onSaveCustomStylePreset = viewModel::saveCurrentStyleAsPreset,
