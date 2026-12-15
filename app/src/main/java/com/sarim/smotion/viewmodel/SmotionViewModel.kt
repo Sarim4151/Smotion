@@ -684,6 +684,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update { st ->
             val updatedScenes = if (st.scenes.isNotEmpty()) {
                 var nonIntroIdx = 0
+                var prevAutoNameplate = ""
                 st.scenes.map { sc ->
                     if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
                         sc
@@ -719,6 +720,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         } else {
                             com.sarim.smotion.render.StorybookBanterShortsEngine.inferAtmosphereForText(cleanLine)
                         }
+                        val detectedNameplate = sc.style.characterNameplate.ifBlank {
+                            com.sarim.smotion.render.StorybookBanterShortsEngine.extractCharacterNameplate(cleanLine)
+                        }
+                        val nameplate = if (detectedNameplate.isNotBlank() && detectedNameplate != prevAutoNameplate) {
+                            prevAutoNameplate = detectedNameplate
+                            detectedNameplate
+                        } else sc.style.characterNameplate
                         sc.copy(
                             line = cleanLine.ifBlank { sc.line },
                             transitionType = SceneTransitionType.CROSSFADE,
@@ -730,6 +738,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 dualHostBanterEnabled = true,
                                 activeSpeakerHost = speaker,
                                 storybookAtmosphere = atmos,
+                                characterNameplate = nameplate,
+                                offlineOverlayPack = "NONE",
                                 showHeadline = false,
                                 showCaptions = true,
                                 cinematicAeMode = false,
@@ -768,7 +778,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 scenes = updatedScenes,
                 collageKitEnabled = !isAe && !isDualHost && st.collageKitEnabled,
                 retentionMotionEnabled = !isAe && !isDualHost && st.retentionMotionEnabled,
-                captionStyle = if (isDualHost) CaptionStylePreset.STORYBOOK_TOP_KEYWORD else st.captionStyle,
+                captionStyle = when {
+                    isDualHost -> CaptionStylePreset.STORYBOOK_TOP_KEYWORD
+                    st.captionStyle == CaptionStylePreset.STORYBOOK_TOP_KEYWORD -> CaptionStylePreset.VOX_CLASSIC_BAR
+                    else -> st.captionStyle
+                },
                 plannerStatus = when {
                     isAe -> "✨ Applied Cinematic AE Editorial look (3-plane bokeh, glowing behind-text & light leaks) to ${updatedScenes.size} scenes!"
                     isDualHost -> "🎭 Applied Dual-Host Animated Shorts mode (2-host banter, top keyword captions & 2D parallax) to ${updatedScenes.size} scenes!"
@@ -1513,8 +1527,21 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 sentencePauseMs = st.sentencePauseMs,
                 emotionMode = st.voiceEmotionMode,
                 expressiveness = st.voiceExpressiveness,
-                host1KokoroSid = st.dualHost1KokoroSid,
-                host2KokoroSid = st.dualHost2KokoroSid,
+                host1KokoroSid = if (st.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS ||
+                    st.scenes.any { it.style.dualHostBanterEnabled } ||
+                    st.scriptText.contains("[HOST1:", ignoreCase = true) ||
+                    st.scriptText.contains("[HOST2:", ignoreCase = true) ||
+                    st.scriptText.contains("NICO:", ignoreCase = true) ||
+                    st.scriptText.contains("SIREN:", ignoreCase = true)
+                ) st.dualHost1KokoroSid else -1,
+                host2KokoroSid = if (st.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS ||
+                    st.scenes.any { it.style.dualHostBanterEnabled } ||
+                    st.scriptText.contains("[HOST1:", ignoreCase = true) ||
+                    st.scriptText.contains("[HOST2:", ignoreCase = true) ||
+                    st.scriptText.contains("NICO:", ignoreCase = true) ||
+                    st.scriptText.contains("SIREN:", ignoreCase = true)
+                ) st.dualHost2KokoroSid else -1,
+                autoAlternateSpeakers = st.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS,
                 onProgress = { msg -> _ui.update { it.copy(neuralVoiceStatus = msg) } }
             )
             if (res.uri != null) {
@@ -5567,9 +5594,28 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             try {
-                val autoTpl = if (state.fullAutoPilotEnabled) {
+                var workingScript = state.scriptText
+                val initialHasBanterTags = workingScript.contains("[HOST1:", ignoreCase = true) ||
+                    workingScript.contains("[HOST2:", ignoreCase = true) ||
+                    workingScript.contains("NICO:", ignoreCase = true) ||
+                    workingScript.contains("SIREN:", ignoreCase = true)
+                val isDualHostProject = state.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS || initialHasBanterTags
+                if (state.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS &&
+                    !initialHasBanterTags &&
+                    state.fullAutoPilotEnabled
+                ) {
+                    _ui.update { it.copy(plannerStatus = "Auto-Pilot 0/4: Local AI formatting script into 2-Host Banter...") }
+                    val (banterOut, _) = brain.rewriteScriptAsDualHostBanter(
+                        rawScript = workingScript,
+                        modelFilePath = state.localModelPath
+                    )
+                    if (banterOut.isNotBlank()) {
+                        workingScript = banterOut
+                    }
+                }
+                val autoTpl = if (state.fullAutoPilotEnabled && !isDualHostProject) {
                     AutoTemplatePresetEngine.detectBestTemplate(
-                        scriptText = state.scriptText,
+                        scriptText = workingScript,
                         isShorts = state.aspectFormat == AspectFormat.VERTICAL_9_16
                     ).also { tpl ->
                         SmotionLogStore.i("AutoPilot", "Auto-selected script template: ${tpl.label} (${tpl.theme.label} / ${tpl.colorGrade.label})")
@@ -5591,7 +5637,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating voiceover via ${selectedExtEngine!!.label}...") }
                         val extRes = OfflineNarratorDraft.synthesizeDraftWavWithTiming(
                             context = ctx,
-                            scriptText = state.scriptText,
+                            scriptText = workingScript,
                             enginePackageName = state.selectedTtsEnginePkg,
                             voiceName = state.selectedLocalVoiceName,
                             speechRate = state.voiceSpeed,
@@ -5618,7 +5664,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             context = ctx,
                             apiKey = keys.elevenLabsApiKey,
                             voiceId = keys.elevenLabsVoiceId,
-                            scriptText = state.scriptText,
+                            scriptText = workingScript,
                             speed = state.voiceSpeed.coerceIn(0.75f, 1.15f)
                         )
                         if (elRes.uri != null) {
@@ -5634,22 +5680,18 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         val installedNeural = LocalNeuralVoiceEngine.bestInstalledPack(ctx)
                         if (installedNeural != null) {
                             _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating 100% offline human AI voice (${installedNeural.displayName})...") }
-                            val useDualVoicesAuto = state.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS ||
-                                state.scriptText.contains("[HOST1:", ignoreCase = true) ||
-                                state.scriptText.contains("[HOST2:", ignoreCase = true) ||
-                                state.scriptText.contains("NICO:", ignoreCase = true) ||
-                                state.scriptText.contains("SIREN:", ignoreCase = true)
                             val neuralRes = LocalNeuralVoiceEngine.synthesizeScriptToWav(
                                 context = ctx,
-                                scriptText = state.scriptText,
+                                scriptText = workingScript,
                                 packId = installedNeural.id,
                                 kokoroSid = state.selectedKokoroSpeakerId,
                                 speed = state.voiceSpeed.coerceIn(0.75f, 1.25f),
                                 sentencePauseMs = state.sentencePauseMs,
                                 emotionMode = state.voiceEmotionMode,
                                 expressiveness = state.voiceExpressiveness,
-                                host1KokoroSid = if (useDualVoicesAuto) state.dualHost1KokoroSid else -1,
-                                host2KokoroSid = if (useDualVoicesAuto) state.dualHost2KokoroSid else -1,
+                                host1KokoroSid = if (isDualHostProject) state.dualHost1KokoroSid else -1,
+                                host2KokoroSid = if (isDualHostProject) state.dualHost2KokoroSid else -1,
+                                autoAlternateSpeakers = isDualHostProject,
                                 onProgress = { msg -> _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: $msg") } }
                             )
                             if (neuralRes.uri != null) {
@@ -5670,7 +5712,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating 100% offline draft voiceover...") }
                         val draftRes = OfflineNarratorDraft.synthesizeDraftWavWithTiming(
                             context = ctx,
-                            scriptText = state.scriptText,
+                            scriptText = workingScript,
                             enginePackageName = state.selectedTtsEnginePkg,
                             voiceName = state.selectedLocalVoiceName,
                             speechRate = state.voiceSpeed,
@@ -5699,13 +5741,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     listOf(DirectorLesson(ruleText = zipCatalogHint)) + state.lessons
                 } else state.lessons
                 _ui.update { it.copy(plannerStatus = if (state.fullAutoPilotEnabled) "Auto-Pilot 2/4: Directing scenes, overlays, boards & paper foley..." else "Directing scenes with Vox Motion Playbook...") }
-                val hasBanterTags = state.scriptText.contains("[HOST1:", ignoreCase = true) ||
-                    state.scriptText.contains("[HOST2:", ignoreCase = true) ||
-                    state.scriptText.contains("NICO:", ignoreCase = true) ||
-                    state.scriptText.contains("SIREN:", ignoreCase = true)
-                val isDualHostProject = state.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS || hasBanterTags
                 val result = brain.planScript(
-                    scriptText = state.scriptText,
+                    scriptText = workingScript,
                     modelFilePath = state.localModelPath,
                     lessons = enrichedLessons,
                     geminiApiKey = keys.geminiApiKey,
@@ -5714,7 +5751,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     dualHostBanterMode = isDualHostProject
                 )
                 val baseAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, activeVoiceUri, lastNeuralSentenceRangesMs)
-                val semanticProfile = ScriptSemanticDirector.analyzeWholeScript(state.scriptText)
+                val semanticProfile = ScriptSemanticDirector.analyzeWholeScript(workingScript)
                 val usedSemanticTemplates = mutableListOf<String>()
                 val rawAligned = baseAligned.mapIndexed { idx, sc ->
                     val dir = ScriptSemanticDirector.directSentence(
@@ -5725,7 +5762,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         previousTemplates = usedSemanticTemplates
                     )
                     usedSemanticTemplates.add(dir.visualTemplate)
-                    val autoAnns = if (dir.intent == ScriptSemanticDirector.NarrativeIntent.SINGLE_CLUE_FOCUS && sc.customAnnotations.isEmpty()) {
+                    val autoAnns = if (!isDualHostProject && dir.intent == ScriptSemanticDirector.NarrativeIntent.SINGLE_CLUE_FOCUS && sc.customAnnotations.isEmpty()) {
                         listOf(
                             CustomAnnotationOverlay(
                                 id = "clue_circle_${sc.id}",
@@ -5736,7 +5773,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             )
                         )
                     } else sc.customAnnotations
-                    val domainOverlayPack = when (semanticProfile.domain) {
+                    val domainOverlayPack = if (isDualHostProject) {
+                        "NONE"
+                    } else when (semanticProfile.domain) {
                         ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE -> "ARCHIVAL_GRID_BLUEPRINT"
                         ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE -> "PAPER_GRAIN_VIGNETTE"
                         ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO -> "HALFTONE_PRESS"
@@ -5747,12 +5786,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     }
                     sc.copy(
                         style = sc.style.copy(
-                            visualTemplate = if (sc.style.visualTemplate == "AUTO") dir.visualTemplate else sc.style.visualTemplate,
+                            visualTemplate = if (isDualHostProject) "AUTO" else if (sc.style.visualTemplate == "AUTO") dir.visualTemplate else sc.style.visualTemplate,
                             emphasizedWords = sc.style.emphasizedWords.ifBlank { dir.emphasizedWords },
-                            mapRouteSpec = sc.style.mapRouteSpec.ifBlank { dir.mapRouteSpec },
-                            timelineSpec = sc.style.timelineSpec.ifBlank { dir.timelineSpec },
-                            dataChartSpec = sc.style.dataChartSpec.ifBlank { dir.dataChartSpec },
-                            offlineOverlayPack = if (sc.style.offlineOverlayPack == "AUTO") domainOverlayPack else sc.style.offlineOverlayPack
+                            mapRouteSpec = if (isDualHostProject) "" else sc.style.mapRouteSpec.ifBlank { dir.mapRouteSpec },
+                            timelineSpec = if (isDualHostProject) "" else sc.style.timelineSpec.ifBlank { dir.timelineSpec },
+                            dataChartSpec = if (isDualHostProject) "" else sc.style.dataChartSpec.ifBlank { dir.dataChartSpec },
+                            offlineOverlayPack = if (isDualHostProject) "NONE" else if (sc.style.offlineOverlayPack == "AUTO") domainOverlayPack else sc.style.offlineOverlayPack
                         ),
                         customAnnotations = autoAnns
                     )
@@ -5839,6 +5878,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 var autoApiFilled = 0
+                var prevAutoPilotNameplate = ""
                 val finalScenes = if (state.fullAutoPilotEnabled) {
                     val (filled, count) = autoFillScenesWithAllApis(
                         ctx = ctx,
@@ -5902,10 +5942,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         } else {
                             com.sarim.smotion.render.StorybookBanterShortsEngine.inferAtmosphereForText(cleanLine)
                         }
-                        val autoNameplate = s2.style.characterNameplate.ifBlank {
+                        val detectedNameplate = s2.style.characterNameplate.ifBlank {
                             com.sarim.smotion.render.StorybookBanterShortsEngine.extractCharacterNameplate(cleanLine)
                         }
+                        val autoNameplate = if (detectedNameplate.isNotBlank() && detectedNameplate != prevAutoPilotNameplate) {
+                            prevAutoPilotNameplate = detectedNameplate
+                            detectedNameplate
+                        } else s2.style.characterNameplate
                         s2.copy(
+                            line = cleanLine.ifBlank { s2.line },
                             transitionType = if (idx % 3 == 0) SceneTransitionType.CROSSFADE else SceneTransitionType.WHIP_PAN_SLIDE,
                             assets = s2.assets.map { a ->
                                 if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
@@ -5915,6 +5960,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 activeSpeakerHost = speaker,
                                 storybookAtmosphere = atmos,
                                 characterNameplate = autoNameplate,
+                                offlineOverlayPack = "NONE",
                                 showHeadline = false,
                                 showCaptions = state.globalCaptionsEnabled,
                                 cinematicAeMode = false,
@@ -5967,11 +6013,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 !cur.equals("What, If and Why? Documentary", ignoreCase = true) &&
                                 !cur.equals("Untitled", ignoreCase = true)
                         } ?: result.plan.title,
-                        theme = autoTpl?.theme ?: it.theme,
-                        colorGrade = autoTpl?.colorGrade ?: it.colorGrade,
-                        captionStyle = autoTpl?.captionStyle ?: it.captionStyle,
-                        posterize12Fps = autoTpl?.posterize12Fps ?: it.posterize12Fps,
-                        filmGrainVignette = autoTpl?.filmGrain ?: it.filmGrainVignette,
+                        scriptText = workingScript,
+                        stylePreset = if (isDualHostProject) CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS else it.stylePreset,
+                        aspectFormat = if (isDualHostProject) AspectFormat.VERTICAL_9_16 else it.aspectFormat,
+                        theme = if (isDualHostProject) it.theme else (autoTpl?.theme ?: it.theme),
+                        colorGrade = if (isDualHostProject) it.colorGrade else (autoTpl?.colorGrade ?: it.colorGrade),
+                        captionStyle = if (isDualHostProject) CaptionStylePreset.STORYBOOK_TOP_KEYWORD else (autoTpl?.captionStyle ?: it.captionStyle),
+                        posterize12Fps = if (isDualHostProject) false else (autoTpl?.posterize12Fps ?: it.posterize12Fps),
+                        filmGrainVignette = if (isDualHostProject) false else (autoTpl?.filmGrain ?: it.filmGrainVignette),
+                        collageKitEnabled = if (isDualHostProject) false else it.collageKitEnabled,
+                        retentionMotionEnabled = if (isDualHostProject) false else it.retentionMotionEnabled,
                         activeAutoTemplateName = autoTpl?.label ?: it.activeAutoTemplateName,
                         voiceoverUri = activeVoiceUri,
                         voiceoverName = activeVoiceName,
@@ -6465,6 +6516,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     detected
                 } else sc.style.characterNameplate
                 sc.copy(
+                    line = cleanLine.ifBlank { sc.line },
                     transitionType = if (idx % 3 == 0) SceneTransitionType.CROSSFADE else SceneTransitionType.WHIP_PAN_SLIDE,
                     assets = sc.assets.map { a ->
                         if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
@@ -6474,6 +6526,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         activeSpeakerHost = speaker,
                         storybookAtmosphere = atmos,
                         characterNameplate = nameplate,
+                        offlineOverlayPack = "NONE",
                         showHeadline = false,
                         showCaptions = st.globalCaptionsEnabled,
                         cinematicAeMode = false,
@@ -6525,6 +6578,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update {
             it.copy(
                 scenes = finalRebuilt,
+                captionStyle = if (keepDualHost) CaptionStylePreset.STORYBOOK_TOP_KEYWORD else it.captionStyle,
+                posterize12Fps = if (keepDualHost) false else it.posterize12Fps,
+                collageKitEnabled = if (keepDualHost) false else it.collageKitEnabled,
+                retentionMotionEnabled = if (keepDualHost) false else it.retentionMotionEnabled,
                 introDurationSec = if (introFixed && st.introDurationSec >= 44.0f) 30.0f else st.introDurationSec,
                 projectAssets = projectPack,
                 canUndo = undoStack.isNotEmpty(),

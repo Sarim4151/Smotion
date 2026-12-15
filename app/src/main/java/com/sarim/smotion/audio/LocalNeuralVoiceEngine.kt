@@ -722,6 +722,7 @@ object LocalNeuralVoiceEngine {
         expressiveness: Float = 0.78f,
         host1KokoroSid: Int = -1,
         host2KokoroSid: Int = -1,
+        autoAlternateSpeakers: Boolean = false,
         onProgress: (String) -> Unit = {}
     ): SynthesisResult = withContext(Dispatchers.IO) {
         val cleanText = sanitizeTextForSpeech(scriptText)
@@ -804,6 +805,8 @@ object LocalNeuralVoiceEngine {
                     when {
                         speakerTag == 1 && host1KokoroSid >= 0 -> host1KokoroSid.coerceIn(0, maxSid)
                         speakerTag == 2 && host2KokoroSid >= 0 -> host2KokoroSid.coerceIn(0, maxSid)
+                        autoAlternateSpeakers && host1KokoroSid >= 0 && host2KokoroSid >= 0 ->
+                            (if (idx % 2 == 0) host1KokoroSid else host2KokoroSid).coerceIn(0, maxSid)
                         else -> sid
                     }
                 } else {

@@ -206,6 +206,13 @@ object OfflineNarratorDraft {
             }
 
             expressiveSentences.forEachIndexed { idx, expSent ->
+                val (speakerTag, _) = com.sarim.smotion.render.StorybookBanterShortsEngine.parseSpeakerTag(expSent.rawSentence)
+                val hostPitch = when (speakerTag) {
+                    1 -> (pitch * 1.07f).coerceIn(0.75f, 1.30f)
+                    2 -> (pitch * 0.90f).coerceIn(0.70f, 1.20f)
+                    else -> pitch.coerceIn(0.70f, 1.25f)
+                }
+                engine.setPitch(hostPitch)
                 val sentStartMs = bytesToMs(cumulativeBytes)
                 var sentHadAudio = false
                 expSent.clauses.forEachIndexed { cIdx, clauseObj ->
