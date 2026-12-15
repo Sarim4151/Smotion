@@ -201,7 +201,6 @@ object VoxVideoRenderer {
         customOutroVideoUri: Uri? = null,
         motionEnergyScale: Float = 1.0f,
         useMedia3GpuPipeline: Boolean = true,
-        activeProjectId: String = "",
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -278,7 +277,6 @@ object VoxVideoRenderer {
                 retentionMotion = retentionMotion,
                 beatGrid = beatGrid,
                 motionEnergyScale = motionEnergyScale,
-                activeProjectId = activeProjectId,
                 masterAudio = masterAudio,
                 onProgress = onProgress
             )
@@ -371,7 +369,6 @@ object VoxVideoRenderer {
                     collageKitEnabled = collageKitEnabled,
                     retentionMotion = retentionMotion,
                     beatGrid = beatGrid,
-                    activeProjectId = activeProjectId,
                     masterAudio = null,
                     onProgress = onProgress
                 )
@@ -480,7 +477,6 @@ object VoxVideoRenderer {
         retentionMotion: Boolean,
         beatGrid: com.sarim.smotion.audio.BeatGrid.Grid?,
         motionEnergyScale: Float = 1.0f,
-        activeProjectId: String = "",
         masterAudio: AudioMixerTranscoder.EncodedAacTrack?,
         onProgress: (Float, String) -> Unit
     ): Boolean {
@@ -511,31 +507,6 @@ object VoxVideoRenderer {
         var submittedFrameCount = 0L
 
         val bufferInfo = MediaCodec.BufferInfo()
-        val targetHostPx = (format.height * 0.36f).toInt().coerceIn(256, 760)
-        val dualHost1Bmp = runCatching {
-            val f = StorybookBanterShortsEngine.resolveHostPngFile(context.filesDir, activeProjectId, 1, isTalk = false)
-            if (f != null) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
-                android.graphics.BitmapFactory.decodeFile(f.absolutePath), targetHostPx
-            ) else null
-        }.getOrNull()
-        val dualHost2Bmp = runCatching {
-            val f = StorybookBanterShortsEngine.resolveHostPngFile(context.filesDir, activeProjectId, 2, isTalk = false)
-            if (f != null) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
-                android.graphics.BitmapFactory.decodeFile(f.absolutePath), targetHostPx
-            ) else null
-        }.getOrNull()
-        val dualHost1TalkBmp = runCatching {
-            val f = StorybookBanterShortsEngine.resolveHostPngFile(context.filesDir, activeProjectId, 1, isTalk = true)
-            if (f != null) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
-                android.graphics.BitmapFactory.decodeFile(f.absolutePath), targetHostPx
-            ) else null
-        }.getOrNull()
-        val dualHost2TalkBmp = runCatching {
-            val f = StorybookBanterShortsEngine.resolveHostPngFile(context.filesDir, activeProjectId, 2, isTalk = true)
-            if (f != null) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
-                android.graphics.BitmapFactory.decodeFile(f.absolutePath), targetHostPx
-            ) else null
-        }.getOrNull()
         val painter = VoxFramePainter(
             theme = theme,
             posterize12Fps = posterize12Fps,
@@ -561,11 +532,7 @@ object VoxVideoRenderer {
             collageKitEnabled = collageKitEnabled,
             retentionMotion = retentionMotion,
             beatGrid = beatGrid,
-            motionEnergyScale = motionEnergyScale,
-            host1Bitmap = dualHost1Bmp,
-            host2Bitmap = dualHost2Bmp,
-            host1TalkBitmap = dualHost1TalkBmp,
-            host2TalkBitmap = dualHost2TalkBmp
+            motionEnergyScale = motionEnergyScale
         )
         var loadedSceneId = -1
         var activeLayers: List<DecodedMediaLayer> = emptyList()
@@ -711,10 +678,6 @@ object VoxVideoRenderer {
         } finally {
             prevBgBmp?.recycle()
             activeLayers.forEach { it.recycle() }
-            runCatching { if (dualHost1Bmp != null && !dualHost1Bmp.isRecycled) dualHost1Bmp.recycle() }
-            runCatching { if (dualHost2Bmp != null && !dualHost2Bmp.isRecycled) dualHost2Bmp.recycle() }
-            runCatching { if (dualHost1TalkBmp != null && !dualHost1TalkBmp.isRecycled) dualHost1TalkBmp.recycle() }
-            runCatching { if (dualHost2TalkBmp != null && !dualHost2TalkBmp.isRecycled) dualHost2TalkBmp.recycle() }
             try { encoder.stop(); encoder.release() } catch (_: Throwable) {}
             try { inputSurface.release() } catch (_: Throwable) {}
             try { muxer.release() } catch (_: Throwable) {}

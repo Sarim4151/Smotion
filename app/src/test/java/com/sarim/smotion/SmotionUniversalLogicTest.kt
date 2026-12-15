@@ -1124,44 +1124,4 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             )
         )
     }
-
-    @Test
-    fun dualHostBanterSpeakerParserAndAtmosphereInferenceWork() {
-        val (s1, t1) = com.sarim.smotion.render.StorybookBanterShortsEngine.parseSpeakerTag("[HOST1:] Why do I have a feather?!")
-        assertEquals(1, s1)
-        assertEquals("Why do I have a feather?!", t1)
-
-        val (s2, t2) = com.sarim.smotion.render.StorybookBanterShortsEngine.parseSpeakerTag("SIREN: The last man who said no to Circe became a woodpecker.")
-        assertEquals(2, s2)
-        assertEquals("The last man who said no to Circe became a woodpecker.", t2)
-
-        assertEquals(
-            "UNDERWATER_RAYS",
-            com.sarim.smotion.render.StorybookBanterShortsEngine.inferAtmosphereForText("Deep under the sea lived Nereus and Poseidon")
-        )
-        assertEquals(
-            "FLOATING_BIRDS",
-            com.sarim.smotion.render.StorybookBanterShortsEngine.inferAtmosphereForText("He grew wings and flew high across the sky")
-        )
-        assertEquals(
-            "CIRCE",
-            com.sarim.smotion.render.StorybookBanterShortsEngine.extractCharacterNameplate("SIREN: The last man who said no to Circe became a woodpecker.")
-        )
-        assertEquals(
-            "POSEIDON",
-            com.sarim.smotion.render.StorybookBanterShortsEngine.extractCharacterNameplate("[HOST2:] Deep under the ocean, Poseidon loved Nerites.")
-        )
-        assertEquals(
-            "NERITES",
-            com.sarim.smotion.render.StorybookBanterShortsEngine.extractCharacterNameplate("[HOST2:] Deep under the ocean lived a boy named Nerites.")
-        )
-        assertEquals(
-            com.sarim.smotion.render.StorybookBanterShortsEngine.HostExpression.SHOCKED,
-            com.sarim.smotion.render.StorybookBanterShortsEngine.inferExpression("[HOST1:] Wait, she turned him into a woodpecker?!", true, true)
-        )
-        assertEquals(
-            com.sarim.smotion.render.StorybookBanterShortsEngine.HostExpression.CURIOUS,
-            com.sarim.smotion.render.StorybookBanterShortsEngine.inferExpression("[HOST1:] Why did Poseidon care so much?", true, true)
-        )
-    }
 }

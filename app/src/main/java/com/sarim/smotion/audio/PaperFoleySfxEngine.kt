@@ -52,26 +52,6 @@ object PaperFoleySfxEngine {
             val isChapterOrComic = scene.chapterTitle.isNotBlank() || scene.guidedComicPanelPan
             val elapsedSinceLast = scene.startMs - lastPaperTimeMs
 
-            // Priority 0: Dual-Host Banter Shorts comedic speaker-switch pop stinger
-            if (scene.style.dualHostBanterEnabled && idx > 0) {
-                val prevSpeaker = scenes[idx - 1].style.activeSpeakerHost
-                val curSpeaker = scene.style.activeSpeakerHost
-                val switched = curSpeaker in 1..2 && curSpeaker != prevSpeaker
-                val emphatic = scene.line.contains('!') || scene.line.contains('?')
-                if ((switched || emphatic) && elapsedSinceLast >= 1200L) {
-                    result[idx] = PlannedPaperCue(
-                        cue = SceneSfxCue.PAPER_POP_STICKER,
-                        offsetMs = 35L,
-                        gain = if (emphatic) 0.25f else 0.19f,
-                        seed = seed
-                    )
-                    lastPaperCue = SceneSfxCue.PAPER_POP_STICKER
-                    lastPaperTimeMs = scene.startMs + 35L
-                    consecutivePaperCount = 1
-                    return@forEachIndexed
-                }
-            }
-
             // Priority 1: Guaranteed Board Paper-Tear Reveal whenever a board appears!
             if (hasBoard) {
                 result[idx] = PlannedPaperCue(

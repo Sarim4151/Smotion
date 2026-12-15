@@ -112,8 +112,6 @@ data class SavedProjectDto(
     val activeSceneIndex: Int = 0,
     val colorGradeName: String = CinemaColorGrade.ORIGINAL.name,
     val captionStyleName: String = CaptionStylePreset.VOX_CLASSIC_BAR.name,
-    val dualHost1KokoroSid: Int = 3,
-    val dualHost2KokoroSid: Int = 16,
     val captionVerticalPos: Float = 0.0f,
     val letterbox235: Boolean = false,
     val exportProfileName: String = ExportQualityProfile.YOUTUBE_STANDARD_1080P.name,

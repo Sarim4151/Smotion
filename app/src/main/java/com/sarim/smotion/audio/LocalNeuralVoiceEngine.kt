@@ -720,9 +720,6 @@ object LocalNeuralVoiceEngine {
         sentencePauseMs: Int = 280,
         emotionMode: VoiceEmotionMode = VoiceEmotionMode.AUTO_ADAPTIVE,
         expressiveness: Float = 0.78f,
-        host1KokoroSid: Int = -1,
-        host2KokoroSid: Int = -1,
-        autoAlternateSpeakers: Boolean = false,
         onProgress: (String) -> Unit = {}
     ): SynthesisResult = withContext(Dispatchers.IO) {
         val cleanText = sanitizeTextForSpeech(scriptText)
@@ -798,20 +795,7 @@ object LocalNeuralVoiceEngine {
             SmotionLogStore.i(TAG, "Split script into ${expressiveSentences.size} expressive sentence(s), sid=$sid, baseSpeed=$baseSpeed, emotion=${emotionMode.key}, expr=$expr")
 
             for ((idx, expSent) in expressiveSentences.withIndex()) {
-                val (speakerTag, cleanedSentence) = com.sarim.smotion.render.StorybookBanterShortsEngine.parseSpeakerTag(expSent.rawSentence)
-                val sentence = cleanedSentence.ifBlank { expSent.rawSentence }
-                val activeSid = if (pack.arch == EngineArch.KOKORO) {
-                    val maxSid = maxKokoroSidForPack(pack.id)
-                    when {
-                        speakerTag == 1 && host1KokoroSid >= 0 -> host1KokoroSid.coerceIn(0, maxSid)
-                        speakerTag == 2 && host2KokoroSid >= 0 -> host2KokoroSid.coerceIn(0, maxSid)
-                        autoAlternateSpeakers && host1KokoroSid >= 0 && host2KokoroSid >= 0 ->
-                            (if (idx % 2 == 0) host1KokoroSid else host2KokoroSid).coerceIn(0, maxSid)
-                        else -> sid
-                    }
-                } else {
-                    sid
-                }
+                val sentence = expSent.rawSentence
                 val mood = resolveSentenceMood(sentence, idx, expressiveSentences.size, emotionMode)
                 val delivery = moodDelivery(mood, expr, sentencePauseMs)
                 val sentSpeed = (baseSpeed * delivery.speedMul).coerceIn(0.84f, 1.26f)
@@ -820,7 +804,7 @@ object LocalNeuralVoiceEngine {
                 val startMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
                 var sentenceHadAudio = false
                 for ((cIdx, clauseObj) in clauses.withIndex()) {
-                    val clause = OfflineNarratorDraft.normalizeForSpeech(com.sarim.smotion.render.StorybookBanterShortsEngine.stripSpeakerTag(clauseObj.text))
+                    val clause = OfflineNarratorDraft.normalizeForSpeech(clauseObj.text)
                     if (clause.isBlank()) {
                         if (clauseObj.trailingPauseMs > 0) {
                             val pSamples = (clauseObj.trailingPauseMs.coerceIn(80, 3000) * sampleRate) / 1000
@@ -850,7 +834,7 @@ object LocalNeuralVoiceEngine {
                         val sherpa = tts!!
                         var generated = sherpa.generate(
                             text = clause,
-                            sid = activeSid,
+                            sid = sid,
                             speed = sentSpeed
                         )
                         if (generated.samples.isEmpty()) {
@@ -861,7 +845,7 @@ object LocalNeuralVoiceEngine {
                             if (simplified.isNotBlank()) {
                                 generated = sherpa.generate(
                                     text = simplified,
-                                    sid = activeSid,
+                                    sid = sid,
                                     speed = sentSpeed
                                 )
                             }

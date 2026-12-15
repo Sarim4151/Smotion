@@ -294,7 +294,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v13.4.4",
+                                    text = "v13.6.1",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -621,9 +621,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             when (ui.stage) {
                 WorkflowStage.PROJECTS -> ProjectsHubStage(
                     ui = ui,
-                    onCreateProject = { title, preset -> viewModel.createNewProject(title, openSetupStage = true, initialStylePreset = preset) },
-                    onCreateAndImportZip = { title, preset ->
-                        val pid = viewModel.createNewProject(title, openSetupStage = false, initialStylePreset = preset)
+                    onCreateProject = { title -> viewModel.createNewProject(title, openSetupStage = true) },
+                    onCreateAndImportZip = { title ->
+                        val pid = viewModel.createNewProject(title, openSetupStage = false)
                         pendingAssetsZipProjectId = pid
                         projectAssetsZipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                     },
@@ -694,7 +694,6 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onAddVaultAsset = { vaultImportPicker.launch(arrayOf("image/*", "video/*")) },
                     onRenameVaultAsset = { asset -> renamingAsset = asset },
                     onDeleteVaultAsset = viewModel::deleteVaultAsset,
-                    onConvertScriptToBanter = viewModel::convertScriptToDualHostBanterWithLocalAi,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -1685,62 +1684,8 @@ private fun SetupStage(
     onAddVaultAsset: () -> Unit,
     onRenameVaultAsset: (com.sarim.smotion.model.VaultAsset) -> Unit,
     onDeleteVaultAsset: (String) -> Unit,
-    onConvertScriptToBanter: () -> Unit,
     onStart: () -> Unit
 ) {
-    // v13.5.1 Dedicated Project Style Chooser (Paper Style vs Dual-Host Animated Shorts vs AE Editorial)
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "🎨 Project Style",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val isDual = ui.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS
-                val isAe = ui.stylePreset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL
-                val isPaper = !isDual && !isAe
-                FilterChip(
-                    selected = isPaper,
-                    onClick = { onSelectStylePreset(CreatorStylePreset.WHAT_IF_AND_WHY) },
-                    label = { Text("📄 Paper Style", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = isDual,
-                    onClick = {
-                        onSelectFormat(AspectFormat.VERTICAL_9_16)
-                        onSelectStylePreset(CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS)
-                    },
-                    label = { Text("🎭 Animated Shorts", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    modifier = Modifier.weight(1.15f)
-                )
-                FilterChip(
-                    selected = isAe,
-                    onClick = { onSelectStylePreset(CreatorStylePreset.CINEMATIC_AE_EDITORIAL) },
-                    label = { Text("✨ AE Style", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    modifier = Modifier.weight(0.85f)
-                )
-            }
-            if (ui.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS) {
-                FilledTonalButton(
-                    onClick = onConvertScriptToBanter,
-                    enabled = !ui.isPlanning && ui.scriptText.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text("🤖 Local AI: Convert Script to 2-Host Banter ([HOST1:] / [HOST2:])", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -2699,8 +2644,20 @@ private fun SceneDirectorStage(
     onSaveCustomStylePreset: (String) -> Unit,
     onApplyCustomStylePreset: (String) -> Unit,
     onDeleteCustomStylePreset: (String) -> Unit,
-    dualHostActions: DualHostUiActions,
-    studioQuickActions: StudioQuickActions,
+    onAutoDirectAllScenes: () -> Unit,
+    onToggleWholeProjectAeMode: () -> Unit,
+    onGenerateAiImage: () -> Unit,
+    onAiImagePromptChange: (String) -> Unit,
+    onEnhanceAiPrompt: () -> Unit,
+    onToggleAiImageOfflineOnly: (Boolean) -> Unit,
+    onApplyStyleToAll: () -> Unit,
+    onInsertIntro: () -> Unit,
+    onInsertChapter: () -> Unit,
+    onAppendOutro: () -> Unit,
+    onSetExactDuration: (Long) -> Unit,
+    onUndoEdit: () -> Unit,
+    onRedoEdit: () -> Unit,
+    onSelectBundledFont: (String, String) -> Unit,
     onSplitAtPlayhead: () -> Unit,
     onInsertSceneRelative: (Boolean, Boolean) -> Unit,
     onDeleteScene: (Boolean) -> Unit,
@@ -2817,7 +2774,7 @@ private fun SceneDirectorStage(
                             shape = RoundedCornerShape(8.dp),
                             color = if (isWholeProjectAe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(1.dp, if (isWholeProjectAe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.clickable { studioQuickActions.onToggleWholeProjectAeMode() }
+                            modifier = Modifier.clickable { onToggleWholeProjectAeMode() }
                         ) {
                             Text(
                                 text = if (isWholeProjectAe) "✨ AE ON" else "✨ AE Mode",
@@ -2827,27 +2784,11 @@ private fun SceneDirectorStage(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        val isWholeProjectDualHost = ui.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS ||
-                            (ui.scenes.isNotEmpty() && ui.scenes.filter { it.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }.all { it.style.dualHostBanterEnabled })
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isWholeProjectDualHost) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, if (isWholeProjectDualHost) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.clickable { dualHostActions.onToggleWholeProjectDualHostMode() }
-                        ) {
-                            Text(
-                                text = if (isWholeProjectDualHost) "🎭 Banter ON" else "🎭 Banter",
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isWholeProjectDualHost) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.clickable { studioQuickActions.onAutoDirectAllScenes() }
+                            modifier = Modifier.clickable { onAutoDirectAllScenes() }
                         ) {
                             Text(
                                 text = "🪄 Auto-Direct",
@@ -3666,8 +3607,8 @@ private fun SceneDirectorStage(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(onClick = studioQuickActions.onUndoEdit, enabled = ui.canUndo, modifier = Modifier.weight(1f)) { Text("↩ Undo") }
-                        OutlinedButton(onClick = studioQuickActions.onRedoEdit, enabled = ui.canRedo, modifier = Modifier.weight(1f)) { Text("↪ Redo") }
+                        OutlinedButton(onClick = onUndoEdit, enabled = ui.canUndo, modifier = Modifier.weight(1f)) { Text("↩ Undo") }
+                        OutlinedButton(onClick = onRedoEdit, enabled = ui.canRedo, modifier = Modifier.weight(1f)) { Text("↪ Redo") }
                     }
                 }
             }
@@ -3941,7 +3882,7 @@ private fun SceneDirectorStage(
                 val defaultSlotHint = slot.promptToUser.ifBlank { scene.headline }
                 OutlinedTextField(
                     value = ui.aiImagePromptDraft,
-                    onValueChange = studioQuickActions.onAiImagePromptChange,
+                    onValueChange = onAiImagePromptChange,
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 4,
@@ -3955,7 +3896,7 @@ private fun SceneDirectorStage(
                     },
                     trailingIcon = if (ui.aiImagePromptDraft.isNotEmpty()) {
                         {
-                            IconButton(onClick = { studioQuickActions.onAiImagePromptChange("") }) {
+                            IconButton(onClick = { onAiImagePromptChange("") }) {
                                 Icon(Icons.Default.Close, contentDescription = "Clear prompt")
                             }
                         }
@@ -3967,7 +3908,7 @@ private fun SceneDirectorStage(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(
-                        onClick = studioQuickActions.onEnhanceAiPrompt,
+                        onClick = onEnhanceAiPrompt,
                         enabled = !ui.isEnhancingAiPrompt && !ui.isGeneratingAiImage,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -3979,12 +3920,12 @@ private fun SceneDirectorStage(
                     }
                     FilterChip(
                         selected = ui.aiImageOfflineOnly,
-                        onClick = { studioQuickActions.onToggleAiImageOfflineOnly(!ui.aiImageOfflineOnly) },
+                        onClick = { onToggleAiImageOfflineOnly(!ui.aiImageOfflineOnly) },
                         label = { Text(if (ui.aiImageOfflineOnly) "Offline Local AI" else "Hybrid Auto", maxLines = 1) }
                     )
                 }
                 Button(
-                    onClick = studioQuickActions.onGenerateAiImage,
+                    onClick = onGenerateAiImage,
                     enabled = !ui.isGeneratingAiImage && !ui.isEnhancingAiPrompt,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -4266,8 +4207,8 @@ private fun SceneDirectorStage(
                 ) {
                     Text("Scene ${scene.id} Full Manual Editor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = studioQuickActions.onUndoEdit, enabled = ui.canUndo) { Text("↶ Undo") }
-                        OutlinedButton(onClick = studioQuickActions.onRedoEdit, enabled = ui.canRedo) { Text("↷ Redo") }
+                        OutlinedButton(onClick = onUndoEdit, enabled = ui.canUndo) { Text("↶ Undo") }
+                        OutlinedButton(onClick = onRedoEdit, enabled = ui.canRedo) { Text("↷ Redo") }
                     }
                 }
                 var editorTab by remember { mutableStateOf(0) }
@@ -4300,7 +4241,7 @@ private fun SceneDirectorStage(
                             bundledFonts.forEach { bf ->
                                 FilterChip(
                                     selected = ui.customFontName == bf.displayName,
-                                    onClick = { studioQuickActions.onSelectBundledFont(bf.fileName, bf.displayName) },
+                                    onClick = { onSelectBundledFont(bf.fileName, bf.displayName) },
                                     label = { Text(bf.displayName) }
                                 )
                             }
@@ -4593,136 +4534,6 @@ private fun SceneDirectorStage(
                                         selected = scene.style.paperDioramaPreset == key,
                                         onClick = { onUpdateSceneStyle(false) { st -> st.copy(paperDioramaPreset = key) } },
                                         label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
-                                    )
-                                }
-                            }
-                            // v13.5.0 Dual-Host Animated Shorts (Nicomeetssiren-style Banter) Controls
-                            Text("🎭 Dual-Host Animated Shorts (Banter & Storybook)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            val host1Picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                if (uri != null) dualHostActions.onPickDualHostImage(1, uri)
-                            }
-                            val host2Picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                if (uri != null) dualHostActions.onPickDualHostImage(2, uri)
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = { host1Picker.launch(arrayOf("image/*")) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text(if (ui.hasDualHost1Image) "✓ Host 1 PNG" else "🖼 Host 1 PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                }
-                                if (ui.hasDualHost1Image) {
-                                    TextButton(onClick = { dualHostActions.onClearDualHostImage(1) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                        Text("✕", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = { host2Picker.launch(arrayOf("image/*")) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text(if (ui.hasDualHost2Image) "✓ Host 2 PNG" else "🖼 Host 2 PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                }
-                                if (ui.hasDualHost2Image) {
-                                    TextButton(onClick = { dualHostActions.onClearDualHostImage(2) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                        Text("✕", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
-                            val host1TalkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                if (uri != null) dualHostActions.onPickDualHostTalkImage(1, uri)
-                            }
-                            val host2TalkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                if (uri != null) dualHostActions.onPickDualHostTalkImage(2, uri)
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = { host1TalkPicker.launch(arrayOf("image/*")) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text(if (ui.hasDualHost1TalkImage) "✓ H1 Talk PNG" else "💬 H1 Talk PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                }
-                                if (ui.hasDualHost1TalkImage) {
-                                    TextButton(onClick = { dualHostActions.onClearDualHostTalkImage(1) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                        Text("✕", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = { host2TalkPicker.launch(arrayOf("image/*")) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text(if (ui.hasDualHost2TalkImage) "✓ H2 Talk PNG" else "💬 H2 Talk PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                }
-                                if (ui.hasDualHost2TalkImage) {
-                                    TextButton(onClick = { dualHostActions.onClearDualHostTalkImage(2) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                        Text("✕", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val spkOpts = listOf(
-                                    Triple(false, 0, "Hosts Off"),
-                                    Triple(true, 1, "🗣 Host 1 Speaks"),
-                                    Triple(true, 2, "🗣 Host 2 Speaks"),
-                                    Triple(true, 0, "👥 Both Idle")
-                                )
-                                items(spkOpts) { (en, spk, lbl) ->
-                                    FilterChip(
-                                        selected = scene.style.dualHostBanterEnabled == en && (!en || scene.style.activeSpeakerHost == spk),
-                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(dualHostBanterEnabled = en, activeSpeakerHost = spk) } },
-                                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
-                                    )
-                                }
-                            }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val atmOpts = listOf(
-                                    "NONE" to "No Atmos",
-                                    "UNDERWATER_RAYS" to "🌊 Underwater",
-                                    "SUNSET_FIREFLIES" to "✨ Sunset",
-                                    "FLOATING_BIRDS" to "🕊 Birds"
-                                )
-                                items(atmOpts) { (key, lbl) ->
-                                    FilterChip(
-                                        selected = scene.style.storybookAtmosphere == key,
-                                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(storybookAtmosphere = key) } },
-                                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
-                                    )
-                                }
-                            }
-                            OutlinedTextField(
-                                value = scene.style.characterNameplate,
-                                onValueChange = { txt -> onUpdateSceneStyle(false) { st -> st.copy(characterNameplate = txt.take(28)) } },
-                                label = { Text("Serif Character Nameplate (e.g. CANENS / NERITES)", style = MaterialTheme.typography.labelSmall) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text("2-Voice Kokoro Dialogue (use [HOST1:] & [HOST2:] in Script)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val hostVoicePresets = listOf(
-                                    Triple(3, 16, "Bella + Michael"),
-                                    Triple(0, 16, "Heart + Michael"),
-                                    Triple(15, 2, "Fenrir + Bella"),
-                                    Triple(21, 26, "George + Emma")
-                                )
-                                items(hostVoicePresets) { (h1, h2, lbl) ->
-                                    FilterChip(
-                                        selected = ui.dualHost1KokoroSid == h1 && ui.dualHost2KokoroSid == h2,
-                                        onClick = {
-                                            dualHostActions.onSelectDualHostVoice(1, h1)
-                                            dualHostActions.onSelectDualHostVoice(2, h2)
-                                        },
-                                        label = { Text("🎙 $lbl", style = MaterialTheme.typography.labelSmall) }
                                     )
                                 }
                             }
@@ -5225,14 +5036,14 @@ private fun SceneDirectorStage(
                             )
                         }
                     }
-                    OutlinedButton(onClick = studioQuickActions.onApplyStyleToAll, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onApplyStyleToAll, modifier = Modifier.fillMaxWidth()) {
                         Text("📋 Apply This Scene's Look & Text Style to All Scenes")
                     }
                     Text("Quick Episode Structure Cards", style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = studioQuickActions.onInsertIntro) { Text("🎬 + Intro") }
-                        OutlinedButton(onClick = studioQuickActions.onInsertChapter) { Text("📑 + Chapter") }
-                        OutlinedButton(onClick = studioQuickActions.onAppendOutro) { Text("📺 + YT Outro") }
+                        OutlinedButton(onClick = onInsertIntro) { Text("🎬 + Intro") }
+                        OutlinedButton(onClick = onInsertChapter) { Text("📑 + Chapter") }
+                        OutlinedButton(onClick = onAppendOutro) { Text("📺 + YT Outro") }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Background Atmosphere (Watermark & Dust)", style = MaterialTheme.typography.bodySmall)
@@ -5475,7 +5286,7 @@ private fun SceneDirectorStage(
                         range = 1f..20f,
                         default = 4f,
                         valueText = "${String.format("%.1f", sceneDurMs / 1000f)}s",
-                        onChange = { sec -> studioQuickActions.onSetExactDuration((sec * 1000f).toLong()) }
+                        onChange = { sec -> onSetExactDuration((sec * 1000f).toLong()) }
                     )
                     if (scene.customTextOverlays.isNotEmpty() || scene.customAnnotations.isNotEmpty()) {
                         HorizontalDivider()
@@ -7129,8 +6940,8 @@ private fun semitones(ratio: Float): String {
 @Composable
 private fun ProjectsHubStage(
     ui: SmotionUiState,
-    onCreateProject: (String, CreatorStylePreset) -> Unit,
-    onCreateAndImportZip: (String, CreatorStylePreset) -> Unit,
+    onCreateProject: (String) -> Unit,
+    onCreateAndImportZip: (String) -> Unit,
     onImportZipForProject: (String) -> Unit,
     onOpenProject: (String) -> Unit,
     onContinueActive: () -> Unit,
@@ -7141,7 +6952,6 @@ private fun ProjectsHubStage(
     onRenameProjectAsset: (VaultAsset) -> Unit
 ) {
     var newTitle by remember { mutableStateOf("") }
-    var chosenProjectStyle by remember { mutableStateOf(CreatorStylePreset.WHAT_IF_AND_WHY) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -7167,75 +6977,14 @@ private fun ProjectsHubStage(
                 OutlinedTextField(
                     value = newTitle,
                     onValueChange = { newTitle = it },
-                    label = { Text("Episode / Project Title (e.g. Circe's Curse or D.B. Cooper)") },
+                    label = { Text("Episode / Project Title (e.g. D.B. Cooper Mystery)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text(
-                    "Choose Video Style:",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    val paperSelected = chosenProjectStyle != CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS
-                    val banterSelected = chosenProjectStyle == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS
-                    Surface(
-                        onClick = { chosenProjectStyle = CreatorStylePreset.WHAT_IF_AND_WHY },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (paperSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            if (paperSelected) 2.dp else 1.dp,
-                            if (paperSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "📄 Paper Style",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (paperSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                "Torn-paper Vox documentary & cutouts",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (paperSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
-                            )
-                        }
-                    }
-                    Surface(
-                        onClick = { chosenProjectStyle = CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (banterSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            if (banterSelected) 2.dp else 1.dp,
-                            if (banterSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "🎭 Animated Shorts",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (banterSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                "2-Host banter, 9:16, 2-voice AI & auto assets",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (banterSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
-                            )
-                        }
-                    }
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = {
-                            val defaultName = if (chosenProjectStyle == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS) "New Animated Short" else "New Documentary"
-                            onCreateAndImportZip(newTitle.ifBlank { defaultName }, chosenProjectStyle)
+                            onCreateAndImportZip(newTitle.ifBlank { "New Documentary" })
                             newTitle = ""
                         },
                         enabled = !ui.isImportingAssetsZip,
@@ -7245,8 +6994,7 @@ private fun ProjectsHubStage(
                     }
                     OutlinedButton(
                         onClick = {
-                            val defaultName = if (chosenProjectStyle == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS) "New Animated Short" else "New Documentary"
-                            onCreateProject(newTitle.ifBlank { defaultName }, chosenProjectStyle)
+                            onCreateProject(newTitle.ifBlank { "New Documentary" })
                             newTitle = ""
                         },
                         modifier = Modifier.weight(0.9f)
@@ -7413,58 +7161,6 @@ private fun ProjectsHubStage(
 }
 
 
-private data class DualHostUiActions(
-    val onToggleWholeProjectDualHostMode: () -> Unit,
-    val onPickDualHostImage: (Int, Uri) -> Unit,
-    val onClearDualHostImage: (Int) -> Unit,
-    val onPickDualHostTalkImage: (Int, Uri) -> Unit,
-    val onClearDualHostTalkImage: (Int) -> Unit,
-    val onSelectDualHostVoice: (Int, Int) -> Unit
-)
-
-private fun buildDualHostUiActions(viewModel: SmotionViewModel): DualHostUiActions = DualHostUiActions(
-    onToggleWholeProjectDualHostMode = viewModel::toggleWholeProjectDualHostMode,
-    onPickDualHostImage = viewModel::setDualHostImage,
-    onClearDualHostImage = viewModel::clearDualHostImage,
-    onPickDualHostTalkImage = viewModel::setDualHostTalkImage,
-    onClearDualHostTalkImage = viewModel::clearDualHostTalkImage,
-    onSelectDualHostVoice = viewModel::setDualHostVoiceSid
-)
-
-private data class StudioQuickActions(
-    val onAutoDirectAllScenes: () -> Unit,
-    val onToggleWholeProjectAeMode: () -> Unit,
-    val onGenerateAiImage: () -> Unit,
-    val onAiImagePromptChange: (String) -> Unit,
-    val onEnhanceAiPrompt: () -> Unit,
-    val onToggleAiImageOfflineOnly: (Boolean) -> Unit,
-    val onApplyStyleToAll: () -> Unit,
-    val onInsertIntro: () -> Unit,
-    val onInsertChapter: () -> Unit,
-    val onAppendOutro: () -> Unit,
-    val onSetExactDuration: (Long) -> Unit,
-    val onUndoEdit: () -> Unit,
-    val onRedoEdit: () -> Unit,
-    val onSelectBundledFont: (String, String) -> Unit
-)
-
-private fun buildStudioQuickActions(viewModel: SmotionViewModel): StudioQuickActions = StudioQuickActions(
-    onAutoDirectAllScenes = viewModel::autoDirectAllScenesWithPaperAi,
-    onToggleWholeProjectAeMode = viewModel::toggleWholeProjectCinematicAeMode,
-    onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
-    onAiImagePromptChange = viewModel::updateAiImagePromptDraft,
-    onEnhanceAiPrompt = viewModel::enhanceAiImagePromptWithLocalAi,
-    onToggleAiImageOfflineOnly = viewModel::toggleAiImageOfflineOnly,
-    onApplyStyleToAll = viewModel::applyActiveSceneStyleToAll,
-    onInsertIntro = viewModel::insertCinemaIntroScene,
-    onInsertChapter = viewModel::insertChapterDividerScene,
-    onAppendOutro = viewModel::appendYouTubeOutroScene,
-    onSetExactDuration = viewModel::setActiveSceneExactDuration,
-    onUndoEdit = viewModel::undoScenes,
-    onRedoEdit = viewModel::redoScenes,
-    onSelectBundledFont = viewModel::selectBundledStudioFont
-)
-
 @Composable
 private fun SceneDirectorStageHost(
     ui: SmotionUiState,
@@ -7476,8 +7172,6 @@ private fun SceneDirectorStageHost(
     onOpenVault: () -> Unit,
     onOpenAutoPng: () -> Unit
 ) {
-    val dualHostActions = remember(viewModel) { buildDualHostUiActions(viewModel) }
-    val studioQuickActions = remember(viewModel) { buildStudioQuickActions(viewModel) }
 
                     SceneDirectorStage(
                     ui = ui,
@@ -7587,8 +7281,20 @@ private fun SceneDirectorStageHost(
                     onSaveCustomStylePreset = viewModel::saveCurrentStyleAsPreset,
                     onApplyCustomStylePreset = viewModel::applyCustomStylePreset,
                     onDeleteCustomStylePreset = viewModel::deleteCustomStylePreset,
-                    dualHostActions = dualHostActions,
-                    studioQuickActions = studioQuickActions,
+                    onAutoDirectAllScenes = viewModel::autoDirectAllScenesWithPaperAi,
+                    onToggleWholeProjectAeMode = viewModel::toggleWholeProjectCinematicAeMode,
+                    onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
+                    onAiImagePromptChange = viewModel::updateAiImagePromptDraft,
+                    onEnhanceAiPrompt = viewModel::enhanceAiImagePromptWithLocalAi,
+                    onToggleAiImageOfflineOnly = viewModel::toggleAiImageOfflineOnly,
+                    onApplyStyleToAll = viewModel::applyActiveSceneStyleToAll,
+                    onInsertIntro = viewModel::insertCinemaIntroScene,
+                    onInsertChapter = viewModel::insertChapterDividerScene,
+                    onAppendOutro = viewModel::appendYouTubeOutroScene,
+                    onSetExactDuration = viewModel::setActiveSceneExactDuration,
+                    onUndoEdit = viewModel::undoScenes,
+                    onRedoEdit = viewModel::redoScenes,
+                    onSelectBundledFont = viewModel::selectBundledStudioFont,
                     onSplitAtPlayhead = viewModel::splitActiveSceneAtPlayhead,
                     onInsertSceneRelative = viewModel::insertNewSceneRelative,
                     onDeleteScene = viewModel::deleteActiveScene,

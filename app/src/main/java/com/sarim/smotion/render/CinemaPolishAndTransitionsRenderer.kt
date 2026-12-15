@@ -256,19 +256,6 @@ object CinemaPolishAndTransitionsRenderer {
         unit: Float,
         customTypeface: Typeface?
     ): Boolean {
-        if (style == CaptionStylePreset.STORYBOOK_TOP_KEYWORD) {
-            StorybookBanterShortsEngine.drawStorybookTopKeywordCaption(
-                canvas = canvas,
-                width = width,
-                height = height,
-                timeMs = timeMs,
-                scene = scene,
-                verticalPos = verticalPos,
-                unit = unit,
-                customTypeface = customTypeface
-            )
-            return true
-        }
         if (style == CaptionStylePreset.VOX_CLASSIC_BAR && verticalPos <= 0.05f) return false
         val words = scene.words
         if (words.isEmpty()) return true
@@ -354,7 +341,6 @@ object CinemaPolishAndTransitionsRenderer {
                 canvas.drawText(safe, width * 0.5f, shiftedY, p)
             }
 
-            CaptionStylePreset.STORYBOOK_TOP_KEYWORD -> Unit
             CaptionStylePreset.TORN_PAPER_ALPHABETS -> {
                 drawTornPaperAlphabetCaption(
                     canvas = canvas,
