@@ -882,7 +882,7 @@ enum class CreatorStylePreset(
     DUAL_HOST_ANIMATED_SHORTS(
         label = "Dual-Host Animated Shorts",
         subtitle = "2-host banter • top keyword captions • serif nameplates • 2D parallax",
-        theme = VoxTheme.CREAM_VINTAGE,
+        theme = VoxTheme.MYTHOLOGY_GOLD,
         posterize12Fps = false,
         filmGrain = false
     )

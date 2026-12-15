@@ -454,16 +454,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun loadDemoScript() {
         if (_ui.value.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS) {
             updateScript(
-                "[HOST1:] Wait, why does this bird look so angry?!
-" +
-                    "[HOST2:] That is King Picus, and he made the worst mistake in ancient mythology.
-" +
-                    "[HOST1:] What did he do, steal from Zeus?!
-" +
-                    "[HOST2:] Even worse — he said no to the sea-witch Circe in the dark forest.
-" +
-                    "[HOST1:] Hold on, she turned him into a WOODPECKER just for saying no?!
-" +
+                "[HOST1:] Wait, why does this bird look so angry?!\n" +
+                    "[HOST2:] That is King Picus, and he made the worst mistake in ancient mythology.\n" +
+                    "[HOST1:] What did he do, steal from Zeus?!\n" +
+                    "[HOST2:] Even worse — he said no to the sea-witch Circe in the dark forest.\n" +
+                    "[HOST1:] Hold on, she turned him into a WOODPECKER just for saying no?!\n" +
                     "[HOST2:] With one flick of her wand, Picus grew wings and flew high across the sky forever."
             )
         } else {
@@ -2531,7 +2526,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val cleanTitle = title.trim().take(60).ifBlank { if (isDualHost) "New Animated Short" else "Untitled Documentary" }
         val pid = "proj_${System.currentTimeMillis()}"
         val targetAspect = if (isDualHost) AspectFormat.VERTICAL_9_16 else _ui.value.aspectFormat
-        val targetCaption = if (isDualHost) CaptionStylePreset.STORYBOOK_TOP_KEYWORD else CaptionStylePreset.KARAOKE_POP
+        val targetCaption = if (isDualHost) CaptionStylePreset.STORYBOOK_TOP_KEYWORD else CaptionStylePreset.VOX_CLASSIC_BAR
         val targetTheme = initialStylePreset.theme
         val snapshot = storage.encodeProjectDto(
             buildCurrentProjectDto(
@@ -5911,7 +5906,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             com.sarim.smotion.render.StorybookBanterShortsEngine.extractCharacterNameplate(cleanLine)
                         }
                         s2.copy(
-                            transitionType = if (idx % 3 == 0) SceneTransitionType.CROSSFADE else SceneTransitionType.ZOOM_PUNCH,
+                            transitionType = if (idx % 3 == 0) SceneTransitionType.CROSSFADE else SceneTransitionType.WHIP_PAN_SLIDE,
                             assets = s2.assets.map { a ->
                                 if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
                             },
@@ -6470,7 +6465,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     detected
                 } else sc.style.characterNameplate
                 sc.copy(
-                    transitionType = if (idx % 3 == 0) SceneTransitionType.CROSSFADE else SceneTransitionType.ZOOM_PUNCH,
+                    transitionType = if (idx % 3 == 0) SceneTransitionType.CROSSFADE else SceneTransitionType.WHIP_PAN_SLIDE,
                     assets = sc.assets.map { a ->
                         if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
                     },

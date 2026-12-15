@@ -1053,12 +1053,11 @@ class LocalScriptBrain(private val context: Context) {
         if (cleaned.isEmpty()) return@withContext "" to "Paste a script or story idea first."
 
         val sysPrompt = "You are a witty animated YouTube Shorts dialogue writer in the style of Nicomeetssiren. Rewrite the user's story or script into 6 to 12 punchy back-and-forth lines between two hosts. Start EVERY line with either [HOST1:] (curious, surprised comedic host) or [HOST2:] (clever storyteller host). Keep each line short (1 sentence, 7-18 words), vivid, and fun. Output ONLY the [HOST1:]/[HOST2:] lines with no intro or markdown."
-        val usrPrompt = "Rewrite into snappy [HOST1:] and [HOST2:] animated Shorts banter:
-$cleaned"
+        val usrPrompt = "Rewrite into snappy [HOST1:] and [HOST2:] animated Shorts banter:\n$cleaned"
 
         fun sanitizeBanter(raw: String?): String? {
             if (raw.isNullOrBlank()) return null
-            val lines = raw.replace(Regex("<think>[\s\S]*?</think>"), "")
+            val lines = raw.replace(Regex("<think>[\\s\\S]*?</think>"), "")
                 .lines()
                 .map { it.trim().removePrefix("- ").removePrefix("* ") }
                 .filter { it.isNotBlank() && (it.startsWith("[HOST1:]", true) || it.startsWith("[HOST2:]", true) || it.startsWith("HOST1:", true) || it.startsWith("HOST2:", true) || it.startsWith("NICO:", true) || it.startsWith("SIREN:", true)) }
@@ -1067,8 +1066,7 @@ $cleaned"
                     val tag = if (spk == 2) "[HOST2:]" else "[HOST1:]"
                     "$tag $txt"
                 }
-            return if (lines.size >= 3) lines.joinToString("
-") else null
+            return if (lines.size >= 3) lines.joinToString("\n") else null
         }
 
         if (SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
@@ -1111,8 +1109,7 @@ $cleaned"
             }
             val tag = if (spk == 1) "[HOST1:]" else "[HOST2:]"
             "$tag $body"
-        }.joinToString("
-")
+        }.joinToString("\n")
         formatted to "🎭 Formatted ${sentences.size} lines into [HOST1:]/[HOST2:] Banter (load a Local AI model for full creative rewrites)."
     }
 

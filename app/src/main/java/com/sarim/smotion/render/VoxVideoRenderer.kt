@@ -200,7 +200,6 @@ object VoxVideoRenderer {
         customIntroVideoUri: Uri? = null,
         customOutroVideoUri: Uri? = null,
         motionEnergyScale: Float = 1.0f,
-        activeProjectId: String = "",
         useMedia3GpuPipeline: Boolean = true,
         activeProjectId: String = "",
         onProgress: (Float, String) -> Unit
@@ -481,6 +480,7 @@ object VoxVideoRenderer {
         retentionMotion: Boolean,
         beatGrid: com.sarim.smotion.audio.BeatGrid.Grid?,
         motionEnergyScale: Float = 1.0f,
+        activeProjectId: String = "",
         masterAudio: AudioMixerTranscoder.EncodedAacTrack?,
         onProgress: (Float, String) -> Unit
     ): Boolean {
