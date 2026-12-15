@@ -2699,26 +2699,8 @@ private fun SceneDirectorStage(
     onSaveCustomStylePreset: (String) -> Unit,
     onApplyCustomStylePreset: (String) -> Unit,
     onDeleteCustomStylePreset: (String) -> Unit,
-    onAutoDirectAllScenes: () -> Unit,
-    onToggleWholeProjectAeMode: () -> Unit,
-    onToggleWholeProjectDualHostMode: () -> Unit,
-    onPickDualHostImage: (Int, Uri) -> Unit,
-    onClearDualHostImage: (Int) -> Unit,
-    onPickDualHostTalkImage: (Int, Uri) -> Unit,
-    onClearDualHostTalkImage: (Int) -> Unit,
-    onSelectDualHostVoice: (Int, Int) -> Unit,
-    onGenerateAiImage: () -> Unit,
-    onAiImagePromptChange: (String) -> Unit,
-    onEnhanceAiPrompt: () -> Unit,
-    onToggleAiImageOfflineOnly: (Boolean) -> Unit,
-    onApplyStyleToAll: () -> Unit,
-    onInsertIntro: () -> Unit,
-    onInsertChapter: () -> Unit,
-    onAppendOutro: () -> Unit,
-    onSetExactDuration: (Long) -> Unit,
-    onUndoEdit: () -> Unit,
-    onRedoEdit: () -> Unit,
-    onSelectBundledFont: (String, String) -> Unit,
+    dualHostActions: DualHostUiActions,
+    studioQuickActions: StudioQuickActions,
     onSplitAtPlayhead: () -> Unit,
     onInsertSceneRelative: (Boolean, Boolean) -> Unit,
     onDeleteScene: (Boolean) -> Unit,
@@ -2835,7 +2817,7 @@ private fun SceneDirectorStage(
                             shape = RoundedCornerShape(8.dp),
                             color = if (isWholeProjectAe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(1.dp, if (isWholeProjectAe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.clickable { onToggleWholeProjectAeMode() }
+                            modifier = Modifier.clickable { studioQuickActions.onToggleWholeProjectAeMode() }
                         ) {
                             Text(
                                 text = if (isWholeProjectAe) "✨ AE ON" else "✨ AE Mode",
@@ -2851,7 +2833,7 @@ private fun SceneDirectorStage(
                             shape = RoundedCornerShape(8.dp),
                             color = if (isWholeProjectDualHost) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(1.dp, if (isWholeProjectDualHost) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.clickable { onToggleWholeProjectDualHostMode() }
+                            modifier = Modifier.clickable { dualHostActions.onToggleWholeProjectDualHostMode() }
                         ) {
                             Text(
                                 text = if (isWholeProjectDualHost) "🎭 Banter ON" else "🎭 Banter",
@@ -2865,7 +2847,7 @@ private fun SceneDirectorStage(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.clickable { onAutoDirectAllScenes() }
+                            modifier = Modifier.clickable { studioQuickActions.onAutoDirectAllScenes() }
                         ) {
                             Text(
                                 text = "🪄 Auto-Direct",
@@ -3684,8 +3666,8 @@ private fun SceneDirectorStage(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(onClick = onUndoEdit, enabled = ui.canUndo, modifier = Modifier.weight(1f)) { Text("↩ Undo") }
-                        OutlinedButton(onClick = onRedoEdit, enabled = ui.canRedo, modifier = Modifier.weight(1f)) { Text("↪ Redo") }
+                        OutlinedButton(onClick = studioQuickActions.onUndoEdit, enabled = ui.canUndo, modifier = Modifier.weight(1f)) { Text("↩ Undo") }
+                        OutlinedButton(onClick = studioQuickActions.onRedoEdit, enabled = ui.canRedo, modifier = Modifier.weight(1f)) { Text("↪ Redo") }
                     }
                 }
             }
@@ -3959,7 +3941,7 @@ private fun SceneDirectorStage(
                 val defaultSlotHint = slot.promptToUser.ifBlank { scene.headline }
                 OutlinedTextField(
                     value = ui.aiImagePromptDraft,
-                    onValueChange = onAiImagePromptChange,
+                    onValueChange = studioQuickActions.onAiImagePromptChange,
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 4,
@@ -3973,7 +3955,7 @@ private fun SceneDirectorStage(
                     },
                     trailingIcon = if (ui.aiImagePromptDraft.isNotEmpty()) {
                         {
-                            IconButton(onClick = { onAiImagePromptChange("") }) {
+                            IconButton(onClick = { studioQuickActions.onAiImagePromptChange("") }) {
                                 Icon(Icons.Default.Close, contentDescription = "Clear prompt")
                             }
                         }
@@ -3985,7 +3967,7 @@ private fun SceneDirectorStage(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(
-                        onClick = onEnhanceAiPrompt,
+                        onClick = studioQuickActions.onEnhanceAiPrompt,
                         enabled = !ui.isEnhancingAiPrompt && !ui.isGeneratingAiImage,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -3997,12 +3979,12 @@ private fun SceneDirectorStage(
                     }
                     FilterChip(
                         selected = ui.aiImageOfflineOnly,
-                        onClick = { onToggleAiImageOfflineOnly(!ui.aiImageOfflineOnly) },
+                        onClick = { studioQuickActions.onToggleAiImageOfflineOnly(!ui.aiImageOfflineOnly) },
                         label = { Text(if (ui.aiImageOfflineOnly) "Offline Local AI" else "Hybrid Auto", maxLines = 1) }
                     )
                 }
                 Button(
-                    onClick = onGenerateAiImage,
+                    onClick = studioQuickActions.onGenerateAiImage,
                     enabled = !ui.isGeneratingAiImage && !ui.isEnhancingAiPrompt,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -4284,8 +4266,8 @@ private fun SceneDirectorStage(
                 ) {
                     Text("Scene ${scene.id} Full Manual Editor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = onUndoEdit, enabled = ui.canUndo) { Text("↶ Undo") }
-                        OutlinedButton(onClick = onRedoEdit, enabled = ui.canRedo) { Text("↷ Redo") }
+                        OutlinedButton(onClick = studioQuickActions.onUndoEdit, enabled = ui.canUndo) { Text("↶ Undo") }
+                        OutlinedButton(onClick = studioQuickActions.onRedoEdit, enabled = ui.canRedo) { Text("↷ Redo") }
                     }
                 }
                 var editorTab by remember { mutableStateOf(0) }
@@ -4318,7 +4300,7 @@ private fun SceneDirectorStage(
                             bundledFonts.forEach { bf ->
                                 FilterChip(
                                     selected = ui.customFontName == bf.displayName,
-                                    onClick = { onSelectBundledFont(bf.fileName, bf.displayName) },
+                                    onClick = { studioQuickActions.onSelectBundledFont(bf.fileName, bf.displayName) },
                                     label = { Text(bf.displayName) }
                                 )
                             }
@@ -4617,10 +4599,10 @@ private fun SceneDirectorStage(
                             // v13.5.0 Dual-Host Animated Shorts (Nicomeetssiren-style Banter) Controls
                             Text("🎭 Dual-Host Animated Shorts (Banter & Storybook)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                             val host1Picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                if (uri != null) onPickDualHostImage(1, uri)
+                                if (uri != null) dualHostActions.onPickDualHostImage(1, uri)
                             }
                             val host2Picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                if (uri != null) onPickDualHostImage(2, uri)
+                                if (uri != null) dualHostActions.onPickDualHostImage(2, uri)
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -4635,7 +4617,7 @@ private fun SceneDirectorStage(
                                     Text(if (ui.hasDualHost1Image) "✓ Host 1 PNG" else "🖼 Host 1 PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                                 if (ui.hasDualHost1Image) {
-                                    TextButton(onClick = { onClearDualHostImage(1) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                    TextButton(onClick = { dualHostActions.onClearDualHostImage(1) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                                         Text("✕", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -4647,16 +4629,16 @@ private fun SceneDirectorStage(
                                     Text(if (ui.hasDualHost2Image) "✓ Host 2 PNG" else "🖼 Host 2 PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                                 if (ui.hasDualHost2Image) {
-                                    TextButton(onClick = { onClearDualHostImage(2) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                    TextButton(onClick = { dualHostActions.onClearDualHostImage(2) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                                         Text("✕", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
                             val host1TalkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                if (uri != null) onPickDualHostTalkImage(1, uri)
+                                if (uri != null) dualHostActions.onPickDualHostTalkImage(1, uri)
                             }
                             val host2TalkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                if (uri != null) onPickDualHostTalkImage(2, uri)
+                                if (uri != null) dualHostActions.onPickDualHostTalkImage(2, uri)
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -4671,7 +4653,7 @@ private fun SceneDirectorStage(
                                     Text(if (ui.hasDualHost1TalkImage) "✓ H1 Talk PNG" else "💬 H1 Talk PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                                 if (ui.hasDualHost1TalkImage) {
-                                    TextButton(onClick = { onClearDualHostTalkImage(1) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                    TextButton(onClick = { dualHostActions.onClearDualHostTalkImage(1) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                                         Text("✕", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -4683,7 +4665,7 @@ private fun SceneDirectorStage(
                                     Text(if (ui.hasDualHost2TalkImage) "✓ H2 Talk PNG" else "💬 H2 Talk PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                                 if (ui.hasDualHost2TalkImage) {
-                                    TextButton(onClick = { onClearDualHostTalkImage(2) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                    TextButton(onClick = { dualHostActions.onClearDualHostTalkImage(2) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                                         Text("✕", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -4737,8 +4719,8 @@ private fun SceneDirectorStage(
                                     FilterChip(
                                         selected = ui.dualHost1KokoroSid == h1 && ui.dualHost2KokoroSid == h2,
                                         onClick = {
-                                            onSelectDualHostVoice(1, h1)
-                                            onSelectDualHostVoice(2, h2)
+                                            dualHostActions.onSelectDualHostVoice(1, h1)
+                                            dualHostActions.onSelectDualHostVoice(2, h2)
                                         },
                                         label = { Text("🎙 $lbl", style = MaterialTheme.typography.labelSmall) }
                                     )
@@ -5243,14 +5225,14 @@ private fun SceneDirectorStage(
                             )
                         }
                     }
-                    OutlinedButton(onClick = onApplyStyleToAll, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = studioQuickActions.onApplyStyleToAll, modifier = Modifier.fillMaxWidth()) {
                         Text("📋 Apply This Scene's Look & Text Style to All Scenes")
                     }
                     Text("Quick Episode Structure Cards", style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = onInsertIntro) { Text("🎬 + Intro") }
-                        OutlinedButton(onClick = onInsertChapter) { Text("📑 + Chapter") }
-                        OutlinedButton(onClick = onAppendOutro) { Text("📺 + YT Outro") }
+                        OutlinedButton(onClick = studioQuickActions.onInsertIntro) { Text("🎬 + Intro") }
+                        OutlinedButton(onClick = studioQuickActions.onInsertChapter) { Text("📑 + Chapter") }
+                        OutlinedButton(onClick = studioQuickActions.onAppendOutro) { Text("📺 + YT Outro") }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Background Atmosphere (Watermark & Dust)", style = MaterialTheme.typography.bodySmall)
@@ -5493,7 +5475,7 @@ private fun SceneDirectorStage(
                         range = 1f..20f,
                         default = 4f,
                         valueText = "${String.format("%.1f", sceneDurMs / 1000f)}s",
-                        onChange = { sec -> onSetExactDuration((sec * 1000f).toLong()) }
+                        onChange = { sec -> studioQuickActions.onSetExactDuration((sec * 1000f).toLong()) }
                     )
                     if (scene.customTextOverlays.isNotEmpty() || scene.customAnnotations.isNotEmpty()) {
                         HorizontalDivider()
@@ -7431,6 +7413,58 @@ private fun ProjectsHubStage(
 }
 
 
+private data class DualHostUiActions(
+    val onToggleWholeProjectDualHostMode: () -> Unit,
+    val onPickDualHostImage: (Int, Uri) -> Unit,
+    val onClearDualHostImage: (Int) -> Unit,
+    val onPickDualHostTalkImage: (Int, Uri) -> Unit,
+    val onClearDualHostTalkImage: (Int) -> Unit,
+    val onSelectDualHostVoice: (Int, Int) -> Unit
+)
+
+private fun buildDualHostUiActions(viewModel: SmotionViewModel): DualHostUiActions = DualHostUiActions(
+    onToggleWholeProjectDualHostMode = viewModel::toggleWholeProjectDualHostMode,
+    onPickDualHostImage = viewModel::setDualHostImage,
+    onClearDualHostImage = viewModel::clearDualHostImage,
+    onPickDualHostTalkImage = viewModel::setDualHostTalkImage,
+    onClearDualHostTalkImage = viewModel::clearDualHostTalkImage,
+    onSelectDualHostVoice = viewModel::setDualHostVoiceSid
+)
+
+private data class StudioQuickActions(
+    val onAutoDirectAllScenes: () -> Unit,
+    val onToggleWholeProjectAeMode: () -> Unit,
+    val onGenerateAiImage: () -> Unit,
+    val onAiImagePromptChange: (String) -> Unit,
+    val onEnhanceAiPrompt: () -> Unit,
+    val onToggleAiImageOfflineOnly: (Boolean) -> Unit,
+    val onApplyStyleToAll: () -> Unit,
+    val onInsertIntro: () -> Unit,
+    val onInsertChapter: () -> Unit,
+    val onAppendOutro: () -> Unit,
+    val onSetExactDuration: (Long) -> Unit,
+    val onUndoEdit: () -> Unit,
+    val onRedoEdit: () -> Unit,
+    val onSelectBundledFont: (String, String) -> Unit
+)
+
+private fun buildStudioQuickActions(viewModel: SmotionViewModel): StudioQuickActions = StudioQuickActions(
+    onAutoDirectAllScenes = viewModel::autoDirectAllScenesWithPaperAi,
+    onToggleWholeProjectAeMode = viewModel::toggleWholeProjectCinematicAeMode,
+    onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
+    onAiImagePromptChange = viewModel::updateAiImagePromptDraft,
+    onEnhanceAiPrompt = viewModel::enhanceAiImagePromptWithLocalAi,
+    onToggleAiImageOfflineOnly = viewModel::toggleAiImageOfflineOnly,
+    onApplyStyleToAll = viewModel::applyActiveSceneStyleToAll,
+    onInsertIntro = viewModel::insertCinemaIntroScene,
+    onInsertChapter = viewModel::insertChapterDividerScene,
+    onAppendOutro = viewModel::appendYouTubeOutroScene,
+    onSetExactDuration = viewModel::setActiveSceneExactDuration,
+    onUndoEdit = viewModel::undoScenes,
+    onRedoEdit = viewModel::redoScenes,
+    onSelectBundledFont = viewModel::selectBundledStudioFont
+)
+
 @Composable
 private fun SceneDirectorStageHost(
     ui: SmotionUiState,
@@ -7442,6 +7476,8 @@ private fun SceneDirectorStageHost(
     onOpenVault: () -> Unit,
     onOpenAutoPng: () -> Unit
 ) {
+    val dualHostActions = remember(viewModel) { buildDualHostUiActions(viewModel) }
+    val studioQuickActions = remember(viewModel) { buildStudioQuickActions(viewModel) }
 
                     SceneDirectorStage(
                     ui = ui,
@@ -7551,26 +7587,8 @@ private fun SceneDirectorStageHost(
                     onSaveCustomStylePreset = viewModel::saveCurrentStyleAsPreset,
                     onApplyCustomStylePreset = viewModel::applyCustomStylePreset,
                     onDeleteCustomStylePreset = viewModel::deleteCustomStylePreset,
-                    onAutoDirectAllScenes = viewModel::autoDirectAllScenesWithPaperAi,
-                    onToggleWholeProjectAeMode = viewModel::toggleWholeProjectCinematicAeMode,
-                    onToggleWholeProjectDualHostMode = viewModel::toggleWholeProjectDualHostMode,
-                    onPickDualHostImage = viewModel::setDualHostImage,
-                    onClearDualHostImage = viewModel::clearDualHostImage,
-                    onPickDualHostTalkImage = viewModel::setDualHostTalkImage,
-                    onClearDualHostTalkImage = viewModel::clearDualHostTalkImage,
-                    onSelectDualHostVoice = viewModel::setDualHostVoiceSid,
-                    onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
-                    onAiImagePromptChange = viewModel::updateAiImagePromptDraft,
-                    onEnhanceAiPrompt = viewModel::enhanceAiImagePromptWithLocalAi,
-                    onToggleAiImageOfflineOnly = viewModel::toggleAiImageOfflineOnly,
-                    onApplyStyleToAll = viewModel::applyActiveSceneStyleToAll,
-                    onInsertIntro = viewModel::insertCinemaIntroScene,
-                    onInsertChapter = viewModel::insertChapterDividerScene,
-                    onAppendOutro = viewModel::appendYouTubeOutroScene,
-                    onSetExactDuration = viewModel::setActiveSceneExactDuration,
-                    onUndoEdit = viewModel::undoScenes,
-                    onRedoEdit = viewModel::redoScenes,
-                    onSelectBundledFont = viewModel::selectBundledStudioFont,
+                    dualHostActions = dualHostActions,
+                    studioQuickActions = studioQuickActions,
                     onSplitAtPlayhead = viewModel::splitActiveSceneAtPlayhead,
                     onInsertSceneRelative = viewModel::insertNewSceneRelative,
                     onDeleteScene = viewModel::deleteActiveScene,
