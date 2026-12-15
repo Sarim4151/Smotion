@@ -188,8 +188,23 @@ object VoiceoverAligner {
             val spokenEndMs = if (useExactRanges) exactSentenceRangesMs[idx].second else boundaries[idx + 1]
             val endMs = if (useExactRanges) exactSentenceRangesMs[idx].third else boundaries[idx + 1]
             val words = buildWordTimings(scene.line, startMs, spokenEndMs)
+            var mainOrder = 0
+            var propOrder = 0
             val assetReqs = scene.assets.mapIndexed { aIdx, a ->
                 val role = AssetRole.fromKey(a.role)
+                val enterMs = when (role) {
+                    AssetRole.MAIN_SUBJECT -> {
+                        val d = if (mainOrder == 0) 0L else (220L * mainOrder).coerceAtMost(660L)
+                        mainOrder++
+                        d
+                    }
+                    AssetRole.PROP_OVERLAY -> {
+                        val d = (170L + 160L * propOrder).coerceAtMost(650L)
+                        propOrder++
+                        d
+                    }
+                    else -> -1L
+                }
                 AssetRequirement(
                     assetId = "scene_${scene.id}_layer_$aIdx",
                     sceneId = scene.id,
@@ -197,7 +212,9 @@ object VoiceoverAligner {
                     promptToUser = a.promptToUser,
                     mediaHint = a.mediaHint.ifBlank {
                         if (role == AssetRole.BACKGROUND) "photo or video clip" else "image / GIF / clip"
-                    }
+                    },
+                    enterDelayMs = enterMs,
+                    assetAnimation = a.assetAnimation.ifBlank { "AUTO" }
                 )
             }
             SceneBeat(

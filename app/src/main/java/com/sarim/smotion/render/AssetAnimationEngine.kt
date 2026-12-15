@@ -1,5 +1,9 @@
 package com.sarim.smotion.render
 
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.MediaKind
 import kotlin.math.PI
@@ -9,12 +13,9 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * v13.9.0 Pro Per-Asset Animation Engine for Smotion Paper Style Shorts.
- * Gives every asset (extra hero cutouts, research paper plates, stickers, and motion GIFs)
- * its own distinct 3-phase choreography:
- *   1) Tactile Entrance (0..440ms)
- *   2) Continuous Retention Idle (float, pendulum sway, beat micro-punch, voice breathing)
- *   3) Smooth Exit Toss/Scale before cut
+ * v14.0.0 Pro Per-Asset Animation Engine for Smotion Paper Style Shorts.
+ * 16 distinct 3-phase Paper Style animations (Entrance -> Continuous Retention Idle -> Clean Exit)
+ * plus tactile paper-craft hardware accents (masking tape, 3D push-pin, landing impact burst).
  */
 object AssetAnimationEngine {
 
@@ -25,14 +26,18 @@ object AssetAnimationEngine {
         val scaleY: Float = 1f,
         val rotDeg: Float = 0f,
         val zLift: Float = 0.28f,
-        val alpha: Float = 1f
+        val alpha: Float = 1f,
+        val effectiveStyle: String = "ELASTIC_POP"
     )
 
     private val autoExtraPool = listOf(
         "SLAP_DOWN",
+        "TORN_UNROLL",
         "CARD_FLIP",
         "PEEL_SLIDE",
-        "ELASTIC_POP",
+        "ZOOM_WHIP",
+        "SPRING_DROP",
+        "TAPE_PEEL_CORNER",
         "STAMP_SLAM",
         "PENDULUM_SWING",
         "FLOAT_BREATHE"
@@ -40,11 +45,14 @@ object AssetAnimationEngine {
 
     private val autoPropPool = listOf(
         "ELASTIC_POP",
+        "HEARTBEAT_PULSE",
         "FLOAT_BREATHE",
+        "SPIRAL_SPIN_IN",
         "PENDULUM_SWING",
         "ORBIT_SWAY",
-        "PEEL_SLIDE",
-        "SLAP_DOWN",
+        "ZOOM_WHIP",
+        "TAPE_PEEL_CORNER",
+        "SPRING_DROP",
         "IMPACT_SHAKE"
     )
 
@@ -58,11 +66,13 @@ object AssetAnimationEngine {
         val clean = requested.trim().uppercase()
         if (clean.isNotEmpty() && clean != "AUTO") return clean
         return when {
-            mediaKind == MediaKind.GIF -> when ((sceneIndex + assetIndex) % 4) {
+            mediaKind == MediaKind.GIF -> when ((sceneIndex + assetIndex) % 6) {
                 0 -> "ELASTIC_POP"
-                1 -> "FLOAT_BREATHE"
-                2 -> "ORBIT_SWAY"
-                else -> "PENDULUM_SWING"
+                1 -> "HEARTBEAT_PULSE"
+                2 -> "FLOAT_BREATHE"
+                3 -> "ORBIT_SWAY"
+                4 -> "ZOOM_WHIP"
+                else -> "SPIRAL_SPIN_IN"
             }
             role == AssetRole.PROP_OVERLAY -> autoPropPool[(sceneIndex * 3 + assetIndex) % autoPropPool.size]
             else -> autoExtraPool[(sceneIndex * 2 + assetIndex) % autoExtraPool.size]
@@ -201,6 +211,67 @@ object AssetAnimationEngine {
                 rot = (shake / unit.coerceAtLeast(0.1f)) * 0.45f + sin(timeSec * 1.6 + phase).toFloat() * 2.1f
                 zLift = 0.30f + (1f - ease) * 1.15f + speechEnergy * 0.22f
             }
+            "SPRING_DROP" -> {
+                val dropT = (assetElapsedMs / 520f).coerceIn(0f, 1f)
+                val bounce = easeOutBounce(dropT)
+                val sq = if (dropT in 0.34f..0.75f) sin(((dropT - 0.34f) / 0.41f) * PI).toFloat() * 0.11f else 0f
+                ty += -(1f - bounce) * 175f * unit + sin(timeSec * 1.5 + phase).toFloat() * 4f * unit
+                sx = (0.86f + 0.14f * bounce) * (1f + sq) * voiceBoost
+                sy = (0.86f + 0.14f * bounce) * (1f - sq) * voiceBoost
+                rot = (1f - bounce) * 10f * sideSign + sin(timeSec * 1.2 + phase).toFloat() * 1.5f
+                zLift = 0.24f + (1f - bounce) * 1.45f + speechEnergy * 0.14f
+                alpha *= (0.30f + 0.70f * (dropT * 3f).coerceIn(0f, 1f))
+            }
+            "TORN_UNROLL" -> {
+                val rollT = TornPaperMotionRenderer.stopMotionEase((assetElapsedMs / 460f).coerceIn(0f, 1f), steps = 6)
+                sx = (0.94f + 0.06f * rollT) * voiceBoost
+                sy = (0.14f + 0.86f * rollT) * voiceBoost
+                ty += -(1f - rollT) * 52f * unit + sin(timeSec * 1.15 + phase).toFloat() * 3.8f * unit
+                rot = (1f - rollT) * 4.5f * sideSign + sin(timeSec * 0.95 + phase).toFloat() * 1.2f
+                zLift = 0.22f + (1f - rollT) * 0.75f + speechEnergy * 0.10f
+            }
+            "ZOOM_WHIP" -> {
+                val whipT = (assetElapsedMs / 290f).coerceIn(0f, 1f)
+                val whipSpring = springOvershoot(whipT)
+                val sc = (0.14f + 0.86f * whipSpring) * voiceBoost
+                sx = sc
+                sy = sc
+                tx += (1f - easeOutCubic(whipT)) * 68f * unit * sideSign
+                ty += sin(timeSec * 1.7 + phase).toFloat() * 5.5f * unit
+                rot = (1f - easeOutCubic(whipT)) * -18f * sideSign + sin(timeSec * 1.35 + phase).toFloat() * 2.0f
+                zLift = 0.34f + (1f - easeOutCubic(whipT)) * 1.3f + beatPulse * 0.2f
+            }
+            "TAPE_PEEL_CORNER" -> {
+                val peelT = easeOutCubic((assetElapsedMs / 440f).coerceIn(0f, 1f))
+                val cornerArc = 1f - peelT
+                tx += -cornerArc * 56f * unit * sideSign
+                ty += -cornerArc * 42f * unit + sin(timeSec * 1.2 + phase).toFloat() * 3.5f * unit
+                sx = (0.76f + 0.24f * peelT) * voiceBoost
+                sy = (0.82f + 0.18f * peelT) * voiceBoost
+                rot = -cornerArc * 22f * sideSign + sin(timeSec * 1.0 + phase).toFloat() * 1.3f
+                zLift = 0.20f + cornerArc * 1.1f + speechEnergy * 0.10f
+            }
+            "HEARTBEAT_PULSE" -> {
+                val pop = springOvershoot(t340)
+                val cycle = ((timeSec * 1.35 + phase * 0.2) % 1.0).toFloat()
+                val lub = exp(-((cycle - 0.15f) * (cycle - 0.15f)) / 0.004f).toFloat() * 0.085f
+                val dub = exp(-((cycle - 0.32f) * (cycle - 0.32f)) / 0.005f).toFloat() * 0.055f
+                val hb = 1f + lub + dub + speechEnergy * 0.035f + beatPulse * 0.04f
+                sx = (0.35f + 0.65f * pop) * hb
+                sy = (0.35f + 0.65f * pop) * hb
+                ty += sin(timeSec * 1.8 + phase).toFloat() * 5f * unit
+                rot = sin(timeSec * 1.4 + phase).toFloat() * 2.2f
+                zLift = 0.32f + (lub + dub) * 2.6f + landing * 0.85f
+            }
+            "SPIRAL_SPIN_IN" -> {
+                val spinT = easeOutCubic((assetElapsedMs / 460f).coerceIn(0f, 1f))
+                val sc = (0.18f + 0.82f * springOvershoot(spinT)) * voiceBoost
+                sx = sc
+                sy = sc
+                ty += (1f - spinT) * 48f * unit + sin(timeSec * 1.55 + phase).toFloat() * 5.5f * unit
+                rot = (1f - spinT) * 180f * sideSign + sin(timeSec * 1.2 + phase).toFloat() * 2.4f
+                zLift = 0.34f + (1f - spinT) * 1.15f + speechEnergy * 0.14f
+            }
             else -> { // "ELASTIC_POP"
                 val sq = sin(t420 * PI).toFloat() * 0.11f
                 tx += sideSign * landing * 58f * unit + (progress - 0.5f) * 30f * unit * sideSign
@@ -219,13 +290,96 @@ object AssetAnimationEngine {
             scaleY = (sy * exitScale).coerceAtLeast(0.06f),
             rotDeg = rot,
             zLift = zLift.coerceIn(0.08f, 1.85f),
-            alpha = alpha.coerceIn(0f, 1f)
+            alpha = alpha.coerceIn(0f, 1f),
+            effectiveStyle = effStyle
         )
+    }
+
+    /**
+     * v14.0.0 Tactile Paper-Craft Hardware Accents drawn in the asset's local bitmap space
+     * (centered at 0,0 with bounds -halfW..halfW, -halfH..halfH):
+     * - Masking tape strip on PEEL_SLIDE / TAPE_PEEL_CORNER
+     * - 3D editorial push-pin on PENDULUM_SWING
+     * - 220ms hand-drawn impact burst lines on STAMP_SLAM / SLAP_DOWN / ZOOM_WHIP / IMPACT_SHAKE
+     */
+    fun drawAssetHardwareAccent(
+        canvas: Canvas,
+        effectiveStyle: String,
+        halfW: Float,
+        halfH: Float,
+        assetElapsedMs: Long,
+        accentHex: Int,
+        localUnit: Float
+    ) {
+        when (effectiveStyle) {
+            "PEEL_SLIDE", "TAPE_PEEL_CORNER" -> {
+                val tapeW = (halfW * 0.52f).coerceIn(28f * localUnit, 90f * localUnit)
+                val tapeH = (16f * localUnit).coerceAtLeast(10f * localUnit)
+                val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xCCEFE4C8.toInt()
+                    style = Paint.Style.FILL
+                }
+                val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0x55A89672
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.4f * localUnit
+                }
+                canvas.save()
+                canvas.translate(0f, -halfH + tapeH * 0.18f)
+                canvas.rotate(if (effectiveStyle == "TAPE_PEEL_CORNER") -14f else -4.5f)
+                val rect = RectF(-tapeW * 0.5f, -tapeH * 0.5f, tapeW * 0.5f, tapeH * 0.5f)
+                canvas.drawRect(rect, tapePaint)
+                canvas.drawRect(rect, edgePaint)
+                canvas.restore()
+            }
+            "PENDULUM_SWING" -> {
+                val pinR = (9f * localUnit).coerceIn(6f * localUnit, 14f * localUnit)
+                val py = -halfH + pinR * 1.15f
+                val shadowP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55000000 }
+                val headP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD93B30.toInt() }
+                val specP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAAFFFFFF.toInt() }
+                canvas.drawCircle(pinR * 0.35f, py + pinR * 0.45f, pinR * 0.92f, shadowP)
+                canvas.drawCircle(0f, py, pinR, headP)
+                canvas.drawCircle(-pinR * 0.28f, py - pinR * 0.28f, pinR * 0.34f, specP)
+            }
+            "STAMP_SLAM", "SLAP_DOWN", "ZOOM_WHIP", "IMPACT_SHAKE" -> {
+                if (assetElapsedMs in 150L..390L) {
+                    val burstT = ((assetElapsedMs - 150f) / 240f).coerceIn(0f, 1f)
+                    val burstAlpha = ((1f - burstT) * 210f).toInt().coerceIn(0, 210)
+                    val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(burstAlpha, Color.red(accentHex), Color.green(accentHex), Color.blue(accentHex))
+                        style = Paint.Style.STROKE
+                        strokeWidth = (3.4f * localUnit * (1f - burstT * 0.4f)).coerceAtLeast(1.5f)
+                        strokeCap = Paint.Cap.ROUND
+                    }
+                    val baseR = kotlin.math.max(halfW, halfH) * (0.96f + burstT * 0.20f)
+                    val rayLen = 18f * localUnit * (1f - burstT * 0.35f)
+                    for (k in 0 until 8) {
+                        val ang = (k * 45.0 + 22.5) * PI / 180.0
+                        val c = cos(ang).toFloat()
+                        val s = sin(ang).toFloat()
+                        canvas.drawLine(c * baseR, s * baseR, c * (baseR + rayLen), s * (baseR + rayLen), rayPaint)
+                    }
+                }
+            }
+        }
     }
 
     private fun easeOutCubic(t: Float): Float {
         val u = (1f - t).coerceIn(0f, 1f)
         return 1f - u * u * u
+    }
+
+    private fun easeOutBounce(x: Float): Float {
+        val t = x.coerceIn(0f, 1f)
+        val n1 = 7.5625f
+        val d1 = 2.75f
+        return when {
+            t < 1f / d1 -> n1 * t * t
+            t < 2f / d1 -> { val u = t - 1.5f / d1; n1 * u * u + 0.75f }
+            t < 2.5f / d1 -> { val u = t - 2.25f / d1; n1 * u * u + 0.9375f }
+            else -> { val u = t - 2.625f / d1; n1 * u * u + 0.984375f }
+        }
     }
 
     private fun springOvershoot(t: Float): Float {

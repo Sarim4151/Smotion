@@ -6842,12 +6842,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     val existing = scene.assets.firstOrNull {
                         it.role == role && it.promptToUser.equals(a.promptToUser, ignoreCase = true)
                     }
-                    existing ?: AssetRequirement(
+                    existing?.copy(
+                        assetAnimation = if (a.assetAnimation.isNotBlank() && !a.assetAnimation.equals("AUTO", ignoreCase = true)) a.assetAnimation else existing.assetAnimation
+                    ) ?: AssetRequirement(
                         assetId = "scene_${scene.id}_rev_${System.currentTimeMillis()}_$idx",
                         sceneId = scene.id,
                         role = role,
                         promptToUser = a.promptToUser,
-                        mediaHint = a.mediaHint
+                        mediaHint = a.mediaHint,
+                        assetAnimation = a.assetAnimation.ifBlank { "AUTO" }
                     )
                 }
                 val revised = scene.copy(

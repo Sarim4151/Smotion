@@ -511,7 +511,8 @@ class LocalScriptBrain(private val context: Context) {
                 a.copy(
                     role = a.role.trim().lowercase().ifEmpty { "main_subject" },
                     promptToUser = a.promptToUser.trim(),
-                    mediaHint = a.mediaHint.trim().ifEmpty { "photo or PNG cutout" }
+                    mediaHint = a.mediaHint.trim().ifEmpty { "photo or PNG cutout" },
+                    assetAnimation = a.assetAnimation.trim().uppercase().ifEmpty { "AUTO" }
                 )
             }
             .filter { it.promptToUser.length >= 4 }
@@ -666,15 +667,33 @@ class LocalScriptBrain(private val context: Context) {
             lower.contains("silent") || lower.contains("no sfx") -> "none"
             else -> scene.sfxCue.key
         }
+        val requestedAssetAnim = when {
+            lower.contains("bouncy") || lower.contains("spring drop") || lower.contains("drop in") -> "SPRING_DROP"
+            lower.contains("unroll") || lower.contains("scroll") -> "TORN_UNROLL"
+            lower.contains("whip zoom") || lower.contains("whip") -> "ZOOM_WHIP"
+            lower.contains("corner tape") || lower.contains("tape peel") -> "TAPE_PEEL_CORNER"
+            lower.contains("heartbeat") || lower.contains("pulse") -> "HEARTBEAT_PULSE"
+            lower.contains("spin") || lower.contains("spiral") -> "SPIRAL_SPIN_IN"
+            lower.contains("slap") -> "SLAP_DOWN"
+            lower.contains("stamp") || lower.contains("slam") -> "STAMP_SLAM"
+            lower.contains("flip") -> "CARD_FLIP"
+            lower.contains("pendulum") || lower.contains("swing") || lower.contains("pin") -> "PENDULUM_SWING"
+            lower.contains("float") || lower.contains("breathe") -> "FLOAT_BREATHE"
+            lower.contains("orbit") -> "ORBIT_SWAY"
+            lower.contains("shake") || lower.contains("impact") -> "IMPACT_SHAKE"
+            lower.contains("elastic") || lower.contains("pop") -> "ELASTIC_POP"
+            else -> null
+        }
         val updatedAssets = scene.assets.map { req ->
+            val effAssetAnim = if (req.role.key != "background" && requestedAssetAnim != null) requestedAssetAnim else req.assetAnimation
             when {
                 req.role.key == "background" && (lower.contains("background") || lower.contains("bg") || lower.contains("night") || lower.contains("dark") || lower.contains("desk") || lower.contains("room")) ->
-                    LlmAssetPayload("background", "Updated background: $feedback", "photo or video clip")
+                    LlmAssetPayload("background", "Updated background: $feedback", "photo or video clip", "AUTO")
                 req.role.key == "prop_overlay" && (lower.contains("prop") || lower.contains("gif") || lower.contains("instead") || lower.contains("replace")) ->
-                    LlmAssetPayload("prop_overlay", "Updated prop/overlay: $feedback", "motion GIF or sticker")
+                    LlmAssetPayload("prop_overlay", "Updated prop/overlay: $feedback", "motion GIF or sticker", effAssetAnim)
                 req.role.key == "main_subject" && (lower.contains("subject") || lower.contains("object") || lower.contains("show")) ->
-                    LlmAssetPayload("main_subject", "Updated main subject: $feedback", "photo or PNG cutout")
-                else -> LlmAssetPayload(req.role.key, req.promptToUser, req.mediaHint)
+                    LlmAssetPayload("main_subject", "Updated main subject: $feedback", "photo or PNG cutout", effAssetAnim)
+                else -> LlmAssetPayload(req.role.key, req.promptToUser, req.mediaHint, effAssetAnim)
             }
         }
         return LlmScenePayload(

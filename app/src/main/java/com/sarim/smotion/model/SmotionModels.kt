@@ -40,7 +40,8 @@ data class LlmScenePayload(
 data class LlmAssetPayload(
     val role: String = "main_subject",
     val promptToUser: String = "",
-    val mediaHint: String = "image"
+    val mediaHint: String = "image",
+    val assetAnimation: String = "AUTO"
 )
 
 @Serializable
@@ -727,7 +728,13 @@ enum class AssetAnimationStyle(val key: String, val label: String) {
     PENDULUM_SWING("PENDULUM_SWING", "Pendulum"),
     FLOAT_BREATHE("FLOAT_BREATHE", "Float Breathe"),
     ORBIT_SWAY("ORBIT_SWAY", "Orbit Sway"),
-    IMPACT_SHAKE("IMPACT_SHAKE", "Impact Shake");
+    IMPACT_SHAKE("IMPACT_SHAKE", "Impact Shake"),
+    SPRING_DROP("SPRING_DROP", "Bouncy Drop"),
+    TORN_UNROLL("TORN_UNROLL", "Paper Unroll"),
+    ZOOM_WHIP("ZOOM_WHIP", "Whip Zoom"),
+    TAPE_PEEL_CORNER("TAPE_PEEL_CORNER", "Corner Tape"),
+    HEARTBEAT_PULSE("HEARTBEAT_PULSE", "Heartbeat"),
+    SPIRAL_SPIN_IN("SPIRAL_SPIN_IN", "Spin-In");
 
     companion object {
         fun fromKey(raw: String): AssetAnimationStyle {

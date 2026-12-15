@@ -796,6 +796,32 @@ class VoxFramePainter(
                     }
                 }
 
+                // v14.0.0 If Primary Hero has an explicit per-asset animation (from Local AI / Playbook / User), blend its choreography cleanly!
+                val primaryAssetAnimKey = primaryHeroCfg?.assetAnimation?.trim()?.uppercase() ?: "AUTO"
+                val primaryAssetPose = if (primaryAssetAnimKey.isNotEmpty() && primaryAssetAnimKey != "AUTO") {
+                    AssetAnimationEngine.computePose(
+                        styleKey = primaryAssetAnimKey,
+                        role = AssetRole.MAIN_SUBJECT,
+                        mediaKind = primaryHeroCfg?.mediaKind ?: MediaKind.IMAGE,
+                        assetElapsedMs = heroElapsed,
+                        progress = progress,
+                        timeSec = timeSec,
+                        exitFactor = heroExitFactor,
+                        sideSign = if (sceneIndex % 2 == 0) -1f else 1f,
+                        sceneIndex = sceneIndex,
+                        assetIndex = 0,
+                        speechEnergy = speechPulse,
+                        beatPulse = heroBeatPulse,
+                        unit = unit
+                    )
+                } else null
+                if (primaryAssetPose != null) {
+                    tx += primaryAssetPose.tx * 0.65f
+                    ty += primaryAssetPose.ty * 0.65f
+                    rot += primaryAssetPose.rotDeg * 0.72f
+                    landingLift = max(landingLift, (primaryAssetPose.zLift - 0.25f).coerceIn(0f, 1.4f))
+                }
+
                 val cx = (heroRect.centerX() + effOffsetX * layout.stageRect.width() * 0.35f)
                     .coerceIn(layout.stageRect.left + 40f * unit, layout.stageRect.right - 40f * unit)
                 val cy = (heroRect.centerY() + effOffsetY * layout.stageRect.height() * 0.25f)
@@ -832,8 +858,8 @@ class VoxFramePainter(
                 val isHorizontalOnlyFold = scene.animation == MotionPreset.TORN_PAPER_ACCORDION_FOLD ||
                     scene.animation == MotionPreset.TORN_PAPER_FLIP_IN
                 val exitScale = 0.65f + 0.35f * heroExitFactor
-                val sx = scale * exitScale * (1f + squash).coerceAtLeast(0.08f)
-                val sy = (if (isHorizontalOnlyFold) scale else scale * (1f - squash).coerceAtLeast(0.5f)) * exitScale
+                val sx = scale * exitScale * (1f + squash).coerceAtLeast(0.08f) * (primaryAssetPose?.scaleX ?: 1f)
+                val sy = (if (isHorizontalOnlyFold) scale else scale * (1f - squash).coerceAtLeast(0.5f)) * exitScale * (primaryAssetPose?.scaleY ?: 1f)
                 canvas.scale(sx, sy)
                 val localUnit = unit / scale.coerceAtLeast(0.25f)
                 if (scene.style.echoFanOut) {
@@ -920,6 +946,17 @@ class VoxFramePainter(
                     unit = unit / scale.coerceAtLeast(0.25f),
                     seed = scene.id + sceneIndex * 11
                 )
+                if (primaryAssetPose != null) {
+                    AssetAnimationEngine.drawAssetHardwareAccent(
+                        canvas = canvas,
+                        effectiveStyle = primaryAssetPose.effectiveStyle,
+                        halfW = mainBmp.width * 0.5f,
+                        halfH = mainBmp.height * 0.5f,
+                        assetElapsedMs = heroElapsed,
+                        accentHex = theme.accentHex,
+                        localUnit = localUnit
+                    )
+                }
                 canvas.restore()
             } else if (mainBmp != null) {
                 // Hero asset is assigned but waiting for its spoken-word enterDelayMs or exited
@@ -1028,6 +1065,15 @@ class VoxFramePainter(
                     }
                     canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, drawPaint)
                 }
+                AssetAnimationEngine.drawAssetHardwareAccent(
+                    canvas = canvas,
+                    effectiveStyle = pose.effectiveStyle,
+                    halfW = bmp.width * 0.5f,
+                    halfH = bmp.height * 0.5f,
+                    assetElapsedMs = extraElapsed,
+                    accentHex = theme.accentHex,
+                    localUnit = unit / scRef
+                )
                 canvas.restore()
                 val hd = heroDrawn
                 if (i == 0 && scene.style.dashedConnector && hd != null) {
@@ -1122,6 +1168,15 @@ class VoxFramePainter(
             } else {
                 canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, propPaint)
             }
+            AssetAnimationEngine.drawAssetHardwareAccent(
+                canvas = canvas,
+                effectiveStyle = propPose.effectiveStyle,
+                halfW = propBmp.width * 0.5f,
+                halfH = propBmp.height * 0.5f,
+                assetElapsedMs = propElapsed,
+                accentHex = theme.accentHex,
+                localUnit = unit / pScaleRef
+            )
             canvas.restore()
             val hdProp = heroDrawn
             if (idx == 0 && scene.style.dashedConnector && hdProp != null && layers.count { it.role == AssetRole.MAIN_SUBJECT } <= 1) {
@@ -2089,18 +2144,44 @@ class VoxFramePainter(
         val wordWidths = chunk.map { normalFill.measureText(it.word) }
         val totalW = wordWidths.sum() + spaceW * max(0, chunk.size - 1)
 
+        val emphSet = scene.style.emphasizedWords
+            .split(',', ';', '|')
+            .map { it.trim().lowercase().replace(Regex("[^\p{L}\p{N}%]"), "") }
+            .filter { it.length >= 2 }
+            .toSet()
         val keyFill = Paint(normalFill).apply { color = 0xFFFFD43B.toInt() }
+        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE6FFD43B.toInt()
+            style = Paint.Style.FILL
+        }
+        val darkTextFill = Paint(normalFill).apply {
+            color = 0xFF111318.toInt()
+            clearShadowLayer()
+        }
         var x = (width - totalW) / 2f
         chunk.forEachIndexed { idx, cw ->
             val isCurrent = (chunkStart + idx) == activeIdx
-            val isKey = retentionMotion && RetentionMotionKit.isKeyWord(cw.word, chunkStart + idx)
+            val cleanWord = cw.word.lowercase().replace(Regex("[^\p{L}\p{N}%]"), "")
+            val isKey = (cleanWord in emphSet) || (retentionMotion && RetentionMotionKit.isKeyWord(cw.word, chunkStart + idx))
             val w = wordWidths[idx]
-            // Key words (numbers, names) pop 18 % when spoken and stay yellow.
-            val pop = if (isKey && isCurrent) 1f + 0.18f * (1f - ((timeMs - cw.startMs) / 240f).coerceIn(0f, 1f)) else 1f
+            val wordT = ((timeMs - cw.startMs) / 220f).coerceIn(0f, 1f)
+            // v14.0.0 Viral Shorts captions: power words get a 22% spring pop + paper highlighter pill; active words bounce 10%!
+            val pop = when {
+                isKey && isCurrent -> 1f + 0.22f * (1f - easeOutCubic(wordT))
+                isCurrent -> 1f + 0.10f * (1f - easeOutCubic(wordT))
+                else -> 1f
+            }
             canvas.save()
-            if (pop != 1f) canvas.scale(pop, pop, x + w / 2f, bottomY)
-            canvas.drawText(cw.word, x, bottomY, outlinePaint)
-            canvas.drawText(cw.word, x, bottomY, if (isCurrent) activeFill else if (isKey) keyFill else normalFill)
+            if (pop != 1f) canvas.scale(pop, pop, x + w / 2f, bottomY - fittedSize * 0.3f)
+            if (isKey && isCurrent) {
+                val padX = 9f * unit
+                val pillRect = RectF(x - padX, bottomY - fittedSize * 0.92f, x + w + padX, bottomY + fittedSize * 0.22f)
+                canvas.drawRoundRect(pillRect, 10f * unit, 10f * unit, pillPaint)
+                canvas.drawText(cw.word, x, bottomY, darkTextFill)
+            } else {
+                canvas.drawText(cw.word, x, bottomY, outlinePaint)
+                canvas.drawText(cw.word, x, bottomY, if (isCurrent) activeFill else if (isKey) keyFill else normalFill)
+            }
             canvas.restore()
             x += w + spaceW
         }

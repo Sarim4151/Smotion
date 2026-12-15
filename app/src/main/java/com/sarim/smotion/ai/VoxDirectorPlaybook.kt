@@ -32,7 +32,7 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
    - 2-3s PATTERN INTERRUPT RHYTHM: NEVER repeat the same motion preset, transition, camera move, or overlay on two consecutive scenes. Keep every frame alive with beat/voice-reactive asset motion.
    - MID-POINT RE-HOOK (Middle Scene): At 45-55% of the Short, escalate energy with a sharp tear/portal transition ("torn_paper_center_rip" or "paper_portal_zoom") + highlighter/scribble callout so viewers stay past the drop-off zone.
    - LOOPABLE PAYOFF ENDING (Final Scene): Deliver the core twist/verdict cleanly with authoritative framing ("zoom_out" or "static_lock") + wax seal / verdict punch so viewers rewatch and share.
-   - STAGGERED PER-ASSET CHOREOGRAPHY: Give every asset in a scene its own distinct animation (Paper Slap, 3D Flip, Peel Slide, Elastic Pop, Stamp Slam, Pendulum, Float Breathe, Orbit Sway, Impact Shake) and stagger props/GIFs 180-320ms after the hero so the eye tracks motion effortlessly.
+   - STAGGERED PER-ASSET CHOREOGRAPHY (16 Paper Style Presets): Set "assetAnimation" on EVERY main_subject and prop_overlay asset to one of: "SLAP_DOWN", "PEEL_SLIDE", "ELASTIC_POP", "STAMP_SLAM", "CARD_FLIP", "PENDULUM_SWING", "FLOAT_BREATHE", "ORBIT_SWAY", "IMPACT_SHAKE", "SPRING_DROP", "TORN_UNROLL", "ZOOM_WHIP", "TAPE_PEEL_CORNER", "HEARTBEAT_PULSE", "SPIRAL_SPIN_IN" (never duplicate inside the same scene; stagger props/GIFs 170-330ms after the hero).
    - CLEAN CLUTTER CAP: Keep 1 hero cutout + 1 animated prop/GIF + at most 1 editorial overlay and 2 heavy FX per scene so 9:16 mobile Shorts look crisp and studio-grade.
    - MYTH-BUSTING vs MYTHOLOGY: "that's a myth" / "debunked" / "was a lie" -> use "verdict_stamp_card" or "hypothesis_split" (NEVER Greek myth family trees unless deities like Zeus/Odin/Shiva are named).
    - RESEARCH PAPERS & STUDIES: Cite the exact journal ("Source: Nature Communications", "Source: Psychological Science") and use "academic_paper_highlight" with blurred background lines so viewers stay locked on your narration.
@@ -80,7 +80,7 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
    - "prop_overlay": Secondary texture, reaction GIF, diagram arrow, or accent prop.
 
 GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
-{"title":"What If Earth Stopped Spinning?","scenes":[{"id":1,"line":"What if Earth suddenly stopped spinning for just one second?","headline":"EARTH STOPS SPINNING","surroundings":"Deep space view of Earth at twilight with glowing city lights","techniqueNote":"Hypothesis split hooks the 'What If' premise with a dramatic boom","animation":"pop_in","graphicOverlay":"hypothesis_split","graphicCalloutText":"STOPS SPINNING|1,670 KM/H WIND","sourceCitation":"Source: NASA Earth Observatory","sfxCue":"dramatic_boom","assets":[{"role":"background","promptToUser":"Dark orbital space backdrop with subtle starfield (video clip or photo)","mediaHint":"video clip or photo"},{"role":"main_subject","promptToUser":"High-resolution planet Earth cutout","mediaHint":"PNG cutout or photo"},{"role":"prop_overlay","promptToUser":"Spinning arrows or shockwave motion GIF","mediaHint":"motion GIF or sticker"}]}]}
+{"title":"What If Earth Stopped Spinning?","scenes":[{"id":1,"line":"What if Earth suddenly stopped spinning for just one second?","headline":"EARTH STOPS SPINNING","surroundings":"Deep space view of Earth at twilight with glowing city lights","techniqueNote":"Hypothesis split hooks the 'What If' premise with a dramatic boom","animation":"torn_paper_slap","graphicOverlay":"hypothesis_split","graphicCalloutText":"STOPS SPINNING|1,670 KM/H WIND","sourceCitation":"Source: NASA Earth Observatory","sfxCue":"dramatic_boom","assets":[{"role":"background","promptToUser":"Dark orbital space backdrop with subtle starfield (video clip or photo)","mediaHint":"video clip or photo","assetAnimation":"AUTO"},{"role":"main_subject","promptToUser":"High-resolution planet Earth cutout","mediaHint":"PNG cutout or photo","assetAnimation":"ZOOM_WHIP"},{"role":"prop_overlay","promptToUser":"Spinning arrows or shockwave motion GIF","mediaHint":"motion GIF or sticker","assetAnimation":"HEARTBEAT_PULSE"}]}]}
 """.trimIndent()
 
     private val numberRegex = Regex("""(\d[\d,\.]*\s*(?:%|percent|billion|million|thousand|km/h|km/s|km|miles|years|°C|°F|K|x|times|kg|tons|Hz|GHz)?)""", RegexOption.IGNORE_CASE)
@@ -303,35 +303,43 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         val preferred = when {
             combined.contains("myth") || combined.contains("lie") || combined.contains("verdict") || combined.contains("debunked") || combined.contains("stamp") ->
                 if (role == AssetRole.PROP_OVERLAY) "STAMP_SLAM" else "IMPACT_SHAKE"
-            combined.contains("paper") || combined.contains("study") || combined.contains("journal") || combined.contains("nature") || combined.contains("report") ->
-                if (assetIndex % 2 == 0) "CARD_FLIP" else "PEEL_SLIDE"
-            isGif && (combined.contains("pulse") || combined.contains("brain") || combined.contains("glow") || combined.contains("spark") || combined.contains("orbit")) ->
-                if (sceneIndex % 2 == 0) "FLOAT_BREATHE" else "ORBIT_SWAY"
+            combined.contains("paper") || combined.contains("study") || combined.contains("journal") || combined.contains("nature") || combined.contains("report") || combined.contains("receipt") ->
+                if (assetIndex % 2 == 0) "TORN_UNROLL" else "CARD_FLIP"
+            combined.contains("drop") || combined.contains("fall") || combined.contains("crash") || combined.contains("gravity") ->
+                "SPRING_DROP"
+            combined.contains("heart") || combined.contains("pulse") || combined.contains("beat") || combined.contains("alive") || combined.contains("energy") ->
+                "HEARTBEAT_PULSE"
+            combined.contains("spin") || combined.contains("coin") || combined.contains("planet") || combined.contains("gear") || combined.contains("cycle") ->
+                "SPIRAL_SPIN_IN"
+            isGif && (combined.contains("brain") || combined.contains("glow") || combined.contains("spark") || combined.contains("orbit")) ->
+                if (sceneIndex % 2 == 0) "HEARTBEAT_PULSE" else "ORBIT_SWAY"
             isGif ->
-                if (sceneIndex % 2 == 0) "ELASTIC_POP" else "PENDULUM_SWING"
+                if (sceneIndex % 2 == 0) "ZOOM_WHIP" else "ELASTIC_POP"
             sceneIndex == 0 ->
-                if (role == AssetRole.PROP_OVERLAY) "ELASTIC_POP" else "SLAP_DOWN"
+                if (role == AssetRole.PROP_OVERLAY) "ZOOM_WHIP" else "SLAP_DOWN"
             isMidRehook ->
-                if (role == AssetRole.PROP_OVERLAY) "IMPACT_SHAKE" else "SLAP_DOWN"
+                if (role == AssetRole.PROP_OVERLAY) "IMPACT_SHAKE" else "ZOOM_WHIP"
             isFinal ->
                 if (role == AssetRole.PROP_OVERLAY) "STAMP_SLAM" else "FLOAT_BREATHE"
+            combined.contains("tape") || combined.contains("clue") || combined.contains("archive") || combined.contains("sticker") ->
+                "TAPE_PEEL_CORNER"
             combined.contains("swing") || combined.contains("hang") || combined.contains("photo") || combined.contains("polaroid") ->
                 "PENDULUM_SWING"
             combined.contains("space") || combined.contains("brain") || combined.contains("dream") || combined.contains("mind") || combined.contains("float") ->
                 "FLOAT_BREATHE"
             combined.contains("shock") || combined.contains("explode") || combined.contains("fast") || combined.contains("suddenly") ->
-                "IMPACT_SHAKE"
+                "ZOOM_WHIP"
             combined.contains("age ") || combined.contains("era") || combined.contains("stage") || combined.contains("timeline") ->
                 "PEEL_SLIDE"
-            role == AssetRole.PROP_OVERLAY -> listOf("ELASTIC_POP", "ORBIT_SWAY", "PENDULUM_SWING", "FLOAT_BREATHE", "PEEL_SLIDE")[(sceneIndex + assetIndex) % 5]
-            else -> listOf("SLAP_DOWN", "CARD_FLIP", "PEEL_SLIDE", "FLOAT_BREATHE", "ELASTIC_POP")[(sceneIndex + assetIndex) % 5]
+            role == AssetRole.PROP_OVERLAY -> listOf("ELASTIC_POP", "HEARTBEAT_PULSE", "ZOOM_WHIP", "ORBIT_SWAY", "SPIRAL_SPIN_IN", "PENDULUM_SWING", "SPRING_DROP", "TAPE_PEEL_CORNER")[(sceneIndex + assetIndex) % 8]
+            else -> listOf("SLAP_DOWN", "TORN_UNROLL", "CARD_FLIP", "ZOOM_WHIP", "SPRING_DROP", "PEEL_SLIDE", "TAPE_PEEL_CORNER", "FLOAT_BREATHE")[(sceneIndex + assetIndex) % 8]
         }
 
         if (preferred !in usedInScene) return preferred
         val fallbacks = if (role == AssetRole.PROP_OVERLAY) {
-            listOf("ELASTIC_POP", "FLOAT_BREATHE", "ORBIT_SWAY", "PENDULUM_SWING", "PEEL_SLIDE", "STAMP_SLAM", "IMPACT_SHAKE")
+            listOf("ZOOM_WHIP", "ELASTIC_POP", "HEARTBEAT_PULSE", "FLOAT_BREATHE", "ORBIT_SWAY", "SPIRAL_SPIN_IN", "PENDULUM_SWING", "SPRING_DROP", "TAPE_PEEL_CORNER", "STAMP_SLAM", "IMPACT_SHAKE")
         } else {
-            listOf("SLAP_DOWN", "PEEL_SLIDE", "CARD_FLIP", "FLOAT_BREATHE", "ELASTIC_POP", "PENDULUM_SWING", "STAMP_SLAM")
+            listOf("SLAP_DOWN", "TORN_UNROLL", "CARD_FLIP", "ZOOM_WHIP", "PEEL_SLIDE", "SPRING_DROP", "TAPE_PEEL_CORNER", "FLOAT_BREATHE", "ELASTIC_POP", "PENDULUM_SWING", "STAMP_SLAM")
         }
         return fallbacks.firstOrNull { it !in usedInScene } ?: preferred
     }
@@ -756,6 +764,28 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 }"
             }
 
+            val usedLlmAssetAnims = mutableSetOf<String>()
+            val animatedLlmAssets = s.assets.mapIndexed { aIdx, asset ->
+                val roleEnum = AssetRole.fromKey(asset.role)
+                if (roleEnum == AssetRole.BACKGROUND) {
+                    asset
+                } else {
+                    val chosenAssetAnim = if (asset.assetAnimation.isBlank() || asset.assetAnimation.equals("AUTO", ignoreCase = true)) {
+                        inferAssetAnimation(
+                            role = roleEnum,
+                            mediaKindName = if (asset.mediaHint.lowercase().contains("gif")) "GIF" else "IMAGE",
+                            promptHint = "${asset.promptToUser} ${asset.mediaHint}",
+                            line = s.line,
+                            sceneIndex = idx,
+                            totalScenes = scenes.size,
+                            assetIndex = aIdx,
+                            usedInScene = usedLlmAssetAnims
+                        )
+                    } else asset.assetAnimation.trim().uppercase()
+                    usedLlmAssetAnims.add(chosenAssetAnim)
+                    asset.copy(assetAnimation = chosenAssetAnim)
+                }
+            }
             s.copy(
                 animation = anim,
                 graphicOverlay = overlay,
@@ -770,7 +800,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 transitionType = transition,
                 cameraMotion = camMotion,
                 chapterTitle = chapter,
-                techniqueNote = note
+                techniqueNote = note,
+                assets = animatedLlmAssets
             )
         }
     }
@@ -867,7 +898,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             newspaperClippingPull = text.contains("news") || text.contains("article") || text.contains("report") || text.contains("headline") || text.contains("press") || text.contains("journal"),
             redactedTapeReveal = text.contains("classified") || text.contains("redacted") || text.contains("censor") || text.contains("cover-up") || text.contains("secret file"),
             polaroidPinboardString = isMystery && !isQuietPause,
-            paperPlaneFlight = text.contains("travel") || text.contains("flight") || text.contains("journey") || text.contains("route") || text.contains("spread") || text.contains("exported")
+            paperPlaneFlight = text.contains("travel") || text.contains("flight") || text.contains("journey") || text.contains("route") || text.contains("spread") || text.contains("exported"),
+            emphasizedWords = inferEmphasizedWords(line, headline)
         )
     }
 
