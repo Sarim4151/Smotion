@@ -2146,7 +2146,7 @@ class VoxFramePainter(
 
         val emphSet = scene.style.emphasizedWords
             .split(',', ';', '|')
-            .map { it.trim().lowercase().replace(Regex("[^\p{L}\p{N}%]"), "") }
+            .map { it.trim().lowercase().replace(Regex("""[^\p{L}\p{N}%]"""), "") }
             .filter { it.length >= 2 }
             .toSet()
         val keyFill = Paint(normalFill).apply { color = 0xFFFFD43B.toInt() }
@@ -2161,7 +2161,7 @@ class VoxFramePainter(
         var x = (width - totalW) / 2f
         chunk.forEachIndexed { idx, cw ->
             val isCurrent = (chunkStart + idx) == activeIdx
-            val cleanWord = cw.word.lowercase().replace(Regex("[^\p{L}\p{N}%]"), "")
+            val cleanWord = cw.word.lowercase().replace(Regex("""[^\p{L}\p{N}%]"""), "")
             val isKey = (cleanWord in emphSet) || (retentionMotion && RetentionMotionKit.isKeyWord(cw.word, chunkStart + idx))
             val w = wordWidths[idx]
             val wordT = ((timeMs - cw.startMs) / 220f).coerceIn(0f, 1f)
