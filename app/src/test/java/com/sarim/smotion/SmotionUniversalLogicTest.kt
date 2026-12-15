@@ -1148,8 +1148,12 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             com.sarim.smotion.render.StorybookBanterShortsEngine.extractCharacterNameplate("SIREN: The last man who said no to Circe became a woodpecker.")
         )
         assertEquals(
-            "NERITES",
+            "POSEIDON",
             com.sarim.smotion.render.StorybookBanterShortsEngine.extractCharacterNameplate("[HOST2:] Deep under the ocean, Poseidon loved Nerites.")
+        )
+        assertEquals(
+            "NERITES",
+            com.sarim.smotion.render.StorybookBanterShortsEngine.extractCharacterNameplate("[HOST2:] Deep under the ocean lived a boy named Nerites.")
         )
         assertEquals(
             com.sarim.smotion.render.StorybookBanterShortsEngine.HostExpression.SHOCKED,

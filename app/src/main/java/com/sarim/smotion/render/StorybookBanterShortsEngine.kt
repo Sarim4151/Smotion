@@ -55,56 +55,66 @@ object StorybookBanterShortsEngine {
         "Roman", "Ancient", "Myth", "Story", "Legend", "Gods", "King", "Queen", "Prince"
     )
 
-    // Pre-allocated reusable drawing objects (used on render/preview thread)
-    private val serifBoldTypeface: Typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-    private val sansBoldTypeface: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    // Lazily pre-allocated reusable drawing objects (allocated once on Android render thread; pure-JVM unit-test safe)
+    private val serifBoldTypeface: Typeface by lazy(LazyThreadSafetyMode.NONE) { Typeface.create(Typeface.SERIF, Typeface.BOLD) }
+    private val sansBoldTypeface: Typeface by lazy(LazyThreadSafetyMode.NONE) { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
 
-    private val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rayPath = Path()
-    private val bubbleStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val bubbleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val birdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
+    private val rayPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG) }
+    private val rayPath by lazy(LazyThreadSafetyMode.NONE) { Path() }
+    private val bubbleStrokePaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE } }
+    private val bubbleFillPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
+    private val glowPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG) }
+    private val dotPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
+    private val birdPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
     }
-    private val birdPath = Path()
+    private val birdPath by lazy(LazyThreadSafetyMode.NONE) { Path() }
 
-    private val nameplatePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val nameplateRulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val nameplatePaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
+    private val nameplateRulePaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND } }
 
-    private val captionFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT }
-    private val captionStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeJoin = Paint.Join.ROUND
-        textAlign = Paint.Align.LEFT
+    private val captionFillPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT } }
+    private val captionStrokePaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            textAlign = Paint.Align.LEFT
+        }
     }
 
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val shadowRect = RectF()
-    private val dstRect = RectF()
-    private val tmpRect = RectF()
-    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val shadowPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
+    private val shadowRect by lazy(LazyThreadSafetyMode.NONE) { RectF() }
+    private val dstRect by lazy(LazyThreadSafetyMode.NONE) { RectF() }
+    private val tmpRect by lazy(LazyThreadSafetyMode.NONE) { RectF() }
+    private val bitmapPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
 
-    private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(42, 26, 18)
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
+    private val inkPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(42, 26, 18)
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
     }
-    private val bodyFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val hostPath = Path()
+    private val bodyFillPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
+    private val hostPath by lazy(LazyThreadSafetyMode.NONE) { Path() }
 
-    private val reactionBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val reactionStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeJoin = Paint.Join.ROUND
+    private val reactionBgPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
+    private val reactionStrokePaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+        }
     }
-    private val reactionTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = sansBoldTypeface
+    private val reactionTextPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = sansBoldTypeface
+        }
     }
 
     /**
