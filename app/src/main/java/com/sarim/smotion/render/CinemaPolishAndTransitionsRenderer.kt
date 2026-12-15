@@ -284,20 +284,55 @@ object CinemaPolishAndTransitionsRenderer {
 
         when (style) {
             CaptionStylePreset.HORMOZI_BOLD_POP -> {
-                val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = accentHex
-                    textSize = (54f * unit).coerceIn(28f, 68f)
+                val baseSize = (52f * unit).coerceIn(26f, 64f)
+                val measureP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = baseSize
                     typeface = customTypeface ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
                 }
-                val strokeP = Paint(fillP).apply {
+                val upperWords = chunk.map { it.word.trim().uppercase() }
+                val joinedUpper = upperWords.joinToString(" ")
+                val fitted = FrameLayoutEngine.fitTextSize(measureP, joinedUpper, maxW, baseSize, 22f * unit)
+                val whiteFill = Paint(measureP).apply {
+                    textSize = fitted
+                    color = Color.WHITE
+                }
+                val activeFill = Paint(whiteFill).apply { color = accentHex }
+                val powerFill = Paint(whiteFill).apply { color = Color.rgb(255, 212, 59) }
+                val strokeP = Paint(whiteFill).apply {
                     color = Color.BLACK
                     this.style = Paint.Style.STROKE
-                    strokeWidth = 10f * unit
+                    strokeWidth = 9.5f * unit
+                    strokeJoin = Paint.Join.ROUND
                 }
-                val safe = FrameLayoutEngine.ellipsizeToFit(fillP, text.uppercase(), maxW)
-                canvas.drawText(safe, width * 0.5f, shiftedY, strokeP)
-                canvas.drawText(safe, width * 0.5f, shiftedY, fillP)
+                val emphSet = scene.style.emphasizedWords
+                    .split(',', ';', '|')
+                    .map { it.trim().lowercase().replace(Regex("""[^\p{L}\p{N}%]"""), "") }
+                    .filter { it.length >= 2 }
+                    .toSet()
+                val spaceW = whiteFill.measureText(" ")
+                val widths = upperWords.map { whiteFill.measureText(it) }
+                val totalW = widths.sum() + spaceW * max(0, upperWords.size - 1)
+                var wx = width * 0.5f - totalW * 0.5f
+                chunk.forEachIndexed { localIdx, cw ->
+                    val wStr = upperWords[localIdx]
+                    val wW = widths[localIdx]
+                    val isCur = (chunkStart + localIdx) == activeIdx
+                    val clean = cw.word.lowercase().replace(Regex("""[^\p{L}\p{N}%]"""), "")
+                    val isEmph = clean in emphSet
+                    val wt = ((timeMs - cw.startMs) / 200f).coerceIn(0f, 1f)
+                    val pop = if (isCur) 1f + (if (isEmph) 0.22f else 0.14f) * (1f - wt * wt) else 1f
+                    canvas.save()
+                    if (pop != 1f) canvas.scale(pop, pop, wx + wW * 0.5f, shiftedY - fitted * 0.3f)
+                    canvas.drawText(wStr, wx, shiftedY, strokeP)
+                    canvas.drawText(wStr, wx, shiftedY, when {
+                        isCur && isEmph -> powerFill
+                        isCur -> activeFill
+                        isEmph -> powerFill
+                        else -> whiteFill
+                    })
+                    canvas.restore()
+                    wx += wW + spaceW
+                }
             }
 
             CaptionStylePreset.DOCUMENTARY_MINIMAL -> {

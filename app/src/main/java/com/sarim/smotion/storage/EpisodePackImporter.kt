@@ -180,6 +180,17 @@ object EpisodePackImporter {
                 }
             }
 
+            val packAssetAnim = s.optString("assetAnimation", "").trim().uppercase().ifBlank {
+                com.sarim.smotion.ai.VoxDirectorPlaybook.inferAssetAnimation(
+                    role = assetRole,
+                    mediaKindName = mediaKind.name,
+                    promptHint = "$assetPrompt $assetFile",
+                    line = line,
+                    sceneIndex = i,
+                    totalScenes = scenesArr.length(),
+                    assetIndex = 0
+                )
+            }
             assets.add(
                 AssetRequirement(
                     assetId = "pack_${id}_main",
@@ -190,7 +201,8 @@ object EpisodePackImporter {
                     mediaKind = mediaKind,
                     useStickerCutout = assetRole != AssetRole.BACKGROUND,
                     removeLightBackground = assetRole != AssetRole.BACKGROUND,
-                    fromVault = resolvedUri != null
+                    fromVault = resolvedUri != null,
+                    assetAnimation = packAssetAnim
                 )
             )
 

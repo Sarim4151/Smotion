@@ -294,7 +294,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v14.0.2",
+                                    text = "v14.1.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -3083,12 +3083,14 @@ private fun SceneDirectorStage(
                                     label = { Text(edgeLbl, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                                 )
                             }
-                            items(com.sarim.smotion.model.AssetAnimationStyle.entries) { animOpt ->
-                                FilterChip(
-                                    selected = selectedAsset.assetAnimation.equals(animOpt.key, ignoreCase = true),
-                                    onClick = { onSetAssetAnimation(selectedAsset.assetId, animOpt.key) },
-                                    label = { Text("✨ ${animOpt.label}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                )
+                            if (selectedAsset.role != AssetRole.BACKGROUND) {
+                                items(com.sarim.smotion.model.AssetAnimationStyle.entries) { animOpt ->
+                                    FilterChip(
+                                        selected = selectedAsset.assetAnimation.equals(animOpt.key, ignoreCase = true),
+                                        onClick = { onSetAssetAnimation(selectedAsset.assetId, animOpt.key) },
+                                        label = { Text("✨ ${animOpt.label}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
                             }
                             item {
                                 ElevatedAssistChip(

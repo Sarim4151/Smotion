@@ -1088,10 +1088,14 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                     )
                 }
             }
+            val finalSfx = if (sc.sfxCue == SceneSfxCue.AUTO) {
+                SceneSfxCue.fromKey(inferSfxCue(sc.graphicOverlay.key, animKey, idx, sc.line))
+            } else sc.sfxCue
             sc.copy(
                 animation = MotionPreset.fromKey(animKey),
                 transitionType = finalTransition,
                 cameraMotion = CameraMotionPreset.fromKey(camKey),
+                sfxCue = finalSfx,
                 assets = choreographedAssets,
                 style = retentionStyle,
                 techniqueNote = "Pro Shorts AI (${profile.domain.label}): ${animKey.replace('_', ' ')} + ${finalTrKey.replace('_', ' ')} + ${usedAssetAnims.size} animated asset(s)"
@@ -1136,7 +1140,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         if (f.contains("no ae") || f.contains("disable ae") || f.contains("paper collage")) {
             st = st.copy(cinematicAeMode = false, aeForegroundBokeh = false, aeGlowingEditorialType = false, aeSubjectColorMatch = false)
         }
-        if (f.contains("bokeh") || f.contains("petal") || f.contains("floral")) st = st.copy(aeForegroundBokeh = !f.contains("no bokeh") && !f.contains("remove bokeh"))
+        if (f.contains("bokeh") || f.contains("light leak")) st = st.copy(aeForegroundBokeh = !f.contains("no bokeh") && !f.contains("remove bokeh"))
         if (f.contains("glowing text") || f.contains("editorial text") || f.contains("behind text")) st = st.copy(aeGlowingEditorialType = !f.contains("no glowing"))
         if (f.contains("color match") || f.contains("blend subject") || f.contains("color grade")) st = st.copy(aeSubjectColorMatch = !f.contains("no color"))
         if (f.contains("shadowbox") || f.contains("tunnel")) st = st.copy(paperShadowboxTunnel = true)

@@ -309,10 +309,12 @@ object AssetAnimationEngine {
         halfH: Float,
         assetElapsedMs: Long,
         accentHex: Int,
-        localUnit: Float
+        localUnit: Float,
+        mediaKind: MediaKind = MediaKind.IMAGE
     ) {
         when (effectiveStyle) {
             "PEEL_SLIDE", "TAPE_PEEL_CORNER" -> {
+                if (mediaKind == MediaKind.GIF) return
                 val tapeW = (halfW * 0.52f).coerceIn(28f * localUnit, 90f * localUnit)
                 val tapeH = (16f * localUnit).coerceAtLeast(10f * localUnit)
                 val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -333,6 +335,7 @@ object AssetAnimationEngine {
                 canvas.restore()
             }
             "PENDULUM_SWING" -> {
+                if (mediaKind == MediaKind.GIF) return
                 val pinR = (9f * localUnit).coerceIn(6f * localUnit, 14f * localUnit)
                 val py = -halfH + pinR * 1.15f
                 val shadowP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55000000 }

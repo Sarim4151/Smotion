@@ -1124,4 +1124,40 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             )
         )
     }
+
+    @Test
+    fun v14AssetAnimationChoreographyAndPowerWordsWorkEndToEnd() {
+        assertEquals(16, com.sarim.smotion.model.AssetAnimationStyle.entries.size)
+        val emph = com.sarim.smotion.ai.VoxDirectorPlaybook.inferEmphasizedWords(
+            "Your brain peaks at age 32 — that's a myth most people still believe.",
+            "BRAIN MYTH"
+        )
+        assertTrue(emph.contains("32"))
+        assertTrue(emph.lowercase().contains("myth"))
+
+        val used = mutableSetOf<String>()
+        val heroAnim = com.sarim.smotion.ai.VoxDirectorPlaybook.inferAssetAnimation(
+            role = AssetRole.MAIN_SUBJECT,
+            mediaKindName = "IMAGE",
+            promptHint = "Nature Communications research paper plate",
+            line = "A Nature Communications study scanned 4,000 brains.",
+            sceneIndex = 1,
+            totalScenes = 6,
+            assetIndex = 0,
+            usedInScene = used
+        )
+        used.add(heroAnim)
+        val propAnim = com.sarim.smotion.ai.VoxDirectorPlaybook.inferAssetAnimation(
+            role = AssetRole.PROP_OVERLAY,
+            mediaKindName = "GIF",
+            promptHint = "glowing brain pulse gif",
+            line = "A Nature Communications study scanned 4,000 brains.",
+            sceneIndex = 1,
+            totalScenes = 6,
+            assetIndex = 1,
+            usedInScene = used
+        )
+        assertTrue(heroAnim != propAnim)
+        assertEquals("TORN_UNROLL", heroAnim)
+    }
 }

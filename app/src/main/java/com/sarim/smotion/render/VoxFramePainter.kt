@@ -796,7 +796,15 @@ class VoxFramePainter(
                     }
                 }
 
-                // v14.0.0 If Primary Hero has an explicit per-asset animation (from Local AI / Playbook / User), blend its choreography cleanly!
+                // v14.1.0 Primary Hero per-asset animation: drive cleanly without double-multiplying MotionPreset entrance scale!
+                val is3dShaderOrFoldReveal = anim == MotionPreset.GRID_SHATTER_3D ||
+                    anim == MotionPreset.PAPER_UNFOLD_3D ||
+                    anim == MotionPreset.INK_BLEED_REVEAL ||
+                    anim == MotionPreset.ORIGAMI_DIAMOND_FOLD ||
+                    anim == MotionPreset.CRUMPLED_PAPER_UNFOLD ||
+                    anim == MotionPreset.KRAFT_ENVELOPE_REVEAL ||
+                    anim == MotionPreset.POPUP_BOOK_FOLD ||
+                    anim == MotionPreset.PULL_TAB_REVEAL
                 val primaryAssetAnimKey = primaryHeroCfg?.assetAnimation?.trim()?.uppercase() ?: "AUTO"
                 val primaryAssetPose = if (primaryAssetAnimKey.isNotEmpty() && primaryAssetAnimKey != "AUTO") {
                     AssetAnimationEngine.computePose(
@@ -815,10 +823,24 @@ class VoxFramePainter(
                         unit = unit
                     )
                 } else null
+                var primaryPoseScaleX = 1f
+                var primaryPoseScaleY = 1f
                 if (primaryAssetPose != null) {
-                    tx += primaryAssetPose.tx * 0.65f
-                    ty += primaryAssetPose.ty * 0.65f
-                    rot += primaryAssetPose.rotDeg * 0.72f
+                    if (!is3dShaderOrFoldReveal) {
+                        // Replace MotionPreset entrance transform cleanly so hero never double-scales (e.g. 1.42x * 1.48x)
+                        scale = baseScale * driftScale
+                        squash = 0f
+                        tx = primaryAssetPose.tx
+                        ty = primaryAssetPose.ty
+                        rot = primaryAssetPose.rotDeg + wiggleDeg * 0.8f
+                        primaryPoseScaleX = primaryAssetPose.scaleX
+                        primaryPoseScaleY = primaryAssetPose.scaleY
+                    } else {
+                        // Keep 3D fold/shatter entrance intact and add only subtle idle motion
+                        tx += primaryAssetPose.tx * 0.25f
+                        ty += primaryAssetPose.ty * 0.25f
+                        rot += primaryAssetPose.rotDeg * 0.30f
+                    }
                     landingLift = max(landingLift, (primaryAssetPose.zLift - 0.25f).coerceIn(0f, 1.4f))
                 }
 
@@ -858,8 +880,8 @@ class VoxFramePainter(
                 val isHorizontalOnlyFold = scene.animation == MotionPreset.TORN_PAPER_ACCORDION_FOLD ||
                     scene.animation == MotionPreset.TORN_PAPER_FLIP_IN
                 val exitScale = 0.65f + 0.35f * heroExitFactor
-                val sx = scale * exitScale * (1f + squash).coerceAtLeast(0.08f) * (primaryAssetPose?.scaleX ?: 1f)
-                val sy = (if (isHorizontalOnlyFold) scale else scale * (1f - squash).coerceAtLeast(0.5f)) * exitScale * (primaryAssetPose?.scaleY ?: 1f)
+                val sx = scale * exitScale * (1f + squash).coerceAtLeast(0.08f) * primaryPoseScaleX
+                val sy = (if (isHorizontalOnlyFold) scale else scale * (1f - squash).coerceAtLeast(0.5f)) * exitScale * primaryPoseScaleY
                 canvas.scale(sx, sy)
                 val localUnit = unit / scale.coerceAtLeast(0.25f)
                 if (scene.style.echoFanOut) {
@@ -954,7 +976,8 @@ class VoxFramePainter(
                         halfH = mainBmp.height * 0.5f,
                         assetElapsedMs = heroElapsed,
                         accentHex = theme.accentHex,
-                        localUnit = localUnit
+                        localUnit = localUnit,
+                        mediaKind = primaryHeroCfg?.mediaKind ?: MediaKind.IMAGE
                     )
                 }
                 canvas.restore()
@@ -1072,7 +1095,8 @@ class VoxFramePainter(
                     halfH = bmp.height * 0.5f,
                     assetElapsedMs = extraElapsed,
                     accentHex = theme.accentHex,
-                    localUnit = unit / scRef
+                    localUnit = unit / scRef,
+                    mediaKind = assetCfg?.mediaKind ?: MediaKind.IMAGE
                 )
                 canvas.restore()
                 val hd = heroDrawn
@@ -1175,7 +1199,8 @@ class VoxFramePainter(
                 halfH = propBmp.height * 0.5f,
                 assetElapsedMs = propElapsed,
                 accentHex = theme.accentHex,
-                localUnit = unit / pScaleRef
+                localUnit = unit / pScaleRef,
+                mediaKind = propCfg?.mediaKind ?: MediaKind.GIF
             )
             canvas.restore()
             val hdProp = heroDrawn

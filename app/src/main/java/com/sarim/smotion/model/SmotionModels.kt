@@ -349,7 +349,7 @@ enum class SceneTransitionType(val key: String, val label: String) {
     SPIRAL_NOTEBOOK_CURL("spiral_notebook_curl", "Spiral Notebook Page Curl"),
     AE_LIGHT_LEAK_WIPE("ae_light_leak", "AE Anamorphic Light Leak"),
     AE_RADIAL_SPIN_BLUR("ae_radial_spin", "AE Radial Spin-Zoom Blur"),
-    AE_PETAL_FOREGROUND_WIPE("ae_petal_wipe", "AE Foreground Petal Wipe"),
+    AE_PETAL_FOREGROUND_WIPE("ae_petal_wipe", "AE Light Sweep Wipe"),
     AE_WHIP_BLUR_PAN("ae_whip_blur", "AE Whip-Pan Motion Blur");
 
     companion object {
