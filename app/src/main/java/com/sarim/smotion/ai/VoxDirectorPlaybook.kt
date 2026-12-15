@@ -251,17 +251,24 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             "their", "which", "would", "could", "should", "after", "before", "every", "still",
             "really", "actually", "almost", "around", "through", "between", "because", "while"
         )
-        val powerTerms = setOf(
+        val hookPowerTerms = setOf(
             "myth", "lie", "wrong", "truth", "secret", "never", "always", "shock", "debunked",
-            "brain", "study", "paper", "journal", "science", "proven", "rewires", "peaks",
-            "billion", "million", "thousand", "percent", "first", "last", "only", "hidden",
-            "deadly", "impossible", "instant", "ancient", "future", "eras", "stages", "ages"
+            "deadly", "impossible", "hidden", "proven", "instant"
+        )
+        val powerTerms = setOf(
+            "brain", "study", "paper", "journal", "science", "rewires", "peaks",
+            "billion", "million", "thousand", "percent", "first", "last", "only",
+            "ancient", "future", "eras", "stages", "ages"
         )
         val picked = LinkedHashSet<String>()
-        Regex("""\d[\d,\.]*(?:%|x|k|m|b)?""", RegexOption.IGNORE_CASE).findAll(line).forEach {
+        Regex("""\b\d[\d,\.]*(?:%|x|k|m|b)?\b""", RegexOption.IGNORE_CASE).findAll(line).forEach {
             if (picked.size < 3) picked.add(it.value)
         }
         val words = line.split(Regex("""[^\p{L}\p{N}%'-]+""")).filter { it.length >= 3 }
+        for (w in words) {
+            if (picked.size >= 3) break
+            if (w.lowercase() in hookPowerTerms) picked.add(w)
+        }
         for (w in words) {
             if (picked.size >= 3) break
             if (w.lowercase() in powerTerms) picked.add(w)
