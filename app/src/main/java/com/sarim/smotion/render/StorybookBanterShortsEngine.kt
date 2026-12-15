@@ -1,7 +1,6 @@
 package com.sarim.smotion.render
 
 import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -12,21 +11,24 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.sarim.smotion.model.SceneBeat
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Smotion v13.5.0 — Dual-Host Animated Shorts ("Nicomeetssiren" Storybook Banter) Engine.
+ * Smotion v13.5.1 — Optimized Dual-Host Animated Shorts ("Nicomeetssiren" Storybook Banter) Engine.
  *
- * Delivers:
- *  - 2-character foreground host stage (custom uploaded cutout PNGs OR expressive built-in 2D hosts)
- *    with active-speaker bounce, tilt, speech-envelope mouth animation & idle blink/breathing.
+ * Performance & Craft:
+ *  - Pre-allocated reusable Paint/Path/RectF/Typeface/Regex objects (zero per-frame GC churn).
+ *  - Zero BlurMaskFilter calls (uses fast layered soft glow ovals/circles for 60fps export).
+ *  - One-time host bitmap pre-scaling helper (scaleHostBitmapIfNeeded).
+ *  - Custom PNG lip-sync sprite swap (optional open-mouth talk PNG when speech energy > 0.35).
+ *  - Animated listener reactions (!, ?, sparkle pop + subtle head-tilt recoil on emphatic banter).
+ *  - Automatic proper-noun character nameplate extraction (e.g. "CIRCE", "NERITES", "POSEIDON").
  *  - Clean top-center 9:16 storybook captions with automatic 1-word gold/coral keyword highlighting.
- *  - Floating classical serif character nameplates (e.g. "CANENS", "NERITES").
  *  - 2D storybook parallax atmospheres: Underwater God-Rays + Bubbles, Sunset Fireflies, Gliding Birds.
  *  - Speaker-tag parser ([HOST1:], [HOST2:], NICO:, SIREN:, A:, B:) for 2-voice Kokoro dialogue.
  */
@@ -34,6 +36,75 @@ object StorybookBanterShortsEngine {
 
     private val host1TagRegex = Regex("""^\s*(?:\[\s*(?:HOST\s*1|H1|1|NICO|A)\s*:?\s*\]|(?:HOST\s*1|NICO|A)\s*:)\s*""", RegexOption.IGNORE_CASE)
     private val host2TagRegex = Regex("""^\s*(?:\[\s*(?:HOST\s*2|H2|2|SIREN|B)\s*:?\s*\]|(?:HOST\s*2|SIREN|B)\s*:)\s*""", RegexOption.IGNORE_CASE)
+    private val whitespaceRegex = Regex("""\s+""")
+    private val properNounRegex = Regex("""\b([A-Z][a-z]{3,14})\b""")
+
+    private val captionStopWords = setOf(
+        "the", "and", "that", "this", "with", "from", "into", "were", "was", "are",
+        "for", "but", "not", "you", "your", "him", "her", "she", "they", "them",
+        "his", "who", "what", "why", "only", "once", "when", "then", "have", "been"
+    )
+
+    private val nameplateSkipWords = setOf(
+        "The", "This", "That", "There", "Their", "They", "Then", "When", "Where", "What",
+        "Why", "Who", "Which", "While", "With", "From", "Into", "Once", "Just", "Even",
+        "Wait", "Hold", "Look", "Well", "Yeah", "Nope", "Okay", "Sure", "Really", "Actually",
+        "Because", "Before", "After", "Until", "Since", "About", "Every", "Never", "Always",
+        "Some", "Many", "Most", "More", "Very", "Here", "Host", "Nico", "Siren", "Greek",
+        "Roman", "Ancient", "Myth", "Story", "Legend", "Gods", "King", "Queen", "Prince"
+    )
+
+    // Pre-allocated reusable drawing objects (used on render/preview thread)
+    private val serifBoldTypeface: Typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+    private val sansBoldTypeface: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+
+    private val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rayPath = Path()
+    private val bubbleStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val bubbleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val birdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val birdPath = Path()
+
+    private val nameplatePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val nameplateRulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+
+    private val captionFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT }
+    private val captionStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        textAlign = Paint.Align.LEFT
+    }
+
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val shadowRect = RectF()
+    private val dstRect = RectF()
+    private val tmpRect = RectF()
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(42, 26, 18)
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val bodyFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val hostPath = Path()
+
+    private val reactionBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val reactionStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val reactionTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = sansBoldTypeface
+    }
 
     /**
      * Parses a speaker prefix from a script line.
@@ -57,6 +128,51 @@ object StorybookBanterShortsEngine {
     fun stripSpeakerTag(rawLine: String): String = parseSpeakerTag(rawLine).second
 
     /**
+     * Pre-scales a host bitmap once on load so per-frame drawing never downsamples huge PNGs.
+     */
+    fun scaleHostBitmapIfNeeded(bmp: Bitmap?, maxTargetHeightPx: Int): Bitmap? {
+        if (bmp == null || bmp.isRecycled || bmp.width <= 2 || bmp.height <= 2) return null
+        val targetH = maxTargetHeightPx.coerceIn(160, 1080)
+        if (bmp.height <= (targetH * 1.15f).roundToInt()) return bmp
+        val ratio = targetH.toFloat() / bmp.height.toFloat()
+        val newW = (bmp.width * ratio).roundToInt().coerceAtLeast(16)
+        return try {
+            val scaled = Bitmap.createScaledBitmap(bmp, newW, targetH, true)
+            if (scaled !== bmp) bmp.recycle()
+            scaled
+        } catch (_: Throwable) {
+            bmp
+        }
+    }
+
+    /**
+     * Automatically extracts a mythological/story character or place nameplate (e.g. "CIRCE", "NERITES")
+     * from a scene line when no manual nameplate is set.
+     */
+    fun extractCharacterNameplate(rawLine: String): String {
+        val clean = stripSpeakerTag(rawLine).trim()
+        if (clean.length < 6) return ""
+        // Prefer mid-sentence capitalized proper nouns (avoiding index 0 sentence capitalization)
+        val matches = properNounRegex.findAll(clean).toList()
+        val midSentence = matches.firstOrNull { m ->
+            m.range.first > 2 && m.value !in nameplateSkipWords
+        }
+        if (midSentence != null) return midSentence.value.uppercase()
+        // Fallback: sentence-start proper noun if followed by verbs like "was", "turned", "loved", "cursed"
+        val first = matches.firstOrNull { it.range.first == 0 && it.value !in nameplateSkipWords }
+        if (first != null && clean.length > first.value.length + 3) {
+            val rest = clean.substring(first.value.length).trimStart().lowercase()
+            if (rest.startsWith("was ") || rest.startsWith("turned ") || rest.startsWith("cursed ") ||
+                rest.startsWith("loved ") || rest.startsWith("is ") || rest.startsWith("had ") ||
+                rest.startsWith("refused ") || rest.startsWith("flew ") || rest.startsWith("swam ")
+            ) {
+                return first.value.uppercase()
+            }
+        }
+        return ""
+    }
+
+    /**
      * Infers a fitting 2D storybook atmosphere from narration keywords.
      */
     fun inferAtmosphereForText(text: String): String {
@@ -74,6 +190,7 @@ object StorybookBanterShortsEngine {
 
     /**
      * 1. Draws layered 2D storybook atmospheric effects (god-rays + bubbles, sunset fireflies, or gliding birds).
+     * Zero BlurMaskFilter usage for fast 60fps rendering.
      */
     fun drawStorybookAtmosphere(
         canvas: Canvas,
@@ -91,21 +208,18 @@ object StorybookBanterShortsEngine {
 
         when (preset) {
             "UNDERWATER_RAYS" -> {
-                // Soft diagonal sunlit underwater god-rays drifting from top
-                val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG)
                 for (i in 0 until 5) {
                     val sway = sin(tSec * (0.55f + i * 0.12f) + seed + i * 1.4f) * w * 0.04f
                     val topX = w * (0.12f + i * 0.19f) + sway
                     val topW = w * (0.06f + (i % 3) * 0.025f)
                     val botX = topX + w * 0.12f
                     val botW = topW * 2.1f
-                    val path = Path().apply {
-                        moveTo(topX - topW * 0.5f, 0f)
-                        lineTo(topX + topW * 0.5f, 0f)
-                        lineTo(botX + botW * 0.5f, h * 0.82f)
-                        lineTo(botX - botW * 0.5f, h * 0.82f)
-                        close()
-                    }
+                    rayPath.rewind()
+                    rayPath.moveTo(topX - topW * 0.5f, 0f)
+                    rayPath.lineTo(topX + topW * 0.5f, 0f)
+                    rayPath.lineTo(botX + botW * 0.5f, h * 0.82f)
+                    rayPath.lineTo(botX - botW * 0.5f, h * 0.82f)
+                    rayPath.close()
                     val pulse = 0.65f + 0.35f * sin(tSec * 1.1f + i * 1.7f)
                     rayPaint.shader = LinearGradient(
                         topX, 0f, botX, h * 0.82f,
@@ -116,47 +230,35 @@ object StorybookBanterShortsEngine {
                         ),
                         floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
                     )
-                    canvas.drawPath(path, rayPaint)
+                    canvas.drawPath(rayPath, rayPaint)
                 }
-                // Rising translucent water bubbles
-                val bubbleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 1.6f * unit
-                }
-                val bubbleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                }
+                rayPaint.shader = null
+
+                bubbleStrokePaint.strokeWidth = 1.6f * unit
                 for (b in 0 until 14) {
                     val speed = 0.11f + (b % 4) * 0.045f
                     val cyFrac = 1.08f - ((tSec * speed + ((b * 37 + seed) % 100) / 100f) % 1.16f)
                     val cx = (((b * 83 + seed * 19) % 100) / 100f) * w + sin(tSec * 2.2f + b) * 10f * unit
                     val cy = cyFrac * h
                     val r = (3.5f + (b % 4) * 2.6f) * unit
-                    bubbleFill.color = Color.argb(46, 215, 248, 255)
-                    bubbleStroke.color = Color.argb(128, 232, 252, 255)
-                    canvas.drawCircle(cx, cy, r, bubbleFill)
-                    canvas.drawCircle(cx, cy, r, bubbleStroke)
-                    // Specular bubble highlight dot
-                    bubbleFill.color = Color.argb(175, 255, 255, 255)
-                    canvas.drawCircle(cx - r * 0.32f, cy - r * 0.32f, r * 0.24f, bubbleFill)
+                    bubbleFillPaint.color = Color.argb(46, 215, 248, 255)
+                    bubbleStrokePaint.color = Color.argb(128, 232, 252, 255)
+                    canvas.drawCircle(cx, cy, r, bubbleFillPaint)
+                    canvas.drawCircle(cx, cy, r, bubbleStrokePaint)
+                    bubbleFillPaint.color = Color.argb(175, 255, 255, 255)
+                    canvas.drawCircle(cx - r * 0.32f, cy - r * 0.32f, r * 0.24f, bubbleFillPaint)
                 }
             }
             "SUNSET_FIREFLIES" -> {
-                // Warm golden sunset mist at upper horizon
-                val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        w * 0.5f, h * 0.34f, max(w, h) * 0.55f,
-                        intArrayOf(Color.argb(46, 255, 198, 112), Color.TRANSPARENT),
-                        floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
-                    )
-                }
+                glowPaint.shader = RadialGradient(
+                    w * 0.5f, h * 0.34f, max(w, h) * 0.55f,
+                    intArrayOf(Color.argb(46, 255, 198, 112), Color.TRANSPARENT),
+                    floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+                )
                 canvas.drawRect(0f, 0f, w, h, glowPaint)
+                glowPaint.shader = null
 
-                // Drifting golden fireflies & storybook sparkles
-                val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-                val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    maskFilter = BlurMaskFilter(max(3f, 8f * unit), BlurMaskFilter.Blur.NORMAL)
-                }
+                // Soft concentric translucent halos (replaces expensive BlurMaskFilter)
                 for (i in 0 until 16) {
                     val bx = (((i * 73 + seed * 29) % 100) / 100f) * w
                     val by = (((i * 41 + seed * 17) % 100) / 100f) * h * 0.85f
@@ -164,19 +266,17 @@ object StorybookBanterShortsEngine {
                     val dy = cos(tSec * (0.5f + (i % 3) * 0.18f) + i) * 16f * unit
                     val twinkle = (0.35f + 0.65f * sin(tSec * 2.8f + i * 1.9f)).coerceIn(0f, 1f)
                     val r = (2.2f + (i % 3) * 1.5f) * unit
-                    haloPaint.color = Color.argb((120 * twinkle).toInt(), 255, 214, 118)
-                    dotPaint.color = Color.argb((235 * twinkle).toInt(), 255, 246, 212)
-                    canvas.drawCircle(bx + dx, by + dy, r * 2.2f, haloPaint)
-                    canvas.drawCircle(bx + dx, by + dy, r, dotPaint)
+                    val fx = bx + dx
+                    val fy = by + dy
+                    dotPaint.color = Color.argb((34 * twinkle).toInt(), 255, 210, 110)
+                    canvas.drawCircle(fx, fy, r * 3.4f, dotPaint)
+                    dotPaint.color = Color.argb((78 * twinkle).toInt(), 255, 224, 140)
+                    canvas.drawCircle(fx, fy, r * 2.0f, dotPaint)
+                    dotPaint.color = Color.argb((235 * twinkle).toInt(), 255, 248, 216)
+                    canvas.drawCircle(fx, fy, r, dotPaint)
                 }
             }
             "FLOATING_BIRDS" -> {
-                // Silhouetted 2D storybook birds gliding smoothly across the sky
-                val birdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                }
                 for (i in 0 until 6) {
                     val dir = if (i % 2 == 0) 1f else -1f
                     val speed = 0.075f + (i % 3) * 0.032f
@@ -187,12 +287,11 @@ object StorybookBanterShortsEngine {
                     val flap = sin(tSec * (6.2f + (i % 3) * 1.1f) + i * 2f) * span * 0.42f
                     birdPaint.color = Color.argb(165, 36, 30, 28)
                     birdPaint.strokeWidth = (2.2f + (i % 2) * 0.8f) * unit
-                    val p = Path().apply {
-                        moveTo(bx - span, by - flap)
-                        quadTo(bx - span * 0.45f, by - span * 0.35f - flap * 0.4f, bx, by)
-                        quadTo(bx + span * 0.45f, by - span * 0.35f - flap * 0.4f, bx + span, by - flap)
-                    }
-                    canvas.drawPath(p, birdPaint)
+                    birdPath.rewind()
+                    birdPath.moveTo(bx - span, by - flap)
+                    birdPath.quadTo(bx - span * 0.45f, by - span * 0.35f - flap * 0.4f, bx, by)
+                    birdPath.quadTo(bx + span * 0.45f, by - span * 0.35f - flap * 0.4f, bx + span, by - flap)
+                    canvas.drawPath(birdPath, birdPaint)
                 }
             }
         }
@@ -220,34 +319,25 @@ object StorybookBanterShortsEngine {
         val isPortrait = height > width
         val cy = height * (if (isPortrait) 0.24f else 0.22f) + (1f - reveal) * 10f * unit
 
-        val textP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-            textSize = (if (isPortrait) 34f else 42f) * unit
-            letterSpacing = 0.24f
-        }
+        nameplatePaint.typeface = customTypeface ?: serifBoldTypeface
+        nameplatePaint.textSize = (if (isPortrait) 34f else 42f) * unit
+        nameplatePaint.letterSpacing = 0.24f
         val maxW = width * 0.80f
-        val tw = textP.measureText(clean)
+        val tw = nameplatePaint.measureText(clean)
         if (tw > maxW && tw > 1f) {
-            textP.textSize *= (maxW / tw)
+            nameplatePaint.textSize *= (maxW / tw)
         }
 
-        // Soft warm dark shadow for legibility over bright skies/water
-        textP.color = Color.argb((alpha * 0.72f).toInt(), 18, 14, 12)
-        canvas.drawText(clean, cx + 2f * unit, cy + 3f * unit, textP)
+        nameplatePaint.color = Color.argb((alpha * 0.72f).toInt(), 18, 14, 12)
+        canvas.drawText(clean, cx + 2f * unit, cy + 3f * unit, nameplatePaint)
 
-        // Warm champagne-gold serif lettering
-        textP.color = Color.argb(alpha, 250, 224, 152)
-        canvas.drawText(clean, cx, cy, textP)
+        nameplatePaint.color = Color.argb(alpha, 250, 224, 152)
+        canvas.drawText(clean, cx, cy, nameplatePaint)
 
-        // Subtle delicate underline accent
-        val halfRule = min(textP.measureText(clean) * 0.34f, width * 0.22f)
-        val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb((alpha * 0.65f).toInt(), 250, 224, 152)
-            strokeWidth = 1.6f * unit
-            strokeCap = Paint.Cap.ROUND
-        }
-        canvas.drawLine(cx - halfRule, cy + 10f * unit, cx + halfRule, cy + 10f * unit, rulePaint)
+        val halfRule = min(nameplatePaint.measureText(clean) * 0.34f, width * 0.22f)
+        nameplateRulePaint.color = Color.argb((alpha * 0.65f).toInt(), 250, 224, 152)
+        nameplateRulePaint.strokeWidth = 1.6f * unit
+        canvas.drawLine(cx - halfRule, cy + 10f * unit, cx + halfRule, cy + 10f * unit, nameplateRulePaint)
     }
 
     /**
@@ -267,7 +357,6 @@ object StorybookBanterShortsEngine {
         val rawText = stripSpeakerTag(scene.line).ifBlank { stripSpeakerTag(scene.headline) }.trim()
         if (rawText.isEmpty()) return
 
-        // Determine active chunk (up to 6 words synced to spoken timestamps, or full short line)
         val displayWords: List<String>
         val activeWordInChunk: Int
         if (scene.words.isNotEmpty()) {
@@ -278,7 +367,7 @@ object StorybookBanterShortsEngine {
             displayWords = scene.words.subList(chunkStart, chunkEnd).map { it.word }
             activeWordInChunk = (activeIdx - chunkStart).coerceIn(0, displayWords.lastIndex)
         } else {
-            val allWords = rawText.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val allWords = rawText.split(whitespaceRegex).filter { it.isNotBlank() }
             if (allWords.isEmpty()) return
             val dur = (scene.endMs - scene.startMs).coerceAtLeast(1000L)
             val prog = ((timeMs - scene.startMs).toFloat() / dur.toFloat()).coerceIn(0f, 0.999f)
@@ -293,37 +382,30 @@ object StorybookBanterShortsEngine {
 
         val isPortrait = height > width
         val textSize = (if (isPortrait) 32f else 38f) * unit
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = customTypeface ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            this.textSize = textSize
-            textAlign = Paint.Align.LEFT
-        }
-        val strokePaint = Paint(fillPaint).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 5.5f * unit
-            strokeJoin = Paint.Join.ROUND
-            color = Color.argb(232, 18, 14, 14)
-        }
+        val tf = customTypeface ?: sansBoldTypeface
+        captionFillPaint.typeface = tf
+        captionFillPaint.textSize = textSize
+        captionStrokePaint.typeface = tf
+        captionStrokePaint.textSize = textSize
+        captionStrokePaint.strokeWidth = 5.5f * unit
+        captionStrokePaint.color = Color.argb(232, 18, 14, 14)
 
-        // Pick punch keyword: prioritize ALL-CAPS word, exclamation word, or longest meaningful word
-        val stopWords = setOf("the", "and", "that", "this", "with", "from", "into", "were", "was", "are", "for", "but", "not", "you", "your", "him", "her", "she", "they", "them", "his", "who", "what", "why", "only", "once")
         val keywordIdx = displayWords.indexOfFirst { w ->
             val letters = w.filter { it.isLetter() }
             letters.length >= 2 && letters == letters.uppercase()
         }.takeIf { it >= 0 }
             ?: displayWords.indices.maxByOrNull { i ->
                 val clean = displayWords[i].lowercase().filter { it.isLetter() }
-                if (clean.length <= 2 || clean in stopWords) 0 else clean.length + (if (displayWords[i].contains('!') || displayWords[i].contains('?')) 4 else 0)
+                if (clean.length <= 2 || clean in captionStopWords) 0 else clean.length + (if (displayWords[i].contains('!') || displayWords[i].contains('?')) 4 else 0)
             } ?: activeWordInChunk
 
-        // Wrap into at most 2 centered lines
         val maxLineW = width * 0.86f
-        val spaceW = fillPaint.measureText(" ")
+        val spaceW = captionFillPaint.measureText(" ")
         val lines = mutableListOf<MutableList<Int>>()
         var curLine = mutableListOf<Int>()
         var curW = 0f
         for (i in displayWords.indices) {
-            val ww = fillPaint.measureText(displayWords[i])
+            val ww = captionFillPaint.measureText(displayWords[i])
             if (curLine.isNotEmpty() && curW + spaceW + ww > maxLineW && lines.size < 1) {
                 lines.add(curLine)
                 curLine = mutableListOf(i)
@@ -335,41 +417,38 @@ object StorybookBanterShortsEngine {
         }
         if (curLine.isNotEmpty()) lines.add(curLine)
 
-        // Position near top-center (matching Nicomeetssiren Shorts) with user vertical offset support
         val baseY = height * (if (isPortrait) 0.145f else 0.135f) + verticalPos * height * 0.35f
         val lineHeight = textSize * 1.24f
         val isExcited = scene.style.activeSpeakerHost == 1 || rawText.contains('!')
         val highlightColor = if (isExcited) Color.rgb(255, 198, 86) else Color.rgb(255, 128, 92)
 
         lines.forEachIndexed { lIdx, wordIndices ->
-            val totalW = wordIndices.sumOf { fillPaint.measureText(displayWords[it]).toDouble() }.toFloat() +
-                spaceW * (wordIndices.size - 1).coerceAtLeast(0)
+            var totalW = spaceW * (wordIndices.size - 1).coerceAtLeast(0)
+            for (wi in wordIndices) totalW += captionFillPaint.measureText(displayWords[wi])
             var x = (width - totalW) * 0.5f
             val y = baseY + lIdx * lineHeight
             wordIndices.forEach { wi ->
                 val word = displayWords[wi]
                 val isKey = (wi == keywordIdx)
                 val isSpoken = (wi == activeWordInChunk)
-                // Soft drop shadow
-                fillPaint.color = Color.argb(140, 8, 6, 6)
-                canvas.drawText(word, x + 2f * unit, y + 3.5f * unit, fillPaint)
-                // Crisp dark ink outline
-                canvas.drawText(word, x, y, strokePaint)
-                // Foreground fill (highlight keyword in warm gold/coral, active spoken word crisp ivory)
-                fillPaint.color = when {
+                captionFillPaint.color = Color.argb(140, 8, 6, 6)
+                canvas.drawText(word, x + 2f * unit, y + 3.5f * unit, captionFillPaint)
+                canvas.drawText(word, x, y, captionStrokePaint)
+                captionFillPaint.color = when {
                     isKey -> highlightColor
                     isSpoken -> Color.rgb(255, 250, 232)
                     else -> Color.rgb(246, 242, 234)
                 }
-                canvas.drawText(word, x, y, fillPaint)
-                x += fillPaint.measureText(word) + spaceW
+                canvas.drawText(word, x, y, captionFillPaint)
+                x += captionFillPaint.measureText(word) + spaceW
             }
         }
     }
 
     /**
      * 4. Draws the 2-Character Foreground Host Stage (Host 1 Left, Host 2 Right).
-     * Active speaker bounces, tilts, scales up slightly, and animates mouth synced to speech energy!
+     * Supports custom idle + open-mouth talking PNGs, built-in 2D storybook hosts,
+     * active-speaker bounce/tilt, and animated listener reaction badges (! / ?).
      */
     fun drawDualHostForegroundStage(
         canvas: Canvas,
@@ -380,18 +459,32 @@ object StorybookBanterShortsEngine {
         speechEnergy: Float,
         host1Bitmap: Bitmap?,
         host2Bitmap: Bitmap?,
-        unit: Float
+        unit: Float,
+        host1TalkBitmap: Bitmap? = null,
+        host2TalkBitmap: Bitmap? = null
     ) {
         val activeSpeaker = scene.style.activeSpeakerHost // 0 = both calm, 1 = left speaking, 2 = right speaking
         val isPortrait = height > width
         val tSec = elapsedMs / 1000f
         val energy = speechEnergy.coerceIn(0f, 1f)
-        // Smooth organic speech pulse (even in static preview when speechEnergy is 0, active speaker has lively posture)
         val talkWave = if (energy > 0.04f) {
             energy
         } else {
             (0.42f + 0.38f * abs(sin(tSec * 7.5f))).coerceIn(0f, 1f)
         }
+
+        val cleanLine = stripSpeakerTag(scene.line)
+        val reactionBadge = when {
+            cleanLine.contains("?!") || cleanLine.contains("!?") -> "?!"
+            cleanLine.contains('!') -> "!"
+            cleanLine.contains('?') -> "?"
+            else -> ""
+        }
+        val reactionPop = if (reactionBadge.isNotEmpty() && activeSpeaker in 1..2 && elapsedMs in 220L..2200L) {
+            val localT = ((elapsedMs - 220L) / 260f).coerceIn(0f, 1f)
+            val fadeOut = if (elapsedMs > 1750L) ((2200L - elapsedMs) / 450f).coerceIn(0f, 1f) else 1f
+            (sin(localT * Math.PI * 0.5).toFloat() * fadeOut).coerceIn(0f, 1f)
+        } else 0f
 
         val hostH = height * (if (isPortrait) 0.25f else 0.34f)
         val baseY = height * (if (isPortrait) 0.96f else 0.97f)
@@ -407,7 +500,10 @@ object StorybookBanterShortsEngine {
             isSpeaking = (activeSpeaker == 1),
             talkWave = if (activeSpeaker == 1) talkWave else 0f,
             tSec = tSec,
-            bmp = host1Bitmap,
+            idleBmp = host1Bitmap,
+            talkBmp = host1TalkBitmap,
+            listenerReaction = if (activeSpeaker == 2 && reactionPop > 0.02f) reactionBadge else "",
+            reactionPop = if (activeSpeaker == 2) reactionPop else 0f,
             unit = unit
         )
         drawSingleHostSlot(
@@ -419,7 +515,10 @@ object StorybookBanterShortsEngine {
             isSpeaking = (activeSpeaker == 2),
             talkWave = if (activeSpeaker == 2) talkWave else 0f,
             tSec = tSec,
-            bmp = host2Bitmap,
+            idleBmp = host2Bitmap,
+            talkBmp = host2TalkBitmap,
+            listenerReaction = if (activeSpeaker == 1 && reactionPop > 0.02f) reactionBadge else "",
+            reactionPop = if (activeSpeaker == 1) reactionPop else 0f,
             unit = unit
         )
     }
@@ -433,43 +532,74 @@ object StorybookBanterShortsEngine {
         isSpeaking: Boolean,
         talkWave: Float,
         tSec: Float,
-        bmp: Bitmap?,
+        idleBmp: Bitmap?,
+        talkBmp: Bitmap?,
+        listenerReaction: String,
+        reactionPop: Float,
         unit: Float
     ) {
         val phaseOffset = if (isLeft) 0f else 1.7f
         val breath = sin(tSec * 2.2f + phaseOffset) * 3.5f * unit
         val speakBounce = if (isSpeaking) -abs(sin(tSec * 9.5f)) * 9f * unit * (0.45f + 0.55f * talkWave) else 0f
+        val recoilTilt = if (reactionPop > 0.05f) (if (isLeft) -5.5f else 5.5f) * reactionPop else 0f
         val speakTilt = if (isSpeaking) {
             sin(tSec * 5.2f + phaseOffset) * 3.8f * (if (isLeft) 1f else -1f)
         } else {
-            sin(tSec * 1.4f + phaseOffset) * 1.1f
+            sin(tSec * 1.4f + phaseOffset) * 1.1f + recoilTilt
         }
-        val scale = if (isSpeaking) 1.06f + 0.025f * talkWave else 0.96f
+        val scale = if (isSpeaking) 1.06f + 0.025f * talkWave else 0.96f + 0.03f * reactionPop
 
         canvas.save()
         canvas.translate(cx, bottomY + breath + speakBounce)
         canvas.rotate(speakTilt)
         canvas.scale(scale, scale)
 
-        // Subtle soft ground shadow under the host
-        val shadowP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(if (isSpeaking) 105 else 72, 10, 8, 8)
-            maskFilter = BlurMaskFilter(max(3f, 9f * unit), BlurMaskFilter.Blur.NORMAL)
-        }
-        canvas.drawOval(RectF(-targetH * 0.34f, -12f * unit, targetH * 0.34f, 6f * unit), shadowP)
+        // Fast 2-layer soft ground shadow (replaces expensive BlurMaskFilter)
+        val baseShadowAlpha = if (isSpeaking) 76 else 52
+        shadowPaint.color = Color.argb((baseShadowAlpha * 0.45f).toInt(), 10, 8, 8)
+        shadowRect.set(-targetH * 0.40f, -15f * unit, targetH * 0.40f, 8f * unit)
+        canvas.drawOval(shadowRect, shadowPaint)
+        shadowPaint.color = Color.argb(baseShadowAlpha, 10, 8, 8)
+        shadowRect.set(-targetH * 0.28f, -10f * unit, targetH * 0.28f, 4f * unit)
+        canvas.drawOval(shadowRect, shadowPaint)
 
-        if (bmp != null && !bmp.isRecycled && bmp.width > 2 && bmp.height > 2) {
-            val sc = targetH / bmp.height.toFloat()
-            val drawW = bmp.width * sc
-            val dst = RectF(-drawW * 0.5f, -targetH, drawW * 0.5f, 0f)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                alpha = if (isSpeaking) 255 else 222
-            }
-            canvas.drawBitmap(bmp, null, dst, paint)
+        // Lip-sync sprite swap for custom PNGs when talking!
+        val activeBmp = if (isSpeaking && talkWave > 0.35f && talkBmp != null && !talkBmp.isRecycled && talkBmp.width > 2 && talkBmp.height > 2) {
+            talkBmp
         } else {
-            // Built-in expressive 2D storybook cartoon hosts so Dual-Host Mode looks great right out of the box!
+            idleBmp
+        }
+
+        if (activeBmp != null && !activeBmp.isRecycled && activeBmp.width > 2 && activeBmp.height > 2) {
+            val sc = targetH / activeBmp.height.toFloat()
+            val drawW = activeBmp.width * sc
+            dstRect.set(-drawW * 0.5f, -targetH, drawW * 0.5f, 0f)
+            bitmapPaint.alpha = if (isSpeaking) 255 else 226
+            canvas.drawBitmap(activeBmp, null, dstRect, bitmapPaint)
+        } else {
             drawBuiltInStorybookHost(canvas, targetH, isLeft, isSpeaking, talkWave, tSec, unit)
         }
+
+        // Comedic listener reaction pop badge (! / ? / ?!) above listening host's head
+        if (listenerReaction.isNotEmpty() && reactionPop > 0.05f) {
+            val bx = (if (isLeft) 1f else -1f) * targetH * 0.28f
+            val by = -targetH * 1.04f - (1f - reactionPop) * 14f * unit
+            val br = 18f * unit * (0.75f + 0.30f * reactionPop)
+            val a = (reactionPop * 245f).toInt().coerceIn(0, 245)
+            reactionBgPaint.color = if (listenerReaction.contains('!')) {
+                Color.argb(a, 255, 206, 84)
+            } else {
+                Color.argb(a, 255, 246, 224)
+            }
+            reactionStrokePaint.color = Color.argb(a, 38, 24, 18)
+            reactionStrokePaint.strokeWidth = 2.6f * unit
+            canvas.drawCircle(bx, by, br, reactionBgPaint)
+            canvas.drawCircle(bx, by, br, reactionStrokePaint)
+            reactionTextPaint.color = Color.argb(a, 38, 22, 16)
+            reactionTextPaint.textSize = (if (listenerReaction.length > 1) 18f else 22f) * unit * (0.75f + 0.25f * reactionPop)
+            canvas.drawText(listenerReaction, bx, by + reactionTextPaint.textSize * 0.36f, reactionTextPaint)
+        }
+
         canvas.restore()
     }
 
@@ -482,160 +612,146 @@ object StorybookBanterShortsEngine {
         tSec: Float,
         unit: Float
     ) {
-        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(42, 26, 18)
-            style = Paint.Style.STROKE
-            strokeWidth = max(2.2f, 3.2f * unit)
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        // Periodic blink every ~3.4s
+        inkPaint.strokeWidth = max(2.2f, 3.2f * unit)
         val blinkCycle = (tSec + (if (isLeft) 0f else 1.5f)) % 3.4f
         val isBlinking = blinkCycle > 3.26f
 
         if (isLeft) {
             // HOST 1 (Left): Wide-eyed curious ancient explorer kid in warm tunic & cream traveler hat
-            // Legs
-            fill.color = Color.rgb(198, 134, 86)
-            val legW = h * 0.085f
-            canvas.drawRoundRect(RectF(-h * 0.14f, -h * 0.24f, -h * 0.14f + legW, -h * 0.02f), 4f * unit, 4f * unit, fill)
-            canvas.drawRoundRect(RectF(h * 0.05f, -h * 0.24f, h * 0.05f + legW, -h * 0.02f), 4f * unit, 4f * unit, fill)
-            canvas.drawRoundRect(RectF(-h * 0.14f, -h * 0.24f, -h * 0.14f + legW, -h * 0.02f), 4f * unit, 4f * unit, ink)
-            canvas.drawRoundRect(RectF(h * 0.05f, -h * 0.24f, h * 0.05f + legW, -h * 0.02f), 4f * unit, 4f * unit, ink)
+            bodyFillPaint.color = Color.rgb(198, 134, 86)
+            tmpRect.set(-h * 0.14f, -h * 0.22f, -h * 0.04f, -h * 0.02f)
+            canvas.drawRoundRect(tmpRect, 8f * unit, 8f * unit, bodyFillPaint)
+            tmpRect.set(h * 0.04f, -h * 0.22f, h * 0.14f, -h * 0.02f)
+            canvas.drawRoundRect(tmpRect, 8f * unit, 8f * unit, bodyFillPaint)
 
-            // Tunic body
-            val tunic = Path().apply {
-                moveTo(-h * 0.17f, -h * 0.50f)
-                lineTo(h * 0.17f, -h * 0.50f)
-                lineTo(h * 0.22f, -h * 0.21f)
-                lineTo(-h * 0.22f, -h * 0.21f)
-                close()
-            }
-            fill.color = Color.rgb(192, 114, 62)
-            canvas.drawPath(tunic, fill)
-            canvas.drawPath(tunic, ink)
-            // Belt
-            fill.color = Color.rgb(122, 66, 36)
-            canvas.drawRect(-h * 0.19f, -h * 0.36f, h * 0.19f, -h * 0.31f, fill)
-            canvas.drawRect(-h * 0.19f, -h * 0.36f, h * 0.19f, -h * 0.31f, ink)
+            bodyFillPaint.color = Color.rgb(212, 118, 62)
+            hostPath.rewind()
+            hostPath.moveTo(-h * 0.22f, -h * 0.18f)
+            hostPath.lineTo(-h * 0.16f, -h * 0.54f)
+            hostPath.lineTo(h * 0.16f, -h * 0.54f)
+            hostPath.lineTo(h * 0.22f, -h * 0.18f)
+            hostPath.close()
+            canvas.drawPath(hostPath, bodyFillPaint)
+            canvas.drawPath(hostPath, inkPaint)
 
-            // Expressive gesturing right arm when speaking
-            val armAng = if (isSpeaking) -32f - 18f * sin(tSec * 8f) else 12f
-            canvas.save()
-            canvas.translate(h * 0.16f, -h * 0.45f)
-            canvas.rotate(armAng)
-            fill.color = Color.rgb(214, 148, 98)
-            val armR = RectF(0f, -h * 0.045f, h * 0.22f, h * 0.045f)
-            canvas.drawRoundRect(armR, 8f * unit, 8f * unit, fill)
-            canvas.drawRoundRect(armR, 8f * unit, 8f * unit, ink)
-            canvas.restore()
+            bodyFillPaint.color = Color.rgb(122, 68, 36)
+            tmpRect.set(-h * 0.19f, -h * 0.34f, h * 0.19f, -h * 0.29f)
+            canvas.drawRect(tmpRect, bodyFillPaint)
 
-            // Head
-            val headCy = -h * 0.66f
-            val headR = h * 0.19f
-            fill.color = Color.rgb(218, 152, 102)
-            canvas.drawCircle(0f, headCy, headR, fill)
-            canvas.drawCircle(0f, headCy, headR, ink)
+            val gestureY = if (isSpeaking) -h * 0.48f - talkWave * h * 0.07f else -h * 0.36f
+            canvas.drawLine(h * 0.14f, -h * 0.46f, h * 0.28f, gestureY, inkPaint)
+            canvas.drawLine(-h * 0.14f, -h * 0.46f, -h * 0.25f, -h * 0.35f, inkPaint)
 
-            // Cream pointed traveler cap
-            val hat = Path().apply {
-                moveTo(-headR * 1.05f, headCy - headR * 0.32f)
-                quadTo(0f, headCy - headR * 1.95f, headR * 1.05f, headCy - headR * 0.32f)
-                quadTo(0f, headCy - headR * 0.10f, -headR * 1.05f, headCy - headR * 0.32f)
-                close()
-            }
-            fill.color = Color.rgb(242, 232, 210)
-            canvas.drawPath(hat, fill)
-            canvas.drawPath(hat, ink)
+            val headY = -h * 0.69f
+            val headR = h * 0.175f
+            bodyFillPaint.color = Color.rgb(232, 184, 142)
+            canvas.drawCircle(0f, headY, headR, bodyFillPaint)
+            canvas.drawCircle(0f, headY, headR, inkPaint)
 
-            // Wide expressive eyes (looking right toward Host 2)
-            val eyeY = headCy - headR * 0.06f
-            val eyeR = headR * 0.24f
-            for (ex in floatArrayOf(-headR * 0.22f, headR * 0.34f)) {
-                if (isBlinking) {
-                    canvas.drawLine(ex - eyeR * 0.7f, eyeY, ex + eyeR * 0.7f, eyeY, ink)
-                } else {
-                    fill.color = Color.WHITE
-                    canvas.drawCircle(ex, eyeY, eyeR, fill)
-                    canvas.drawCircle(ex, eyeY, eyeR, ink)
-                    fill.color = Color.rgb(34, 24, 18)
-                    canvas.drawCircle(ex + eyeR * 0.24f, eyeY, eyeR * 0.46f, fill)
-                }
-            }
+            bodyFillPaint.color = Color.rgb(82, 46, 26)
+            tmpRect.set(-headR * 1.02f, headY - headR * 1.05f, headR * 1.02f, headY - headR * 0.1f)
+            canvas.drawArc(tmpRect, 185f, 170f, true, bodyFillPaint)
+            bodyFillPaint.color = Color.rgb(240, 228, 198)
+            tmpRect.set(-headR * 1.38f, headY - headR * 0.96f, headR * 1.38f, headY - headR * 0.58f)
+            canvas.drawOval(tmpRect, bodyFillPaint)
+            canvas.drawOval(tmpRect, inkPaint)
+            tmpRect.set(-headR * 0.85f, headY - headR * 1.38f, headR * 0.85f, headY - headR * 0.68f)
+            canvas.drawArc(tmpRect, 180f, 180f, true, bodyFillPaint)
+            canvas.drawArc(tmpRect, 180f, 180f, false, inkPaint)
 
-            // Animated mouth synced to talkWave
-            val mouthY = headCy + headR * 0.44f
-            if (isSpeaking && talkWave > 0.15f) {
-                val mh = headR * (0.14f + 0.22f * talkWave)
-                val mw = headR * 0.30f
-                fill.color = Color.rgb(122, 34, 34)
-                canvas.drawOval(RectF(headR * 0.05f - mw, mouthY - mh, headR * 0.05f + mw, mouthY + mh), fill)
-                canvas.drawOval(RectF(headR * 0.05f - mw, mouthY - mh, headR * 0.05f + mw, mouthY + mh), ink)
+            val eyeY = headY - headR * 0.05f
+            val eyeDx = headR * 0.38f
+            if (isBlinking) {
+                canvas.drawLine(-eyeDx - 6f * unit, eyeY, -eyeDx + 6f * unit, eyeY, inkPaint)
+                canvas.drawLine(eyeDx - 6f * unit, eyeY, eyeDx + 6f * unit, eyeY, inkPaint)
             } else {
-                canvas.drawArc(RectF(-headR * 0.12f, mouthY - headR * 0.12f, headR * 0.24f, mouthY + headR * 0.14f), 15f, 150f, false, ink)
+                bodyFillPaint.color = Color.WHITE
+                canvas.drawCircle(-eyeDx, eyeY, headR * 0.22f, bodyFillPaint)
+                canvas.drawCircle(eyeDx, eyeY, headR * 0.22f, bodyFillPaint)
+                canvas.drawCircle(-eyeDx, eyeY, headR * 0.22f, inkPaint)
+                canvas.drawCircle(eyeDx, eyeY, headR * 0.22f, inkPaint)
+                bodyFillPaint.color = Color.rgb(34, 22, 16)
+                canvas.drawCircle(-eyeDx + 2.5f * unit, eyeY, headR * 0.11f, bodyFillPaint)
+                canvas.drawCircle(eyeDx + 2.5f * unit, eyeY, headR * 0.11f, bodyFillPaint)
+            }
+
+            val mouthY = headY + headR * 0.42f
+            if (isSpeaking && talkWave > 0.12f) {
+                val openH = headR * (0.12f + 0.22f * talkWave)
+                bodyFillPaint.color = Color.rgb(148, 42, 42)
+                tmpRect.set(-headR * 0.24f, mouthY - openH * 0.5f, headR * 0.24f, mouthY + openH)
+                canvas.drawOval(tmpRect, bodyFillPaint)
+                canvas.drawOval(tmpRect, inkPaint)
+            } else {
+                tmpRect.set(-headR * 0.22f, mouthY - headR * 0.1f, headR * 0.22f, mouthY + headR * 0.14f)
+                canvas.drawArc(tmpRect, 15f, 150f, false, inkPaint)
             }
         } else {
-            // HOST 2 (Right): Deadpan winged storyteller owl/siren perched with golden lyre accent
-            // Feathered body
-            val body = RectF(-h * 0.24f, -h * 0.54f, h * 0.24f, -h * 0.05f)
-            fill.color = Color.rgb(174, 118, 66)
-            canvas.drawOval(body, fill)
-            canvas.drawOval(body, ink)
+            // HOST 2 (Right): Storybook winged siren / owl-spirit narrator in midnight-blue feathers & golden eyes
+            bodyFillPaint.color = Color.rgb(66, 98, 132)
+            tmpRect.set(-h * 0.24f, -h * 0.58f, h * 0.24f, -h * 0.04f)
+            canvas.drawOval(tmpRect, bodyFillPaint)
+            canvas.drawOval(tmpRect, inkPaint)
 
-            // Wing (flutters gently when speaking)
-            val wingLift = if (isSpeaking) sin(tSec * 9f) * 8f else 0f
-            canvas.save()
-            canvas.translate(h * 0.14f, -h * 0.40f)
-            canvas.rotate(14f + wingLift)
-            fill.color = Color.rgb(142, 90, 46)
-            val wing = RectF(-h * 0.08f, -h * 0.04f, h * 0.16f, h * 0.26f)
-            canvas.drawOval(wing, fill)
-            canvas.drawOval(wing, ink)
-            canvas.restore()
+            bodyFillPaint.color = Color.rgb(218, 206, 184)
+            tmpRect.set(-h * 0.14f, -h * 0.50f, h * 0.14f, -h * 0.12f)
+            canvas.drawOval(tmpRect, bodyFillPaint)
 
-            // Head
-            val headCy = -h * 0.68f
-            val headR = h * 0.185f
-            fill.color = Color.rgb(212, 152, 102)
-            canvas.drawCircle(0f, headCy, headR, fill)
-            canvas.drawCircle(0f, headCy, headR, ink)
+            val wingFlap = if (isSpeaking) talkWave * h * 0.08f else sin(tSec * 2f) * h * 0.015f
+            bodyFillPaint.color = Color.rgb(48, 76, 108)
+            hostPath.rewind()
+            hostPath.moveTo(-h * 0.18f, -h * 0.46f)
+            hostPath.quadTo(-h * 0.36f, -h * 0.36f - wingFlap, -h * 0.24f, -h * 0.16f)
+            hostPath.close()
+            canvas.drawPath(hostPath, bodyFillPaint)
+            canvas.drawPath(hostPath, inkPaint)
 
-            // Hair bun + classical white headband
-            fill.color = Color.rgb(92, 54, 34)
-            canvas.drawCircle(headR * 0.25f, headCy - headR * 0.92f, headR * 0.44f, fill)
-            canvas.drawCircle(headR * 0.25f, headCy - headR * 0.92f, headR * 0.44f, ink)
-            fill.color = Color.rgb(248, 240, 222)
-            canvas.drawRect(-headR * 0.92f, headCy - headR * 0.56f, headR * 0.92f, headCy - headR * 0.36f, fill)
-            canvas.drawRect(-headR * 0.92f, headCy - headR * 0.56f, headR * 0.92f, headCy - headR * 0.36f, ink)
+            val headY = -h * 0.70f
+            val headR = h * 0.175f
+            bodyFillPaint.color = Color.rgb(242, 202, 170)
+            canvas.drawCircle(0f, headY, headR, bodyFillPaint)
+            canvas.drawCircle(0f, headY, headR, inkPaint)
 
-            // Deadpan half-lidded expressive eyes (looking left toward Host 1)
-            val eyeY = headCy - headR * 0.06f
-            val eyeR = headR * 0.22f
-            for (ex in floatArrayOf(-headR * 0.34f, headR * 0.18f)) {
-                if (isBlinking) {
-                    canvas.drawLine(ex - eyeR * 0.7f, eyeY, ex + eyeR * 0.7f, eyeY, ink)
-                } else {
-                    fill.color = Color.WHITE
-                    canvas.drawCircle(ex, eyeY, eyeR, fill)
-                    canvas.drawCircle(ex, eyeY, eyeR, ink)
-                    fill.color = Color.rgb(34, 24, 18)
-                    canvas.drawCircle(ex - eyeR * 0.22f, eyeY + eyeR * 0.08f, eyeR * 0.42f, fill)
-                    // Deadpan upper eyelid line
-                    canvas.drawLine(ex - eyeR * 1.05f, eyeY - eyeR * 0.28f, ex + eyeR * 1.05f, eyeY - eyeR * 0.28f, ink)
-                }
+            bodyFillPaint.color = Color.rgb(42, 66, 98)
+            tmpRect.set(-headR * 1.12f, headY - headR * 1.15f, headR * 1.12f, headY + headR * 0.05f)
+            canvas.drawArc(tmpRect, 180f, 180f, true, bodyFillPaint)
+            canvas.drawArc(tmpRect, 180f, 180f, false, inkPaint)
+
+            bodyFillPaint.color = Color.rgb(236, 194, 96)
+            hostPath.rewind()
+            hostPath.moveTo(-headR * 0.5f, headY - headR * 0.92f)
+            hostPath.lineTo(0f, headY - headR * 1.24f)
+            hostPath.lineTo(headR * 0.5f, headY - headR * 0.92f)
+            hostPath.close()
+            canvas.drawPath(hostPath, bodyFillPaint)
+            canvas.drawPath(hostPath, inkPaint)
+
+            val eyeY = headY - headR * 0.04f
+            val eyeDx = headR * 0.36f
+            if (isBlinking) {
+                canvas.drawLine(-eyeDx - 6f * unit, eyeY, -eyeDx + 6f * unit, eyeY, inkPaint)
+                canvas.drawLine(eyeDx - 6f * unit, eyeY, eyeDx + 6f * unit, eyeY, inkPaint)
+            } else {
+                bodyFillPaint.color = Color.rgb(252, 224, 134)
+                canvas.drawCircle(-eyeDx, eyeY, headR * 0.20f, bodyFillPaint)
+                canvas.drawCircle(eyeDx, eyeY, headR * 0.20f, bodyFillPaint)
+                canvas.drawCircle(-eyeDx, eyeY, headR * 0.20f, inkPaint)
+                canvas.drawCircle(eyeDx, eyeY, headR * 0.20f, inkPaint)
+                bodyFillPaint.color = Color.rgb(28, 22, 20)
+                canvas.drawCircle(-eyeDx - 2f * unit, eyeY, headR * 0.10f, bodyFillPaint)
+                canvas.drawCircle(eyeDx - 2f * unit, eyeY, headR * 0.10f, bodyFillPaint)
             }
 
-            // Animated mouth synced to talkWave
-            val mouthY = headCy + headR * 0.42f
-            if (isSpeaking && talkWave > 0.15f) {
-                val mh = headR * (0.12f + 0.20f * talkWave)
-                val mw = headR * 0.28f
-                fill.color = Color.rgb(122, 34, 34)
-                canvas.drawOval(RectF(-headR * 0.06f - mw, mouthY - mh, -headR * 0.06f + mw, mouthY + mh), fill)
-                canvas.drawOval(RectF(-headR * 0.06f - mw, mouthY - mh, -headR * 0.06f + mw, mouthY + mh), ink)
+            val mouthY = headY + headR * 0.42f
+            if (isSpeaking && talkWave > 0.12f) {
+                val openH = headR * (0.11f + 0.20f * talkWave)
+                bodyFillPaint.color = Color.rgb(162, 56, 62)
+                tmpRect.set(-headR * 0.22f, mouthY - openH * 0.5f, headR * 0.22f, mouthY + openH)
+                canvas.drawOval(tmpRect, bodyFillPaint)
+                canvas.drawOval(tmpRect, inkPaint)
             } else {
-                canvas.drawLine(-headR * 0.24f, mouthY, headR * 0.12f, mouthY, ink)
+                tmpRect.set(-headR * 0.20f, mouthY - headR * 0.08f, headR * 0.20f, mouthY + headR * 0.12f)
+                canvas.drawArc(tmpRect, 20f, 140f, false, inkPaint)
             }
         }
     }

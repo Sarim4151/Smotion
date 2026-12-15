@@ -621,9 +621,9 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             when (ui.stage) {
                 WorkflowStage.PROJECTS -> ProjectsHubStage(
                     ui = ui,
-                    onCreateProject = { title -> viewModel.createNewProject(title, openSetupStage = true) },
-                    onCreateAndImportZip = { title ->
-                        val pid = viewModel.createNewProject(title, openSetupStage = false)
+                    onCreateProject = { title, preset -> viewModel.createNewProject(title, openSetupStage = true, initialStylePreset = preset) },
+                    onCreateAndImportZip = { title, preset ->
+                        val pid = viewModel.createNewProject(title, openSetupStage = false, initialStylePreset = preset)
                         pendingAssetsZipProjectId = pid
                         projectAssetsZipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                     },
@@ -694,6 +694,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onAddVaultAsset = { vaultImportPicker.launch(arrayOf("image/*", "video/*")) },
                     onRenameVaultAsset = { asset -> renamingAsset = asset },
                     onDeleteVaultAsset = viewModel::deleteVaultAsset,
+                    onConvertScriptToBanter = viewModel::convertScriptToDualHostBanterWithLocalAi,
                     onStart = viewModel::analyzeScriptAndBeginSceneByScene
                 )
 
@@ -1684,8 +1685,62 @@ private fun SetupStage(
     onAddVaultAsset: () -> Unit,
     onRenameVaultAsset: (com.sarim.smotion.model.VaultAsset) -> Unit,
     onDeleteVaultAsset: (String) -> Unit,
+    onConvertScriptToBanter: () -> Unit,
     onStart: () -> Unit
 ) {
+    // v13.5.1 Dedicated Project Style Chooser (Paper Style vs Dual-Host Animated Shorts vs AE Editorial)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "🎨 Project Style",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val isDual = ui.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS
+                val isAe = ui.stylePreset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL
+                val isPaper = !isDual && !isAe
+                FilterChip(
+                    selected = isPaper,
+                    onClick = { onSelectStylePreset(CreatorStylePreset.WHAT_IF_AND_WHY) },
+                    label = { Text("📄 Paper Style", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = isDual,
+                    onClick = {
+                        onSelectFormat(AspectFormat.VERTICAL_9_16)
+                        onSelectStylePreset(CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS)
+                    },
+                    label = { Text("🎭 Animated Shorts", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                    modifier = Modifier.weight(1.15f)
+                )
+                FilterChip(
+                    selected = isAe,
+                    onClick = { onSelectStylePreset(CreatorStylePreset.CINEMATIC_AE_EDITORIAL) },
+                    label = { Text("✨ AE Style", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                    modifier = Modifier.weight(0.85f)
+                )
+            }
+            if (ui.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS) {
+                FilledTonalButton(
+                    onClick = onConvertScriptToBanter,
+                    enabled = !ui.isPlanning && ui.scriptText.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text("🤖 Local AI: Convert Script to 2-Host Banter ([HOST1:] / [HOST2:])", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -2649,6 +2704,8 @@ private fun SceneDirectorStage(
     onToggleWholeProjectDualHostMode: () -> Unit,
     onPickDualHostImage: (Int, Uri) -> Unit,
     onClearDualHostImage: (Int) -> Unit,
+    onPickDualHostTalkImage: (Int, Uri) -> Unit,
+    onClearDualHostTalkImage: (Int) -> Unit,
     onSelectDualHostVoice: (Int, Int) -> Unit,
     onGenerateAiImage: () -> Unit,
     onAiImagePromptChange: (String) -> Unit,
@@ -4591,6 +4648,42 @@ private fun SceneDirectorStage(
                                 }
                                 if (ui.hasDualHost2Image) {
                                     TextButton(onClick = { onClearDualHostImage(2) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                        Text("✕", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                            val host1TalkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) onPickDualHostTalkImage(1, uri)
+                            }
+                            val host2TalkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) onPickDualHostTalkImage(2, uri)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = { host1TalkPicker.launch(arrayOf("image/*")) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(if (ui.hasDualHost1TalkImage) "✓ H1 Talk PNG" else "💬 H1 Talk PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                                if (ui.hasDualHost1TalkImage) {
+                                    TextButton(onClick = { onClearDualHostTalkImage(1) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                        Text("✕", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { host2TalkPicker.launch(arrayOf("image/*")) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(if (ui.hasDualHost2TalkImage) "✓ H2 Talk PNG" else "💬 H2 Talk PNG", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                                if (ui.hasDualHost2TalkImage) {
+                                    TextButton(onClick = { onClearDualHostTalkImage(2) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                                         Text("✕", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -7054,8 +7147,8 @@ private fun semitones(ratio: Float): String {
 @Composable
 private fun ProjectsHubStage(
     ui: SmotionUiState,
-    onCreateProject: (String) -> Unit,
-    onCreateAndImportZip: (String) -> Unit,
+    onCreateProject: (String, CreatorStylePreset) -> Unit,
+    onCreateAndImportZip: (String, CreatorStylePreset) -> Unit,
     onImportZipForProject: (String) -> Unit,
     onOpenProject: (String) -> Unit,
     onContinueActive: () -> Unit,
@@ -7066,6 +7159,7 @@ private fun ProjectsHubStage(
     onRenameProjectAsset: (VaultAsset) -> Unit
 ) {
     var newTitle by remember { mutableStateOf("") }
+    var chosenProjectStyle by remember { mutableStateOf(CreatorStylePreset.WHAT_IF_AND_WHY) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -7091,14 +7185,75 @@ private fun ProjectsHubStage(
                 OutlinedTextField(
                     value = newTitle,
                     onValueChange = { newTitle = it },
-                    label = { Text("Episode / Project Title (e.g. D.B. Cooper Mystery)") },
+                    label = { Text("Episode / Project Title (e.g. Circe's Curse or D.B. Cooper)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Text(
+                    "Choose Video Style:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    val paperSelected = chosenProjectStyle != CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS
+                    val banterSelected = chosenProjectStyle == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS
+                    Surface(
+                        onClick = { chosenProjectStyle = CreatorStylePreset.WHAT_IF_AND_WHY },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (paperSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            if (paperSelected) 2.dp else 1.dp,
+                            if (paperSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "📄 Paper Style",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (paperSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "Torn-paper Vox documentary & cutouts",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (paperSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { chosenProjectStyle = CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (banterSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            if (banterSelected) 2.dp else 1.dp,
+                            if (banterSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "🎭 Animated Shorts",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (banterSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "2-Host banter, 9:16, 2-voice AI & auto assets",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (banterSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = {
-                            onCreateAndImportZip(newTitle.ifBlank { "New Documentary" })
+                            val defaultName = if (chosenProjectStyle == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS) "New Animated Short" else "New Documentary"
+                            onCreateAndImportZip(newTitle.ifBlank { defaultName }, chosenProjectStyle)
                             newTitle = ""
                         },
                         enabled = !ui.isImportingAssetsZip,
@@ -7108,7 +7263,8 @@ private fun ProjectsHubStage(
                     }
                     OutlinedButton(
                         onClick = {
-                            onCreateProject(newTitle.ifBlank { "New Documentary" })
+                            val defaultName = if (chosenProjectStyle == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS) "New Animated Short" else "New Documentary"
+                            onCreateProject(newTitle.ifBlank { defaultName }, chosenProjectStyle)
                             newTitle = ""
                         },
                         modifier = Modifier.weight(0.9f)
@@ -7400,6 +7556,8 @@ private fun SceneDirectorStageHost(
                     onToggleWholeProjectDualHostMode = viewModel::toggleWholeProjectDualHostMode,
                     onPickDualHostImage = viewModel::setDualHostImage,
                     onClearDualHostImage = viewModel::clearDualHostImage,
+                    onPickDualHostTalkImage = viewModel::setDualHostTalkImage,
+                    onClearDualHostTalkImage = viewModel::clearDualHostTalkImage,
                     onSelectDualHostVoice = viewModel::setDualHostVoiceSid,
                     onGenerateAiImage = viewModel::generateAiImageForActiveSlot,
                     onAiImagePromptChange = viewModel::updateAiImagePromptDraft,

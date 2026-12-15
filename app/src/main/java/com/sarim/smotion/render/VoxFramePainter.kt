@@ -71,7 +71,9 @@ class VoxFramePainter(
     private val beatGrid: BeatGrid.Grid? = null,
     private val motionEnergyScale: Float = 1.0f,
     private val host1Bitmap: Bitmap? = null,
-    private val host2Bitmap: Bitmap? = null
+    private val host2Bitmap: Bitmap? = null,
+    private val host1TalkBitmap: Bitmap? = null,
+    private val host2TalkBitmap: Bitmap? = null
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1392,7 +1394,9 @@ class VoxFramePainter(
                 speechEnergy = liveEnergy,
                 host1Bitmap = host1Bitmap,
                 host2Bitmap = host2Bitmap,
-                unit = unit
+                unit = unit,
+                host1TalkBitmap = host1TalkBitmap,
+                host2TalkBitmap = host2TalkBitmap
             )
         }
 

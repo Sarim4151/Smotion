@@ -59,12 +59,21 @@ class LocalScriptBrain(private val context: Context) {
         lessons: List<DirectorLesson>,
         geminiApiKey: String = "",
         openRouterApiKey: String = "",
-        openRouterModel: String = "google/gemini-2.0-flash-exp:free"
+        openRouterModel: String = "google/gemini-2.0-flash-exp:free",
+        dualHostBanterMode: Boolean = false
     ): PlanResult = withContext(aiDispatcher) {
         val cleaned = scriptText.trim()
         if (cleaned.isEmpty()) {
             return@withContext PlanResult(LlmPlanPayload(), false, "Script was empty.")
         }
+
+        val effectiveLessons = if (dualHostBanterMode) {
+            listOf(
+                DirectorLesson(
+                    ruleText = "DUAL-HOST ANIMATED SHORTS MODE (Nicomeetssiren 9:16 style): Preserve any [HOST1:]/[HOST2:]/NICO:/SIREN: prefixes verbatim in 'line'. For every scene provide a concrete illustrated storybook 'background' query and a clear 'main_subject' query so imported assets.zip and vault assets auto-bind cleanly. Keep graphicOverlay='none' unless a key callout fits, and prefer smooth pop_in/ken_burns motion with crossfade transitions."
+                )
+            ) + lessons
+        } else lessons
 
         val sentenceCount = splitScriptIntoSentences(cleaned).size
         val wholeScriptProfile = ScriptSemanticDirector.analyzeWholeScript(cleaned)
@@ -75,7 +84,7 @@ class LocalScriptBrain(private val context: Context) {
         if (SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
             try {
                 com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
-                val ggufPlan = runNativeGgufPlan(cleaned, modelFilePath!!, lessons, wholeScriptProfile)
+                val ggufPlan = runNativeGgufPlan(cleaned, modelFilePath!!, effectiveLessons, wholeScriptProfile)
                 if (ggufPlan != null && ggufPlan.scenes.isNotEmpty()) {
                     val summaryLabel = SmotionNativeLlmEngine.summary()
                     val guarded = enforceSceneBySceneAndAssets(cleaned, ggufPlan, sourceLabel = "SmotionNativeGGUF")
@@ -103,7 +112,7 @@ class LocalScriptBrain(private val context: Context) {
         // v10.22: Prefer OpenRouter API when configured, then fast Gemini API, then Local LiteRT-LM, then Playbook
         if (openRouterApiKey.isNotBlank()) {
             try {
-                val orPlan = runOpenRouterCloudPlan(cleaned, lessons, openRouterApiKey.trim(), openRouterModel.trim())
+                val orPlan = runOpenRouterCloudPlan(cleaned, effectiveLessons, openRouterApiKey.trim(), openRouterModel.trim())
                 if (orPlan != null && orPlan.scenes.isNotEmpty()) {
                     val guarded = enforceSceneBySceneAndAssets(cleaned, orPlan, sourceLabel = "OpenRouter")
                     val polished = guarded.copy(
@@ -125,7 +134,7 @@ class LocalScriptBrain(private val context: Context) {
         // v10.19: Prefer fast Gemini API (~7s) when key is set; use local .litertlm offline or as fallback
         if (geminiApiKey.isNotBlank()) {
             try {
-                val cloudPlan = runGeminiCloudPlan(cleaned, lessons, geminiApiKey.trim())
+                val cloudPlan = runGeminiCloudPlan(cleaned, effectiveLessons, geminiApiKey.trim())
                 if (cloudPlan != null && cloudPlan.scenes.isNotEmpty()) {
                     val guarded = enforceSceneBySceneAndAssets(cleaned, cloudPlan, sourceLabel = "Gemini")
                     val polished = guarded.copy(
@@ -148,7 +157,7 @@ class LocalScriptBrain(private val context: Context) {
             try {
                 // Free Neural TTS ONNX memory before loading LiteRT-LM on 6 GB RAM phones
                 com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
-                val llmPlan = runLiteRtPlan(cleaned, modelFilePath, lessons)
+                val llmPlan = runLiteRtPlan(cleaned, modelFilePath, effectiveLessons)
                 if (llmPlan != null && llmPlan.scenes.isNotEmpty()) {
                     val guarded = enforceSceneBySceneAndAssets(cleaned, llmPlan, sourceLabel = "LiteRT-LM")
                     val polished = guarded.copy(
@@ -1029,6 +1038,82 @@ class LocalScriptBrain(private val context: Context) {
         val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: return null
         if (parts.length() == 0) return null
         return parts.optJSONObject(0)?.optString("text")
+    }
+
+    /**
+     * v13.5.1 Local AI Dual-Host Banter Script Writer:
+     * Converts any plain script or story topic into snappy [HOST1:] / [HOST2:] Nicomeetssiren-style
+     * 2-host dialogue using Local GGUF or LiteRT-LM (with instant offline fallback if no model is loaded).
+     */
+    suspend fun rewriteScriptAsDualHostBanter(
+        rawScript: String,
+        modelFilePath: String?
+    ): Pair<String, String> = withContext(aiDispatcher) {
+        val cleaned = rawScript.trim()
+        if (cleaned.isEmpty()) return@withContext "" to "Paste a script or story idea first."
+
+        val sysPrompt = "You are a witty animated YouTube Shorts dialogue writer in the style of Nicomeetssiren. Rewrite the user's story or script into 6 to 12 punchy back-and-forth lines between two hosts. Start EVERY line with either [HOST1:] (curious, surprised comedic host) or [HOST2:] (clever storyteller host). Keep each line short (1 sentence, 7-18 words), vivid, and fun. Output ONLY the [HOST1:]/[HOST2:] lines with no intro or markdown."
+        val usrPrompt = "Rewrite into snappy [HOST1:] and [HOST2:] animated Shorts banter:
+$cleaned"
+
+        fun sanitizeBanter(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            val lines = raw.replace(Regex("<think>[\s\S]*?</think>"), "")
+                .lines()
+                .map { it.trim().removePrefix("- ").removePrefix("* ") }
+                .filter { it.isNotBlank() && (it.startsWith("[HOST1:]", true) || it.startsWith("[HOST2:]", true) || it.startsWith("HOST1:", true) || it.startsWith("HOST2:", true) || it.startsWith("NICO:", true) || it.startsWith("SIREN:", true)) }
+                .map { line ->
+                    val (spk, txt) = com.sarim.smotion.render.StorybookBanterShortsEngine.parseSpeakerTag(line)
+                    val tag = if (spk == 2) "[HOST2:]" else "[HOST1:]"
+                    "$tag $txt"
+                }
+            return if (lines.size >= 3) lines.joinToString("
+") else null
+        }
+
+        if (SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
+            try {
+                com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
+                val out = SmotionNativeLlmEngine.generateJson(
+                    modelFilePath!!, sysPrompt, usrPrompt, maxNewTokens = 480, temperature = 0.55f
+                )
+                sanitizeBanter(out)?.let { return@withContext it to "🤖 Rewrote script as 2-Host Banter via Local GGUF AI!" }
+            } catch (t: Throwable) {
+                SmotionLogStore.w(TAG, "Local GGUF banter rewrite failed; trying fallback", t)
+            } finally {
+                SmotionNativeLlmEngine.unload()
+            }
+        }
+
+        if (!modelFilePath.isNullOrBlank() && File(modelFilePath).exists() && !modelFilePath.lowercase().endsWith(".gguf")) {
+            try {
+                com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
+                val eng = ensureEngine(modelFilePath)
+                if (eng != null) {
+                    val out = withTimeoutOrNull(45_000L) { runPrompt(eng, sysPrompt, usrPrompt) }
+                    sanitizeBanter(out)?.let { return@withContext it to "🤖 Rewrote script as 2-Host Banter via Local LiteRT-LM!" }
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.w(TAG, "Local LiteRT-LM banter rewrite failed; using offline banter formatter", t)
+            } finally {
+                closeEngineInternal()
+            }
+        }
+
+        // Instant offline banter formatter (preserves every beat cleanly)
+        val sentences = splitScriptIntoSentences(cleaned)
+        val formatted = sentences.mapIndexed { idx, sent ->
+            val (existingSpk, body) = com.sarim.smotion.render.StorybookBanterShortsEngine.parseSpeakerTag(sent)
+            val spk = when {
+                existingSpk in 1..2 -> existingSpk
+                body.contains('?') || body.contains('!') -> 1
+                else -> if (idx % 2 == 0) 2 else 1
+            }
+            val tag = if (spk == 1) "[HOST1:]" else "[HOST2:]"
+            "$tag $body"
+        }.joinToString("
+")
+        formatted to "🎭 Formatted ${sentences.size} lines into [HOST1:]/[HOST2:] Banter (load a Local AI model for full creative rewrites)."
     }
 
     companion object {
