@@ -319,6 +319,13 @@ object AudioMixerTranscoder {
                             val wSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
                             addPaperRipWhoosh(mix, wSample, gain = 0.20f * sceneFoleyGain)
                         }
+                        SceneTransitionType.AE_LIGHT_LEAK_WIPE,
+                        SceneTransitionType.AE_RADIAL_SPIN_BLUR,
+                        SceneTransitionType.AE_PETAL_FOREGROUND_WIPE,
+                        SceneTransitionType.AE_WHIP_BLUR_PAN -> {
+                            val wSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
+                            addFastWhoosh(mix, wSample, gain = 0.16f * sceneFoleyGain)
+                        }
                         else -> Unit
                     }
                     if (scene.style.paperUiCursorCard) {

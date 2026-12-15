@@ -202,7 +202,7 @@ class VoxFramePainter(
         arrowPaint.strokeWidth = 7f * unit
         arrowPaint.pathEffect = DashPathEffect(floatArrayOf(16f * unit, 10f * unit), 0f)
 
-        val posterStep = if (posterize12Fps) floor(timeMs / 83.33).toInt() else (timeMs / 33).toInt()
+        val posterStep = if (posterize12Fps && !scene.style.cinematicAeMode) floor(timeMs / 83.33).toInt() else (timeMs / 33).toInt()
         // v10.19: Butter-smooth slow documentary breathing (never 60Hz seizure shaking)
         val timeSec = timeMs / 1000.0
         val wiggleDeg = sin(timeSec * 0.85).toFloat() * 0.35f
@@ -368,7 +368,7 @@ class VoxFramePainter(
                 seed = scene.id + sceneIndex * 17
             )
         }
-        if (scene.style.rackFocusDof || (retentionMotion && collageLook == CollageMotionKit.Look.DIORAMA)) {
+        if ((scene.style.rackFocusDof && (bgBitmap != null || !isAeMode)) || (retentionMotion && !isAeMode && collageLook == CollageMotionKit.Look.DIORAMA)) {
             // Miniature-set depth of field: background drawn at 1/4 size and scaled up (soft blur), cutouts stay sharp.
             val bw = max(1, width / 4)
             val bh = max(1, height / 4)
@@ -511,7 +511,19 @@ class VoxFramePainter(
 
         // 2 & 3. Vintage Torn-Newspaper Masthead Headline + Top-Right Circular Channel Seal (NO debug "SCENE X/Y"!)
         val titleSheetHero = collageLook == CollageMotionKit.Look.TITLE_CARD && mainBmp == null && showProceduralProp
-        if (scene.style.showHeadline && !titleSheetHero && !(isAeMode && (scene.style.aeGlowingEditorialType || isAeMode))) {
+        if (scene.style.showHeadline && (isAeMode || scene.style.aeGlowingEditorialType)) {
+            CinematicEditorialAeEngine.drawAeBehindSubjectTypography(
+                canvas = canvas,
+                rawText = scene.headline.ifBlank { scene.line.take(36) },
+                width = width,
+                height = height,
+                sceneIndex = sceneIndex,
+                elapsedMs = elapsed,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        }
+        if (scene.style.showHeadline && !titleSheetHero && !(isAeMode || scene.style.aeGlowingEditorialType)) {
             val hText = scene.headline.ifBlank { channelWatermark }
             if (sceneIndex == 0 && elapsed <= 300L) {
                 ProPaperMotionKit.drawMatchCutTextFlash(canvas, width, height, hText, elapsed, unit, theme.accentHex, customTypeface)
@@ -770,24 +782,15 @@ class VoxFramePainter(
                 val halfW = mainBmp.width * scale / 2f
                 val halfH = mainBmp.height * scale / 2f
                 heroDrawn = RectF(cx + tx - halfW, cy + ty - halfH, cx + tx + halfW, cy + ty + halfH)
-                val (bx, by, br) = if (smFps > 0) {
+                val (bx, by, br) = if (isAeMode) {
+                    Triple(0f, 0f, 0f)
+                } else if (smFps > 0) {
                     MotionGraphicsFxEngine.computeStopMotionBoil(elapsed, smFps, scene.id, unit)
                 } else if (retentionMotion) {
                     RetentionMotionKit.boil(posterStep, scene.id, unit)
                 } else Triple(0f, 0f, 0f)
-                // v13.4.0 AE Glowing Editorial Behind-Subject Typography OR v12.3.0 Text Behind Subject
-                if (isAeMode || scene.style.aeGlowingEditorialType) {
-                    CinematicEditorialAeEngine.drawAeBehindSubjectTypography(
-                        canvas = canvas,
-                        rawText = scene.headline.ifBlank { scene.line.take(36) },
-                        width = width,
-                        height = height,
-                        sceneIndex = sceneIndex,
-                        elapsedMs = elapsed,
-                        unit = unit,
-                        customTypeface = customTypeface
-                    )
-                } else if (scene.style.textBehindSubject) {
+                // v12.3.0 Text Behind Subject (AE Glowing Behind-Subject Typography is drawn earlier so it works with or without hero)
+                if (!isAeMode && !scene.style.aeGlowingEditorialType && scene.style.textBehindSubject) {
                     MotionGraphicsFxEngine.drawTextBehindSubject(
                         canvas = canvas,
                         rawText = scene.headline.ifBlank { scene.line.take(26) },
@@ -955,7 +958,7 @@ class VoxFramePainter(
                 val fy = (baseSpot.second + (if (ring % 2 == 1) -0.05f else 0.05f) * ring).coerceIn(0.18f, 0.84f)
                 val depth = (progress - 0.5f) * (26f + 18f * i) * unit
                 val bob = sin(posterStep * 0.5 + i).toFloat() * 3f * unit
-                val (bx, by, br) = if (retentionMotion) RetentionMotionKit.boil(posterStep, scene.id * 7 + i + 1, unit) else Triple(0f, 0f, 0f)
+                val (bx, by, br) = if (retentionMotion && !isAeMode) RetentionMotionKit.boil(posterStep, scene.id * 7 + i + 1, unit) else Triple(0f, 0f, 0f)
                 canvas.save()
                 canvas.clipRect(layout.stageRect)
                 canvas.translate(heroRect.left + heroRect.width() * fx + depth + bx + userDx, heroRect.top + heroRect.height() * fy + bob + by + userDy)
@@ -971,13 +974,13 @@ class VoxFramePainter(
                         elapsedMs = effElapsed,
                         unit = unit / sc.coerceAtLeast(0.25f),
                         seed = scene.id * 17 + i,
-                        basePaint = bitmapPaint
+                        basePaint = if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else bitmapPaint
                     )
                 } else {
                     if (retentionMotion) {
                         canvas.drawBitmap(bmp, -bmp.width / 2f + 10f * unit / sc, -bmp.height / 2f + 14f * unit / sc, liftShadowPaint)
                     }
-                    canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, bitmapPaint)
+                    canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else bitmapPaint)
                 }
                 canvas.restore()
                 val hd = heroDrawn
@@ -1030,7 +1033,7 @@ class VoxFramePainter(
             val anchorY = (if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f) + pUserDy
             val pRot = (if (idx % 2 == 0) 6f else -7f) + wiggleDeg * 1.2f + pUserRot
 
-            val (bx, by, br) = if (retentionMotion) RetentionMotionKit.boil(posterStep, scene.id * 13 + idx + 5, unit) else Triple(0f, 0f, 0f)
+            val (bx, by, br) = if (retentionMotion && !isAeMode) RetentionMotionKit.boil(posterStep, scene.id * 13 + idx + 5, unit) else Triple(0f, 0f, 0f)
             canvas.save()
             canvas.clipRect(layout.stageRect)
             canvas.translate(anchorX + bx, anchorY + by)
@@ -1046,10 +1049,10 @@ class VoxFramePainter(
                     elapsedMs = effElapsed,
                     unit = unit / pScale.coerceAtLeast(0.25f),
                     seed = scene.id * 23 + idx,
-                    basePaint = bitmapPaint
+                    basePaint = if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else bitmapPaint
                 )
             } else {
-                canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, bitmapPaint)
+                canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else bitmapPaint)
             }
             canvas.restore()
             val hdProp = heroDrawn

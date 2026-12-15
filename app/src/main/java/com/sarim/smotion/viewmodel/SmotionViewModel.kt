@@ -526,12 +526,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             )
                         )
                     } else if (sc.style.cinematicAeMode) {
+                        val revertedTr = if (sc.transitionType in aeTransitions) SceneTransitionType.PAPER_WIPE else sc.transitionType
                         sc.copy(
+                            transitionType = revertedTr,
                             style = sc.style.copy(
                                 cinematicAeMode = false,
                                 aeForegroundBokeh = false,
                                 aeGlowingEditorialType = false,
-                                aeSubjectColorMatch = false
+                                aeSubjectColorMatch = false,
+                                stopMotionFps = if (preset.posterize12Fps) 12 else 0
                             )
                         )
                     } else {
