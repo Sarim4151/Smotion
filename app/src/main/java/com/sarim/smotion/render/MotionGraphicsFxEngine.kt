@@ -177,29 +177,30 @@ object MotionGraphicsFxEngine {
 
         // Subtle warm studio radial light (center brighter, soft tactile paper vignette at corners)
         val cx = width * 0.5f
-        val cy = height * 0.46f
-        val rad = max(width, height) * 0.78f
+        // v13.7.0 Studio overhead lamp pool + rich tactile cardstock vignette
+        val cy = height * 0.42f
+        val rad = max(width, height) * 0.82f
         val grad = RadialGradient(
-            cx, cy, rad,
-            intArrayOf(Color.argb(26, 255, 252, 242), Color.argb(0, 0, 0, 0), Color.argb(54, 22, 16, 10)),
-            floatArrayOf(0f, 0.58f, 1f),
+            cx * 0.88f, cy, rad,
+            intArrayOf(Color.argb(42, 255, 252, 240), Color.argb(10, 255, 248, 232), Color.argb(72, 24, 17, 10)),
+            floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP
         )
         tileFillPaint.shader = grad
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), tileFillPaint)
         tileFillPaint.shader = null
 
-        // Subtle organic paper fibers stepped at stop-motion FPS (or ~6fps)
-        val effFps = if (stopMotionFps > 0) stopMotionFps else 6
-        val step = (posterizeTimeMs(elapsedMs, effFps) / 160L).toInt()
-        paperFiberPaint.strokeWidth = 1.2f * unit
-        for (i in 0 until 26) {
+        // Subtle tactile cross-grain paper fibers stepped at stop-motion FPS (or ~8fps)
+        val effFps = if (stopMotionFps > 0) stopMotionFps else 8
+        val step = (posterizeTimeMs(elapsedMs, effFps) / 140L).toInt()
+        paperFiberPaint.strokeWidth = 1.3f * unit
+        for (i in 0 until 38) {
             val fx = hashFloat(seed * 29 + i * 13 + step * 3) * width
             val fy = hashFloat(seed * 41 + i * 19 + step * 5) * height
-            val len = (10f + hashFloat(seed + i * 7) * 26f) * unit
+            val len = (12f + hashFloat(seed + i * 7) * 32f) * unit
             val ang = hashFloat(seed + i * 23) * PI.toFloat() * 2f
             val dark = (i % 2 == 0)
-            paperFiberPaint.color = if (dark) Color.argb(22, 48, 36, 24) else Color.argb(28, 255, 250, 240)
+            paperFiberPaint.color = if (dark) Color.argb(26, 48, 36, 24) else Color.argb(34, 255, 250, 240)
             canvas.drawLine(fx, fy, fx + cos(ang) * len, fy + sin(ang) * len, paperFiberPaint)
         }
     }
@@ -264,22 +265,37 @@ object MotionGraphicsFxEngine {
             drawInkRim = t in 0.05f..0.94f
         }
 
-        // True Alpha-Silhouette 3D Drop Shadow (2 layered passes: soft ambient + directional contact)
+        // v13.7.0 3-Tier Physical Paper Drop Shadow (wide soft ambient + mid penumbra + crisp desk contact)
         if (shadowDepth > 0.02f) {
-            val (dx, dy) = compute3dShadowOffset(shadowDepth, zLift, unit)
-            val ambAlpha = (52f * shadowDepth.coerceIn(0f, 1.5f)).toInt().coerceIn(12, 95)
-            val conAlpha = (112f * shadowDepth.coerceIn(0f, 1.5f)).toInt().coerceIn(24, 165)
+            val depthClamped = shadowDepth.coerceIn(0f, 1.5f)
+            val liftClamped = zLift.coerceIn(0f, 2.0f)
+            val (dx, dy) = compute3dShadowOffset(depthClamped, liftClamped, unit)
+            // Higher lift => softer, wider shadow; landing on desk => tighter, darker contact shadow
+            val contactTightness = (1f - liftClamped * 0.24f).coerceIn(0.45f, 1.15f)
+            val wideAlpha = (36f * depthClamped).toInt().coerceIn(10, 72)
+            val midAlpha = (62f * depthClamped).toInt().coerceIn(16, 105)
+            val conAlpha = (128f * depthClamped * contactTightness).toInt().coerceIn(26, 178)
 
-            shadowPaintAmbient.colorFilter = PorterDuffColorFilter(Color.argb(ambAlpha, 16, 11, 8), PorterDuff.Mode.SRC_IN)
+            // Pass 1: Wide diffused studio ambient shadow
+            shadowPaintAmbient.colorFilter = PorterDuffColorFilter(Color.argb(wideAlpha, 14, 9, 6), PorterDuff.Mode.SRC_IN)
             canvas.save()
-            canvas.translate(dx * 1.48f, dy * 1.48f)
-            canvas.scale(1.025f, 1.025f)
+            canvas.translate(dx * 1.78f, dy * 1.82f)
+            canvas.scale(1.035f + liftClamped * 0.015f, 1.035f + liftClamped * 0.015f)
             canvas.drawBitmap(bmp, -hw, -hh, shadowPaintAmbient)
             canvas.restore()
 
+            // Pass 2: Mid penumbra shadow
+            shadowPaintAmbient.colorFilter = PorterDuffColorFilter(Color.argb(midAlpha, 18, 12, 8), PorterDuff.Mode.SRC_IN)
+            canvas.save()
+            canvas.translate(dx * 1.16f, dy * 1.20f)
+            canvas.scale(1.014f, 1.014f)
+            canvas.drawBitmap(bmp, -hw, -hh, shadowPaintAmbient)
+            canvas.restore()
+
+            // Pass 3: Crisp directional desk contact shadow
             shadowPaintContact.colorFilter = PorterDuffColorFilter(Color.argb(conAlpha, 22, 15, 10), PorterDuff.Mode.SRC_IN)
             canvas.save()
-            canvas.translate(dx * 0.72f, dy * 0.78f)
+            canvas.translate(dx * 0.56f, dy * 0.62f)
             canvas.drawBitmap(bmp, -hw, -hh, shadowPaintContact)
             canvas.restore()
         }
@@ -287,10 +303,12 @@ object MotionGraphicsFxEngine {
         // Foreground cutout itself
         canvas.drawBitmap(bmp, -hw, -hh, basePaint)
 
-        // Subtle hinge shadow during 3D paper unfold
+        // Subtle hinge shadow + studio specular paper sheen during 3D paper unfold
         if (foldShadeAlpha > 4) {
             tileFillPaint.color = Color.argb(foldShadeAlpha, 18, 14, 10)
             canvas.drawRect(-hw, -hh, 0f, hh, tileFillPaint)
+            tileFillPaint.color = Color.argb((foldShadeAlpha * 0.42f).toInt(), 255, 250, 236)
+            canvas.drawRect(0f, -hh, hw * 0.45f, hh, tileFillPaint)
         }
 
         // Subtle watercolor bleed rim during ink-bleed reveal

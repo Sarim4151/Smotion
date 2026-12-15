@@ -455,9 +455,9 @@ object CinematicEditorialAeEngine {
     }
 
     /**
-     * True 3-Plane Depth-of-Field Foreground Bokeh Framing:
-     * Oversized, softly blurred floral clusters / botanical petals & warm bokeh orbs
-     * anchored along the frame corners/edges with faster foreground parallax drift.
+     * Clean 3-Plane Depth-of-Field Foreground Bokeh Framing (v13.7.0):
+     * Zero flowers/petals at top or corners — only subtle warm cinema lens bokeh orbs
+     * drifting gently along the outer edges so paper cutouts and headlines stay crisp.
      */
     fun drawForegroundBokehFraming(
         canvas: Canvas,
@@ -472,85 +472,26 @@ object CinematicEditorialAeEngine {
         val w = width.toFloat()
         val h = height.toFloat()
         val tSec = elapsedMs / 1000f
-        val parallaxX = (progress - 0.5f) * w * 0.07f * if (sceneIndex % 2 == 0) -1f else 1f
-        val swayY = sin(tSec * 1.4f + sceneIndex) * 9f * unit
+        val parallaxX = (progress - 0.5f) * w * 0.06f * if (sceneIndex % 2 == 0) -1f else 1f
 
-        val blurRadius = max(6f, 22f * unit)
-        val primaryPetalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = pal.petalPrimary
-            alpha = 185
-            maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
-        }
-        val highlightPetalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = pal.petalSecondary
-            alpha = 145
-            maskFilter = BlurMaskFilter(max(5f, 16f * unit), BlurMaskFilter.Blur.NORMAL)
-        }
         val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.accentGold
             maskFilter = BlurMaskFilter(max(4f, 14f * unit), BlurMaskFilter.Blur.NORMAL)
         }
 
-        fun drawBlurredBlossom(bx: Float, by: Float, radius: Float, petals: Int, baseRot: Float) {
-            canvas.save()
-            canvas.translate(bx, by)
-            canvas.rotate(baseRot + sin(tSec * 1.1f + bx * 0.01f) * 4f)
-            for (i in 0 until petals) {
-                canvas.save()
-                canvas.rotate(i * (360f / petals))
-                val rRect = RectF(-radius * 0.42f, -radius * 1.05f, radius * 0.42f, radius * 0.12f)
-                canvas.drawOval(rRect, if (i % 2 == 0) primaryPetalPaint else highlightPetalPaint)
-                canvas.restore()
-            }
-            canvas.drawCircle(0f, 0f, radius * 0.28f, orbPaint.apply { alpha = 120 })
-            canvas.restore()
-        }
-
-        val minDim = min(w, h)
-        // Bottom-right & bottom-left foreground blooms (like clip 2 00:01 & 00:15)
-        drawBlurredBlossom(
-            bx = w * 0.94f + parallaxX * 1.3f,
-            by = h * 0.93f + swayY,
-            radius = minDim * 0.19f,
-            petals = 6,
-            baseRot = 18f
-        )
-        drawBlurredBlossom(
-            bx = w * 0.06f + parallaxX * 1.1f,
-            by = h * 0.95f - swayY * 0.7f,
-            radius = minDim * 0.15f,
-            petals = 5,
-            baseRot = -24f
-        )
-        // Top hanging floral framing (like clip 2 00:03 & 00:10)
-        drawBlurredBlossom(
-            bx = w * 0.10f - parallaxX * 0.9f,
-            by = h * 0.03f + swayY * 0.5f,
-            radius = minDim * 0.13f,
-            petals = 5,
-            baseRot = 40f
-        )
-        drawBlurredBlossom(
-            bx = w * 0.88f - parallaxX * 1.1f,
-            by = h * 0.04f - swayY * 0.6f,
-            radius = minDim * 0.14f,
-            petals = 6,
-            baseRot = -15f
-        )
-
-        // Subtle warm golden foreground lens bokeh orbs
+        // Subtle warm golden foreground lens bokeh orbs kept along outer mid/lower margins
         val orbCoords = listOf(
-            Triple(0.16f, 0.22f, 18f),
-            Triple(0.84f, 0.28f, 24f),
-            Triple(0.12f, 0.72f, 22f),
-            Triple(0.88f, 0.68f, 16f)
+            Triple(0.10f, 0.42f, 14f),
+            Triple(0.90f, 0.38f, 18f),
+            Triple(0.12f, 0.74f, 20f),
+            Triple(0.88f, 0.70f, 15f)
         )
         for ((idx, triple) in orbCoords.withIndex()) {
             val (ox, oy, rad) = triple
-            orbPaint.alpha = (38 + (idx % 3) * 14)
+            orbPaint.alpha = (28 + (idx % 3) * 10)
             canvas.drawCircle(
                 w * ox + parallaxX * (0.8f + idx * 0.15f),
-                h * oy + sin(tSec * 1.3f + idx) * 8f * unit,
+                h * oy + sin(tSec * 1.25f + idx) * 7f * unit,
                 rad * unit,
                 orbPaint
             )
@@ -656,7 +597,7 @@ object CinematicEditorialAeEngine {
     }
 
     /**
-     * AE Transition #3: Oversized Blurred Foreground Petal Lens Wipe (like clip 2 at 00:05).
+     * AE Transition #3 (v13.7.0): Clean Soft Warm Paper-Light Bokeh Sweep (no flower petals).
      */
     fun drawForegroundPetalWipe(
         canvas: Canvas,
@@ -665,34 +606,32 @@ object CinematicEditorialAeEngine {
         elapsedMs: Long,
         unit: Float
     ) {
-        val dur = 500f
+        val dur = 460f
         val p = (elapsedMs / dur).coerceIn(0f, 1f)
         if (p >= 1f) return
         val eased = easeOutExpo(p)
         val w = width.toFloat()
         val h = height.toFloat()
-        val sweepX = w * (-0.35f + 1.75f * eased)
-        val sweepY = h * (0.52f - 0.18f * eased)
+        val sweepX = w * (-0.30f + 1.65f * eased)
         val fade = sin(p * PI.toFloat()).coerceIn(0f, 1f)
 
         canvas.save()
-        canvas.translate(sweepX, sweepY)
-        canvas.rotate(-22f + eased * 34f)
-
-        val petalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb((245 * fade).toInt(), 252, 248, 240)
-            maskFilter = BlurMaskFilter(max(6f, 18f * unit), BlurMaskFilter.Blur.NORMAL)
-        }
-        val petalR = max(w, h) * 0.62f
-        for (i in -2..2) {
-            canvas.save()
-            canvas.rotate(i * 20f)
-            canvas.drawOval(
-                RectF(-petalR * 0.34f, -petalR * 0.95f, petalR * 0.34f, petalR * 0.25f),
-                petalPaint
+        canvas.translate(sweepX, h * 0.5f)
+        canvas.rotate(-14f)
+        val bandW = w * 0.32f
+        val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                -bandW, 0f, bandW, 0f,
+                intArrayOf(
+                    0x00FFF8E7,
+                    Color.argb((165 * fade).toInt(), 255, 244, 218),
+                    0x00FFF8E7
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
             )
-            canvas.restore()
         }
+        canvas.drawRect(-bandW, -h * 0.85f, bandW, h * 0.85f, bandPaint)
         canvas.restore()
     }
 

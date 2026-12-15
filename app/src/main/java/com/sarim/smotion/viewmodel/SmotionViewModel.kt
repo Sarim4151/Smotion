@@ -490,7 +490,6 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val aeTransitions = listOf(
             SceneTransitionType.AE_LIGHT_LEAK_WIPE,
             SceneTransitionType.AE_RADIAL_SPIN_BLUR,
-            SceneTransitionType.AE_PETAL_FOREGROUND_WIPE,
             SceneTransitionType.AE_WHIP_BLUR_PAN
         )
         val aeCameras = listOf(
@@ -5586,7 +5585,6 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         val aeTr = listOf(
                             SceneTransitionType.AE_LIGHT_LEAK_WIPE,
                             SceneTransitionType.AE_RADIAL_SPIN_BLUR,
-                            SceneTransitionType.AE_PETAL_FOREGROUND_WIPE,
                             SceneTransitionType.AE_WHIP_BLUR_PAN
                         )
                         val aeCam = listOf(

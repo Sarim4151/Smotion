@@ -333,6 +333,32 @@ class VoxFramePainter(
             ProPaperMotionKit.drawDepthPaperLayers(target, width, height, theme, progress, unit)
         }
         }
+        if ((scene.style.rackFocusDof && (bgBitmap != null || !isAeMode)) || (retentionMotion && !isAeMode && collageLook == CollageMotionKit.Look.DIORAMA)) {
+            // Miniature-set depth of field: background drawn at 1/4 size and scaled up (soft blur), cutouts stay sharp.
+            val bw = max(1, width / 4)
+            val bh = max(1, height / 4)
+            val bmp = blurBmp?.takeIf { it.width == bw && it.height == bh && !it.isRecycled }
+                ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { blurBmp?.recycle(); blurBmp = it; blurCanvas = Canvas(it) }
+            val bc = blurCanvas ?: Canvas(bmp).also { blurCanvas = it }
+            bc.save()
+            bc.scale(bw / width.toFloat(), bh / height.toFloat())
+            drawBackgroundTo(bc)
+            bc.restore()
+            canvas.drawBitmap(bmp, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), bitmapPaint)
+        } else {
+            drawBackgroundTo(canvas)
+        }
+
+        // v10.33 Continuous desk cross-dissolve: softly fades previous scene's background out over 320ms
+        if (sceneIndex > 0 && elapsed < 320L && prevBackgroundBmp != null && !prevBackgroundBmp.isRecycled) {
+            val fadeAlpha = ((1f - (elapsed / 320f).coerceIn(0f, 1f)) * 255f).toInt().coerceIn(0, 255)
+            if (fadeAlpha > 4) {
+                val dissolvePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = fadeAlpha }
+                canvas.drawBitmap(prevBackgroundBmp, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), dissolvePaint)
+            }
+        }
+
+        // v13.7.0 Fixed layer order: draw tactile paper cycle, shadowbox tunnel & diorama ABOVE backdrop so they are never overwritten!
         if (scene.style.stopMotionPaperCycle) {
             MotionGraphicsFxEngine.drawStopMotionPaperCycle(
                 canvas = canvas,
@@ -367,30 +393,6 @@ class VoxFramePainter(
                 unit = unit,
                 seed = scene.id + sceneIndex * 17
             )
-        }
-        if ((scene.style.rackFocusDof && (bgBitmap != null || !isAeMode)) || (retentionMotion && !isAeMode && collageLook == CollageMotionKit.Look.DIORAMA)) {
-            // Miniature-set depth of field: background drawn at 1/4 size and scaled up (soft blur), cutouts stay sharp.
-            val bw = max(1, width / 4)
-            val bh = max(1, height / 4)
-            val bmp = blurBmp?.takeIf { it.width == bw && it.height == bh && !it.isRecycled }
-                ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { blurBmp?.recycle(); blurBmp = it; blurCanvas = Canvas(it) }
-            val bc = blurCanvas ?: Canvas(bmp).also { blurCanvas = it }
-            bc.save()
-            bc.scale(bw / width.toFloat(), bh / height.toFloat())
-            drawBackgroundTo(bc)
-            bc.restore()
-            canvas.drawBitmap(bmp, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), bitmapPaint)
-        } else {
-            drawBackgroundTo(canvas)
-        }
-
-        // v10.33 Continuous desk cross-dissolve: softly fades previous scene's background out over 320ms
-        if (sceneIndex > 0 && elapsed < 320L && prevBackgroundBmp != null && !prevBackgroundBmp.isRecycled) {
-            val fadeAlpha = ((1f - (elapsed / 320f).coerceIn(0f, 1f)) * 255f).toInt().coerceIn(0, 255)
-            if (fadeAlpha > 4) {
-                val dissolvePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = fadeAlpha }
-                canvas.drawBitmap(prevBackgroundBmp, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), dissolvePaint)
-            }
         }
 
         // v10.20 Rich multi-template ambient documentary atmosphere (skipped in Pure Cutout Mode for clean paper look)
@@ -657,69 +659,87 @@ class VoxFramePainter(
 
                 val anim = scene.animation
                 val smoothEase = progress * progress * (3f - 2f * progress)
-                val driftScale = 1f + 0.055f * smoothEase
-                // v10.33 Subtle 2.5D foreground parallax counter-drift so static AI art feels alive
+                val speechPulse = sampleSpeechEnergy(timeMs)
+                val driftScale = (1f + 0.072f * smoothEase) * (1f + speechPulse * 0.026f)
+                var landingLift = 0f
+                // v13.7.0 Livelier 2.5D foreground counter-parallax so cutouts float over the paper desk
                 if (!scene.style.useKeyframes) {
                     val pDir = if (sceneIndex % 2 == 0) -1f else 1f
-                    tx += (smoothEase - 0.5f) * 16f * unit * pDir
-                    ty += sin(progress * PI).toFloat() * -6f * unit
+                    tx += (smoothEase - 0.5f) * 34f * unit * pDir
+                    ty += sin(progress * PI).toFloat() * -11f * unit
                 }
                 when (anim) {
                     MotionPreset.POP_IN -> {
-                        val t = (heroElapsed / 520f).coerceIn(0f, 1f)
+                        val t = (heroElapsed / 460f).coerceIn(0f, 1f)
                         val spring = springOvershoot(t)
-                        scale = baseScale * (0.72f + 0.28f * spring) * driftScale
-                        squash = sin(t * PI).toFloat() * 0.045f
-                        rot = (-2.4f * (1f - t)) + wiggleDeg
-                        ty = sin(timeSec * 1.1).toFloat() * 4f * unit
+                        landingLift = (1f - easeOutCubic(t)).coerceIn(0f, 1f)
+                        scale = baseScale * (0.62f + 0.38f * spring) * driftScale
+                        squash = sin(t * PI).toFloat() * 0.085f
+                        rot = (-4.5f * (1f - t)) + wiggleDeg * 1.4f + speechPulse * 0.9f
+                        ty += (1f - spring) * 32f * unit + sin(timeSec * 1.35).toFloat() * 6f * unit
                     }
                     MotionPreset.KEN_BURNS -> {
                         val dir = if (sceneIndex % 2 == 0) 1f else -1f
-                        scale = baseScale * (0.97f + 0.095f * smoothEase)
-                        tx = (smoothEase - 0.5f) * 24f * unit * dir
-                        ty = (smoothEase - 0.5f) * -8f * unit
-                        rot = (smoothEase - 0.5f) * 1.1f * dir
+                        val tIn = easeOutCubic((heroElapsed / 380f).coerceIn(0f, 1f))
+                        landingLift = (1f - tIn) * 0.45f
+                        scale = baseScale * (0.95f + 0.12f * smoothEase) * (1f + speechPulse * 0.018f)
+                        tx = (smoothEase - 0.5f) * 38f * unit * dir
+                        ty = (smoothEase - 0.5f) * -14f * unit
+                        rot = (smoothEase - 0.5f) * 1.8f * dir
                     }
                     MotionPreset.SLIDE_TAPE -> {
-                        val slide = easeOutCubic((heroElapsed / 540f).coerceIn(0f, 1f))
-                        ty = (1f - slide) * min(140f * unit, heroRect.height() * 0.32f) + sin(timeSec * 1.0).toFloat() * 3.5f * unit
-                        scale = baseScale * (0.94f + 0.06f * slide) * driftScale
-                        rot = (1.6f * (1f - slide)) + wiggleDeg
+                        val t = (heroElapsed / 480f).coerceIn(0f, 1f)
+                        val slide = springOvershoot(t)
+                        landingLift = (1f - easeOutCubic(t)).coerceIn(0f, 1f)
+                        val sideDir = if (sceneIndex % 2 == 0) -1f else 1f
+                        tx += (1f - slide) * heroRect.width() * 0.14f * sideDir
+                        ty += (1f - slide) * min(185f * unit, heroRect.height() * 0.38f) + sin(timeSec * 1.2).toFloat() * 5.5f * unit
+                        scale = baseScale * (0.90f + 0.10f * slide) * driftScale
+                        rot = (4.2f * (1f - t) * sideDir) + wiggleDeg * 1.2f
                     }
                     MotionPreset.TILT_WIGGLE -> {
-                        val t = (heroElapsed / 480f).coerceIn(0f, 1f)
+                        val t = (heroElapsed / 440f).coerceIn(0f, 1f)
                         val spring = springOvershoot(t)
-                        scale = baseScale * (0.80f + 0.20f * spring) * driftScale
-                        rot = sin(timeSec * 1.15).toFloat() * 1.5f
-                        ty = sin(timeSec * 1.35).toFloat() * 5f * unit
+                        landingLift = (1f - easeOutCubic(t)).coerceIn(0f, 1f)
+                        scale = baseScale * (0.72f + 0.28f * spring) * driftScale
+                        squash = sin(t * PI).toFloat() * 0.06f
+                        rot = sin(timeSec * 1.55).toFloat() * 2.4f + speechPulse * 1.1f
+                        ty += sin(timeSec * 1.6).toFloat() * 7.5f * unit
                     }
                     MotionPreset.PAPER_WIPE -> {
-                        val slide = easeOutCubic((heroElapsed / 480f).coerceIn(0f, 1f))
+                        val t = (heroElapsed / 440f).coerceIn(0f, 1f)
+                        val slide = easeOutCubic(t)
+                        landingLift = (1f - slide) * 0.85f
                         val fromSide = if (sceneIndex % 2 == 0) -1f else 1f
-                        tx = (1f - slide) * heroRect.width() * 0.38f * fromSide
-                        scale = baseScale * driftScale
-                        rot = (1f - slide) * 6f * fromSide + wiggleDeg
+                        tx += (1f - slide) * heroRect.width() * 0.48f * fromSide
+                        scale = baseScale * (0.94f + 0.06f * slide) * driftScale
+                        rot = (1f - slide) * 9.5f * fromSide + wiggleDeg * 1.2f
                     }
                     MotionPreset.COLLAGE_BURST -> {
-                        val t = (heroElapsed / 460f).coerceIn(0f, 1f)
+                        val t = (heroElapsed / 420f).coerceIn(0f, 1f)
                         val spring = springOvershoot(t)
-                        scale = baseScale * (0.68f + 0.32f * spring) * driftScale
-                        squash = sin(t * PI).toFloat() * 0.05f
-                        rot = (-1.8f * (1f - t)) + sin(timeSec * 0.95).toFloat() * 0.9f
-                        ty = sin(timeSec * 1.2).toFloat() * 4.5f * unit
+                        landingLift = (1f - easeOutCubic(t)).coerceIn(0f, 1f)
+                        scale = baseScale * (0.56f + 0.44f * spring) * driftScale
+                        squash = sin(t * PI).toFloat() * 0.095f
+                        rot = (-4.0f * (1f - t)) + sin(timeSec * 1.25).toFloat() * 1.4f
+                        ty += sin(timeSec * 1.4).toFloat() * 6.5f * unit
                     }
                     MotionPreset.TORN_PAPER_REVEAL -> {
-                        val stepT = TornPaperMotionRenderer.stopMotionEase((heroElapsed / 520f).coerceIn(0f, 1f), steps = 5)
-                        scale = baseScale * (0.72f + 0.28f * stepT) * driftScale
-                        squash = sin(stepT * PI).toFloat() * 0.065f
-                        rot = ((if (sceneIndex % 2 == 0) -6.5f else 6.5f) * (1f - stepT)) + wiggleDeg
-                        ty = (1f - stepT) * 42f * unit + sin(timeSec * 1.15).toFloat() * 3.5f * unit
+                        val rawT = (heroElapsed / 460f).coerceIn(0f, 1f)
+                        val stepT = TornPaperMotionRenderer.stopMotionEase(rawT, steps = 6)
+                        landingLift = (1f - stepT).coerceIn(0f, 1f)
+                        scale = baseScale * (0.64f + 0.36f * stepT) * driftScale
+                        squash = sin(stepT * PI).toFloat() * 0.085f
+                        rot = ((if (sceneIndex % 2 == 0) -8.5f else 8.5f) * (1f - stepT)) + wiggleDeg * 1.2f
+                        ty += (1f - stepT) * 58f * unit + sin(timeSec * 1.3).toFloat() * 5.5f * unit
                     }
                     MotionPreset.TORN_PAPER_SLAP_DOWN -> {
-                        val stepT = TornPaperMotionRenderer.stopMotionEase((heroElapsed / 320f).coerceIn(0f, 1f), steps = 4)
-                        scale = baseScale * (1.36f - 0.36f * stepT) * driftScale
-                        squash = if (heroElapsed in 160L..320L) -0.06f * sin(((heroElapsed - 160L) / 160f) * PI).toFloat() else 0f
-                        rot = ((if (sceneIndex % 2 == 0) 11f else -11f) * (1f - stepT)) + wiggleDeg * 0.6f
+                        val rawT = (heroElapsed / 310f).coerceIn(0f, 1f)
+                        val stepT = TornPaperMotionRenderer.stopMotionEase(rawT, steps = 5)
+                        landingLift = (1f - stepT).coerceIn(0f, 1f) * 1.35f
+                        scale = baseScale * (1.42f - 0.42f * stepT) * driftScale
+                        squash = if (heroElapsed in 150L..340L) -0.09f * sin(((heroElapsed - 150L) / 190f) * PI).toFloat() else 0f
+                        rot = ((if (sceneIndex % 2 == 0) 13f else -13f) * (1f - stepT)) + wiggleDeg * 0.8f
                     }
                     MotionPreset.TORN_PAPER_ACCORDION_FOLD -> {
                         val stepT = TornPaperMotionRenderer.stopMotionEase((heroElapsed / 560f).coerceIn(0f, 1f), steps = 6)
@@ -861,7 +881,7 @@ class VoxFramePainter(
                         basePaint = heroDrawPaint
                     )
                 } else if (use3dPureCutout) {
-                    val zLift = (0.35f + 0.25f * sin(effElapsed / 1000.0 * 1.4).toFloat()).coerceIn(0f, 0.8f)
+                    val zLift = (0.28f + landingLift * 1.15f + 0.18f * sin(effElapsed / 1000.0 * 1.45).toFloat() + speechPulse * 0.18f).coerceIn(0.08f, 1.85f)
                     MotionGraphicsFxEngine.draw3dCutoutWithShadow(
                         canvas = canvas,
                         bmp = mainBmp,
@@ -945,31 +965,35 @@ class VoxFramePainter(
                 val t = (((elapsed - enterAt).coerceAtLeast(0L) + 80L) / 380f).coerceIn(0f, 1f)
                 if (exitFactor <= 0.01f) return@forEachIndexed
                 val spring = (0.28f + 0.72f * springOvershoot(t)) * (0.65f + 0.35f * exitFactor)
-                val squash = sin(t * PI).toFloat() * 0.10f
+                val extraLandingLift = (1f - easeOutCubic(t)).coerceIn(0f, 1f)
+                val extraSpeech = sampleSpeechEnergy(timeMs)
+                val squash = sin(t * PI).toFloat() * 0.11f
                 val target = min(heroRect.width(), heroRect.height()) * scaleFactor
                 val userScale = (assetCfg?.scale ?: 1f).coerceIn(0.25f, 3.0f)
                 val userDx = (assetCfg?.offsetX ?: 0f) * layout.stageRect.width()
                 val userDy = (assetCfg?.offsetY ?: 0f) * layout.stageRect.height()
                 val userRot = assetCfg?.rotationDeg ?: 0f
-                val sc = min(target / bmp.width, target / bmp.height) * spring * userScale
+                val sc = min(target / bmp.width, target / bmp.height) * spring * userScale * (1f + extraSpeech * 0.022f)
                 val baseSpot = spots[i % spots.size]
                 val ring = i / spots.size
                 val fx = (baseSpot.first + (if (ring % 2 == 1) 0.06f else -0.04f) * ring).coerceIn(0.10f, 0.90f)
                 val fy = (baseSpot.second + (if (ring % 2 == 1) -0.05f else 0.05f) * ring).coerceIn(0.18f, 0.84f)
-                val depth = (progress - 0.5f) * (26f + 18f * i) * unit
-                val bob = sin(posterStep * 0.5 + i).toFloat() * 3f * unit
+                val enterSlideX = (if (fx < 0.5f) -1f else 1f) * extraLandingLift * 72f * unit
+                val enterSlideY = extraLandingLift * 36f * unit
+                val depth = (progress - 0.5f) * (38f + 22f * i) * unit
+                val bob = sin(posterStep * 0.52 + i).toFloat() * 5.5f * unit
                 val (bx, by, br) = if (retentionMotion && !isAeMode) RetentionMotionKit.boil(posterStep, scene.id * 7 + i + 1, unit) else Triple(0f, 0f, 0f)
                 canvas.save()
                 canvas.clipRect(layout.stageRect)
-                canvas.translate(heroRect.left + heroRect.width() * fx + depth + bx + userDx, heroRect.top + heroRect.height() * fy + bob + by + userDy)
-                canvas.rotate((if (i % 2 == 0) -5f else 5f) + wiggleDeg + br + userRot)
+                canvas.translate(heroRect.left + heroRect.width() * fx + depth + bx + userDx + enterSlideX, heroRect.top + heroRect.height() * fy + bob + by + userDy + enterSlideY)
+                canvas.rotate((if (i % 2 == 0) -5f else 5f) + (if (fx < 0.5f) -6f else 6f) * extraLandingLift + wiggleDeg * 1.2f + br + userRot)
                 canvas.scale(sc * (1f + squash), sc * (1f - squash))
                 if (pureCutout || scene.style.shadow3dDepth > 0.05f) {
                     MotionGraphicsFxEngine.draw3dCutoutWithShadow(
                         canvas = canvas,
                         bmp = bmp,
                         shadowDepth = scene.style.shadow3dDepth,
-                        zLift = 0.28f,
+                        zLift = (0.28f + extraLandingLift * 0.95f + extraSpeech * 0.14f).coerceIn(0.1f, 1.6f),
                         motionPreset = MotionPreset.POP_IN,
                         elapsedMs = effElapsed,
                         unit = unit / sc.coerceAtLeast(0.25f),
@@ -1021,7 +1045,10 @@ class VoxFramePainter(
             } else 1f
             if (propExitFactor <= 0.01f) return@forEachIndexed
             val propElapsed = (elapsed - propDelay).coerceAtLeast(0L)
-            val spring = (0.28f + 0.72f * springOvershoot(((propElapsed + 80L) / 380f).coerceIn(0f, 1f))) * (0.65f + 0.35f * propExitFactor)
+            val propT = ((propElapsed + 80L) / 380f).coerceIn(0f, 1f)
+            val propLandingLift = (1f - easeOutCubic(propT)).coerceIn(0f, 1f)
+            val propSpeech = sampleSpeechEnergy(timeMs)
+            val spring = (0.28f + 0.72f * springOvershoot(propT)) * (0.65f + 0.35f * propExitFactor)
 
             val targetProp = min(propContainer.width(), propContainer.height()) *
                 scene.style.propScale.coerceIn(0.24f, 0.48f)
@@ -1029,10 +1056,13 @@ class VoxFramePainter(
             val pUserDx = (propCfg?.offsetX ?: 0f) * layout.stageRect.width()
             val pUserDy = (propCfg?.offsetY ?: 0f) * layout.stageRect.height()
             val pUserRot = propCfg?.rotationDeg ?: 0f
-            val pScale = min(targetProp / propBmp.width.coerceAtLeast(1), targetProp / propBmp.height.coerceAtLeast(1)) * spring * pUserScale
-            val anchorX = (if (idx % 2 == 0) propContainer.right - targetProp * 0.45f else propContainer.left + targetProp * 0.45f) + pUserDx
-            val anchorY = (if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f) + pUserDy
-            val pRot = (if (idx % 2 == 0) 6f else -7f) + wiggleDeg * 1.2f + pUserRot
+            val pScale = min(targetProp / propBmp.width.coerceAtLeast(1), targetProp / propBmp.height.coerceAtLeast(1)) * spring * pUserScale * (1f + propSpeech * 0.025f)
+            val propSide = if (idx % 2 == 0) 1f else -1f
+            val propParallax = (progress - 0.5f) * 44f * unit * propSide
+            val propBob = sin(timeSec * 1.45 + idx * 1.7).toFloat() * 5.5f * unit
+            val anchorX = (if (idx % 2 == 0) propContainer.right - targetProp * 0.45f else propContainer.left + targetProp * 0.45f) + pUserDx + propParallax + propSide * propLandingLift * 68f * unit
+            val anchorY = (if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f) + pUserDy + propBob + propLandingLift * 28f * unit
+            val pRot = (if (idx % 2 == 0) 6f else -7f) + propSide * 7.5f * propLandingLift + wiggleDeg * 1.4f + pUserRot
 
             val (bx, by, br) = if (retentionMotion && !isAeMode) RetentionMotionKit.boil(posterStep, scene.id * 13 + idx + 5, unit) else Triple(0f, 0f, 0f)
             canvas.save()
@@ -1043,8 +1073,8 @@ class VoxFramePainter(
                 MotionGraphicsFxEngine.draw3dCutoutWithShadow(
                     canvas = canvas,
                     bmp = propBmp,
-                    shadowDepth = scene.style.shadow3dDepth * 0.9f,
-                    zLift = 0.25f,
+                    shadowDepth = scene.style.shadow3dDepth * 0.92f,
+                    zLift = (0.26f + propLandingLift * 0.9f + propSpeech * 0.14f).coerceIn(0.1f, 1.55f),
                     motionPreset = MotionPreset.POP_IN,
                     elapsedMs = effElapsed,
                     unit = unit / pScale.coerceAtLeast(0.25f),
@@ -2058,6 +2088,17 @@ class VoxFramePainter(
     private fun easeOutCubic(t: Float): Float {
         val inv = 1f - t
         return 1f - inv * inv * inv
+    }
+
+    /** v13.7.0 Smooth voice-envelope sampler (0..1) so paper cutouts subtly breathe with narration. */
+    private fun sampleSpeechEnergy(timeMs: Long): Float {
+        if (speechEnvelope.isEmpty() || envelopeBinMs <= 0) return 0f
+        val pos = (timeMs.coerceAtLeast(0L).toFloat() / envelopeBinMs.toFloat())
+        val idx0 = pos.toInt().coerceIn(0, speechEnvelope.lastIndex)
+        val idx1 = (idx0 + 1).coerceIn(0, speechEnvelope.lastIndex)
+        val frac = (pos - idx0).coerceIn(0f, 1f)
+        val v = speechEnvelope[idx0] * (1f - frac) + speechEnvelope[idx1] * frac
+        return v.coerceIn(0f, 1f)
     }
 
     private fun springOvershoot(t: Float): Float {
