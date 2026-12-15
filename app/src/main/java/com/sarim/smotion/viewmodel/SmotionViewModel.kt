@@ -452,13 +452,29 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun loadDemoScript() {
-        updateScript(
-            "What if Earth suddenly stopped spinning for just one second? " +
-                "At the equator, the atmosphere moves at 1,670 km/h, triggering supersonic winds across every continent from Asia to America. " +
-                "By Newton's laws of inertia and gravity, oceans would surge poleward in minutes. " +
-                "Between 1905 and 2026, astrophysicists studied planetary rotation to understand why Earth's 24-hour spin keeps our climate stable. " +
-                "And why does Earth spin at all? Because angular momentum from the solar system's birth 4.5 billion years ago never stopped."
-        )
+        if (_ui.value.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS) {
+            updateScript(
+                "[HOST1:] Wait, why does this bird look so angry?!
+" +
+                    "[HOST2:] That is King Picus, and he made the worst mistake in ancient mythology.
+" +
+                    "[HOST1:] What did he do, steal from Zeus?!
+" +
+                    "[HOST2:] Even worse — he said no to the sea-witch Circe in the dark forest.
+" +
+                    "[HOST1:] Hold on, she turned him into a WOODPECKER just for saying no?!
+" +
+                    "[HOST2:] With one flick of her wand, Picus grew wings and flew high across the sky forever."
+            )
+        } else {
+            updateScript(
+                "What if Earth suddenly stopped spinning for just one second? " +
+                    "At the equator, the atmosphere moves at 1,670 km/h, triggering supersonic winds across every continent from Asia to America. " +
+                    "By Newton's laws of inertia and gravity, oceans would surge poleward in minutes. " +
+                    "Between 1905 and 2026, astrophysicists studied planetary rotation to understand why Earth's 24-hour spin keeps our climate stable. " +
+                    "And why does Earth spin at all? Because angular momentum from the solar system's birth 4.5 billion years ago never stopped."
+            )
+        }
     }
 
     fun selectFormat(format: AspectFormat) {
@@ -2349,6 +2365,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         activeSceneIndex = s.activeSceneIndex,
         colorGradeName = s.colorGrade.name,
         captionStyleName = s.captionStyle.name,
+        dualHost1KokoroSid = s.dualHost1KokoroSid,
+        dualHost2KokoroSid = s.dualHost2KokoroSid,
         captionVerticalPos = s.captionVerticalPos,
         letterbox235 = s.letterbox235,
         exportProfileName = s.exportProfile.name,
@@ -2422,6 +2440,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 voiceEnhancerEnabled = dto.voiceEnhancerEnabled,
                 colorGrade = CinemaColorGrade.entries.firstOrNull { c -> c.name == dto.colorGradeName } ?: CinemaColorGrade.ORIGINAL,
                 captionStyle = CaptionStylePreset.entries.firstOrNull { c -> c.name == dto.captionStyleName } ?: CaptionStylePreset.VOX_CLASSIC_BAR,
+                dualHost1KokoroSid = dto.dualHost1KokoroSid,
+                dualHost2KokoroSid = dto.dualHost2KokoroSid,
+                hasDualHost1Image = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(getApplication<Application>().filesDir, targetProjectId, 1, false) != null,
+                hasDualHost2Image = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(getApplication<Application>().filesDir, targetProjectId, 2, false) != null,
+                hasDualHost1TalkImage = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(getApplication<Application>().filesDir, targetProjectId, 1, true) != null,
+                hasDualHost2TalkImage = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(getApplication<Application>().filesDir, targetProjectId, 2, true) != null,
                 captionVerticalPos = dto.captionVerticalPos.coerceIn(0f, 1f),
                 letterbox235 = dto.letterbox235,
                 exportProfile = ExportQualityProfile.entries.firstOrNull { p -> p.name == dto.exportProfileName } ?: ExportQualityProfile.YOUTUBE_STANDARD_1080P,
@@ -2539,10 +2563,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             snapshotJson = snapshot
         )
         val counts = updated.associate { p -> p.id to ProjectAssetsPackStore.countProjectAssets(ctx, p.id) }
-        val h1File = java.io.File(ctx.filesDir, "smotion_dual_host_1.png")
-        val h2File = java.io.File(ctx.filesDir, "smotion_dual_host_2.png")
-        val h1Talk = java.io.File(ctx.filesDir, "smotion_dual_host_1_talk.png")
-        val h2Talk = java.io.File(ctx.filesDir, "smotion_dual_host_2_talk.png")
+        val h1File = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(ctx.filesDir, pid, 1, false)
+        val h2File = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(ctx.filesDir, pid, 2, false)
+        val h1Talk = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(ctx.filesDir, pid, 1, true)
+        val h2Talk = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(ctx.filesDir, pid, 2, true)
         _ui.update {
             it.copy(
                 activeProjectId = pid,
@@ -2557,10 +2581,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 captionStyle = targetCaption,
                 posterize12Fps = initialStylePreset.posterize12Fps,
                 filmGrainVignette = initialStylePreset.filmGrain,
-                hasDualHost1Image = h1File.exists(),
-                hasDualHost2Image = h2File.exists(),
-                hasDualHost1TalkImage = h1Talk.exists(),
-                hasDualHost2TalkImage = h2Talk.exists(),
+                hasDualHost1Image = h1File != null,
+                hasDualHost2Image = h2File != null,
+                hasDualHost1TalkImage = h1Talk != null,
+                hasDualHost2TalkImage = h2Talk != null,
                 voiceoverUri = null,
                 voiceoverName = null,
                 voiceoverDurationMs = null,
@@ -5615,6 +5639,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         val installedNeural = LocalNeuralVoiceEngine.bestInstalledPack(ctx)
                         if (installedNeural != null) {
                             _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating 100% offline human AI voice (${installedNeural.displayName})...") }
+                            val useDualVoicesAuto = state.stylePreset == CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS ||
+                                state.scriptText.contains("[HOST1:", ignoreCase = true) ||
+                                state.scriptText.contains("[HOST2:", ignoreCase = true) ||
+                                state.scriptText.contains("NICO:", ignoreCase = true) ||
+                                state.scriptText.contains("SIREN:", ignoreCase = true)
                             val neuralRes = LocalNeuralVoiceEngine.synthesizeScriptToWav(
                                 context = ctx,
                                 scriptText = state.scriptText,
@@ -5624,6 +5653,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 sentencePauseMs = state.sentencePauseMs,
                                 emotionMode = state.voiceEmotionMode,
                                 expressiveness = state.voiceExpressiveness,
+                                host1KokoroSid = if (useDualVoicesAuto) state.dualHost1KokoroSid else -1,
+                                host2KokoroSid = if (useDualVoicesAuto) state.dualHost2KokoroSid else -1,
                                 onProgress = { msg -> _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: $msg") } }
                             )
                             if (neuralRes.uri != null) {

@@ -134,7 +134,9 @@ object OfflineNarratorDraft {
 
     /** Converts standalone ALL-CAPS words >= 5 letters (e.g. CROATOAN) to Title Case for TTS so engines pronounce instead of spelling them. */
     fun normalizeForSpeech(text: String): String =
-        Regex("\\b[A-Z]{5,}\\b").replace(text) { m ->
+        Regex("\\b[A-Z]{5,}\\b").replace(
+            com.sarim.smotion.render.StorybookBanterShortsEngine.stripSpeakerTag(text)
+        ) { m ->
             val w = m.value
             if (w in knownAcronyms) w else w.lowercase().replaceFirstChar { it.uppercaseChar() }
         }

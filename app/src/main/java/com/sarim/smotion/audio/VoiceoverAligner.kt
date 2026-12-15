@@ -274,7 +274,7 @@ object VoiceoverAligner {
     }
 
     fun buildWordTimings(line: String, startMs: Long, endMs: Long): List<CaptionWord> {
-        val tokens = line.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val tokens = com.sarim.smotion.render.StorybookBanterShortsEngine.stripSpeakerTag(line).split(Regex("\\s+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
         val onsetLeadMs = minOf(65L, ((endMs - startMs) / 14L).coerceAtLeast(0L))
         val effectiveStart = startMs + onsetLeadMs
