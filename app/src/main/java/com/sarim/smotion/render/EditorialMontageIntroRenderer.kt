@@ -1173,12 +1173,13 @@ object EditorialMontageIntroRenderer {
         canvas.restore()
 
         // 7. Foreground 3-plane golden atmospheric bokeh framing
-        CinematicEditorialAeEngine.drawForegroundDepthFraming(
+        CinematicEditorialAeEngine.drawForegroundBokehFraming(
             canvas = canvas,
             width = w.toInt().coerceAtLeast(1),
             height = h.toInt().coerceAtLeast(1),
             sceneIndex = assetIndex + 2,
             progress = p,
+            elapsedMs = (p * 4500f).toLong() + clock.beatIndex * 350L,
             unit = unit
         )
         drawMuseumVignette(canvas, w, h, 0.36f)
