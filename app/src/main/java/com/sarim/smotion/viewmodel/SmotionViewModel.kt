@@ -316,6 +316,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private var cachedHost2Bmp: Bitmap? = null
     private var cachedHost1TalkBmp: Bitmap? = null
     private var cachedHost2TalkBmp: Bitmap? = null
+    private var cachedHostsProjectId: String = ""
     private var cachedHostsLoaded: Boolean = false
     private val prefs = application.getSharedPreferences("smotion_v6_prefs", Context.MODE_PRIVATE)
 
@@ -513,18 +514,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             selectStylePreset(CreatorStylePreset.WHAT_IF_AND_WHY)
         } else {
             val filesDir = getApplication<Application>().filesDir
-            val h1File = java.io.File(filesDir, "smotion_dual_host_1.png")
-            val h2File = java.io.File(filesDir, "smotion_dual_host_2.png")
-            val h1Talk = java.io.File(filesDir, "smotion_dual_host_1_talk.png")
-            val h2Talk = java.io.File(filesDir, "smotion_dual_host_2_talk.png")
+            val pid = st.activeProjectId
             _ui.update {
                 it.copy(
                     aspectFormat = AspectFormat.VERTICAL_9_16,
                     captionStyle = CaptionStylePreset.STORYBOOK_TOP_KEYWORD,
-                    hasDualHost1Image = h1File.exists(),
-                    hasDualHost2Image = h2File.exists(),
-                    hasDualHost1TalkImage = h1Talk.exists(),
-                    hasDualHost2TalkImage = h2Talk.exists()
+                    hasDualHost1Image = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(filesDir, pid, 1, false) != null,
+                    hasDualHost2Image = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(filesDir, pid, 2, false) != null,
+                    hasDualHost1TalkImage = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(filesDir, pid, 1, true) != null,
+                    hasDualHost2TalkImage = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(filesDir, pid, 2, true) != null
                 )
             }
             selectStylePreset(CreatorStylePreset.DUAL_HOST_ANIMATED_SHORTS)
@@ -534,8 +532,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun setDualHostImage(hostSlot: Int, uri: Uri) {
         val ctx = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
-            val fileName = if (hostSlot == 1) "smotion_dual_host_1.png" else "smotion_dual_host_2.png"
-            val dst = java.io.File(ctx.filesDir, fileName)
+            val dst = com.sarim.smotion.render.StorybookBanterShortsEngine.projectHostPngFile(ctx.filesDir, _ui.value.activeProjectId, hostSlot, isTalk = false)
             val saved = runCatching {
                 val bmp = MediaLayerDecoder.decodeScaledBitmap(ctx, uri, 640) ?: return@runCatching false
                 dst.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 95, out) }
@@ -560,8 +557,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun clearDualHostImage(hostSlot: Int) {
         val ctx = getApplication<Application>()
-        val fileName = if (hostSlot == 1) "smotion_dual_host_1.png" else "smotion_dual_host_2.png"
-        runCatching { java.io.File(ctx.filesDir, fileName).delete() }
+        val pid = _ui.value.activeProjectId
+        runCatching { com.sarim.smotion.render.StorybookBanterShortsEngine.projectHostPngFile(ctx.filesDir, pid, hostSlot, isTalk = false).delete() }
+        runCatching { java.io.File(ctx.filesDir, "smotion_dual_host_${hostSlot}.png").delete() }
         cachedHostsLoaded = false
         if (hostSlot == 1) cachedHost1Bmp = null else cachedHost2Bmp = null
         _ui.update {
@@ -577,8 +575,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun setDualHostTalkImage(hostSlot: Int, uri: Uri) {
         val ctx = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
-            val fileName = if (hostSlot == 1) "smotion_dual_host_1_talk.png" else "smotion_dual_host_2_talk.png"
-            val dst = java.io.File(ctx.filesDir, fileName)
+            val dst = com.sarim.smotion.render.StorybookBanterShortsEngine.projectHostPngFile(ctx.filesDir, _ui.value.activeProjectId, hostSlot, isTalk = true)
             val saved = runCatching {
                 val bmp = MediaLayerDecoder.decodeScaledBitmap(ctx, uri, 640) ?: return@runCatching false
                 dst.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 95, out) }
@@ -603,8 +600,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     fun clearDualHostTalkImage(hostSlot: Int) {
         val ctx = getApplication<Application>()
-        val fileName = if (hostSlot == 1) "smotion_dual_host_1_talk.png" else "smotion_dual_host_2_talk.png"
-        runCatching { java.io.File(ctx.filesDir, fileName).delete() }
+        val pid = _ui.value.activeProjectId
+        runCatching { com.sarim.smotion.render.StorybookBanterShortsEngine.projectHostPngFile(ctx.filesDir, pid, hostSlot, isTalk = true).delete() }
+        runCatching { java.io.File(ctx.filesDir, "smotion_dual_host_${hostSlot}_talk.png").delete() }
         cachedHostsLoaded = false
         if (hostSlot == 1) cachedHost1TalkBmp = null else cachedHost2TalkBmp = null
         _ui.update {
@@ -7391,6 +7389,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val res = VoxVideoRenderer.renderVideo(
                     context = ctx,
                     title = state.projectTitle,
+                    activeProjectId = state.activeProjectId,
                     // Beat sync: cuts within 150 ms of a music beat move onto it.
                     scenes = if (state.retentionMotionEnabled && state.voiceoverUri == null) BeatGrid.snapCuts(auditedScenes, state.beatGrid) else auditedScenes,
                     format = state.aspectFormat,
@@ -7494,6 +7493,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val res = VoxVideoRenderer.renderVideo(
                     context = ctx,
                     title = shortTitle,
+                    activeProjectId = state.activeProjectId,
                     scenes = auditedShort,
                     format = AspectFormat.VERTICAL_9_16,
                     theme = state.theme,
@@ -7630,31 +7630,33 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             cachedLogoBmp = runCatching { CustomLogoManager.loadLogo(ctx) }.getOrNull()
             cachedLogoLoaded = true
         }
-        if (!cachedHostsLoaded) {
+        if (!cachedHostsLoaded || cachedHostsProjectId != state.activeProjectId) {
+            val pid = state.activeProjectId
             cachedHost1Bmp = runCatching {
-                val f = java.io.File(ctx.filesDir, "smotion_dual_host_1.png")
-                if (f.exists()) com.sarim.smotion.render.StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
+                val f = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(ctx.filesDir, pid, 1, false)
+                if (f != null) com.sarim.smotion.render.StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
                     android.graphics.BitmapFactory.decodeFile(f.absolutePath), 420
                 ) else null
             }.getOrNull()
             cachedHost2Bmp = runCatching {
-                val f = java.io.File(ctx.filesDir, "smotion_dual_host_2.png")
-                if (f.exists()) com.sarim.smotion.render.StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
+                val f = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(ctx.filesDir, pid, 2, false)
+                if (f != null) com.sarim.smotion.render.StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
                     android.graphics.BitmapFactory.decodeFile(f.absolutePath), 420
                 ) else null
             }.getOrNull()
             cachedHost1TalkBmp = runCatching {
-                val f = java.io.File(ctx.filesDir, "smotion_dual_host_1_talk.png")
-                if (f.exists()) com.sarim.smotion.render.StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
+                val f = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(ctx.filesDir, pid, 1, true)
+                if (f != null) com.sarim.smotion.render.StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
                     android.graphics.BitmapFactory.decodeFile(f.absolutePath), 420
                 ) else null
             }.getOrNull()
             cachedHost2TalkBmp = runCatching {
-                val f = java.io.File(ctx.filesDir, "smotion_dual_host_2_talk.png")
-                if (f.exists()) com.sarim.smotion.render.StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
+                val f = com.sarim.smotion.render.StorybookBanterShortsEngine.resolveHostPngFile(ctx.filesDir, pid, 2, true)
+                if (f != null) com.sarim.smotion.render.StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
                     android.graphics.BitmapFactory.decodeFile(f.absolutePath), 420
                 ) else null
             }.getOrNull()
+            cachedHostsProjectId = pid
             cachedHostsLoaded = true
         }
         return VoxFramePainter(

@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.sarim.smotion.model.SceneBeat
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -126,6 +127,55 @@ object StorybookBanterShortsEngine {
      * Strips any [HOST1:] / [HOST2:] / NICO: / SIREN: prefix for clean captions or TTS.
      */
     fun stripSpeakerTag(rawLine: String): String = parseSpeakerTag(rawLine).second
+
+    enum class HostExpression { CALM, CURIOUS, EXCITED, SHOCKED, SMUG }
+
+    /**
+     * Infers expressive facial mood from line punctuation & storytelling cues.
+     */
+    fun inferExpression(rawLine: String, isSpeaking: Boolean, isLeft: Boolean): HostExpression {
+        val clean = stripSpeakerTag(rawLine)
+        val low = clean.lowercase()
+        val isShock = clean.contains("?!") || clean.contains("!?") ||
+            listOf("what!", "no way", "cursed", "turned him", "woodpecker", "dead", "exploded", "terrifying", "impossible", "wait what").any { low.contains(it) }
+        val isQuestion = clean.contains('?')
+        val isExcited = clean.contains('!')
+        return when {
+            isShock -> HostExpression.SHOCKED
+            isQuestion -> if (isSpeaking || isLeft) HostExpression.CURIOUS else HostExpression.SMUG
+            isExcited -> if (isSpeaking) HostExpression.EXCITED else HostExpression.SHOCKED
+            !isLeft && isSpeaking -> HostExpression.SMUG
+            else -> HostExpression.CALM
+        }
+    }
+
+    /**
+     * Returns the per-project host PNG file path (or global fallback path if projectId is blank).
+     */
+    fun projectHostPngFile(filesDir: File, projectId: String?, hostSlot: Int, isTalk: Boolean = false): File {
+        val suffix = if (isTalk) "_talk" else ""
+        val cleanId = projectId.orEmpty().replace(Regex("[^A-Za-z0-9_-]"), "").take(48)
+        if (cleanId.isBlank()) {
+            return File(filesDir, "smotion_dual_host_${hostSlot}${suffix}.png")
+        }
+        val dir = File(filesDir, "dual_hosts/$cleanId")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "host_${hostSlot}${suffix}.png")
+    }
+
+    /**
+     * Resolves a host PNG: prefers per-project cast first, then seamlessly falls back to the global default PNG.
+     */
+    fun resolveHostPngFile(filesDir: File, projectId: String?, hostSlot: Int, isTalk: Boolean = false): File? {
+        val suffix = if (isTalk) "_talk" else ""
+        val cleanId = projectId.orEmpty().replace(Regex("[^A-Za-z0-9_-]"), "").take(48)
+        if (cleanId.isNotBlank()) {
+            val projFile = File(filesDir, "dual_hosts/$cleanId/host_${hostSlot}${suffix}.png")
+            if (projFile.exists()) return projFile
+        }
+        val globalFile = File(filesDir, "smotion_dual_host_${hostSlot}${suffix}.png")
+        return if (globalFile.exists()) globalFile else null
+    }
 
     /**
      * Pre-scales a host bitmap once on load so per-frame drawing never downsamples huge PNGs.
@@ -504,6 +554,7 @@ object StorybookBanterShortsEngine {
             talkBmp = host1TalkBitmap,
             listenerReaction = if (activeSpeaker == 2 && reactionPop > 0.02f) reactionBadge else "",
             reactionPop = if (activeSpeaker == 2) reactionPop else 0f,
+            expression = inferExpression(cleanLine, isSpeaking = (activeSpeaker == 1), isLeft = true),
             unit = unit
         )
         drawSingleHostSlot(
@@ -519,6 +570,7 @@ object StorybookBanterShortsEngine {
             talkBmp = host2TalkBitmap,
             listenerReaction = if (activeSpeaker == 1 && reactionPop > 0.02f) reactionBadge else "",
             reactionPop = if (activeSpeaker == 1) reactionPop else 0f,
+            expression = inferExpression(cleanLine, isSpeaking = (activeSpeaker == 2), isLeft = false),
             unit = unit
         )
     }
@@ -536,6 +588,7 @@ object StorybookBanterShortsEngine {
         talkBmp: Bitmap?,
         listenerReaction: String,
         reactionPop: Float,
+        expression: HostExpression,
         unit: Float
     ) {
         val phaseOffset = if (isLeft) 0f else 1.7f
@@ -553,6 +606,15 @@ object StorybookBanterShortsEngine {
         canvas.translate(cx, bottomY + breath + speakBounce)
         canvas.rotate(speakTilt)
         canvas.scale(scale, scale)
+
+        // Active-speaker soft warm spotlight aura (draws viewer's eye cleanly to the active host)
+        if (isSpeaking) {
+            val pulse = 0.78f + 0.22f * talkWave
+            dotPaint.color = Color.argb((26 * pulse).toInt(), 255, 224, 148)
+            canvas.drawCircle(0f, -targetH * 0.52f, targetH * 0.56f, dotPaint)
+            dotPaint.color = Color.argb((38 * pulse).toInt(), 255, 236, 178)
+            canvas.drawCircle(0f, -targetH * 0.54f, targetH * 0.36f, dotPaint)
+        }
 
         // Fast 2-layer soft ground shadow (replaces expensive BlurMaskFilter)
         val baseShadowAlpha = if (isSpeaking) 76 else 52
@@ -574,10 +636,10 @@ object StorybookBanterShortsEngine {
             val sc = targetH / activeBmp.height.toFloat()
             val drawW = activeBmp.width * sc
             dstRect.set(-drawW * 0.5f, -targetH, drawW * 0.5f, 0f)
-            bitmapPaint.alpha = if (isSpeaking) 255 else 226
+            bitmapPaint.alpha = if (isSpeaking) 255 else 198
             canvas.drawBitmap(activeBmp, null, dstRect, bitmapPaint)
         } else {
-            drawBuiltInStorybookHost(canvas, targetH, isLeft, isSpeaking, talkWave, tSec, unit)
+            drawBuiltInStorybookHost(canvas, targetH, isLeft, isSpeaking, talkWave, tSec, expression, unit)
         }
 
         // Comedic listener reaction pop badge (! / ? / ?!) above listening host's head
@@ -610,6 +672,7 @@ object StorybookBanterShortsEngine {
         isSpeaking: Boolean,
         talkWave: Float,
         tSec: Float,
+        expression: HostExpression,
         unit: Float
     ) {
         inkPaint.strokeWidth = max(2.2f, 3.2f * unit)
@@ -665,15 +728,23 @@ object StorybookBanterShortsEngine {
                 canvas.drawLine(-eyeDx - 6f * unit, eyeY, -eyeDx + 6f * unit, eyeY, inkPaint)
                 canvas.drawLine(eyeDx - 6f * unit, eyeY, eyeDx + 6f * unit, eyeY, inkPaint)
             } else {
+                val eyeScale = if (expression == HostExpression.SHOCKED) 1.24f else 1.0f
+                val pupilScale = if (expression == HostExpression.SHOCKED) 0.72f else 1.0f
                 bodyFillPaint.color = Color.WHITE
-                canvas.drawCircle(-eyeDx, eyeY, headR * 0.22f, bodyFillPaint)
-                canvas.drawCircle(eyeDx, eyeY, headR * 0.22f, bodyFillPaint)
-                canvas.drawCircle(-eyeDx, eyeY, headR * 0.22f, inkPaint)
-                canvas.drawCircle(eyeDx, eyeY, headR * 0.22f, inkPaint)
+                canvas.drawCircle(-eyeDx, eyeY, headR * 0.22f * eyeScale, bodyFillPaint)
+                canvas.drawCircle(eyeDx, eyeY, headR * 0.22f * eyeScale, bodyFillPaint)
+                canvas.drawCircle(-eyeDx, eyeY, headR * 0.22f * eyeScale, inkPaint)
+                canvas.drawCircle(eyeDx, eyeY, headR * 0.22f * eyeScale, inkPaint)
                 bodyFillPaint.color = Color.rgb(34, 22, 16)
-                canvas.drawCircle(-eyeDx + 2.5f * unit, eyeY, headR * 0.11f, bodyFillPaint)
-                canvas.drawCircle(eyeDx + 2.5f * unit, eyeY, headR * 0.11f, bodyFillPaint)
+                canvas.drawCircle(-eyeDx + 2.5f * unit, eyeY, headR * 0.11f * pupilScale, bodyFillPaint)
+                canvas.drawCircle(eyeDx + 2.5f * unit, eyeY, headR * 0.11f * pupilScale, bodyFillPaint)
             }
+            // Emotion-driven eyebrows
+            val browBaseY = eyeY - headR * (if (expression == HostExpression.SHOCKED) 0.42f else if (expression == HostExpression.EXCITED) 0.36f else 0.30f)
+            val leftBrowLift = if (expression == HostExpression.CURIOUS) -headR * 0.10f else 0f
+            val rightBrowLift = if (expression == HostExpression.CURIOUS) headR * 0.04f else 0f
+            canvas.drawLine(-eyeDx - headR * 0.18f, browBaseY + leftBrowLift, -eyeDx + headR * 0.16f, browBaseY - 2f * unit + leftBrowLift, inkPaint)
+            canvas.drawLine(eyeDx - headR * 0.16f, browBaseY - 2f * unit + rightBrowLift, eyeDx + headR * 0.18f, browBaseY + rightBrowLift, inkPaint)
 
             val mouthY = headY + headR * 0.42f
             if (isSpeaking && talkWave > 0.12f) {
@@ -732,15 +803,22 @@ object StorybookBanterShortsEngine {
                 canvas.drawLine(-eyeDx - 6f * unit, eyeY, -eyeDx + 6f * unit, eyeY, inkPaint)
                 canvas.drawLine(eyeDx - 6f * unit, eyeY, eyeDx + 6f * unit, eyeY, inkPaint)
             } else {
+                val eyeScale = if (expression == HostExpression.SHOCKED) 1.22f else 1.0f
                 bodyFillPaint.color = Color.rgb(252, 224, 134)
-                canvas.drawCircle(-eyeDx, eyeY, headR * 0.20f, bodyFillPaint)
-                canvas.drawCircle(eyeDx, eyeY, headR * 0.20f, bodyFillPaint)
-                canvas.drawCircle(-eyeDx, eyeY, headR * 0.20f, inkPaint)
-                canvas.drawCircle(eyeDx, eyeY, headR * 0.20f, inkPaint)
+                canvas.drawCircle(-eyeDx, eyeY, headR * 0.20f * eyeScale, bodyFillPaint)
+                canvas.drawCircle(eyeDx, eyeY, headR * 0.20f * eyeScale, bodyFillPaint)
+                canvas.drawCircle(-eyeDx, eyeY, headR * 0.20f * eyeScale, inkPaint)
+                canvas.drawCircle(eyeDx, eyeY, headR * 0.20f * eyeScale, inkPaint)
                 bodyFillPaint.color = Color.rgb(28, 22, 20)
                 canvas.drawCircle(-eyeDx - 2f * unit, eyeY, headR * 0.10f, bodyFillPaint)
                 canvas.drawCircle(eyeDx - 2f * unit, eyeY, headR * 0.10f, bodyFillPaint)
             }
+            // Emotion-driven brows for Host 2 (smug slant, curious lift, or shocked arch)
+            val browBaseY = eyeY - headR * (if (expression == HostExpression.SHOCKED) 0.38f else 0.27f)
+            val smugTilt = if (expression == HostExpression.SMUG) 4f * unit else 0f
+            val curLift = if (expression == HostExpression.CURIOUS) -headR * 0.09f else 0f
+            canvas.drawLine(-eyeDx - headR * 0.18f, browBaseY + curLift, -eyeDx + headR * 0.15f, browBaseY + smugTilt + curLift, inkPaint)
+            canvas.drawLine(eyeDx - headR * 0.15f, browBaseY + smugTilt, eyeDx + headR * 0.18f, browBaseY, inkPaint)
 
             val mouthY = headY + headR * 0.42f
             if (isSpeaking && talkWave > 0.12f) {

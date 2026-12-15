@@ -616,6 +616,25 @@ class VoxFramePainter(
         // Exit move: hero, layers, props, stat card and pen marks leave together before the cut.
         val exitPose = if (retentionMotion) RetentionMotionKit.exitPose(elapsed, sceneDur.toLong(), sceneIndex, totalScenes, width, height) else null
         val exitSaved = canvas.save()
+        if (scene.style.dualHostBanterEnabled) {
+            val sc = layout.stageRect
+            val isPortraitFrame = height > width
+            // Auto safe-zone lift: keep hero cutouts & props framed cleanly between top captions (15%) and bottom hosts (72%+)
+            if (isPortraitFrame) {
+                canvas.translate(0f, -height * 0.085f)
+                canvas.scale(0.92f, 0.92f, sc.centerX(), sc.centerY())
+            }
+            // Subtle active-speaker horizontal parallax push eased over the first 420ms
+            val spkDir = when (scene.style.activeSpeakerHost) {
+                1 -> -1f
+                2 -> 1f
+                else -> 0f
+            }
+            if (spkDir != 0f) {
+                val easeP = easeOutCubic((elapsed / 420f).coerceIn(0f, 1f))
+                canvas.translate(spkDir * width * 0.018f * easeP, 0f)
+            }
+        }
         if (exitPose != null) {
             val sc = layout.stageRect
             canvas.translate(exitPose.dx, exitPose.dy)

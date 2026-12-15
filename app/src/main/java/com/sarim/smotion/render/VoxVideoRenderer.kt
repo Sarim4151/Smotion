@@ -200,7 +200,9 @@ object VoxVideoRenderer {
         customIntroVideoUri: Uri? = null,
         customOutroVideoUri: Uri? = null,
         motionEnergyScale: Float = 1.0f,
+        activeProjectId: String = "",
         useMedia3GpuPipeline: Boolean = true,
+        activeProjectId: String = "",
         onProgress: (Float, String) -> Unit
     ): RenderResult = withContext(Dispatchers.Default) {
         require(scenes.isNotEmpty()) { "At least one scene is required." }
@@ -277,6 +279,7 @@ object VoxVideoRenderer {
                 retentionMotion = retentionMotion,
                 beatGrid = beatGrid,
                 motionEnergyScale = motionEnergyScale,
+                activeProjectId = activeProjectId,
                 masterAudio = masterAudio,
                 onProgress = onProgress
             )
@@ -369,6 +372,7 @@ object VoxVideoRenderer {
                     collageKitEnabled = collageKitEnabled,
                     retentionMotion = retentionMotion,
                     beatGrid = beatGrid,
+                    activeProjectId = activeProjectId,
                     masterAudio = null,
                     onProgress = onProgress
                 )
@@ -509,26 +513,26 @@ object VoxVideoRenderer {
         val bufferInfo = MediaCodec.BufferInfo()
         val targetHostPx = (format.height * 0.36f).toInt().coerceIn(256, 760)
         val dualHost1Bmp = runCatching {
-            val f = java.io.File(context.filesDir, "smotion_dual_host_1.png")
-            if (f.exists()) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
+            val f = StorybookBanterShortsEngine.resolveHostPngFile(context.filesDir, activeProjectId, 1, isTalk = false)
+            if (f != null) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
                 android.graphics.BitmapFactory.decodeFile(f.absolutePath), targetHostPx
             ) else null
         }.getOrNull()
         val dualHost2Bmp = runCatching {
-            val f = java.io.File(context.filesDir, "smotion_dual_host_2.png")
-            if (f.exists()) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
+            val f = StorybookBanterShortsEngine.resolveHostPngFile(context.filesDir, activeProjectId, 2, isTalk = false)
+            if (f != null) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
                 android.graphics.BitmapFactory.decodeFile(f.absolutePath), targetHostPx
             ) else null
         }.getOrNull()
         val dualHost1TalkBmp = runCatching {
-            val f = java.io.File(context.filesDir, "smotion_dual_host_1_talk.png")
-            if (f.exists()) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
+            val f = StorybookBanterShortsEngine.resolveHostPngFile(context.filesDir, activeProjectId, 1, isTalk = true)
+            if (f != null) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
                 android.graphics.BitmapFactory.decodeFile(f.absolutePath), targetHostPx
             ) else null
         }.getOrNull()
         val dualHost2TalkBmp = runCatching {
-            val f = java.io.File(context.filesDir, "smotion_dual_host_2_talk.png")
-            if (f.exists()) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
+            val f = StorybookBanterShortsEngine.resolveHostPngFile(context.filesDir, activeProjectId, 2, isTalk = true)
+            if (f != null) StorybookBanterShortsEngine.scaleHostBitmapIfNeeded(
                 android.graphics.BitmapFactory.decodeFile(f.absolutePath), targetHostPx
             ) else null
         }.getOrNull()

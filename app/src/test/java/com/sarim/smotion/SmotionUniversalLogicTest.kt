@@ -1151,5 +1151,13 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             "NERITES",
             com.sarim.smotion.render.StorybookBanterShortsEngine.extractCharacterNameplate("[HOST2:] Deep under the ocean, Poseidon loved Nerites.")
         )
+        assertEquals(
+            com.sarim.smotion.render.StorybookBanterShortsEngine.HostExpression.SHOCKED,
+            com.sarim.smotion.render.StorybookBanterShortsEngine.inferExpression("[HOST1:] Wait, she turned him into a woodpecker?!", true, true)
+        )
+        assertEquals(
+            com.sarim.smotion.render.StorybookBanterShortsEngine.HostExpression.CURIOUS,
+            com.sarim.smotion.render.StorybookBanterShortsEngine.inferExpression("[HOST1:] Why did Poseidon care so much?", true, true)
+        )
     }
 }
