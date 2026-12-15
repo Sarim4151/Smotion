@@ -5854,7 +5854,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             sceneId = scene.id,
             role = AssetRole.PROP_OVERLAY,
             promptToUser = "Extra prop, sticker, or motion GIF for Scene ${scene.id}",
-            mediaHint = "image / GIF / clip"
+            mediaHint = "image / GIF / clip",
+            enterDelayMs = 0L
         )
         val updated = scene.assets + newReq
         updateSceneAt(sIdx, scene.copy(assets = updated), updated.lastIndex)
@@ -7340,9 +7341,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             append((state.mediaGrainIntensity * 100).toInt()).append('|')
             scene.assets.forEach { a ->
                 append(a.assetId).append(':')
+                append(a.role.name).append(':')
                 append(a.importedUri?.toString() ?: "none").append(':')
                 append(a.mediaKind.name).append(':')
                 append(a.useStickerCutout).append(':')
+                append(a.cutoutEdgeStyle).append(':')
                 append(a.removeLightBackground).append(':')
                 append(a.skipped).append(';')
             }

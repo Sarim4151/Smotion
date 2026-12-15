@@ -942,9 +942,9 @@ class VoxFramePainter(
                 val exitFactor = if (exitAt > enterAt && elapsed > exitAt - 220L) {
                     ((exitAt - elapsed).toFloat() / 220f).coerceIn(0f, 1f)
                 } else 1f
-                val t = ((elapsed - enterAt) / 420f).coerceIn(0f, 1f)
-                if (t <= 0f || exitFactor <= 0.01f) return@forEachIndexed
-                val spring = springOvershoot(t) * (0.65f + 0.35f * exitFactor)
+                val t = (((elapsed - enterAt).coerceAtLeast(0L) + 80L) / 380f).coerceIn(0f, 1f)
+                if (exitFactor <= 0.01f) return@forEachIndexed
+                val spring = (0.28f + 0.72f * springOvershoot(t)) * (0.65f + 0.35f * exitFactor)
                 val squash = sin(t * PI).toFloat() * 0.10f
                 val target = min(heroRect.width(), heroRect.height()) * scaleFactor
                 val userScale = (assetCfg?.scale ?: 1f).coerceIn(0.25f, 3.0f)
@@ -1005,37 +1005,37 @@ class VoxFramePainter(
             CollageMotionKit.drawForeground(canvas, width, height, scene, collageLook, elapsed, posterStep, unit)
         }
 
-        // 5. Supporting Prop / Motion GIF Overlays (anchored neatly inside stage corners, never covering headline/captions)
+        // 5. Supporting Prop / Motion GIF Overlays (v13.4.6: always visible on entry frame, never clipped off-stage)
         val propLayers = layers.filter { it.role == AssetRole.PROP_OVERLAY }
+        val propAssets = scene.assets.filter { it.role == AssetRole.PROP_OVERLAY }
         val propContainer = heroRect ?: layout.stageRect
         propLayers.forEachIndexed { idx, propLayer ->
             val propBmp = propLayer.frameAt(elapsed) ?: return@forEachIndexed
-            val propCfg = scene.assets.firstOrNull { it.assetId == propLayer.assetId }
-            val propDelay = if (propCfg != null && propCfg.enterDelayMs >= 0L) propCfg.enterDelayMs else (280L + idx * 180L)
+            val propCfg = scene.assets.firstOrNull { it.assetId == propLayer.assetId } ?: propAssets.getOrNull(idx)
+            val propDelay = if (propCfg != null && propCfg.enterDelayMs >= 0L) propCfg.enterDelayMs else 0L
             val propExitAt = propCfg?.exitAtMs ?: -1L
             if (elapsed < propDelay) return@forEachIndexed
             if (propExitAt > propDelay && elapsed > propExitAt) return@forEachIndexed
             val propExitFactor = if (propExitAt > propDelay && elapsed > propExitAt - 220L) {
                 ((propExitAt - elapsed).toFloat() / 220f).coerceIn(0f, 1f)
             } else 1f
+            if (propExitFactor <= 0.01f) return@forEachIndexed
             val propElapsed = (elapsed - propDelay).coerceAtLeast(0L)
-            val spring = springOvershoot((propElapsed / 420f).coerceIn(0f, 1f)) * (0.65f + 0.35f * propExitFactor)
-            if (spring <= 0.02f || propExitFactor <= 0.01f) return@forEachIndexed
+            val spring = (0.28f + 0.72f * springOvershoot(((propElapsed + 80L) / 380f).coerceIn(0f, 1f))) * (0.65f + 0.35f * propExitFactor)
 
             val targetProp = min(propContainer.width(), propContainer.height()) *
-                scene.style.propScale.coerceIn(0.20f, 0.38f)
+                scene.style.propScale.coerceIn(0.24f, 0.48f)
             val pUserScale = (propCfg?.scale ?: 1f).coerceIn(0.25f, 3.0f)
             val pUserDx = (propCfg?.offsetX ?: 0f) * layout.stageRect.width()
             val pUserDy = (propCfg?.offsetY ?: 0f) * layout.stageRect.height()
             val pUserRot = propCfg?.rotationDeg ?: 0f
-            val pScale = min(targetProp / propBmp.width, targetProp / propBmp.height) * spring * pUserScale
+            val pScale = min(targetProp / propBmp.width.coerceAtLeast(1), targetProp / propBmp.height.coerceAtLeast(1)) * spring * pUserScale
             val anchorX = (if (idx % 2 == 0) propContainer.right - targetProp * 0.45f else propContainer.left + targetProp * 0.45f) + pUserDx
             val anchorY = (if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f) + pUserDy
             val pRot = (if (idx % 2 == 0) 6f else -7f) + wiggleDeg * 1.2f + pUserRot
 
             val (bx, by, br) = if (retentionMotion && !isAeMode) RetentionMotionKit.boil(posterStep, scene.id * 13 + idx + 5, unit) else Triple(0f, 0f, 0f)
             canvas.save()
-            canvas.clipRect(layout.stageRect)
             canvas.translate(anchorX + bx, anchorY + by)
             canvas.rotate(pRot + br)
             canvas.scale(pScale, pScale)
