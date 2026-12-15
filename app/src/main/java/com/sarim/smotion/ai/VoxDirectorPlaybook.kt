@@ -980,7 +980,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             ).let { st ->
                 // v13.8.0 Pro Editor Clutter Budget: cap heavy decorative FX to at most 2 complementary effects per scene
                 // so Paper Style cutouts, headlines, and motion GIFs stay sharp and readable on 9:16 mobile Shorts!
-                var budget = 2
+                var budget = 3
                 fun takeFx(enabled: Boolean): Boolean {
                     if (!enabled || budget <= 0) return false
                     budget--
@@ -990,9 +990,9 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                     shadow3dDepth = st.shadow3dDepth.coerceAtLeast(0.85f),
                     redactedTapeReveal = takeFx(st.redactedTapeReveal),
                     newspaperClippingPull = takeFx(st.newspaperClippingPull),
+                    polaroidPinboardString = takeFx(st.polaroidPinboardString),
                     waxSealStamp = takeFx(st.waxSealStamp),
                     magnifyingGlassLoupe = takeFx(st.magnifyingGlassLoupe),
-                    polaroidPinboardString = takeFx(st.polaroidPinboardString),
                     paperShadowboxTunnel = takeFx(st.paperShadowboxTunnel),
                     isometricPaperStack = takeFx(st.isometricPaperStack),
                     paperUiCursorCard = takeFx(st.paperUiCursorCard),
