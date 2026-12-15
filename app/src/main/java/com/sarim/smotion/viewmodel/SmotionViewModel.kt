@@ -5424,6 +5424,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
                 val projectPackForAi = ProjectAssetsPackStore.loadProjectAssets(ctx, state.activeProjectId)
                 val zipCatalogHint = ProjectAssetsPackStore.buildAssetCatalogPromptHint(projectPackForAi)
+                val hasPreMatchedZipPack = projectPackForAi.count { it.sceneIndex != null } >= 2
                 val enrichedLessons = if (zipCatalogHint.isNotBlank()) {
                     listOf(DirectorLesson(ruleText = zipCatalogHint)) + state.lessons
                 } else state.lessons
@@ -5434,7 +5435,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     lessons = enrichedLessons,
                     geminiApiKey = keys.geminiApiKey,
                     openRouterApiKey = keys.openRouterApiKey,
-                    openRouterModel = keys.openRouterModel
+                    openRouterModel = keys.openRouterModel,
+                    preferInstantOfflinePlaybook = hasPreMatchedZipPack
                 )
                 val baseAligned = VoiceoverAligner.alignScenesToVoiceover(ctx, result.plan, activeVoiceUri, lastNeuralSentenceRangesMs)
                 val semanticProfile = ScriptSemanticDirector.analyzeWholeScript(state.scriptText)
@@ -7424,13 +7426,23 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
      * Auto-saves project state and unloads heavy LLM + Neural TTS engines (+ clears preview bitmap on low memory)
      * whenever you switch out of Smotion to download assets so Android LMK never kills the app.
      */
+    @Volatile
+    private var lastMemoryGuardAtMs: Long = 0L
+
     fun onAppBackgrounded(lowMemory: Boolean) {
+        val now = System.currentTimeMillis()
+        if (now - lastMemoryGuardAtMs < 5_000L) return
+        lastMemoryGuardAtMs = now
+        val st = _ui.value
+        if (st.isPlanning || st.isExporting) {
+            // Never yank Kokoro TTS or Auto-Pilot engines mid-synthesis on Android trim bursts
+            return
+        }
         autoSave()
         brain.releaseBackgroundMemory()
         LocalNeuralVoiceEngine.release()
         if (lowMemory) {
             _ui.update { it.copy(previewBitmap = null) }
-            System.gc()
         }
         SmotionLogStore.i("MemoryGuard", "Background RAM guard freed AI/TTS engines (lowMemory=$lowMemory).")
     }

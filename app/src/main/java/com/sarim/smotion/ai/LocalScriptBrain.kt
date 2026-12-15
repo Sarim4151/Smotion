@@ -59,7 +59,8 @@ class LocalScriptBrain(private val context: Context) {
         lessons: List<DirectorLesson>,
         geminiApiKey: String = "",
         openRouterApiKey: String = "",
-        openRouterModel: String = "google/gemini-2.0-flash-exp:free"
+        openRouterModel: String = "google/gemini-2.0-flash-exp:free",
+        preferInstantOfflinePlaybook: Boolean = false
     ): PlanResult = withContext(aiDispatcher) {
         val cleaned = scriptText.trim()
         if (cleaned.isEmpty()) {
@@ -68,11 +69,67 @@ class LocalScriptBrain(private val context: Context) {
 
         val sentenceCount = splitScriptIntoSentences(cleaned).size
         val wholeScriptProfile = ScriptSemanticDirector.analyzeWholeScript(cleaned)
-        SmotionLogStore.i(TAG, "Planning script (${cleaned.length} chars, $sentenceCount sentences, Domain=${wholeScriptProfile.domain.label}, ScienceDiagrams=${wholeScriptProfile.allowsScienceDiagrams}). LocalModel=${modelFilePath?.substringAfterLast('/') ?: "none"}, GeminiKey=${if (geminiApiKey.isNotBlank()) "set" else "none"}")
+        SmotionLogStore.i(TAG, "Planning script (${cleaned.length} chars, $sentenceCount sentences, Domain=${wholeScriptProfile.domain.label}, ScienceDiagrams=${wholeScriptProfile.allowsScienceDiagrams}, FastZip=$preferInstantOfflinePlaybook). LocalModel=${modelFilePath?.substringAfterLast('/') ?: "none"}, GeminiKey=${if (geminiApiKey.isNotBlank()) "set" else "none"}")
 
-        // v10.26.1 Custom Bare-Metal C++17 ARM64 NEON GGUF Engine (Q4_0 / Q4_K_M / Q6_K / Q8_0)
-        // Auto-unloads immediately in finally{} so 0 MB stays pinned while you browse/download assets!
-        if (SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
+        // v13.7.1 Instant Fast-Path: when a ZIP Asset Pack already supplies scene-indexed assets (s01..sNN),
+        // skip slow 45s-200s LLM keyword guessing and direct scenes immediately via Offline Semantic Playbook (<0.2s).
+        if (preferInstantOfflinePlaybook) {
+            val fastPlan = buildTrainedOfflinePlan(cleaned)
+            val totalAssets = fastPlan.scenes.sumOf { it.assets.size }
+            SmotionLogStore.i(TAG, "Instant ZIP Playbook plan ready in <0.2s: ${fastPlan.scenes.size} scenes, $totalAssets asset slots.")
+            return@withContext PlanResult(
+                plan = fastPlan,
+                usedLocalLlm = false,
+                note = "Instant-directed ${fastPlan.scenes.size} scenes for pre-matched ZIP Asset Pack."
+            )
+        }
+
+        // v13.7.1 Cloud-First Ordering: fast Gemini Flash (~4-8s) -> OpenRouter (20s cap) -> Local GGUF (offline only) -> Playbook
+        if (geminiApiKey.isNotBlank()) {
+            try {
+                val cloudPlan = runGeminiCloudPlan(cleaned, lessons, geminiApiKey.trim())
+                if (cloudPlan != null && cloudPlan.scenes.isNotEmpty()) {
+                    val guarded = enforceSceneBySceneAndAssets(cleaned, cloudPlan, sourceLabel = "Gemini")
+                    val polished = guarded.copy(
+                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes, allowsScienceDiagrams = wholeScriptProfile.allowsScienceDiagrams)
+                    )
+                    val totalAssets = polished.scenes.sumOf { it.assets.size }
+                    SmotionLogStore.i(TAG, "Gemini plan ready: ${polished.scenes.size} scenes, $totalAssets visual asset slots.")
+                    return@withContext PlanResult(
+                        plan = polished,
+                        usedLocalLlm = true,
+                        note = "Directed ${polished.scenes.size} scenes ($totalAssets asset slots) via Gemini API + Motion Playbook."
+                    )
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.e(TAG, "Gemini API planning failed; trying OpenRouter / Playbook", t)
+            }
+        }
+
+        if (openRouterApiKey.isNotBlank()) {
+            try {
+                val orPlan = runOpenRouterCloudPlan(cleaned, lessons, openRouterApiKey.trim(), openRouterModel.trim())
+                if (orPlan != null && orPlan.scenes.isNotEmpty()) {
+                    val guarded = enforceSceneBySceneAndAssets(cleaned, orPlan, sourceLabel = "OpenRouter")
+                    val polished = guarded.copy(
+                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes, allowsScienceDiagrams = wholeScriptProfile.allowsScienceDiagrams)
+                    )
+                    val totalAssets = polished.scenes.sumOf { it.assets.size }
+                    SmotionLogStore.i(TAG, "OpenRouter plan ready: ${polished.scenes.size} scenes, $totalAssets visual asset slots.")
+                    return@withContext PlanResult(
+                        plan = polished,
+                        usedLocalLlm = true,
+                        note = "Directed ${polished.scenes.size} scenes ($totalAssets asset slots) via OpenRouter ($openRouterModel)."
+                    )
+                }
+            } catch (t: Throwable) {
+                SmotionLogStore.e(TAG, "OpenRouter planning failed; falling back to Playbook", t)
+            }
+        }
+
+        // Run local bare-metal GGUF only when offline (no cloud keys configured) so it never wastes 45s before cloud/Playbook.
+        val hasCloudKey = geminiApiKey.isNotBlank() || openRouterApiKey.isNotBlank()
+        if (!hasCloudKey && SmotionNativeLlmEngine.isGgufFile(modelFilePath)) {
             try {
                 com.sarim.smotion.audio.LocalNeuralVoiceEngine.release()
                 val ggufPlan = runNativeGgufPlan(cleaned, modelFilePath!!, lessons, wholeScriptProfile)
@@ -97,50 +154,6 @@ class LocalScriptBrain(private val context: Context) {
                 SmotionLogStore.e(TAG, "Smotion Native GGUF planning failed; falling back to Offline Semantic Director", t)
             } finally {
                 SmotionNativeLlmEngine.unload()
-            }
-        }
-
-        // v10.22: Prefer OpenRouter API when configured, then fast Gemini API, then Local LiteRT-LM, then Playbook
-        if (openRouterApiKey.isNotBlank()) {
-            try {
-                val orPlan = runOpenRouterCloudPlan(cleaned, lessons, openRouterApiKey.trim(), openRouterModel.trim())
-                if (orPlan != null && orPlan.scenes.isNotEmpty()) {
-                    val guarded = enforceSceneBySceneAndAssets(cleaned, orPlan, sourceLabel = "OpenRouter")
-                    val polished = guarded.copy(
-                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes, allowsScienceDiagrams = wholeScriptProfile.allowsScienceDiagrams)
-                    )
-                    val totalAssets = polished.scenes.sumOf { it.assets.size }
-                    SmotionLogStore.i(TAG, "OpenRouter plan ready: ${polished.scenes.size} scenes, $totalAssets visual asset slots.")
-                    return@withContext PlanResult(
-                        plan = polished,
-                        usedLocalLlm = true,
-                        note = "Directed ${polished.scenes.size} scenes ($totalAssets asset slots) via OpenRouter ($openRouterModel)."
-                    )
-                }
-            } catch (t: Throwable) {
-                SmotionLogStore.e(TAG, "OpenRouter planning failed; falling back to Gemini / Local AI", t)
-            }
-        }
-
-        // v10.19: Prefer fast Gemini API (~7s) when key is set; use local .litertlm offline or as fallback
-        if (geminiApiKey.isNotBlank()) {
-            try {
-                val cloudPlan = runGeminiCloudPlan(cleaned, lessons, geminiApiKey.trim())
-                if (cloudPlan != null && cloudPlan.scenes.isNotEmpty()) {
-                    val guarded = enforceSceneBySceneAndAssets(cleaned, cloudPlan, sourceLabel = "Gemini")
-                    val polished = guarded.copy(
-                        scenes = VoxDirectorPlaybook.applyCraftPolish(guarded.scenes, allowsScienceDiagrams = wholeScriptProfile.allowsScienceDiagrams)
-                    )
-                    val totalAssets = polished.scenes.sumOf { it.assets.size }
-                    SmotionLogStore.i(TAG, "Gemini plan ready: ${polished.scenes.size} scenes, $totalAssets visual asset slots.")
-                    return@withContext PlanResult(
-                        plan = polished,
-                        usedLocalLlm = true,
-                        note = "Directed ${polished.scenes.size} scenes ($totalAssets asset slots) via Gemini API + Motion Playbook."
-                    )
-                }
-            } catch (t: Throwable) {
-                SmotionLogStore.e(TAG, "Gemini API planning failed; falling back to Local AI / Playbook", t)
             }
         }
 
@@ -888,13 +901,8 @@ class LocalScriptBrain(private val context: Context) {
     }
 
     private fun callOpenRouterJson(prompt: String, apiKey: String, model: String): String? {
-        val primaryModel = model.ifBlank { "google/gemini-2.0-flash-exp:free" }
-        val modelsToTry = listOf(primaryModel, "google/gemini-2.0-flash-exp:free", "meta-llama/llama-3.3-70b-instruct:free").distinct()
-        for (m in modelsToTry) {
-            val res = callOpenRouterModel(m, prompt, apiKey)
-            if (res != null) return res
-        }
-        return null
+        val primaryModel = model.ifBlank { "openrouter/free" }
+        return callOpenRouterModel(primaryModel, prompt, apiKey)
     }
 
     private fun callOpenRouterModel(model: String, prompt: String, apiKey: String): String? {
@@ -916,8 +924,8 @@ class LocalScriptBrain(private val context: Context) {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 12000
-            readTimeout = 90000
+            connectTimeout = 7000
+            readTimeout = 20000
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("HTTP-Referer", "https://github.com/Sarim4151/Smotion")
@@ -1011,8 +1019,8 @@ class LocalScriptBrain(private val context: Context) {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 10000
-            readTimeout = 90000
+            connectTimeout = 7000
+            readTimeout = 20000
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
         }
         conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
