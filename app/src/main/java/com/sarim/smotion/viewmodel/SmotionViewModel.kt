@@ -5424,7 +5424,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
                 val projectPackForAi = ProjectAssetsPackStore.loadProjectAssets(ctx, state.activeProjectId)
                 val zipCatalogHint = ProjectAssetsPackStore.buildAssetCatalogPromptHint(projectPackForAi)
-                val hasPreMatchedZipPack = projectPackForAi.count { it.sceneIndex != null } >= 2
+                val hasPreMatchedZipPack = projectPackForAi.count { asset ->
+                    asset.tags.any { it.startsWith("scene_") }
+                } >= 2 || projectPackForAi.size >= 4
                 val enrichedLessons = if (zipCatalogHint.isNotBlank()) {
                     listOf(DirectorLesson(ruleText = zipCatalogHint)) + state.lessons
                 } else state.lessons
@@ -7434,7 +7436,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         if (now - lastMemoryGuardAtMs < 5_000L) return
         lastMemoryGuardAtMs = now
         val st = _ui.value
-        if (st.isPlanning || st.isExporting) {
+        if (st.isPlanning || st.isGeneratingDraftVoice || st.isGeneratingElevenLabs || st.isDubbingHindi) {
             // Never yank Kokoro TTS or Auto-Pilot engines mid-synthesis on Android trim bursts
             return
         }

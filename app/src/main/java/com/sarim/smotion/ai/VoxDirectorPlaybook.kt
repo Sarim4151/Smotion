@@ -27,11 +27,13 @@ object VoxDirectorPlaybook {
 You are the Lead Motion Graphics Director for the YouTube documentary & science research channel "What, If and Why?".
 Follow these strict editorial motion-graphics rules for EVERY scene:
 
-0. CINEMATIC AE EDITORIAL TRANSITIONS (use when cinematic/dramatic/luxury mood fits):
-   - "ae_light_leak": Warm anamorphic crimson-gold light-leak flare wipe across emotional or dramatic beats.
-   - "ae_radial_spin": Speed-ramped radial spin-zoom motion blur into intense reveals or twists.
-   - "ae_petal_wipe": Soft-blurred foreground petal sweep across poetic, atmospheric, or visual transitions.
-   - "ae_whip_blur": Fast directional whip-pan motion blur for energetic momentum shifts.
+0. VIRAL SHORTS & RETENTION PACING RULES (v13.8.0 Pro Paper-Style Director):
+   - HOOK (Scene 1): NEVER start with fade-from-black. Use a punchy scroll-stopper ("torn_paper_slap", "paper_unfold_3d", or "pop_in") + "zoom_in" camera + crisp "paper_tear_board" or "dramatic_boom" SFX.
+   - PATTERN INTERRUPT: NEVER repeat the same motion preset, transition, camera move, or overlay on two consecutive scenes.
+   - CLEAN CLUTTER CAP: Prioritize 1 hero cutout + 1 animated prop/GIF + at most 1 editorial overlay per scene so text and cutouts stay crisp on 9:16 mobile screens.
+   - MYTH-BUSTING vs MYTHOLOGY: "that's a myth" / "debunked" / "was a lie" -> use "verdict_stamp_card" or "hypothesis_split" (NEVER Greek myth family trees unless deities like Zeus/Odin/Shiva are named).
+   - RESEARCH PAPERS & STUDIES: Cite the exact journal ("Source: Nature Communications", "Source: Psychological Science") and use "academic_paper_highlight".
+   - CINEMATIC AE TRANSITIONS (zero flowers/petals): "ae_light_leak", "ae_radial_spin", "ae_whip_blur".
 
 1. MOTION PRESET SELECTION (NEVER repeat the same animation on two consecutive scenes):
    - "pop_in": Opening hooks, surprising reveals, new scientific objects or specimens.
@@ -122,8 +124,21 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 val timeline = if (years.size >= 2) years.joinToString("|") else "PAST|DISCOVERY|TODAY"
                 VoxGraphicOverlay.TIMELINE_ERAS.key to timeline
             }
+            l.contains("that's a myth") || l.contains("is a myth") || l.contains("was a lie") ||
+                l.contains("is a lie") || l.contains("debunked") || l.contains("myth busted") || l.contains("hoax") -> {
+                VoxGraphicOverlay.VERDICT_STAMP_CARD.key to "MYTH BUSTED"
+            }
+            l.contains("nature communications") || l.contains("peer-reviewed") || l.contains("research paper") ||
+                l.contains("brain-scan") || l.contains("scan study") || l.contains("journal") -> {
+                VoxGraphicOverlay.ACADEMIC_PAPER_HIGHLIGHT.key to line.trim().take(42)
+            }
+            (l.contains("eras") || l.contains("stages") || l.contains("phases") || Regex("\\bage\\s+\\d{1,2}\\b").findAll(l).count() >= 2) -> {
+                val nums = Regex("\\b(\\d{1,2})\\b").findAll(l).map { "AGE ${it.groupValues[1]}" }.distinct().take(3).toList()
+                val tl = if (nums.size >= 2) nums.joinToString("|") else "STAGE 1|STAGE 2|STAGE 3"
+                VoxGraphicOverlay.TIMELINE_ERAS.key to tl
+            }
             l.contains("study") || l.contains("researchers") || l.contains("scientists") ||
-                l.contains("journal") || l.contains("said") || l.contains("report") || line.contains("\"") -> {
+                l.contains("said") || l.contains("report") || line.contains("\"") -> {
                 val snippet = line.trim().take(48)
                 VoxGraphicOverlay.NEWSPAPER_QUOTE.key to snippet
             }
@@ -139,7 +154,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 }.value.trim()
                 VoxGraphicOverlay.STAT_COUNTER.key to stat
             }
-            l.contains("zeus") || l.contains("odin") || l.contains("shiva") || l.contains("myth") || l.contains("gods") || l.contains("pantheon") -> {
+            l.contains("zeus") || l.contains("odin") || l.contains("shiva") || l.contains("mythology") ||
+                l.contains("gods") || l.contains("pantheon") || l.contains("poseidon") || l.contains("hades") -> {
                 VoxGraphicOverlay.MYTH_FAMILY_TREE.key to line.trim().take(28).uppercase()
             }
             l.contains("prophecy") || l.contains("oracle") || l.contains("ancient scroll") || l.contains("curse") -> {
@@ -157,7 +173,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             l.contains("power level") || l.contains("stronger than") || l.contains("vs ") || l.contains("versus") -> {
                 VoxGraphicOverlay.VS_SPLIT_SCREEN.key to line.trim().take(28).uppercase()
             }
-            l.contains("study") || l.contains("journal") || l.contains("paper") || l.contains("peer-reviewed") -> {
+            l.contains("paper") -> {
                 VoxGraphicOverlay.ACADEMIC_PAPER_HIGHLIGHT.key to line.trim().take(38)
             }
             l.contains("scientist") || l.contains("einstein") || l.contains("newton") || l.contains("tesla") || l.contains("darwin") -> {
@@ -180,6 +196,11 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
     fun inferSourceCitation(line: String, overlayKey: String): String {
         val l = line.lowercase()
         return when {
+            l.contains("nature communications") -> "Source: Nature Communications"
+            l.contains("psychological science") -> "Source: Psychological Science (APS)"
+            l.contains("new england journal") || l.contains("nejm") -> "Source: New England Journal of Medicine"
+            l.contains("the lancet") || l.contains("lancet") -> "Source: The Lancet"
+            l.contains("stanford") || l.contains("harvard") || l.contains("mit ") -> "Source: Peer-Reviewed University Study"
             l.contains("nasa") || l.contains("space") || l.contains("planet") || l.contains("earth") || l.contains("black hole") ->
                 "Source: NASA / Astrophysics Archive"
             l.contains("brain") || l.contains("psychology") || l.contains("memory") || l.contains("sleep") ->
@@ -216,8 +237,11 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         val words = l.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
         fun hasWord(w: String) = w in words || "${w}s" in words
         val raw = when {
-            index == 0 -> SceneTransitionType.DIP_TO_BLACK.key
+            // v13.8.0 Shorts Hook Rule: NEVER fade from black on Scene 1 — open with instant punchy paper burst!
+            index == 0 -> SceneTransitionType.TORN_PAPER_COLLAGE_BURST.key
             boardSurface != BoardSurface.NONE.key -> SceneTransitionType.PAPER_WIPE.key
+            l.contains("shock") || l.contains("wrong") || l.contains("myth") || l.contains("lie") || l.contains("turns out") -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
+            l.contains("era") || l.contains("phase") || l.contains("stage") || l.contains("age ") || l.contains("decade") -> SceneTransitionType.SPIRAL_NOTEBOOK_CURL.key
             l.contains("suddenly") || l.contains("explode") || hasWord("flash") || l.contains("lightning") || l.contains("punch") -> SceneTransitionType.FLASH_WHITE.key
             hasWord("fire") || l.contains("burn") || l.contains("ember") || hasWord("ash") || hasWord("ashes") -> SceneTransitionType.BURNING_PAPER_EMBER.key
             hasWord("ink") || l.contains("spill") || l.contains("paint") || l.contains("liquid") -> SceneTransitionType.LIQUID_INK_SPLASH.key
@@ -280,6 +304,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         }
         val l = line.lowercase()
         val raw = when {
+            index == 0 -> CameraMotionPreset.ZOOM_IN.key
             l.contains("zoom out") || l.contains("reveal") || l.contains("entire") || l.contains("universe") -> CameraMotionPreset.ZOOM_OUT.key
             l.contains("map") || l.contains("timeline") || l.contains("journey") || l.contains("across") -> CameraMotionPreset.PAN_LEFT_RIGHT.key
             l.contains("return") || l.contains("back") || l.contains("rewind") -> CameraMotionPreset.PAN_RIGHT_LEFT.key
@@ -483,7 +508,39 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
     }
 
     fun applyCraftPolish(scenes: List<LlmScenePayload>, allowsScienceDiagrams: Boolean = false, respectExplicitNone: Boolean = false): List<LlmScenePayload> {
-        val rotation = listOf("pop_in", "ken_burns", "slide_tape", "tilt_wiggle", "paper_wipe", "collage_burst")
+        val validPaperMotions = setOf(
+            MotionPreset.POP_IN.key,
+            MotionPreset.KEN_BURNS.key,
+            MotionPreset.SLIDE_TAPE.key,
+            MotionPreset.TILT_WIGGLE.key,
+            MotionPreset.PAPER_WIPE.key,
+            MotionPreset.COLLAGE_BURST.key,
+            MotionPreset.TORN_PAPER_REVEAL.key,
+            MotionPreset.TORN_PAPER_SLAP_DOWN.key,
+            MotionPreset.TORN_PAPER_ACCORDION_FOLD.key,
+            MotionPreset.TORN_PAPER_FLIP_IN.key,
+            MotionPreset.TORN_PAPER_CUTOUT_JITTER.key,
+            MotionPreset.PAPER_UNFOLD_3D.key,
+            MotionPreset.INK_BLEED_REVEAL.key,
+            MotionPreset.GRID_SHATTER_3D.key,
+            MotionPreset.ORIGAMI_DIAMOND_FOLD.key,
+            MotionPreset.CRUMPLED_PAPER_UNFOLD.key,
+            MotionPreset.KRAFT_ENVELOPE_REVEAL.key,
+            MotionPreset.POPUP_BOOK_FOLD.key,
+            MotionPreset.PULL_TAB_REVEAL.key
+        )
+        val rotation = listOf(
+            MotionPreset.PAPER_UNFOLD_3D.key,
+            MotionPreset.PULL_TAB_REVEAL.key,
+            MotionPreset.TORN_PAPER_SLAP_DOWN.key,
+            MotionPreset.SLIDE_TAPE.key,
+            MotionPreset.ORIGAMI_DIAMOND_FOLD.key,
+            MotionPreset.POP_IN.key,
+            MotionPreset.TILT_WIGGLE.key,
+            MotionPreset.PAPER_WIPE.key,
+            MotionPreset.COLLAGE_BURST.key,
+            MotionPreset.KEN_BURNS.key
+        )
         var lastAnim = ""
         var lastOverlay = ""
         var lastDiagram = ""
@@ -493,9 +550,10 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
 
         return scenes.mapIndexed { idx, s ->
             var anim = s.animation.trim().lowercase()
-            if (anim !in rotation) anim = pickBestAnimationForLine(s.line, idx)
+            if (anim !in validPaperMotions) anim = pickBestAnimationForLine(s.line, idx, lastAnimation = lastAnim)
             if (anim == lastAnim) {
-                anim = rotation[(rotation.indexOf(anim) + 1) % rotation.size]
+                val curIdx = rotation.indexOf(anim).takeIf { it >= 0 } ?: (idx % rotation.size)
+                anim = rotation[(curIdx + 1) % rotation.size]
             }
             lastAnim = anim
 
@@ -783,7 +841,30 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 aeForegroundBokeh = sc.style.aeForegroundBokeh,
                 aeGlowingEditorialType = sc.style.aeGlowingEditorialType,
                 aeSubjectColorMatch = sc.style.aeSubjectColorMatch
-            )
+            ).let { st ->
+                // v13.8.0 Pro Editor Clutter Budget: cap heavy decorative FX to at most 2 complementary effects per scene
+                // so Paper Style cutouts, headlines, and motion GIFs stay sharp and readable on 9:16 mobile Shorts!
+                var budget = 2
+                fun takeFx(enabled: Boolean): Boolean {
+                    if (!enabled || budget <= 0) return false
+                    budget--
+                    return true
+                }
+                st.copy(
+                    shadow3dDepth = st.shadow3dDepth.coerceAtLeast(0.85f),
+                    redactedTapeReveal = takeFx(st.redactedTapeReveal),
+                    newspaperClippingPull = takeFx(st.newspaperClippingPull),
+                    waxSealStamp = takeFx(st.waxSealStamp),
+                    magnifyingGlassLoupe = takeFx(st.magnifyingGlassLoupe),
+                    polaroidPinboardString = takeFx(st.polaroidPinboardString),
+                    paperShadowboxTunnel = takeFx(st.paperShadowboxTunnel),
+                    isometricPaperStack = takeFx(st.isometricPaperStack),
+                    paperUiCursorCard = takeFx(st.paperUiCursorCard),
+                    paperPlaneFlight = takeFx(st.paperPlaneFlight),
+                    echoFanOut = takeFx(st.echoFanOut),
+                    rgbChromaticSplit = takeFx(st.rgbChromaticSplit)
+                )
+            }
             val animKey = pickBestAnimationForLine(
                 line = "${sc.headline} ${sc.line}",
                 index = idx,
