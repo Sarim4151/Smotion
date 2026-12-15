@@ -4033,11 +4033,11 @@ private fun SceneDirectorStage(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                listOf(7.0f, 15.0f, 45.0f).forEach { sec ->
+                listOf(15.0f, 30.0f, 45.0f).forEach { sec ->
                     FilterChip(
                         selected = kotlin.math.abs(ui.introDurationSec - sec) < 0.5f,
                         onClick = { onSelectIntroDuration(sec) },
-                        label = { Text(if (sec >= 44f) "45s Song" else "${sec.toInt()}s") }
+                        label = { Text(if (kotlin.math.abs(sec - 30f) < 0.5f) "30s Song" else "${sec.toInt()}s") }
                     )
                 }
                 Spacer(Modifier.weight(1f))

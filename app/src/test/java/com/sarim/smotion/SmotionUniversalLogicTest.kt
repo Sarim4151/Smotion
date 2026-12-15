@@ -681,6 +681,19 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.ANAMORPHIC_FLASH_OUT,
             com.sarim.smotion.render.EditorialMontageIntroRenderer.computeSongSyncedBeatState(44_000L, 45_000L, 6).phase
         )
+        // Also verify 30-second song-synced choreography hits Title Slate, Logo Finale & Flash Out
+        assertEquals(
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.PARCHMENT_PEEL_TITLE,
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.computeSongSyncedBeatState(15_000L, 30_000L, 6).phase
+        )
+        assertEquals(
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.CURTAIN_GALLERY_WALL,
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.computeSongSyncedBeatState(26_000L, 30_000L, 6).phase
+        )
+        assertEquals(
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.IntroBeatPhase.ANAMORPHIC_FLASH_OUT,
+            com.sarim.smotion.render.EditorialMontageIntroRenderer.computeSongSyncedBeatState(29_200L, 30_000L, 6).phase
+        )
     }
 
     @Test

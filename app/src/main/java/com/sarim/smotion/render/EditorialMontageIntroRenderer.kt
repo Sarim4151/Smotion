@@ -179,7 +179,7 @@ object EditorialMontageIntroRenderer {
         val safeDur = totalDurationMs.coerceAtLeast(1000L)
         val safeMs = elapsedMs.coerceIn(0L, safeDur)
 
-        if (safeDur < 28_000L) {
+        if (safeDur < 26_000L) {
             return computeBeatState(
                 style = EditorialIntroStyle.KHUA_GALLERY,
                 progress = (safeMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f),
@@ -193,6 +193,105 @@ object EditorialMontageIntroRenderer {
         fun cutFlash(localSec: Float): Float = when {
             localSec < 0.08f -> (1f - localSec / 0.08f) * 0.60f
             else -> 0f
+        }
+
+        // v13.4.5: Dedicated 120 BPM beat-locked 30s choreography (26s..37.9s) so ALL 9 acts
+        // including the luxury Title Slate and Asset-Assembled Logo Finale land on exact beats!
+        if (safeDur < 38_000L) {
+            val durSec = safeDur.toFloat() / 1000f
+            val k = durSec / 30.0f
+            val t1 = 2.5f * k   // SHUTTER_OPEN
+            val t2 = 7.5f * k   // SPLIT_AND_MATCH_CUTS
+            val t3 = 10.5f * k  // APERTURE_SLIT
+            val t4 = 13.5f * k  // GOLD_FRAME_ZOOM
+            val t5 = 18.0f * k  // PARCHMENT_PEEL_TITLE (4.5s Luxury Cinema Title Slate)
+            val t6 = 21.5f * k  // KINETIC_DEPTH_TYPE
+            val t7 = 24.5f * k  // SPIN_PORTAL
+            val t8 = 28.5f * k  // CURTAIN_GALLERY_WALL (4.0s High-Res Asset-Assembled Logo Finale)
+            return when {
+                t < t1 -> BeatState(
+                    IntroBeatPhase.SHUTTER_OPEN,
+                    (t / t1).coerceIn(0f, 1f),
+                    0,
+                    0f
+                )
+                t < t2 -> {
+                    val localSec = t - t1
+                    val span = (t2 - t1).coerceAtLeast(0.5f)
+                    val subIdx = (localSec / 0.85f).toInt()
+                    val localBeat = localSec % 0.85f
+                    BeatState(
+                        IntroBeatPhase.SPLIT_AND_MATCH_CUTS,
+                        (localSec / span).coerceIn(0f, 1f),
+                        subIdx % count,
+                        if (localBeat < 0.07f) (1f - localBeat / 0.07f) * 0.45f else 0f
+                    )
+                }
+                t < t3 -> {
+                    val localSec = t - t2
+                    BeatState(
+                        IntroBeatPhase.APERTURE_SLIT,
+                        (localSec / (t3 - t2).coerceAtLeast(0.5f)).coerceIn(0f, 1f),
+                        (beatIdx / 2) % count,
+                        cutFlash(localSec)
+                    )
+                }
+                t < t4 -> {
+                    val localSec = t - t3
+                    BeatState(
+                        IntroBeatPhase.GOLD_FRAME_ZOOM,
+                        (localSec / (t4 - t3).coerceAtLeast(0.5f)).coerceIn(0f, 1f),
+                        (beatIdx / 3) % count,
+                        cutFlash(localSec)
+                    )
+                }
+                t < t5 -> {
+                    val localSec = t - t4
+                    BeatState(
+                        IntroBeatPhase.PARCHMENT_PEEL_TITLE,
+                        (localSec / (t5 - t4).coerceAtLeast(0.5f)).coerceIn(0f, 1f),
+                        (beatIdx / 2) % count,
+                        if (localSec < 0.14f) (1f - localSec / 0.14f) * 0.78f else 0f
+                    )
+                }
+                t < t6 -> {
+                    val localSec = t - t5
+                    BeatState(
+                        IntroBeatPhase.KINETIC_DEPTH_TYPE,
+                        (localSec / (t6 - t5).coerceAtLeast(0.5f)).coerceIn(0f, 1f),
+                        (beatIdx / 2) % count,
+                        cutFlash(localSec)
+                    )
+                }
+                t < t7 -> {
+                    val localSec = t - t6
+                    BeatState(
+                        IntroBeatPhase.SPIN_PORTAL,
+                        (localSec / (t7 - t6).coerceAtLeast(0.5f)).coerceIn(0f, 1f),
+                        (beatIdx / 2) % count,
+                        cutFlash(localSec)
+                    )
+                }
+                t < t8 -> {
+                    val localSec = t - t7
+                    BeatState(
+                        IntroBeatPhase.CURTAIN_GALLERY_WALL,
+                        (localSec / (t8 - t7).coerceAtLeast(0.5f)).coerceIn(0f, 1f),
+                        (beatIdx / 2) % count,
+                        cutFlash(localSec)
+                    )
+                }
+                else -> {
+                    val localSec = (t - t8).coerceAtLeast(0f)
+                    val p = (localSec / max(0.8f, durSec - t8)).coerceIn(0f, 1f)
+                    BeatState(
+                        IntroBeatPhase.ANAMORPHIC_FLASH_OUT,
+                        p,
+                        0,
+                        easeInCubic(p) * 0.92f
+                    )
+                }
+            }
         }
 
         return when {
@@ -839,140 +938,250 @@ object EditorialMontageIntroRenderer {
         canvas: Canvas, w: Float, h: Float, unit: Float, p: Float, clock: BeatClock,
         bitmaps: List<Bitmap>, assetIndex: Int, theme: VoxTheme, title: String, subtitle: String, customTypeface: Typeface?
     ) {
-        // Asset A full-bleed backdrop
-        drawAssetOrPlate(canvas, w, h, assetAt(bitmaps, assetIndex), assetIndex % 4, 1.06f + 0.08f * p, theme, title, unit, customTypeface)
-        fillPaint.color = Color.argb(120, 22, 16, 12)
-        canvas.drawRect(0f, 0f, w, h, fillPaint)
+        // 1. Rich luxury cinema AE backdrop blended with darkened full-bleed hero atmosphere
+        CinematicEditorialAeEngine.drawCinemaEditorialBackdrop(
+            canvas = canvas,
+            width = w.toInt().coerceAtLeast(1),
+            height = h.toInt().coerceAtLeast(1),
+            sceneIndex = assetIndex + 2,
+            progress = p,
+            elapsedMs = (p * 4500f).toLong() + clock.beatIndex * 350L,
+            unit = unit
+        )
+        val bgBmp = assetAt(bitmaps, assetIndex)
+        if (bgBmp != null && !bgBmp.isRecycled) {
+            bmpPaint.alpha = 72
+            drawBitmapCoverInRect(canvas, bgBmp, RectF(0f, 0f, w, h), assetIndex % 4, 1.08f + 0.06f * p)
+            bmpPaint.alpha = 255
+        }
+        // Soft cinematic gradient veil so the title slate pops cleanly
+        bgPaint.shader = RadialGradient(
+            w * 0.5f, h * 0.5f, max(w, h) * 0.68f,
+            intArrayOf(Color.argb(65, 18, 15, 22), Color.argb(185, 8, 8, 14)),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        bgPaint.shader = null
 
-        // Asset B (top-right) & Asset C (bottom-left) peeking behind the parchment in 3D parallax
-        val cardW = w * (if (h > w) 0.44f else 0.27f)
-        val cardH = h * (if (h > w) 0.22f else 0.36f)
+        // 2. Two floating 3D luxury framed gallery cards (Asset B & Asset C) peeking in depth behind the slate
+        val isPortrait = h > w
+        val cardW = w * (if (isPortrait) 0.44f else 0.26f)
+        val cardH = h * (if (isPortrait) 0.21f else 0.35f)
         val orbitShift = easeOutCubic(p)
 
-        val bx = w * (0.76f - 0.05f * orbitShift)
-        val by = h * 0.22f + clock.swayWave * 10f * unit
+        val bx = w * (if (isPortrait) 0.76f else 0.80f) - w * 0.03f * orbitShift
+        val by = h * (if (isPortrait) 0.20f else 0.23f) + clock.swayWave * 8f * unit
         canvas.save()
-        canvas.rotate(8f - 4f * orbitShift, bx, by)
-        drawTornPaperAssetCard(
+        apply3DPerspective(canvas, bx, by, rotX = -4f, rotY = -16f, unit = unit)
+        canvas.rotate(6f - 2.5f * orbitShift, bx, by)
+        drawOrnateGoldFrame(
             canvas, RectF(bx - cardW * 0.5f, by - cardH * 0.5f, bx + cardW * 0.5f, by + cardH * 0.5f),
-            assetAt(bitmaps, assetIndex + 1), 1, 1.06f, seed = 512, paperBorder = 10f * unit, alpha = 0.95f,
-            theme = theme, label = title, unit = unit, customTypeface = customTypeface
+            assetAt(bitmaps, assetIndex + 1), 1, unit, 0.88f, false, theme, title, customTypeface
         )
         canvas.restore()
 
-        val cx2 = w * (0.24f + 0.05f * orbitShift)
-        val cy2 = h * 0.78f - clock.swayWave * 10f * unit
+        val cx2 = w * (if (isPortrait) 0.24f else 0.20f) + w * 0.03f * orbitShift
+        val cy2 = h * (if (isPortrait) 0.80f else 0.77f) - clock.swayWave * 8f * unit
         canvas.save()
-        canvas.rotate(-9f + 4f * orbitShift, cx2, cy2)
-        drawTornPaperAssetCard(
+        apply3DPerspective(canvas, cx2, cy2, rotX = 4f, rotY = 16f, unit = unit)
+        canvas.rotate(-6f + 2.5f * orbitShift, cx2, cy2)
+        drawOrnateGoldFrame(
             canvas, RectF(cx2 - cardW * 0.5f, cy2 - cardH * 0.5f, cx2 + cardW * 0.5f, cy2 + cardH * 0.5f),
-            assetAt(bitmaps, assetIndex + 2), 2, 1.06f, seed = 533, paperBorder = 10f * unit, alpha = 0.95f,
-            theme = theme, label = title, unit = unit, customTypeface = customTypeface
+            assetAt(bitmaps, assetIndex + 2), 2, unit, 0.88f, false, theme, title, customTypeface
         )
         canvas.restore()
 
-        // 3D Burned-Edge Parchment Banner slamming in on the Chorus Drop
-        val slam = easeOutBack((p / 0.24f).coerceIn(0f, 1f))
-        val parchW = w * (if (h > w) 0.86f else 0.66f) * (0.76f + 0.24f * slam)
-        val parchH = h * (if (h > w) 0.26f else 0.42f) * (0.76f + 0.24f * slam)
+        // 3. Architectural Luxury Cinema Title Slate (Smoked Obsidian Glass + Champagne Gold Double Rim)
+        val slam = easeOutBack((p / 0.22f).coerceIn(0f, 1f))
+        val breathe = 1f + 0.012f * clock.beatPulse
+        val slateW = w * (if (isPortrait) 0.88f else 0.68f) * (0.84f + 0.16f * slam) * breathe
+        val slateH = h * (if (isPortrait) 0.32f else 0.48f) * (0.84f + 0.16f * slam) * breathe
         val pcx = w * 0.5f
-        val pcy = h * 0.5f + clock.swayWave * 8f * unit
-        val rect = RectF(pcx - parchW * 0.5f, pcy - parchH * 0.5f, pcx + parchW * 0.5f, pcy + parchH * 0.5f)
-        val tornParch = buildTornRectPath(rect, seed = 555, amp = 11f * unit)
+        val pcy = h * 0.5f + clock.swayWave * 5f * unit
+        val rect = RectF(pcx - slateW * 0.5f, pcy - slateH * 0.5f, pcx + slateW * 0.5f, pcy + slateH * 0.5f)
+        val cornerR = 20f * unit
 
-        canvas.save()
-        apply3DPerspective(canvas, pcx, pcy, rotX = 8f * (1f - p * 0.5f), rotY = -9f + p * 14f, unit = unit)
-        canvas.rotate(-2.5f + p * 4f, pcx, pcy)
-
-        // Drop shadow
-        canvas.save()
-        canvas.translate(10f * unit, 16f * unit)
-        shadowPaint.color = Color.argb(150, 12, 8, 6)
-        canvas.drawPath(tornParch, shadowPaint)
-        canvas.restore()
-
-        // v13.3.3 True Khua Painterly Gouache Brush-Swath Title Banner (NO ruled notebook lines!)
-        strokePaint.strokeCap = Paint.Cap.ROUND
-        // 1. Bold diagonal vermilion & cadmium-gold under-brush sweeps protruding organically behind the banner
-        val underColors = intArrayOf(
-            Color.argb(232, 184, 46, 38),  // vermilion red paint
-            Color.argb(226, 218, 152, 44), // cadmium ochre gold
-            Color.argb(215, 42, 92, 128)   // cerulean oil accent
+        // Warm golden radial backlight behind the slate
+        bgPaint.shader = RadialGradient(
+            pcx, pcy, max(slateW, slateH) * 0.72f,
+            intArrayOf(Color.argb(105, 242, 198, 108), Color.argb(28, 196, 128, 48), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
         )
-        for (uIdx in 0 until 5) {
-            val frac = uIdx / 4f
-            val sy = rect.top + rect.height() * (0.10f + frac * 0.80f)
-            val extL = (36f + (uIdx % 3) * 26f) * unit
-            val extR = (32f + ((uIdx + 1) % 3) * 28f) * unit
-            val tilt = (if (uIdx % 2 == 0) 14f else -12f) * unit
-            strokePaint.color = underColors[uIdx % underColors.size]
-            strokePaint.strokeWidth = (rect.height() * 0.28f).coerceAtLeast(36f * unit)
-            canvas.drawLine(rect.left - extL, sy - tilt, rect.right + extR, sy + tilt, strokePaint)
+        canvas.drawCircle(pcx, pcy, max(slateW, slateH) * 0.72f, bgPaint)
+        bgPaint.shader = null
+
+        canvas.save()
+        apply3DPerspective(canvas, pcx, pcy, rotX = 5f * (1f - p * 0.6f), rotY = -5f + p * 8f, unit = unit)
+
+        // Deep multi-layer cinema shadow
+        val softShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(190, 2, 2, 6)
+            maskFilter = BlurMaskFilter(max(6f, 28f * unit), BlurMaskFilter.Blur.NORMAL)
         }
+        tmpRect.set(rect.left + 4f * unit, rect.top + 18f * unit, rect.right + 4f * unit, rect.bottom + 18f * unit)
+        canvas.drawRoundRect(tmpRect, cornerR, cornerR, softShadow)
 
-        // 2. Layered thick cream/ivory impasto gouache brush strokes forming the painted title canvas
-        val impastoTones = intArrayOf(
-            Color.rgb(250, 241, 218),
-            Color.rgb(242, 228, 196),
-            Color.rgb(255, 248, 232),
-            Color.rgb(236, 216, 176)
+        // Smoked obsidian velvet glass fill with subtle vertical luxury sheen
+        bgPaint.shader = LinearGradient(
+            rect.left, rect.top, rect.right, rect.bottom,
+            intArrayOf(
+                Color.argb(232, 18, 16, 26),
+                Color.argb(238, 12, 11, 18),
+                Color.argb(232, 22, 18, 28)
+            ),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
         )
-        for (b in 0 until 7) {
-            val frac = b / 6f
-            val by = rect.top + rect.height() * (0.12f + frac * 0.76f)
-            val jagL = ((b * 19) % 28 - 10) * unit
-            val jagR = (((b + 2) * 23) % 28 - 10) * unit
-            strokePaint.color = impastoTones[b % impastoTones.size]
-            strokePaint.strokeWidth = (rect.height() * 0.26f).coerceAtLeast(32f * unit)
-            canvas.drawLine(
-                rect.left - jagL, by + (if (b % 2 == 0) -6f else 6f) * unit,
-                rect.right + jagR, by + (if (b % 2 == 0) 6f else -5f) * unit,
-                strokePaint
+        canvas.drawRoundRect(rect, cornerR, cornerR, bgPaint)
+        bgPaint.shader = null
+
+        // Animated diagonal specular light sweep gliding across the smoked glass
+        val sweepP = ((p - 0.16f) / 0.58f).coerceIn(0f, 1f)
+        if (sweepP > 0.01f && sweepP < 0.99f) {
+            val clipSlate = Path().apply { addRoundRect(rect, cornerR, cornerR, Path.Direction.CW) }
+            canvas.save()
+            canvas.clipPath(clipSlate)
+            val sx = rect.left - slateW * 0.35f + (slateW * 1.7f) * sweepP
+            val bandW = slateW * 0.24f
+            val sweepFade = sin(sweepP * PI.toFloat()).coerceIn(0f, 1f)
+            bgPaint.shader = LinearGradient(
+                sx - bandW, rect.top, sx + bandW, rect.bottom,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb((54 * sweepFade).toInt(), 255, 232, 174),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
             )
+            canvas.drawRect(rect, bgPaint)
+            bgPaint.shader = null
+            canvas.restore()
         }
 
-        // 3. Expressive dry-brush bristle highlights & tactile gouache paint dabs along perimeter
-        for (d in 0 until 10) {
-            val isLeft = d % 2 == 0
-            val dx = if (isLeft) rect.left - (14f + (d * 7) % 24) * unit else rect.right + (14f + (d * 9) % 24) * unit
-            val dy = rect.top + rect.height() * (0.12f + (d / 9f) * 0.76f)
-            fillPaint.color = if (d % 3 == 0) Color.argb(215, 218, 152, 44) else if (d % 3 == 1) Color.argb(205, 184, 46, 38) else Color.argb(220, 250, 241, 218)
-            canvas.drawCircle(dx, dy, (4.5f + (d % 3) * 3.5f) * unit, fillPaint)
-        }
+        // Outer champagne-gold hairline border + subtle inner inset frame
+        strokePaint.color = Color.argb(215, 244, 212, 138)
+        strokePaint.strokeWidth = 2.6f * unit
+        canvas.drawRoundRect(rect, cornerR, cornerR, strokePaint)
 
-        // 4. Auto-fit FULL project/intro title (up to 5 lines, scales by both width & height — NEVER drops words!)
+        val inset = 10f * unit
+        val innerRect = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+        strokePaint.color = Color.argb(85, 244, 212, 138)
+        strokePaint.strokeWidth = 1.2f * unit
+        canvas.drawRoundRect(innerRect, (cornerR - inset).coerceAtLeast(4f), (cornerR - inset).coerceAtLeast(4f), strokePaint)
+
+        // Precision luxury corner brackets at all 4 inner corners
+        val bLen = 18f * unit
+        strokePaint.color = Color.argb(235, 252, 226, 162)
+        strokePaint.strokeWidth = 2.4f * unit
+        strokePaint.strokeCap = Paint.Cap.SQUARE
+        val l = innerRect.left + 6f * unit
+        val r = innerRect.right - 6f * unit
+        val topY = innerRect.top + 6f * unit
+        val botY = innerRect.bottom - 6f * unit
+        canvas.drawLine(l, topY, l + bLen, topY, strokePaint); canvas.drawLine(l, topY, l, topY + bLen, strokePaint)
+        canvas.drawLine(r, topY, r - bLen, topY, strokePaint); canvas.drawLine(r, topY, r, topY + bLen, strokePaint)
+        canvas.drawLine(l, botY, l + bLen, botY, strokePaint); canvas.drawLine(l, botY, l, botY - bLen, strokePaint)
+        canvas.drawLine(r, botY, r - bLen, botY, strokePaint); canvas.drawLine(r, botY, r, botY - bLen, strokePaint)
+        strokePaint.strokeCap = Paint.Cap.ROUND
+
+        // 4. Top Editorial Kicker with flanking gold hairlines
+        val textReveal = easeOutCubic(((p - 0.08f) / 0.24f).coerceIn(0f, 1f))
+        val textAlpha = (textReveal * 255f).toInt().coerceIn(0, 255)
+        val hasSub = subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)
+        val kickerText = if (hasSub) subtitle.uppercase().take(32) else "FEATURE PRESENTATION"
+        val kickerY = innerRect.top + 38f * unit
+        val kickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            textSize = 17f * unit
+            letterSpacing = 0.26f
+            color = Color.argb((textAlpha * 0.88f).toInt(), 242, 208, 132)
+        }
+        val kickerW = kickerPaint.measureText(kickerText)
+        val ruleGap = 14f * unit
+        val ruleLen = min(68f * unit, (innerRect.width() - kickerW) * 0.32f).coerceAtLeast(12f * unit)
+        strokePaint.color = Color.argb((textAlpha * 0.65f).toInt(), 242, 208, 132)
+        strokePaint.strokeWidth = 1.6f * unit
+        canvas.drawLine(pcx - kickerW * 0.5f - ruleGap - ruleLen, kickerY - 5.5f * unit, pcx - kickerW * 0.5f - ruleGap, kickerY - 5.5f * unit, strokePaint)
+        canvas.drawLine(pcx + kickerW * 0.5f + ruleGap, kickerY - 5.5f * unit, pcx + kickerW * 0.5f + ruleGap + ruleLen, kickerY - 5.5f * unit, strokePaint)
+        canvas.drawText(kickerText, pcx, kickerY, kickerPaint)
+
+        // 5. Auto-fit FULL project/intro title (up to 5 lines — NEVER truncates words!)
+        // Warm ivory luxury serif + luminous champagne-gold accent on the final hook line
         textPaint.typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        val lines = wrapTextLines(title.uppercase(), maxCharsPerLine = if (h > w) 17 else 24, maxLines = 5)
-        val maxTextW = rect.width() * 0.88f
-        val reservedSubH = if (subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)) 36f * unit else 8f * unit
-        val maxTextH = (rect.height() * 0.78f - reservedSubH).coerceAtLeast(48f * unit)
-        var fontSize = (when (lines.size) { 1 -> 74f; 2 -> 58f; 3 -> 48f; 4 -> 40f; else -> 34f }) * unit
+        textPaint.letterSpacing = 0.05f
+        val lines = wrapTextLines(title.uppercase(), maxCharsPerLine = if (isPortrait) 16 else 23, maxLines = 5)
+        val maxTextW = innerRect.width() * 0.86f
+        val maxTextH = (innerRect.height() * 0.62f).coerceAtLeast(54f * unit)
+        var fontSize = (when (lines.size) { 1 -> 72f; 2 -> 56f; 3 -> 46f; 4 -> 38f; else -> 33f }) * unit
         textPaint.textSize = fontSize
         val widest = lines.maxOfOrNull { textPaint.measureText(it) } ?: 1f
         if (widest > maxTextW && widest > 1f) {
             fontSize *= (maxTextW / widest)
         }
-        val totalH = lines.size * fontSize * 1.14f
+        val totalH = lines.size * fontSize * 1.18f
         if (totalH > maxTextH && totalH > 1f) {
             fontSize *= (maxTextH / totalH)
         }
         textPaint.textSize = fontSize
-        val blockCenterY = pcy - (if (subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)) 14f * unit else 0f)
-        val startY = blockCenterY - (lines.size - 1) * fontSize * 0.56f + fontSize * 0.30f
+
+        val titleGlow = Paint(textPaint).apply {
+            maskFilter = BlurMaskFilter(max(3f, 12f * unit), BlurMaskFilter.Blur.NORMAL)
+        }
+        val blockCenterY = pcy + 8f * unit
+        val startY = blockCenterY - (lines.size - 1) * fontSize * 0.59f + fontSize * 0.32f
         lines.forEachIndexed { idx, line ->
-            val ly = startY + idx * fontSize * 1.14f
-            // Subtle painterly shadow behind lettering
-            textPaint.color = Color.argb(68, 42, 18, 12)
-            canvas.drawText(line, pcx + 2.5f * unit, ly + 3f * unit, textPaint)
-            textPaint.color = Color.rgb(122, 20, 24)
+            val ly = startY + idx * fontSize * 1.18f
+            val isAccentLine = (lines.size > 1 && idx == lines.lastIndex)
+            // Deep soft drop shadow for razor-sharp readability
+            textPaint.color = Color.argb((textAlpha * 0.72f).toInt(), 4, 4, 8)
+            canvas.drawText(line, pcx + 2.5f * unit, ly + 4f * unit, textPaint)
+            // Warm glow halo
+            titleGlow.color = if (isAccentLine) {
+                Color.argb((textAlpha * 0.52f).toInt(), 246, 200, 96)
+            } else {
+                Color.argb((textAlpha * 0.28f).toInt(), 255, 240, 200)
+            }
+            canvas.drawText(line, pcx, ly, titleGlow)
+            // Crisp foreground letterforms
+            textPaint.color = if (isAccentLine) {
+                Color.argb(textAlpha, 248, 214, 128)
+            } else {
+                Color.argb(textAlpha, 252, 246, 234)
+            }
             canvas.drawText(line, pcx, ly, textPaint)
         }
-        if (subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)) {
-            textPaint.textSize = 22f * unit
-            textPaint.color = Color.rgb(62, 40, 24)
-            canvas.drawText(subtitle.uppercase().take(36), pcx, rect.bottom - 18f * unit, textPaint)
+        textPaint.letterSpacing = 0f
+
+        // 6. Ornamental gold diamond divider at bottom of slate
+        val divY = innerRect.bottom - 26f * unit
+        val divHalf = min(96f * unit, innerRect.width() * 0.22f)
+        strokePaint.color = Color.argb((textAlpha * 0.55f).toInt(), 242, 208, 132)
+        strokePaint.strokeWidth = 1.4f * unit
+        canvas.drawLine(pcx - divHalf, divY, pcx - 10f * unit, divY, strokePaint)
+        canvas.drawLine(pcx + 10f * unit, divY, pcx + divHalf, divY, strokePaint)
+        val dSz = 5f * unit
+        val diamond = Path().apply {
+            moveTo(pcx, divY - dSz)
+            lineTo(pcx + dSz, divY)
+            lineTo(pcx, divY + dSz)
+            lineTo(pcx - dSz, divY)
+            close()
         }
+        fillPaint.color = Color.argb((textAlpha * 0.90f).toInt(), 252, 224, 152)
+        canvas.drawPath(diamond, fillPaint)
+
         canvas.restore()
+
+        // 7. Foreground 3-plane golden atmospheric bokeh framing
+        CinematicEditorialAeEngine.drawForegroundDepthFraming(
+            canvas = canvas,
+            width = w.toInt().coerceAtLeast(1),
+            height = h.toInt().coerceAtLeast(1),
+            sceneIndex = assetIndex + 2,
+            progress = p,
+            unit = unit
+        )
+        drawMuseumVignette(canvas, w, h, 0.36f)
     }
 
     // -------------------------------------------------------------------------
@@ -1149,8 +1358,10 @@ object EditorialMontageIntroRenderer {
         val logoId = if (channelLogoBitmap != null && !channelLogoBitmap.isRecycled) System.identityHashCode(channelLogoBitmap) else -1
         if (logoId == cachedLogoId && cachedLogoCells.isNotEmpty()) return cachedLogoCells
 
-        val grid = 11
-        val cells = ArrayList<LogoMosaicCell>(96)
+        // v13.4.5: High-resolution 17x17 2x2-averaged photomosaic grid so the logo formed by
+        // the video's assets has razor-sharp curves, clean edges, and unmistakable brand identity!
+        val grid = 17
+        val cells = ArrayList<LogoMosaicCell>(240)
         if (channelLogoBitmap != null && !channelLogoBitmap.isRecycled && channelLogoBitmap.width > 4 && channelLogoBitmap.height > 4) {
             val bw = channelLogoBitmap.width
             val bh = channelLogoBitmap.height
@@ -1159,33 +1370,49 @@ object EditorialMontageIntroRenderer {
                     val nx = ((gx + 0.5f) / grid) * 2f - 1f
                     val ny = ((gy + 0.5f) / grid) * 2f - 1f
                     val dist = sqrt((nx * nx + ny * ny).toDouble()).toFloat()
-                    if (dist > 0.96f) continue
-                    val px = ((gx + 0.5f) / grid * bw).toInt().coerceIn(0, bw - 1)
-                    val py = ((gy + 0.5f) / grid * bh).toInt().coerceIn(0, bh - 1)
-                    val c = channelLogoBitmap.getPixel(px, py)
-                    val a = Color.alpha(c)
-                    if (a < 40) continue
-                    val lum = (Color.red(c) * 0.299f + Color.green(c) * 0.587f + Color.blue(c) * 0.114f) / 255f
-                    cells.add(LogoMosaicCell(nx, ny, Color.rgb(Color.red(c), Color.green(c), Color.blue(c)), lum))
+                    if (dist > 0.98f) continue
+                    // 2x2 sub-cell average sampling for clean anti-aliased mosaic colors
+                    var rSum = 0; var gSum = 0; var bSum = 0; var aSum = 0; var hits = 0
+                    for (sy in 0..1) {
+                        for (sx in 0..1) {
+                            val px = (((gx + 0.25f + sx * 0.5f) / grid) * bw).toInt().coerceIn(0, bw - 1)
+                            val py = (((gy + 0.25f + sy * 0.5f) / grid) * bh).toInt().coerceIn(0, bh - 1)
+                            val c = channelLogoBitmap.getPixel(px, py)
+                            val a = Color.alpha(c)
+                            aSum += a
+                            if (a >= 36) {
+                                rSum += Color.red(c)
+                                gSum += Color.green(c)
+                                bSum += Color.blue(c)
+                                hits++
+                            }
+                        }
+                    }
+                    if (hits == 0 || (aSum / 4) < 32) continue
+                    val r = (rSum / hits).coerceIn(0, 255)
+                    val g = (gSum / hits).coerceIn(0, 255)
+                    val b = (bSum / hits).coerceIn(0, 255)
+                    val lum = (r * 0.299f + g * 0.587f + b * 0.114f) / 255f
+                    cells.add(LogoMosaicCell(nx, ny, Color.rgb(r, g, b), lum))
                 }
             }
         }
 
-        // Fallback: arrange assets into a signature "?" + circular ring emblem if no logo PNG is present
-        if (cells.size < 12) {
+        // High-res 17x17 fallback: crisp double-ring + sculpted "?" emblem mosaic when no custom logo is uploaded
+        if (cells.size < 18) {
             cells.clear()
             for (gy in 0 until grid) {
                 for (gx in 0 until grid) {
                     val nx = ((gx + 0.5f) / grid) * 2f - 1f
                     val ny = ((gy + 0.5f) / grid) * 2f - 1f
                     val dist = sqrt((nx * nx + ny * ny).toDouble()).toFloat()
-                    val onRing = dist in 0.72f..0.95f
-                    val onQTop = (gy == 2 && gx in 4..6) || (gy == 3 && (gx == 3 || gx == 7)) || (gy == 4 && gx == 7)
-                    val onQMid = (gy == 5 && gx in 5..6) || (gy == 6 && gx == 5)
-                    val onQDot = (gy == 8 && gx == 5)
-                    if (onRing || onQTop || onQMid || onQDot) {
-                        val col = if (onRing) Color.rgb(228, 186, 102) else Color.rgb(252, 240, 206)
-                        cells.add(LogoMosaicCell(nx, ny, col, if (onRing) 0.75f else 0.95f))
+                    val onOuterRing = dist in 0.78f..0.95f
+                    val onQTopArc = (gy == 3 && gx in 6..10) || (gy == 4 && (gx in 5..6 || gx in 10..11)) || (gy == 5 && (gx == 5 || gx in 10..11))
+                    val onQCurve = (gy == 6 && gx in 10..11) || (gy == 7 && gx in 8..10) || (gy == 8 && gx in 8..9) || (gy == 9 && gx in 8..9)
+                    val onQDot = (gy in 11..12 && gx in 8..9)
+                    if (onOuterRing || onQTopArc || onQCurve || onQDot) {
+                        val col = if (onOuterRing) Color.rgb(236, 194, 108) else Color.rgb(255, 244, 214)
+                        cells.add(LogoMosaicCell(nx, ny, col, if (onOuterRing) 0.78f else 0.96f))
                     }
                 }
             }
@@ -1201,40 +1428,63 @@ object EditorialMontageIntroRenderer {
         bitmaps: List<Bitmap>, channelLogoBitmap: Bitmap?, theme: VoxTheme,
         channelName: String, customTypeface: Typeface?
     ) {
-        // Rich dark luxury AE backdrop with subtle mandala & golden dust
+        // 1. Rich dark luxury AE backdrop with rotating sacred geometry & golden dust
         CinematicEditorialAeEngine.drawCinemaEditorialBackdrop(
             canvas = canvas,
             width = w.toInt().coerceAtLeast(1),
             height = h.toInt().coerceAtLeast(1),
             sceneIndex = 0,
             progress = p,
-            elapsedMs = (p * 5000f).toLong() + clock.beatIndex * 400L,
+            elapsedMs = (p * 4000f).toLong() + clock.beatIndex * 380L,
             unit = unit
         )
 
         val cx = w * 0.5f
-        val cy = h * 0.46f
-        val mosaicRadius = min(w, h) * 0.27f
+        val cy = h * 0.44f
+        val mosaicRadius = min(w, h) * 0.275f
         val cells = getLogoMosaicCells(channelLogoBitmap)
-        val grid = 11f
-        val baseTileSize = (mosaicRadius * 2f / grid) * 0.94f
+        val grid = 17f
+        // Slight overlap (1.05f) eliminates harsh dark gaps so tiles fuse into a seamless luxury photomosaic
+        val baseTileSize = (mosaicRadius * 2f / grid) * 1.05f
 
-        // Phase A (0.00 -> 0.76): Every video asset tile flies in from outside & physically arranges to FORM the logo!
-        // Phase B (0.64 -> 1.00): Tiles lock seamlessly into the logo silhouette with color-harmonizing glaze — NO opaque logo on top!
-        val settleScale = 1f + 0.025f * clock.beatPulse
-        val startSpread = max(w, h) * 0.72f
+        val settleScale = 1f + 0.020f * clock.beatPulse
+        val lockP = easeOutCubic(((p - 0.52f) / 0.34f).coerceIn(0f, 1f))
+
+        // 2. Soft volumetric golden backlight halo behind the assembling emblem
+        if (lockP > 0.01f) {
+            bgPaint.shader = RadialGradient(
+                cx, cy, mosaicRadius * 1.65f,
+                intArrayOf(
+                    Color.argb((lockP * 115).toInt(), 246, 206, 118),
+                    Color.argb((lockP * 38).toInt(), 188, 122, 42),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, mosaicRadius * 1.65f, bgPaint)
+            bgPaint.shader = null
+        }
+
+        // 3. Phase A (0.00 -> 0.72): Video assets spiral in from off-screen and physically arrange into the logo!
+        //    Phase B (0.50 -> 1.00): Micro-beveled photo tiles fuse cleanly into the logo's exact colors & silhouette.
+        val startSpread = max(w, h) * 0.74f
         val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val glazePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = max(0.8f, 1.1f * unit)
+        }
         val tileRect = RectF()
-        val tileCorner = 3.5f * unit
+        val tileCorner = 2.4f * unit
 
         cells.forEachIndexed { idx, cell ->
-            // Stagger each tile slightly by distance from center for a sweeping wave-assembly effect
-            val stagger = ((idx * 17) % 19) / 19f * 0.20f
-            val localP = ((p - stagger) / 0.62f).coerceIn(0f, 1f)
+            val distNorm = sqrt((cell.nx * cell.nx + cell.ny * cell.ny).toDouble()).toFloat().coerceIn(0f, 1f)
+            // Radial wave stagger (inner core locks slightly first, outer rim snaps in tightly behind it)
+            val stagger = distNorm * 0.16f + ((idx * 13) % 11) / 11f * 0.06f
+            val localP = ((p - stagger) / 0.56f).coerceIn(0f, 1f)
             val eased = easeOutExpo(localP)
 
-            val angle = atan2(cell.ny.toDouble(), cell.nx.toDouble()).toFloat() + (1f - eased) * 1.65f
+            val angle = atan2(cell.ny.toDouble(), cell.nx.toDouble()).toFloat() + (1f - eased) * 1.55f
             val targetX = cx + cell.nx * mosaicRadius * settleScale
             val targetY = cy + cell.ny * mosaicRadius * settleScale
             val startX = cx + cos(angle) * startSpread
@@ -1242,8 +1492,8 @@ object EditorialMontageIntroRenderer {
 
             val curX = startX * (1f - eased) + targetX * eased
             val curY = startY * (1f - eased) + targetY * eased
-            val curScale = (1.85f - 0.85f * eased) * settleScale
-            val curRot = ((idx * 37 % 80) - 40) * (1f - eased)
+            val curScale = (2.15f - 1.15f * eased) * settleScale
+            val curRot = ((idx * 37 % 70) - 35) * (1f - eased)
             val half = (baseTileSize * curScale) * 0.5f
 
             val bmp = assetAt(bitmaps, idx)
@@ -1255,75 +1505,153 @@ object EditorialMontageIntroRenderer {
             val clip = Path().apply { addRoundRect(tileRect, tileCorner, tileCorner, Path.Direction.CW) }
             canvas.clipPath(clip)
             if (bmp != null && !bmp.isRecycled) {
-                tilePaint.alpha = (80 + 175 * eased).toInt().coerceIn(0, 255)
+                tilePaint.alpha = (95 + 160 * eased).toInt().coerceIn(0, 255)
                 drawBitmapCoverInRect(canvas, bmp, tileRect, idx % 4, 1.08f)
             } else {
                 glazePaint.color = cell.color
-                glazePaint.alpha = (180 * eased).toInt().coerceIn(0, 255)
+                glazePaint.alpha = (210 * eased).toInt().coerceIn(0, 255)
                 canvas.drawRect(tileRect, glazePaint)
             }
 
-            // Color-harmonize each asset tile toward the logo's pixel color as it locks into formation
-            // so the assets themselves visibly FORM the logo (never covered by an opaque sticker!)
-            val tintStrength = ((p - 0.42f) / 0.45f).coerceIn(0f, 1f)
+            // Photomosaic color harmonization: tints each video asset tile into the exact logo cell color
+            // while keeping the asset photography visibly woven through the mid-tones
+            val tintStrength = ((p - 0.36f) / 0.42f).coerceIn(0f, 1f)
             if (tintStrength > 0.02f) {
                 glazePaint.color = cell.color
-                glazePaint.alpha = (tintStrength * 118f).toInt().coerceIn(0, 125)
+                glazePaint.alpha = (tintStrength * 138f).toInt().coerceIn(0, 142)
                 canvas.drawRect(tileRect, glazePaint)
+            }
+            // Delicate champagne-gold micro-bevel around each tile while flying & settling
+            rimPaint.color = Color.argb(((0.38f - 0.16f * lockP) * 255).toInt().coerceIn(28, 110), 250, 224, 160)
+            canvas.drawRoundRect(tileRect, tileCorner, tileCorner, rimPaint)
+            canvas.restore()
+        }
+
+        // 4. Delicate translucent detail-weave for custom logos (NOT an opaque cover — keeps all asset tiles clearly visible!)
+        if (channelLogoBitmap != null && !channelLogoBitmap.isRecycled && lockP > 0.05f) {
+            val logoSize = mosaicRadius * 2f * settleScale
+            val logoRect = RectF(cx - logoSize * 0.5f, cy - logoSize * 0.5f, cx + logoSize * 0.5f, cy + logoSize * 0.5f)
+            val circleClip = Path().apply { addCircle(cx, cy, mosaicRadius * 0.99f * settleScale, Path.Direction.CW) }
+            canvas.save()
+            canvas.clipPath(circleClip)
+            bmpPaint.alpha = (lockP * 112f).toInt().coerceIn(0, 118)
+            drawBitmapCoverInRect(canvas, channelLogoBitmap, logoRect, 0, 1.0f)
+            bmpPaint.alpha = 255
+
+            // Glossy diagonal champagne-gold light sheen sweeping across the assembled asset-mosaic logo
+            val sheenP = ((p - 0.66f) / 0.30f).coerceIn(0f, 1f)
+            if (sheenP > 0.01f && sheenP < 0.99f) {
+                val sx = (cx - mosaicRadius * 1.4f) + (mosaicRadius * 2.8f) * sheenP
+                val sheenFade = sin(sheenP * PI.toFloat()).coerceIn(0f, 1f)
+                bgPaint.shader = LinearGradient(
+                    sx - mosaicRadius * 0.35f, cy - mosaicRadius, sx + mosaicRadius * 0.35f, cy + mosaicRadius,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb((118 * sheenFade).toInt(), 255, 242, 204),
+                        Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(cx, cy, mosaicRadius * 1.02f * settleScale, bgPaint)
+                bgPaint.shader = null
             }
             canvas.restore()
         }
 
-        // Luminous golden lock-in halo around the assembled asset-mosaic logo
-        val lockP = easeOutCubic(((p - 0.58f) / 0.34f).coerceIn(0f, 1f))
+        // 5. Dual concentric precision champagne-gold rings + rotating compass micro-ticks
         if (lockP > 0.02f) {
+            val outerR = mosaicRadius * 1.05f * settleScale
             val ringGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                color = Color.argb((lockP * 135).toInt(), 246, 214, 136)
-                strokeWidth = 10f * unit
+                color = Color.argb((lockP * 145).toInt(), 246, 212, 132)
+                strokeWidth = 9f * unit
                 maskFilter = BlurMaskFilter(max(4f, 14f * unit), BlurMaskFilter.Blur.NORMAL)
             }
-            canvas.drawCircle(cx, cy, mosaicRadius * 1.03f * settleScale, ringGlow)
+            canvas.drawCircle(cx, cy, outerR, ringGlow)
 
-            strokePaint.color = Color.argb((lockP * 225).toInt(), 252, 232, 176)
-            strokePaint.strokeWidth = 3.2f * unit
-            canvas.drawCircle(cx, cy, mosaicRadius * 1.03f * settleScale, strokePaint)
+            strokePaint.color = Color.argb((lockP * 238).toInt(), 252, 230, 172)
+            strokePaint.strokeWidth = 3.0f * unit
+            canvas.drawCircle(cx, cy, outerR, strokePaint)
 
-            // Clean luxury editorial channel title below the asset-formed logo
+            // Secondary fine outer architectural halo ring with subtle rotating ticks
+            val haloR = mosaicRadius * 1.13f * settleScale
+            strokePaint.color = Color.argb((lockP * 92).toInt(), 244, 210, 134)
+            strokePaint.strokeWidth = 1.2f * unit
+            canvas.drawCircle(cx, cy, haloR, strokePaint)
+
+            canvas.save()
+            canvas.rotate(p * 28f, cx, cy)
+            strokePaint.color = Color.argb((lockP * 155).toInt(), 252, 226, 160)
+            strokePaint.strokeWidth = 1.6f * unit
+            for (i in 0 until 24) {
+                val a = (i * 15.0 * PI / 180.0)
+                val r1 = haloR + 2f * unit
+                val r2 = haloR + (if (i % 6 == 0) 11f else 5.5f) * unit
+                canvas.drawLine(
+                    cx + (cos(a) * r1).toFloat(), cy + (sin(a) * r1).toFloat(),
+                    cx + (cos(a) * r2).toFloat(), cy + (sin(a) * r2).toFloat(),
+                    strokePaint
+                )
+            }
+            canvas.restore()
+
+            // 6. Refined Luxury Editorial Channel Title + "PRESENTS" kicker with gold hairlines
             val label = channelName.trim().ifBlank { "SMOTION" }.uppercase()
-            val titleY = cy + mosaicRadius * 1.28f
+            val titleY = cy + mosaicRadius * 1.38f
             val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = customTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
-                textSize = 42f * unit
-                letterSpacing = 0.14f
-                color = Color.argb((lockP * 245).toInt(), 252, 238, 204)
+                textSize = (if (h > w) 38f else 44f) * unit
+                letterSpacing = 0.20f
+                color = Color.argb((lockP * 248).toInt(), 252, 244, 224)
+            }
+            val maxTitleW = w * 0.84f
+            val measuredW = titleP.measureText(label.take(28))
+            if (measuredW > maxTitleW && measuredW > 1f) {
+                titleP.textSize *= (maxTitleW / measuredW)
             }
             val titleGlow = Paint(titleP).apply {
-                color = Color.argb((lockP * 110).toInt(), 240, 194, 96)
+                color = Color.argb((lockP * 125).toInt(), 242, 196, 98)
                 maskFilter = BlurMaskFilter(max(3f, 12f * unit), BlurMaskFilter.Blur.NORMAL)
             }
             canvas.drawText(label.take(28), cx, titleY, titleGlow)
             canvas.drawText(label.take(28), cx, titleY, titleP)
+
+            // Subtle "PRESENTS" editorial kicker underneath with fine gold rules
+            val kickerY = titleY + 30f * unit
+            val subP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                textSize = 15f * unit
+                letterSpacing = 0.34f
+                color = Color.argb((lockP * 195).toInt(), 242, 208, 132)
+            }
+            val subText = "PRESENTS"
+            val subW = subP.measureText(subText)
+            strokePaint.color = Color.argb((lockP * 115).toInt(), 242, 208, 132)
+            strokePaint.strokeWidth = 1.3f * unit
+            canvas.drawLine(cx - subW * 0.5f - 46f * unit, kickerY - 5f * unit, cx - subW * 0.5f - 12f * unit, kickerY - 5f * unit, strokePaint)
+            canvas.drawLine(cx + subW * 0.5f + 12f * unit, kickerY - 5f * unit, cx + subW * 0.5f + 46f * unit, kickerY - 5f * unit, strokePaint)
+            canvas.drawText(subText, cx, kickerY, subP)
         }
 
-        // Subtle golden convergence shimmer right as tiles snap into place
-        val snapFlash = exp(-18.0 * abs(p - 0.68f).toDouble()).toFloat()
+        // 7. Subtle golden convergence shimmer right as tiles snap into place
+        val snapFlash = exp(-18.0 * abs(p - 0.64f).toDouble()).toFloat()
         if (snapFlash > 0.04f) {
             bgPaint.shader = RadialGradient(
-                cx, cy, mosaicRadius * 1.45f,
-                intArrayOf(Color.argb((snapFlash * 150).toInt(), 255, 232, 168), Color.TRANSPARENT),
+                cx, cy, mosaicRadius * 1.48f,
+                intArrayOf(Color.argb((snapFlash * 155).toInt(), 255, 236, 178), Color.TRANSPARENT),
                 floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
             )
-            canvas.drawCircle(cx, cy, mosaicRadius * 1.45f, bgPaint)
+            canvas.drawCircle(cx, cy, mosaicRadius * 1.48f, bgPaint)
             bgPaint.shader = null
         }
 
-        drawMuseumVignette(canvas, w, h, 0.42f)
+        drawMuseumVignette(canvas, w, h, 0.40f)
     }
 
     // -------------------------------------------------------------------------
-    // SHOT 9 (43–45s 2s Fade-Out): Asset-Formed Logo Hold + Golden Anamorphic Flare Sweep
+    // SHOT 9 (Final 1.5–2s Fade-Out): Asset-Formed Logo Hold + Golden Anamorphic Flare Sweep
     // -------------------------------------------------------------------------
     private fun drawChannelLogoHoldAndFlare(
         canvas: Canvas, w: Float, h: Float, unit: Float, p: Float,

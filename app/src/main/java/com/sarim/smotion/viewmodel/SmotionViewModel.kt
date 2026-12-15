@@ -197,7 +197,7 @@ data class SmotionUiState(
     val autoVfxDirectorEnabled: Boolean = true,
     val enableEndScreenOutro: Boolean = false,
     val selectedIntroStyle: EditorialIntroStyle = EditorialIntroStyle.KHUA_GALLERY,
-    val introDurationSec: Float = 45.0f,
+    val introDurationSec: Float = 30.0f,
     val introAfterSceneIndex: Int = 0,
     val customIntroMusicUri: Uri? = null,
     val customIntroMusicLabel: String? = null,
@@ -3918,7 +3918,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 customIntroMusicUri = uri,
                 customIntroMusicLabel = label,
-                generalToolStatus = if (uri != null) "Custom intro song set: ${label ?: "audio"}. Syncing beat energy..." else "Reset to built-in 45s 120 BPM intro song."
+                generalToolStatus = if (uri != null) "Custom intro song set: ${label ?: "audio"}. Syncing beat energy..." else "Reset to built-in 30s 120 BPM intro song."
             )
         }
         preloadIntroAudioEnvelope()
@@ -6145,8 +6145,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 intro.headline.ifBlank { fullProjectTitle.ifBlank { "SMOTION" } }
             }
+            val oldIntroDur = (intro.endMs - intro.startMs).coerceAtLeast(1000L)
+            val targetIntroDur = if (oldIntroDur >= 44_000L) 30_000L else oldIntroDur
             val repairedIntro = intro.copy(
                 headline = fixedHeadline,
+                endMs = intro.startMs + targetIntroDur,
                 assets = if (harvested.isNotEmpty()) harvested else intro.assets,
                 animation = MotionPreset.KEN_BURNS,
                 transitionType = SceneTransitionType.CROSSFADE,
@@ -6155,6 +6158,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             rebuilt.add(origIdx.coerceIn(0, rebuilt.size), repairedIntro)
             introFixed = true
         }
+        val finalRebuilt = if (introFixed) reindexTimeline(rebuilt) else rebuilt
 
         val summaryBits = buildList {
             if (reboundAssets > 0) add("$reboundAssets assets matched")
@@ -6165,7 +6169,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
         _ui.update {
             it.copy(
-                scenes = rebuilt,
+                scenes = finalRebuilt,
+                introDurationSec = if (introFixed && st.introDurationSec >= 44.0f) 30.0f else st.introDurationSec,
                 projectAssets = projectPack,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
