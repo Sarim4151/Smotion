@@ -284,6 +284,8 @@ data class SmotionUiState(
     val exportedVideoNote: String? = null,
     val showPostRenderStudio: Boolean = false,
     val playbookDirectorMode: com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode = com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode.AUTO_SMART,
+    val foleySoundProfile: FoleySoundProfile = FoleySoundProfile.NO_POP_SOUNDS,
+    val savedPlaybookProfiles: List<SavedPlaybookProfile> = emptyList(),
     val renderCleanForPostCaptions: Boolean = false,
     val lastExportCleanVoiceoverUri: Uri? = null,
     val customStylePresets: List<CustomStylePreset> = emptyList(),
@@ -367,6 +369,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         loadCustomStylePresets()
+        loadPlaybookPrefs()
         SmotionLogStore.init(application)
         viewModelScope.launch(Dispatchers.IO) {
             val extracted = LocalNeuralVoiceEngine.installBundledVoicesIfNeeded(application)
@@ -6341,6 +6344,212 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun playbookPrefs() =
+        getApplication<Application>().getSharedPreferences("smotion_playbook_prefs_v15", Context.MODE_PRIVATE)
+
+    private fun loadPlaybookPrefs() {
+        runCatching {
+            val sp = playbookPrefs()
+            val foley = FoleySoundProfile.fromKey(sp.getString("foley_profile", FoleySoundProfile.NO_POP_SOUNDS.key))
+            val rawProfiles = sp.getString("saved_profiles_json", null)
+            val parsedProfiles = if (!rawProfiles.isNullOrBlank()) {
+                kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                    .decodeFromString<List<SavedPlaybookProfile>>(rawProfiles)
+            } else emptyList()
+            _ui.update {
+                it.copy(
+                    foleySoundProfile = foley,
+                    savedPlaybookProfiles = parsedProfiles
+                )
+            }
+        }
+    }
+
+    fun setFoleySoundProfile(profile: FoleySoundProfile) {
+        runCatching {
+            playbookPrefs().edit().putString("foley_profile", profile.key).apply()
+        }
+        _ui.update {
+            it.copy(
+                foleySoundProfile = profile,
+                plannerStatus = "Foley Sound Profile: ${profile.label}"
+            )
+        }
+    }
+
+    fun savePlaybookProfile(rawName: String) {
+        val st = _ui.value
+        val cleanName = rawName.trim().ifBlank { "My Profile #${st.savedPlaybookProfiles.size + 1}" }.take(28)
+        val profile = SavedPlaybookProfile(
+            id = "pb_${System.currentTimeMillis()}",
+            name = cleanName,
+            directorModeKey = st.playbookDirectorMode.key,
+            foleyProfileKey = st.foleySoundProfile.key,
+            captionStyleKey = st.captionStyle.key,
+            aspectFormatName = st.aspectFormat.name,
+            enableAutoSfx = st.enableAutoSfx
+        )
+        val updated = (st.savedPlaybookProfiles + profile).takeLast(12)
+        runCatching {
+            val json = kotlinx.serialization.json.Json.encodeToString(
+                kotlinx.serialization.builtins.ListSerializer(SavedPlaybookProfile.serializer()),
+                updated
+            )
+            playbookPrefs().edit().putString("saved_profiles_json", json).apply()
+        }
+        _ui.update {
+            it.copy(
+                savedPlaybookProfiles = updated,
+                plannerStatus = "Saved Playbook Profile '$cleanName'"
+            )
+        }
+    }
+
+    fun applyPlaybookProfile(profileId: String) {
+        val st = _ui.value
+        val profile = st.savedPlaybookProfiles.firstOrNull { it.id == profileId } ?: return
+        val mode = com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode.fromKey(profile.directorModeKey)
+        val foley = FoleySoundProfile.fromKey(profile.foleyProfileKey)
+        val capStyle = CaptionStylePreset.entries.firstOrNull { it.key == profile.captionStyleKey } ?: st.captionStyle
+        val fmt = AspectFormat.entries.firstOrNull { it.name == profile.aspectFormatName } ?: st.aspectFormat
+        runCatching { playbookPrefs().edit().putString("foley_profile", foley.key).apply() }
+        _ui.update {
+            it.copy(
+                playbookDirectorMode = mode,
+                foleySoundProfile = foley,
+                captionStyle = capStyle,
+                aspectFormat = fmt,
+                enableAutoSfx = profile.enableAutoSfx,
+                plannerStatus = "Applied Playbook Profile '${profile.name}' (${mode.badge} • ${foley.label})"
+            )
+        }
+        if (st.scenes.isNotEmpty()) {
+            autoDirectAllScenesWithPaperAi()
+        }
+    }
+
+    fun deletePlaybookProfile(profileId: String) {
+        val updated = _ui.value.savedPlaybookProfiles.filterNot { it.id == profileId }
+        runCatching {
+            val json = kotlinx.serialization.json.Json.encodeToString(
+                kotlinx.serialization.builtins.ListSerializer(SavedPlaybookProfile.serializer()),
+                updated
+            )
+            playbookPrefs().edit().putString("saved_profiles_json", json).apply()
+        }
+        _ui.update { it.copy(savedPlaybookProfiles = updated) }
+    }
+
+    fun applyContinuityLocksToTimeline() {
+        val st = _ui.value
+        if (st.scenes.isEmpty()) return
+        val warnings = com.sarim.smotion.ai.VoxDirectorPlaybook.auditStoryContinuity(st.scenes, st.scriptText)
+        if (warnings.isEmpty()) {
+            _ui.update { it.copy(plannerStatus = "Story & visual continuity already looks clean!") }
+            return
+        }
+        pushUndoSnapshot()
+        val locked = com.sarim.smotion.ai.VoxDirectorPlaybook.applyContinuityLocksToScenes(st.scenes, warnings)
+        _ui.update {
+            it.copy(
+                scenes = locked,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "Applied ${warnings.size} Story Continuity Lock(s) to scene prompts!"
+            )
+        }
+        autoSave()
+    }
+
+    /**
+     * v15.5.0 1-Tap Auto-Split Long Scenes (>maxDurationMs) at natural clause boundaries
+     * with proportional word-timing distribution for crisp Shorts pacing.
+     */
+    fun autoSplitLongScenes(maxDurationMs: Long = 5000L) {
+        val st = _ui.value
+        if (st.scenes.isEmpty()) return
+        val splitResult = mutableListOf<SceneBeat>()
+        var splitsDone = 0
+
+        for (sc in st.scenes) {
+            val dur = sc.endMs - sc.startMs
+            val tokens = sc.line.trim().split(Regex("\s+")).filter { it.isNotBlank() }
+            if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO || dur <= maxDurationMs || tokens.size < 6) {
+                splitResult += sc
+                continue
+            }
+            // Find natural split index near midpoint (prefer punctuation or conjunction)
+            val mid = tokens.size / 2
+            val searchRange = (mid - 3).coerceAtLeast(2)..(mid + 3).coerceAtMost(tokens.size - 2)
+            val breakConjunctions = setOf("and", "but", "because", "so", "while", "when", "until", "then", "which")
+            var splitAt = mid
+            for (i in searchRange) {
+                val prev = tokens[i - 1]
+                val cur = tokens[i].lowercase()
+                if (prev.endsWith(",") || prev.endsWith(";") || prev.endsWith("—") || prev.endsWith(".") || cur in breakConjunctions) {
+                    splitAt = i
+                    break
+                }
+            }
+            val leftLine = tokens.subList(0, splitAt).joinToString(" ").trim()
+            val rightLine = tokens.subList(splitAt, tokens.size).joinToString(" ").trim()
+            if (leftLine.isBlank() || rightLine.isBlank()) {
+                splitResult += sc
+                continue
+            }
+
+            val ratio = (splitAt.toFloat() / tokens.size.toFloat()).coerceIn(0.32f, 0.68f)
+            val midMs = (sc.startMs + (dur * ratio).toLong()).coerceIn(sc.startMs + 950L, sc.endMs - 950L)
+            val leftWords = if (sc.words.isNotEmpty()) {
+                sc.words.filter { it.startMs < midMs }.ifEmpty { sc.words.take(splitAt) }
+            } else emptyList()
+            val rightWords = if (sc.words.isNotEmpty()) {
+                sc.words.filter { it.startMs >= midMs }.ifEmpty { sc.words.drop(leftWords.size) }
+            } else emptyList()
+
+            val leftHeadline = sc.headline.ifBlank { leftLine.split(" ").take(4).joinToString(" ").uppercase() }
+            val rightHeadline = rightLine.split(" ").take(4).joinToString(" ").trimEnd('.', ',', ';', ':').uppercase()
+
+            val leftScene = sc.copy(
+                line = leftLine,
+                headline = leftHeadline,
+                endMs = midMs,
+                words = leftWords
+            )
+            val rightScene = sc.copy(
+                line = rightLine,
+                headline = rightHeadline,
+                startMs = midMs,
+                words = rightWords,
+                style = sc.style.copy(
+                    emphasizedWords = com.sarim.smotion.ai.VoxDirectorPlaybook.inferEmphasizedWords(rightLine, rightHeadline)
+                )
+            )
+            splitResult += leftScene
+            splitResult += rightScene
+            splitsDone++
+        }
+
+        if (splitsDone == 0) {
+            _ui.update { it.copy(plannerStatus = "All scenes are already under ${maxDurationMs / 1000L}s — pacing is tight!") }
+            return
+        }
+        pushUndoSnapshot()
+        val reindexed = reindexTimeline(splitResult)
+        val report = AutoVfxDirector.auditRetentionPacing(reindexed)
+        _ui.update {
+            it.copy(
+                scenes = reindexed,
+                retentionAuditReport = report,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                plannerStatus = "Split $splitsDone long scene(s) into ${reindexed.size} crisp beats!"
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
     fun setAssetTiming(assetId: String, enterDelayMs: Long, exitAtMs: Long) {
         val st = _ui.value
         val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
@@ -7315,6 +7524,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     voiceoverUri = state.voiceoverUri,
                     bgmUri = effectiveBgmUri,
                     enableAutoSfx = state.enableAutoSfx,
+                    foleySoundProfile = state.foleySoundProfile,
                     voiceEnhancerEnabled = state.voiceEnhancerEnabled,
                     posterize12Fps = state.posterize12Fps,
                     filmGrainVignette = state.filmGrainVignette,
@@ -7425,6 +7635,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     voiceoverUri = state.voiceoverUri,
                     bgmUri = effectiveShortBgmUri,
                     enableAutoSfx = state.enableAutoSfx,
+                    foleySoundProfile = state.foleySoundProfile,
                     voiceEnhancerEnabled = state.voiceEnhancerEnabled,
                     posterize12Fps = state.posterize12Fps,
                     filmGrainVignette = state.filmGrainVignette,

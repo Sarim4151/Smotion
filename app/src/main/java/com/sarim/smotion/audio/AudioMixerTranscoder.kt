@@ -108,6 +108,7 @@ object AudioMixerTranscoder {
         voiceoverUri: Uri?,
         bgmUri: Uri?,
         enableAutoSfx: Boolean,
+        foleySoundProfile: FoleySoundProfile = FoleySoundProfile.NO_POP_SOUNDS,
         scenes: List<SceneBeat>,
         voiceEnhancerEnabled: Boolean = true,
         voiceGain: Float = 1.0f,
@@ -264,17 +265,19 @@ object AudioMixerTranscoder {
         onStatus("Audio 3/4: Adding synced Vox & paper-foley SFX...")
         if (enableAutoSfx && sfxGainMultiplier > 0.02f) {
             val sfxMult = sfxGainMultiplier.coerceIn(0f, 2f)
-            val smartPlan = if (smartPaperFoleyEnabled) PaperFoleySfxEngine.planSmartAutoFoley(scenes) else emptyMap()
+            val smartPlan = if (smartPaperFoleyEnabled) PaperFoleySfxEngine.planSmartAutoFoley(scenes, foleySoundProfile) else emptyMap()
             var lastAutoTransitionSfxMs = -999_999L
 
             scenes.forEachIndexed { idx, scene ->
                 // v12.2.0 Auto-synced foley for word-timed cutouts, highlighter/scribble, & 3D paper unfold
                 val sceneFoleyGain = scene.style.foleySfxGain.coerceIn(0f, 1.8f) * sfxMult
                 if (sceneFoleyGain > 0.02f) {
-                    scene.assets.forEach { asset ->
-                        if (asset.importedUri != null && asset.enterDelayMs >= 0L) {
-                            val cutSample = (((scene.startMs + asset.enterDelayMs) * SAMPLE_RATE) / 1000L).toInt()
-                            addStickerPop(mix, cutSample, gain = 0.16f * sceneFoleyGain)
+                    if (foleySoundProfile == FoleySoundProfile.FULL_PAPER_FOLEY) {
+                        scene.assets.forEach { asset ->
+                            if (asset.importedUri != null && asset.enterDelayMs >= 0L) {
+                                val cutSample = (((scene.startMs + asset.enterDelayMs) * SAMPLE_RATE) / 1000L).toInt()
+                                addStickerPop(mix, cutSample, gain = 0.16f * sceneFoleyGain)
+                            }
                         }
                     }
                     if (scene.style.highlightSweep || scene.style.scribbleCallout) {
@@ -294,8 +297,10 @@ object AudioMixerTranscoder {
                             PaperFoleySfxEngine.addPaperCrumpleSnap(mix, crumpSample, gain = 0.22f * sceneFoleyGain, seed = scene.id * 19 + idx)
                         }
                         MotionPreset.ORIGAMI_DIAMOND_FOLD -> {
-                            val oriSample = (((scene.startMs + 40L) * SAMPLE_RATE) / 1000L).toInt()
-                            addStickerPop(mix, oriSample, gain = 0.16f * sceneFoleyGain)
+                            if (foleySoundProfile == FoleySoundProfile.FULL_PAPER_FOLEY) {
+                                val oriSample = (((scene.startMs + 40L) * SAMPLE_RATE) / 1000L).toInt()
+                                addStickerPop(mix, oriSample, gain = 0.16f * sceneFoleyGain)
+                            }
                         }
                         MotionPreset.INK_BLEED_REVEAL -> {
                             val inkSample = (((scene.startMs + 30L) * SAMPLE_RATE) / 1000L).toInt()
@@ -444,7 +449,7 @@ object AudioMixerTranscoder {
                     SceneSfxCue.PAPER_TEAR_BOARD -> {
                         PaperFoleySfxEngine.addBoardPaperTear(mix, cueStartSample, gain = 0.30f * sfxMult, seed = seed)
                     }
-                    SceneSfxCue.PAPER_POP_STICKER -> {
+                    SceneSfxCue.PAPER_POP_STICKER -> if (foleySoundProfile == FoleySoundProfile.FULL_PAPER_FOLEY) {
                         PaperFoleySfxEngine.addPaperPopSticker(mix, cueStartSample, gain = 0.25f * sfxMult, seed = seed)
                     }
                     SceneSfxCue.PAPER_SLIDE_CARD -> {

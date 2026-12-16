@@ -19,6 +19,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.sarim.smotion.audio.AudioMixerTranscoder
 import com.sarim.smotion.model.AspectFormat
+import com.sarim.smotion.model.FoleySoundProfile
 import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.CaptionStylePreset
 import com.sarim.smotion.model.CinemaColorGrade
@@ -164,6 +165,7 @@ object VoxVideoRenderer {
         voiceoverUri: Uri?,
         bgmUri: Uri?,
         enableAutoSfx: Boolean,
+        foleySoundProfile: FoleySoundProfile = FoleySoundProfile.NO_POP_SOUNDS,
         voiceEnhancerEnabled: Boolean = true,
         posterize12Fps: Boolean = true,
         filmGrainVignette: Boolean = true,
@@ -231,6 +233,7 @@ object VoxVideoRenderer {
             voiceoverUri = voiceoverUri,
             bgmUri = bgmUri,
             enableAutoSfx = enableAutoSfx,
+            foleySoundProfile = foleySoundProfile,
             scenes = effectiveScenes,
             voiceEnhancerEnabled = voiceEnhancerEnabled,
             voiceGain = voiceGain,

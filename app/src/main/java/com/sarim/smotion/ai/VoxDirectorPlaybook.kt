@@ -105,6 +105,20 @@ object VoxDirectorPlaybook {
         val hasMedia: Boolean
     )
 
+    data class ContinuityWarning(
+        val sceneIndex: Int,
+        val title: String,
+        val detail: String,
+        val promptLock: String
+    )
+
+    data class YouTubeMetadataPack(
+        val hookTitles: List<String>,
+        val description: String,
+        val tagsCsv: String,
+        val domainLabel: String
+    )
+
     data class PlaybookAuditReport(
         val totalScore: Int,
         val grade: String,
@@ -116,7 +130,8 @@ object VoxDirectorPlaybook {
         val allowsScienceDiagrams: Boolean,
         val metrics: List<PlaybookAuditMetric>,
         val findings: List<String>,
-        val blueprints: List<PlaybookSceneBlueprint>
+        val blueprints: List<PlaybookSceneBlueprint>,
+        val continuityWarnings: List<ContinuityWarning> = emptyList()
     )
 
     val CRAFT_TRAINING_PROMPT: String = """
@@ -1648,6 +1663,7 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
             PlaybookAuditMetric("Assets & Citations", readyScore, 10, "Media coverage & source proof")
         )
 
+        val continuityWarnings = auditStoryContinuity(scenes, combined)
         return PlaybookAuditReport(
             totalScore = totalScore,
             grade = grade,
@@ -1659,7 +1675,8 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
             allowsScienceDiagrams = profile.allowsScienceDiagrams,
             metrics = metrics,
             findings = findings,
-            blueprints = blueprints
+            blueprints = blueprints,
+            continuityWarnings = continuityWarnings
         )
     }
 
@@ -1706,5 +1723,244 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
         if (f.contains("color match") || f.contains("blend subject") || f.contains("color grade")) st = st.copy(aeSubjectColorMatch = !f.contains("no color"))
         if (f.contains("shadowbox") || f.contains("tunnel")) st = st.copy(paperShadowboxTunnel = true)
         return st
+    }
+
+    /**
+     * v15.5.0 Story & Visual Continuity Guard:
+     * Scans character costume/origin progression (civilian before suit-up), setting/time-of-day
+     * consistency, and hero-entity continuity across scenes, returning actionable prompt locks.
+     */
+    fun auditStoryContinuity(
+        scenes: List<SceneBeat>,
+        fullScript: String = ""
+    ): List<ContinuityWarning> {
+        if (scenes.size < 2) return emptyList()
+        val warnings = mutableListOf<ContinuityWarning>()
+        val combined = fullScript.ifBlank { scenes.joinToString(" ") { it.line } }
+        val profile = ScriptSemanticDirector.analyzeWholeScript(combined)
+
+        // 1. Origin / Costume Progression Check (e.g. civilian scenes BEFORE suit reveal must NOT wear the suit!)
+        val suitRevealRegex = Regex(
+            "\\b(puts on the suit|puts on his suit|puts on her suit|dons the|first time in the suit|suited up|wears the mask|becomes the|transforms into|suit up|built the suit|forged the armor)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        val costumeLeakRegex = Regex(
+            "\\b(in his suit|in her suit|hero suit|superhero costume|masked vigilante|wearing a cape|armored suit|battle suit)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        val revealIdx = scenes.indexOfFirst { suitRevealRegex.containsMatchIn(it.line) }
+        if (revealIdx > 0) {
+            for (i in 0 until revealIdx) {
+                val sc = scenes[i]
+                val promptBlob = (sc.surroundings + " " + sc.assets.joinToString(" ") { it.promptToUser }).lowercase()
+                val lineMentionsSuit = costumeLeakRegex.containsMatchIn(sc.line)
+                val promptAlreadyLocked = promptBlob.contains("plain clothes") || promptBlob.contains("civilian")
+                if (!lineMentionsSuit && (costumeLeakRegex.containsMatchIn(promptBlob) || !promptAlreadyLocked)) {
+                    warnings += ContinuityWarning(
+                        sceneIndex = i,
+                        title = "Scene ${i + 1}: Pre-Suit Origin Continuity",
+                        detail = "Suit/transformation happens in Scene ${revealIdx + 1}, so Scene ${i + 1} should depict the character in ordinary civilian clothes (no suit/mask yet).",
+                        promptLock = "CONTINUITY LOCK: Ordinary civilian plain clothes ONLY — NO superhero suit, NO mask, NO cape yet."
+                    )
+                }
+            }
+        }
+
+        // 2. First-Scene Civilian / Ordinary-Life Check for Vigilante / Superhero Scripts
+        if (revealIdx < 0 && profile.domain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO) {
+            val s0 = scenes.first()
+            val l0 = s0.line.lowercase()
+            val isOrdinaryOpening = l0.contains("ordinary") || l0.contains("before he") || l0.contains("before she") ||
+                l0.contains("just a ") || l0.contains("civilian") || l0.contains("secret identity") ||
+                l0.contains("day job") || l0.contains("walking home") || l0.contains("regular guy")
+            val prompt0 = (s0.surroundings + " " + s0.assets.joinToString(" ") { it.promptToUser }).lowercase()
+            if (isOrdinaryOpening && !prompt0.contains("civilian") && !prompt0.contains("plain clothes")) {
+                warnings += ContinuityWarning(
+                    sceneIndex = 0,
+                    title = "Scene 1: Civilian Opening Continuity",
+                    detail = "Scene 1 describes an ordinary/civilian beat — lock visual prompts to plain clothes so the hero isn't prematurely in costume.",
+                    promptLock = "CONTINUITY LOCK: Ordinary civilian plain clothes ONLY — NOT in superhero suit yet."
+                )
+            }
+        }
+
+        // 3. Time-of-Day / Weather Setting Continuity (flag sudden daytime prompt inside a dark night/rain line)
+        scenes.forEachIndexed { idx, sc ->
+            val l = sc.line.lowercase()
+            val promptBlob = (sc.surroundings + " " + sc.assets.joinToString(" ") { it.promptToUser }).lowercase()
+            if ((l.contains("midnight") || l.contains("dark alley") || l.contains("pouring rain") || l.contains("at night")) &&
+                (promptBlob.contains("sunny") || promptBlob.contains("bright daylight"))
+            ) {
+                warnings += ContinuityWarning(
+                    sceneIndex = idx,
+                    title = "Scene ${idx + 1}: Night / Weather Lighting Mismatch",
+                    detail = "Narration sets a dark/night mood, but the visual prompt mentions bright daylight.",
+                    promptLock = "CONTINUITY LOCK: Moody night lighting, dark shadows, rain/neon reflections matching narration."
+                )
+            }
+        }
+
+        // 4. Lead Character / Entity Anchor Consistency
+        val leadEntity = profile.globalEntities.firstOrNull { it.length >= 4 }
+        if (leadEntity != null && scenes.size >= 4) {
+            val missingEntityScenes = scenes.indices.filter { idx ->
+                val sc = scenes[idx]
+                val lineHasEntity = sc.line.contains(leadEntity, ignoreCase = true)
+                val promptHasEntity = sc.assets.any { it.promptToUser.contains(leadEntity, ignoreCase = true) }
+                lineHasEntity && !promptHasEntity
+            }
+            missingEntityScenes.take(3).forEach { idx ->
+                warnings += ContinuityWarning(
+                    sceneIndex = idx,
+                    title = "Scene ${idx + 1}: Missing Lead Subject Anchor ($leadEntity)",
+                    detail = "Narration mentions '$leadEntity', but the asset prompt doesn't anchor the same character/subject name.",
+                    promptLock = "CONTINUITY LOCK: Keep consistent appearance of $leadEntity across scenes."
+                )
+            }
+        }
+
+        return warnings
+    }
+
+    /**
+     * Applies all detected Continuity Locks directly onto affected scene asset prompts and surroundings
+     * so AI Image Generation and visual planning stay 100% consistent with the story arc.
+     */
+    fun applyContinuityLocksToScenes(
+        scenes: List<SceneBeat>,
+        warnings: List<ContinuityWarning>
+    ): List<SceneBeat> {
+        if (warnings.isEmpty()) return scenes
+        val locksByScene = warnings.groupBy { it.sceneIndex }
+        return scenes.mapIndexed { idx, sc ->
+            val locks = locksByScene[idx] ?: return@mapIndexed sc
+            val combinedLock = locks.map { it.promptLock }.distinct().joinToString(" ")
+            val updatedSurroundings = if (sc.surroundings.contains("CONTINUITY LOCK:", ignoreCase = true)) {
+                sc.surroundings
+            } else {
+                "${sc.surroundings.trim()} | $combinedLock".trimStart(' ', '|')
+            }
+            val updatedAssets = sc.assets.map { a ->
+                if (a.role == AssetRole.MAIN_SUBJECT && !a.promptToUser.contains("CONTINUITY LOCK:", ignoreCase = true)) {
+                    a.copy(promptToUser = "${a.promptToUser.trim()} — $combinedLock")
+                } else a
+            }
+            sc.copy(
+                surroundings = updatedSurroundings,
+                assets = updatedAssets
+            )
+        }
+    }
+
+    /**
+     * v15.5.0 1-Tap YouTube Metadata, Curiosity-Gap Hook Titles & Domain SEO Tags Generator.
+     * Powers the Post-Render Studio YouTube Upload tab.
+     */
+    fun generateYouTubeMetadataPack(
+        projectTitle: String,
+        scriptText: String,
+        scenes: List<SceneBeat>,
+        channelName: String = "",
+        isVerticalShorts: Boolean = true
+    ): YouTubeMetadataPack {
+        val combined = scriptText.ifBlank { scenes.joinToString(" ") { it.line } }
+        val profile = ScriptSemanticDirector.analyzeWholeScript(combined)
+        val cleanBase = projectTitle.trim()
+            .ifBlank { scenes.firstOrNull()?.headline?.trim().orEmpty() }
+            .ifBlank { profile.globalEntities.firstOrNull() ?: "This Incredible Story" }
+            .replace(Regex("\s+"), " ")
+            .take(64)
+        val leadEntity = profile.globalEntities.firstOrNull()?.take(24) ?: cleanBase.split(" ").take(3).joinToString(" ")
+        val shortsSuffix = if (isVerticalShorts) " #shorts" else ""
+
+        val hookTitles = when (profile.domain) {
+            ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO -> listOf(
+                "$cleanBase (The Dark Twist!)$shortsSuffix".take(95),
+                "Why $leadEntity Made This Unthinkable Choice...$shortsSuffix".take(95),
+                "The Insane Story Behind $leadEntity Explained!$shortsSuffix".take(95)
+            )
+            ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE -> listOf(
+                "$cleanBase — The Real Science Explained$shortsSuffix".take(95),
+                "What Actually Happens With $leadEntity?$shortsSuffix".take(95),
+                "Scientists Just Revealed The Truth About $leadEntity$shortsSuffix".take(95)
+            )
+            ScriptSemanticDirector.ScriptDomain.HISTORICAL_MYSTERY,
+            ScriptSemanticDirector.ScriptDomain.TRUE_CRIME -> listOf(
+                "The Unsolved Mystery of $leadEntity$shortsSuffix".take(95),
+                "$cleanBase (What Nobody Tells You)$shortsSuffix".take(95),
+                "The Hidden Clue That Changed $leadEntity Forever$shortsSuffix".take(95)
+            )
+            ScriptSemanticDirector.ScriptDomain.TECH_AI_STARTUP -> listOf(
+                "How $leadEntity Secretly Changed Everything$shortsSuffix".take(95),
+                "$cleanBase — Inside The Real Story$shortsSuffix".take(95),
+                "Why Everyone Missed This About $leadEntity$shortsSuffix".take(95)
+            )
+            ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE -> listOf(
+                "The Untold Legend of $leadEntity$shortsSuffix".take(95),
+                "$cleanBase (Ancient Myth Explained)$shortsSuffix".take(95),
+                "Why $leadEntity Was Feared By The Gods$shortsSuffix".take(95)
+            )
+            else -> listOf(
+                "$cleanBase$shortsSuffix".take(95),
+                "The Hidden Truth Behind $leadEntity$shortsSuffix".take(95),
+                "Why $leadEntity Is Crazier Than You Think$shortsSuffix".take(95)
+            )
+        }.distinct()
+
+        val domainTags = when (profile.domain) {
+            ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO ->
+                listOf("comics", "superhero", "comicexplained", "comicstory", "marvel", "dc", "storytelling")
+            ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE ->
+                listOf("science", "whatif", "physics", "documentary", "space", "explained", "facts")
+            ScriptSemanticDirector.ScriptDomain.HISTORICAL_MYSTERY ->
+                listOf("history", "mystery", "documentary", "unsolved", "ancienthistory", "facts")
+            ScriptSemanticDirector.ScriptDomain.TRUE_CRIME ->
+                listOf("truecrime", "mystery", "investigation", "unsolved", "documentary", "casefile")
+            ScriptSemanticDirector.ScriptDomain.TECH_AI_STARTUP ->
+                listOf("tech", "ai", "technology", "startup", "explained", "innovation", "business")
+            ScriptSemanticDirector.ScriptDomain.GEOPOLITICS_ECONOMICS ->
+                listOf("economics", "geopolitics", "finance", "business", "documentary", "explained")
+            ScriptSemanticDirector.ScriptDomain.PSYCHOLOGY_MIND ->
+                listOf("psychology", "mind", "brain", "humanbehavior", "science", "facts")
+            ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE ->
+                listOf("mythology", "legends", "ancientmyths", "lore", "history", "storytelling")
+            else ->
+                listOf("documentary", "explained", "motiongraphics", "whatif", "facts", "storytelling")
+        }
+        val entityTags = profile.globalEntities
+            .map { it.lowercase().replace(Regex("[^a-z0-9]"), "") }
+            .filter { it.length >= 3 }
+            .take(4)
+        val allTags = (if (isVerticalShorts) listOf("shorts", "youtubeshorts") else listOf("youtube")) +
+            domainTags + entityTags
+        val tagsCsv = allTags.distinct().take(12).joinToString(", ")
+        val hashLine = allTags.distinct().take(6).joinToString(" ") { "#$it" }
+
+        val chapters = if (scenes.size >= 2) {
+            "
+
+Chapters:
+" + com.sarim.smotion.storage.YouTubeExportHelper.buildYouTubeChaptersOnly(scenes)
+        } else ""
+        val hookLine = scenes.firstOrNull()?.line?.trim().orEmpty().take(180)
+        val channelFooter = if (channelName.isNotBlank()) "
+
+Subscribe to $channelName for more ${profile.domain.label}!" else ""
+        val description = buildString {
+            append(if (hookLine.isNotBlank()) hookLine else cleanBase)
+            append(chapters)
+            append(channelFooter)
+            append("
+
+")
+            append(hashLine)
+        }.trim()
+
+        return YouTubeMetadataPack(
+            hookTitles = hookTitles,
+            description = description,
+            tagsCsv = tagsCsv,
+            domainLabel = profile.domain.label
+        )
     }
 }

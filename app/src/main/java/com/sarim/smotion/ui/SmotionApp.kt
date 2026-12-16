@@ -296,7 +296,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v15.4.0",
+                                    text = "v15.5.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -1664,10 +1664,18 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             scenes = ui.scenes,
             scriptText = ui.scriptText,
             selectedMode = ui.playbookDirectorMode,
+            selectedFoleyProfile = ui.foleySoundProfile,
+            savedProfiles = ui.savedPlaybookProfiles,
             lessons = ui.lessons,
             onSelectMode = viewModel::setPlaybookDirectorMode,
+            onSelectFoleyProfile = viewModel::setFoleySoundProfile,
             onApplyPlaybookToTimeline = viewModel::applyPlaybookModeToTimeline,
             onAuditAndAutoFixAll = viewModel::auditAndUpgradeTimelineWithPlaybook,
+            onAutoSplitLongScenes = { viewModel.autoSplitLongScenes(5000L) },
+            onApplyContinuityLocks = viewModel::applyContinuityLocksToTimeline,
+            onSaveProfile = viewModel::savePlaybookProfile,
+            onApplyProfile = viewModel::applyPlaybookProfile,
+            onDeleteProfile = viewModel::deletePlaybookProfile,
             onJumpToScene = viewModel::jumpToSceneFromPlaybook,
             onAddRule = viewModel::addManualLesson,
             onDeleteRule = viewModel::deleteLesson,

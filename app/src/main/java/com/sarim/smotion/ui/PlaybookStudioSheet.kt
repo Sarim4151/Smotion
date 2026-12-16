@@ -25,15 +25,19 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,7 +71,9 @@ import com.sarim.smotion.model.BoardSurface
 import com.sarim.smotion.model.CameraMotionPreset
 import com.sarim.smotion.model.CinemaColorGrade
 import com.sarim.smotion.model.DirectorLesson
+import com.sarim.smotion.model.FoleySoundProfile
 import com.sarim.smotion.model.MotionPreset
+import com.sarim.smotion.model.SavedPlaybookProfile
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneParticlePreset
 import com.sarim.smotion.model.SceneSfxCue
@@ -89,10 +95,18 @@ fun PlaybookStudioDialog(
     scenes: List<SceneBeat>,
     scriptText: String,
     selectedMode: VoxDirectorPlaybook.PlaybookDirectorMode,
+    selectedFoleyProfile: FoleySoundProfile,
+    savedProfiles: List<SavedPlaybookProfile>,
     lessons: List<DirectorLesson>,
     onSelectMode: (VoxDirectorPlaybook.PlaybookDirectorMode) -> Unit,
+    onSelectFoleyProfile: (FoleySoundProfile) -> Unit,
     onApplyPlaybookToTimeline: (VoxDirectorPlaybook.PlaybookDirectorMode) -> Unit,
     onAuditAndAutoFixAll: (VoxDirectorPlaybook.PlaybookDirectorMode) -> Unit,
+    onAutoSplitLongScenes: () -> Unit,
+    onApplyContinuityLocks: () -> Unit,
+    onSaveProfile: (String) -> Unit,
+    onApplyProfile: (String) -> Unit,
+    onDeleteProfile: (String) -> Unit,
     onJumpToScene: (Int) -> Unit,
     onAddRule: (String) -> Unit,
     onDeleteRule: (Long) -> Unit,
@@ -101,6 +115,7 @@ fun PlaybookStudioDialog(
     var activeTab by remember { mutableIntStateOf(0) }
     var featureSearch by remember { mutableStateOf("") }
     var newRuleDraft by remember { mutableStateOf("") }
+    var newProfileName by remember { mutableStateOf("") }
 
     val auditReport = remember(scenes, scriptText) {
         VoxDirectorPlaybook.auditTimelineWithPlaybook(scenes, scriptText)
@@ -109,20 +124,32 @@ fun PlaybookStudioDialog(
     val featureCatalog = remember {
         listOf(
             PlaybookFeatureSection(
-                title = "Master Motion-Graphics Playbook v15.4",
+                title = "Master Motion-Graphics Playbook v15.5",
                 badge = "6 MODES • 9 DOMAINS",
-                summary = "Whole-script semantic intelligence that classifies your genre, emotional pacing arc, and narrative intent before directing every scene.",
+                summary = "Whole-script semantic intelligence with Story Continuity Guard, Auto-Split Pacing, Saved Profiles, and Pop-Sound Killer.",
                 highlights = listOf(
                     "6 Director Modes: Auto-Smart, Viral Shorts Hyper, Comic & Action Pro, Vox Deep-Dive, Mystery Noir, Cinematic AE 30fps",
                     "9 Script Domains: Historical Mystery, Mythology, Deep Science, Psychology, Geopolitics/Finance, Tech/AI, Comics/Superheroes, True Crime, General Doc",
-                    "2-Scene Anti-Repetition Memory: blocks back-to-back repeats AND A-B-A-B ping-pong across motion, transitions, camera, and SFX",
-                    "7-Stage Pacing Arc: 0-3s Hook -> Setup -> Escalation -> Mid Re-Hook -> Twist -> Climax -> Loopable Payoff"
+                    "Story & Visual Continuity Guard: flags pre-suit origin leaks, lighting mismatches, and character drift with 1-tap Prompt Locks",
+                    "1-Tap Auto-Split Long Scenes (>5s): cleanly splits long narration at clause boundaries and re-aligns caption word timings",
+                    "Custom Saved Playbook Profiles: save your favorite mode, foley profile, caption style & aspect format for 1-tap reuse"
+                )
+            ),
+            PlaybookFeatureSection(
+                title = "Foley & Pop-Sound Killer Presets",
+                badge = "4 AUDIO PROFILES",
+                summary = "Globally control tile-popping and paper foley during export without muting dramatic booms or comic hits.",
+                highlights = listOf(
+                    "No Pop Sounds (Default): silences harsh sticker/tile pops while keeping booms, paper rips, whooshes & comic impacts",
+                    "Clean Cinematic: keeps only dramatic booms, whooshes, reveal chords & impacts (zero paper crinkles or pops)",
+                    "Comic Action Only: keeps punch impacts, laser blasts, page snaps & booms — zero paper foley",
+                    "Full Paper Foley: restores all tactile paper rips, crinkles & sticker pops"
                 )
             ),
             PlaybookFeatureSection(
                 title = "Motion Presets & Per-Asset Choreography",
                 badge = "${MotionPreset.entries.size} MOTIONS • ${AssetAnimationStyle.entries.size} ASSET FX",
-                summary = "Every hero cutout and prop/GIF gets its own staggered entrance animation (170-330ms delay) with zero duplicates per scene.",
+                summary = "Every hero cutout and prop/GIF gets its own staggered entrance animation (170-330ms delay) with 2-scene anti-repetition memory.",
                 highlights = listOf(
                     "Paper & Documentary: 3D Paper Unfold, Kraft Envelope, Pop-Up Book, Origami Diamond, Pull-Tab, Crumpled Paper, Ink Bleed, 3D Grid Shatter",
                     "Per-Asset Choreography: Slap Down, Peel Slide, Elastic Pop, Stamp Slam, 3D Card Flip, Pendulum Swing, Float Breathe, Orbit Sway, Impact Shake, Whip Zoom, Heartbeat Pulse, Spin-In",
@@ -161,24 +188,14 @@ fun PlaybookStudioDialog(
                 )
             ),
             PlaybookFeatureSection(
-                title = "Synthesized SFX, Neural Voice & Auto-BGM",
-                badge = "${SceneSfxCue.entries.size - 2} SFX CUES • KOKORO-82M TTS",
-                summary = "Zero-copyright on-device audio pipeline with procedural foley, neural voiceover, and mood-matched background music.",
-                highlights = listOf(
-                    "Offline Kokoro-82M Neural TTS with emotion-adaptive pacing and forced word-level alignment",
-                    "29 Foley & Comic SFX: Paper Rip, Typewriter Ding, Dramatic Boom, Clock Ticking, Tense Heartbeat, Comic Punch Impact, Laser Blast, Glitch Static, Reveal Chord",
-                    "Auto-BGM Synth Engine: matches domain mood (Curious Science, Mystery Pulse, Finance Momentum, Gaming/Anime Hype, Chill Lofi)"
-                )
-            ),
-            PlaybookFeatureSection(
                 title = "Post-Render Auto-Caption Studio & YouTube Upload",
-                badge = "SHERPA-ONNX ASR • MEDIA3 GPU • YT API",
-                summary = "Complete post-render finishing studio with offline speech recognition, live karaoke preview, and direct YouTube publishing.",
+                badge = "SHERPA-ONNX • MEDIA3 GPU • YT API",
+                summary = "Complete post-render finishing studio with offline speech recognition, live karaoke preview, 1-tap YouTube SEO hooks, and direct upload.",
                 highlights = listOf(
                     "Sherpa-ONNX Zipformer GigaSpeech (int8) offline ASR — prioritizes clean isolated voiceover track for higher word accuracy",
                     "Interactive Caption Editor: inline VideoView karaoke preview, tap-a-cue-to-seek, global ±0.2s sync shift, overlap clamping, smart capitalization, .SRT export",
                     "Media3 Transformer GPU Burn-In with active word-by-word karaoke highlighting + Double-Caption Guard",
-                    "Direct YouTube Publish: 1-Tap YouTube App Share OR 1-Tap Google OAuth PKCE Resumable Upload API with Custom Thumbnail & Scheduled Publishing"
+                    "Direct YouTube Publish: 1-Tap Playbook Hook Titles & SEO Tags Filler + 1-Tap YouTube App Share OR OAuth PKCE Resumable Upload API with Custom Thumbnail & Scheduled Publish"
                 )
             )
         )
@@ -213,7 +230,7 @@ fun PlaybookStudioDialog(
                                     fontWeight = FontWeight.Black
                                 )
                                 Text(
-                                    "v15.4.0 • ${auditReport.detectedDomain.label} • Score ${auditReport.totalScore}/100 (${auditReport.grade})",
+                                    "v15.5.0 • ${auditReport.detectedDomain.label} • Score ${auditReport.totalScore}/100 (${auditReport.grade})",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -262,16 +279,30 @@ fun PlaybookStudioDialog(
                     0 -> PlaybookModesTab(
                         auditReport = auditReport,
                         selectedMode = selectedMode,
+                        selectedFoleyProfile = selectedFoleyProfile,
+                        savedProfiles = savedProfiles,
+                        newProfileName = newProfileName,
+                        onNewProfileNameChange = { newProfileName = it },
                         hasScenes = scenes.isNotEmpty(),
                         onSelectMode = onSelectMode,
+                        onSelectFoleyProfile = onSelectFoleyProfile,
                         onApplyPlaybookToTimeline = onApplyPlaybookToTimeline,
-                        onAuditAndAutoFixAll = onAuditAndAutoFixAll
+                        onAuditAndAutoFixAll = onAuditAndAutoFixAll,
+                        onAutoSplitLongScenes = onAutoSplitLongScenes,
+                        onSaveProfile = {
+                            onSaveProfile(newProfileName)
+                            newProfileName = ""
+                        },
+                        onApplyProfile = onApplyProfile,
+                        onDeleteProfile = onDeleteProfile
                     )
                     1 -> PlaybookAuditTab(
                         auditReport = auditReport,
                         selectedMode = selectedMode,
                         hasScenes = scenes.isNotEmpty(),
-                        onAuditAndAutoFixAll = onAuditAndAutoFixAll
+                        onAuditAndAutoFixAll = onAuditAndAutoFixAll,
+                        onAutoSplitLongScenes = onAutoSplitLongScenes,
+                        onApplyContinuityLocks = onApplyContinuityLocks
                     )
                     2 -> PlaybookBlueprintTab(
                         blueprints = auditReport.blueprints,
@@ -306,10 +337,19 @@ fun PlaybookStudioDialog(
 private fun PlaybookModesTab(
     auditReport: VoxDirectorPlaybook.PlaybookAuditReport,
     selectedMode: VoxDirectorPlaybook.PlaybookDirectorMode,
+    selectedFoleyProfile: FoleySoundProfile,
+    savedProfiles: List<SavedPlaybookProfile>,
+    newProfileName: String,
+    onNewProfileNameChange: (String) -> Unit,
     hasScenes: Boolean,
     onSelectMode: (VoxDirectorPlaybook.PlaybookDirectorMode) -> Unit,
+    onSelectFoleyProfile: (FoleySoundProfile) -> Unit,
     onApplyPlaybookToTimeline: (VoxDirectorPlaybook.PlaybookDirectorMode) -> Unit,
-    onAuditAndAutoFixAll: (VoxDirectorPlaybook.PlaybookDirectorMode) -> Unit
+    onAuditAndAutoFixAll: (VoxDirectorPlaybook.PlaybookDirectorMode) -> Unit,
+    onAutoSplitLongScenes: () -> Unit,
+    onSaveProfile: () -> Unit,
+    onApplyProfile: (String) -> Unit,
+    onDeleteProfile: (String) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -373,6 +413,51 @@ private fun PlaybookModesTab(
                             InfoPill(text = "Entities: ${auditReport.keyEntities.take(3).joinToString(", ")}")
                         }
                     }
+                }
+            }
+        }
+
+        // Foley & Pop-Sound Killer Presets
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.VolumeOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            "Foley & Pop-Sound Killer Profile",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FoleySoundProfile.entries.forEach { prof ->
+                            FilterChip(
+                                selected = selectedFoleyProfile == prof,
+                                onClick = { onSelectFoleyProfile(prof) },
+                                label = { Text(prof.label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                    Text(
+                        selectedFoleyProfile.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -446,8 +531,9 @@ private fun PlaybookModesTab(
             }
         }
 
+        // Action Buttons
         item {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Button(
                 onClick = { onApplyPlaybookToTimeline(selectedMode) },
                 enabled = hasScenes,
@@ -470,6 +556,99 @@ private fun PlaybookModesTab(
                 Spacer(Modifier.width(8.dp))
                 Text("1-Tap Audit & Auto-Fix Shots + Playbook Upgrade")
             }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onAutoSplitLongScenes,
+                enabled = hasScenes,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("1-Tap Auto-Split Long Scenes (>5s)")
+            }
+        }
+
+        // Custom Saved Playbook Profiles
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Saved Custom Playbook Profiles (${savedProfiles.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        "Save your current Director Mode, Foley Profile, Caption Style & Aspect Format as a 1-tap channel recipe.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newProfileName,
+                            onValueChange = onNewProfileNameChange,
+                            placeholder = { Text("e.g. @comiczyt Shorts or What If Doc") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onSaveProfile,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Save Profile")
+                        }
+                    }
+                    if (savedProfiles.isEmpty()) {
+                        Text(
+                            "No saved profiles yet — save your favorite setup above.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        savedProfiles.forEach { prof ->
+                            val modeLabel = VoxDirectorPlaybook.PlaybookDirectorMode.fromKey(prof.directorModeKey).badge
+                            val foleyLabel = FoleySoundProfile.fromKey(prof.foleyProfileKey).label
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(prof.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "$modeLabel • $foleyLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton(
+                                        onClick = { onApplyProfile(prof.id) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                        modifier = Modifier.height(30.dp)
+                                    ) {
+                                        Text("Apply", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteProfile(prof.id) },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete Profile", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -479,7 +658,9 @@ private fun PlaybookAuditTab(
     auditReport: VoxDirectorPlaybook.PlaybookAuditReport,
     selectedMode: VoxDirectorPlaybook.PlaybookDirectorMode,
     hasScenes: Boolean,
-    onAuditAndAutoFixAll: (VoxDirectorPlaybook.PlaybookDirectorMode) -> Unit
+    onAuditAndAutoFixAll: (VoxDirectorPlaybook.PlaybookDirectorMode) -> Unit,
+    onAutoSplitLongScenes: () -> Unit,
+    onApplyContinuityLocks: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -575,6 +756,65 @@ private fun PlaybookAuditTab(
             }
         }
 
+        // Story & Visual Continuity Guard
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (auditReport.continuityWarnings.isEmpty()) Color(0xFF16A34A).copy(alpha = 0.10f)
+                    else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+                ),
+                border = BorderStroke(
+                    1.dp,
+                    if (auditReport.continuityWarnings.isEmpty()) Color(0xFF16A34A).copy(alpha = 0.4f)
+                    else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)
+                )
+            ) {
+                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = if (auditReport.continuityWarnings.isEmpty()) Color(0xFF16A34A) else MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            "Story & Visual Continuity Guard (${auditReport.continuityWarnings.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                    if (auditReport.continuityWarnings.isEmpty()) {
+                        Text(
+                            "No costume, origin, lighting, or character-identity continuity issues detected across your scenes.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        auditReport.continuityWarnings.forEach { warn ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(warn.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(warn.detail, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (hasScenes) {
+                            OutlinedButton(
+                                onClick = onApplyContinuityLocks,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Apply Continuity Locks to Scene Prompts")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Text(
                 "Actionable Diagnostics (${auditReport.findings.size})",
@@ -618,6 +858,15 @@ private fun PlaybookAuditTab(
                     Icon(Icons.Default.Bolt, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Fix All & Upgrade Timeline (${selectedMode.badge})", fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onAutoSplitLongScenes,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Auto-Split Long Scenes (>5s)")
                 }
             }
         }
@@ -846,7 +1095,6 @@ private fun PlaybookFeaturesTab(
             }
         }
 
-        // Inline Custom Playbook Rules (AI Memory)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -861,7 +1109,7 @@ private fun PlaybookFeaturesTab(
                         fontWeight = FontWeight.Black
                     )
                     Text(
-                        "Add custom channel rules — Smotion injects these into every AI planning & revision pass alongside the built-in v15.4 Playbook.",
+                        "Add custom channel rules — Smotion injects these into every AI planning & revision pass alongside the built-in v15.5 Playbook.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

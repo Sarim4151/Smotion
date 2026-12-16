@@ -224,6 +224,15 @@ fun PostRenderStudioDialog(
         base.joinToString(", ")
     }
 
+    val metadataPack = remember(projectTitle, scriptText, scenes, channelName, aspectFormat) {
+        com.sarim.smotion.ai.VoxDirectorPlaybook.generateYouTubeMetadataPack(
+            projectTitle = projectTitle,
+            scriptText = scriptText,
+            scenes = scenes,
+            channelName = channelName,
+            isVerticalShorts = aspectFormat == AspectFormat.VERTICAL_9_16
+        )
+    }
     var ytTitle by remember { mutableStateOf(defaultTitle) }
     var ytDescription by remember { mutableStateOf(defaultDesc) }
     var ytTags by remember { mutableStateOf(defaultTags) }
@@ -561,6 +570,12 @@ fun PostRenderStudioDialog(
                             .fillMaxSize()
                             .padding(innerPadding),
                         captionsBurned = captionsBurned,
+                        metadataPack = metadataPack,
+                        onAutoFillSeo = {
+                            ytDescription = metadataPack.description
+                            ytTags = metadataPack.tagsCsv
+                            uploadStatus = "Filled SEO description, chapters & ${metadataPack.domainLabel} tags!"
+                        },
                         title = ytTitle,
                         description = ytDescription,
                         tags = ytTags,
@@ -1295,6 +1310,8 @@ private fun CaptionCueEditorCard(
 private fun YouTubeUploadTab(
     modifier: Modifier,
     captionsBurned: Boolean,
+    metadataPack: com.sarim.smotion.ai.VoxDirectorPlaybook.YouTubeMetadataPack,
+    onAutoFillSeo: () -> Unit,
     title: String,
     description: String,
     tags: String,
@@ -1374,7 +1391,48 @@ private fun YouTubeUploadTab(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Video Details", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Video Details", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    OutlinedButton(
+                        onClick = onAutoFillSeo,
+                        enabled = !isUploading,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Text("1-Tap Fill SEO & Tags", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                if (metadataPack.hookTitles.isNotEmpty()) {
+                    Text(
+                        "Playbook Hook Titles (${metadataPack.domainLabel} • Tap to use):",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        metadataPack.hookTitles.forEach { hookTitle ->
+                            FilterChip(
+                                selected = title == hookTitle,
+                                onClick = { onTitleChange(hookTitle) },
+                                enabled = !isUploading,
+                                label = {
+                                    Text(
+                                        hookTitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = title,
                     onValueChange = onTitleChange,

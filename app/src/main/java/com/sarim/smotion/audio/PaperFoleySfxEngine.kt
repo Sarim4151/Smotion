@@ -1,6 +1,7 @@
 package com.sarim.smotion.audio
 
 import com.sarim.smotion.model.BoardSurface
+import com.sarim.smotion.model.FoleySoundProfile
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneSfxCue
@@ -36,7 +37,7 @@ object PaperFoleySfxEngine {
      * Plans non-repetitive, context-best paper foley cues across all AUTO scenes.
      * Returns a map of scene index -> PlannedPaperCue (omitting scenes that should stay clean).
      */
-    fun planSmartAutoFoley(scenes: List<SceneBeat>): Map<Int, PlannedPaperCue> {
+    fun planSmartAutoFoley(scenes: List<SceneBeat>, foleyProfile: FoleySoundProfile = FoleySoundProfile.NO_POP_SOUNDS): Map<Int, PlannedPaperCue> {
         val result = mutableMapOf<Int, PlannedPaperCue>()
         var lastPaperCue: SceneSfxCue? = null
         var lastPaperTimeMs = -10_000L
@@ -68,7 +69,7 @@ object PaperFoleySfxEngine {
 
             // Scene 0 opening hook: subtle sticker pop if visual pops in (AudioMixer handles opening boom)
             if (idx == 0) {
-                if (hasResolvedVisual && (scene.animation == MotionPreset.POP_IN || scene.animation == MotionPreset.COLLAGE_BURST)) {
+                if (foleyProfile == FoleySoundProfile.FULL_PAPER_FOLEY && hasResolvedVisual && (scene.animation == MotionPreset.POP_IN || scene.animation == MotionPreset.COLLAGE_BURST)) {
                     result[idx] = PlannedPaperCue(
                         cue = SceneSfxCue.PAPER_POP_STICKER,
                         offsetMs = 180L,
@@ -214,10 +215,34 @@ object PaperFoleySfxEngine {
                 else -> null
             }
 
+            val filteredCandidate = candidate?.takeUnless { c ->
+                when (foleyProfile) {
+                    FoleySoundProfile.NO_POP_SOUNDS -> c.cue == SceneSfxCue.PAPER_POP_STICKER
+                    FoleySoundProfile.CLEAN_CINEMATIC -> c.cue in setOf(
+                        SceneSfxCue.PAPER_POP_STICKER,
+                        SceneSfxCue.PAPER_CRUMPLE_SNAP,
+                        SceneSfxCue.PAPER_TAPE_ZIP,
+                        SceneSfxCue.PAPER_SLIDE_CARD,
+                        SceneSfxCue.PAPER_UNFOLD_MAP,
+                        SceneSfxCue.PAPER_TEAR_BOARD
+                    )
+                    FoleySoundProfile.COMIC_ACTION_ONLY -> c.cue !in setOf(
+                        SceneSfxCue.COMIC_PUNCH_IMPACT,
+                        SceneSfxCue.LASER_REPULSOR_BLAST,
+                        SceneSfxCue.ENERGY_POWERUP_CHARGE,
+                        SceneSfxCue.COMIC_PAGE_SNAP,
+                        SceneSfxCue.DRAMATIC_BOOM,
+                        SceneSfxCue.WHOOSH_FAST,
+                        SceneSfxCue.REVEAL_CHORD
+                    )
+                    FoleySoundProfile.FULL_PAPER_FOLEY -> false
+                }
+            }
+
             // Never play the exact same paper sound back-to-back
-            if (candidate != null && candidate.cue != lastPaperCue) {
-                result[idx] = candidate
-                lastPaperCue = candidate.cue
+            if (filteredCandidate != null && filteredCandidate.cue != lastPaperCue) {
+                result[idx] = filteredCandidate
+                lastPaperCue = filteredCandidate.cue
                 lastPaperTimeMs = scene.startMs + candidate.offsetMs
                 consecutivePaperCount++
             } else {

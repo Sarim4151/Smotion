@@ -691,6 +691,32 @@ data class SceneStyleConfig(
     val comicBubbleScale: Float = 1.0f
 )
 
+enum class FoleySoundProfile(val key: String, val label: String, val subtitle: String) {
+    NO_POP_SOUNDS("no_pop_sounds", "No Pop Sounds", "Silences harsh tile/sticker pops; keeps booms, rips, whooshes & comic impacts"),
+    CLEAN_CINEMATIC("clean_cinematic", "Clean Cinematic", "Only dramatic booms, whooshes, reveal chords & comic hits (no paper pops/crinkles)"),
+    COMIC_ACTION_ONLY("comic_action_only", "Comic Action Only", "Comic punches, laser blasts, page snaps & booms — zero paper foley"),
+    FULL_PAPER_FOLEY("full_paper_foley", "Full Paper Foley", "All tactile paper rips, crinkles & sticker pops enabled");
+
+    companion object {
+        fun fromKey(raw: String?): FoleySoundProfile =
+            entries.firstOrNull {
+                it.key.equals(raw?.trim(), ignoreCase = true) ||
+                    it.name.equals(raw?.trim(), ignoreCase = true)
+            } ?: NO_POP_SOUNDS
+    }
+}
+
+@Serializable
+data class SavedPlaybookProfile(
+    val id: String,
+    val name: String,
+    val directorModeKey: String,
+    val foleyProfileKey: String = FoleySoundProfile.NO_POP_SOUNDS.key,
+    val captionStyleKey: String = CaptionStylePreset.VOX_CLASSIC_BAR.key,
+    val aspectFormatName: String = AspectFormat.VERTICAL_9_16.name,
+    val enableAutoSfx: Boolean = true
+)
+
 @Serializable
 data class CustomStylePreset(
     val id: String,
