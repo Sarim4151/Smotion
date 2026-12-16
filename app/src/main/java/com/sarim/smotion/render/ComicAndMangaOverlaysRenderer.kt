@@ -486,45 +486,183 @@ object ComicAndMangaOverlaysRenderer {
         })
     }
 
-    private fun drawComicSpeechBubble(canvas: Canvas, bounds: RectF, scene: SceneBeat, progress: Float, unit: Float) {
-        val pop = (progress * 3.2f).coerceIn(0.2f, 1f)
-        canvas.save()
-        canvas.scale(pop, pop, bounds.centerX(), bounds.centerY())
+    /** v14.7.0 Extracts quoted dialogue ("...") from a comic narration line when present. */
+    fun extractQuotedDialogue(line: String): String {
+        val m = Regex("["“]([^"”]{3,90})["”]").find(line)
+        return m?.groupValues?.getOrNull(1)?.trim().orEmpty()
+    }
 
-        // Top yellow narrator box ("MEANWHILE...")
-        val narRect = RectF(bounds.left + 12f * unit, bounds.top + 8f * unit, bounds.left + bounds.width() * 0.62f, bounds.top + 48f * unit)
-        drawInkCard(canvas, narRect, Color.rgb(255, 226, 66), unit * 0.7f)
-        val narP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    /** v14.7.0 Draws numbered cyan/gold panel guide boxes (1, 2, 3...) over detected panels for live verification. */
+    fun drawComicPanelGuidesOverlay(
+        canvas: Canvas,
+        pageRect: RectF,
+        state: ComicPanelDetector.GuidedPanelState,
+        unit: Float
+    ) {
+        val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = (4f * unit).coerceAtLeast(2.5f)
+            pathEffect = DashPathEffect(floatArrayOf(12f * unit, 8f * unit), 0f)
+        }
+        val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val numP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
-            textSize = (18f * unit).coerceIn(12f, 24f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        canvas.drawText(FrameLayoutEngine.ellipsizeToFit(narP, scene.headline.ifBlank { "MEANWHILE..." }.uppercase(), narRect.width() - 16f * unit), narRect.left + 10f * unit, narRect.centerY() + 6f * unit, narP)
-
-        // Spoken comic bubble
-        val bub = RectF(bounds.left + 16f * unit, bounds.top + 60f * unit, bounds.right - 16f * unit, bounds.bottom - 24f * unit)
-        canvas.drawRoundRect(bub, 34f * unit, 34f * unit, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        canvas.drawRoundRect(bub, 34f * unit, 34f * unit, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 5f * unit
-        })
-        // Tail
-        val tail = Path().apply {
-            moveTo(bub.left + 54f * unit, bub.bottom - 2f * unit)
-            lineTo(bub.left + 26f * unit, bub.bottom + 24f * unit)
-            lineTo(bub.left + 84f * unit, bub.bottom - 2f * unit)
-            close()
-        }
-        canvas.drawPath(tail, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        canvas.drawPath(tail, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 4f * unit })
-
-        val txtP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(16, 16, 20)
-            textSize = (23f * unit).coerceIn(14f, 30f)
+            textSize = (24f * unit).coerceIn(16f, 34f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        val quote = scene.graphicCalloutText.ifBlank { scene.line }
-        canvas.drawText(FrameLayoutEngine.ellipsizeToFit(txtP, quote.uppercase(), bub.width() - 32f * unit), bub.centerX(), bub.centerY() + 8f * unit, txtP)
+        state.panels.forEachIndexed { idx, norm ->
+            val isActive = idx == state.activeIndex
+            val rect = RectF(
+                pageRect.left + norm.left * pageRect.width(),
+                pageRect.top + norm.top * pageRect.height(),
+                pageRect.left + norm.right * pageRect.width(),
+                pageRect.top + norm.bottom * pageRect.height()
+            )
+            strokeP.color = if (isActive) Color.rgb(255, 224, 51) else Color.rgb(56, 189, 248)
+            canvas.drawRect(rect, strokeP)
+            val r = (20f * unit).coerceAtLeast(14f)
+            val bx = rect.left + r + 10f * unit
+            val by = rect.top + r + 10f * unit
+            badgeFill.color = if (isActive) Color.rgb(255, 224, 51) else Color.rgb(56, 189, 248)
+            canvas.drawCircle(bx, by, r, badgeFill)
+            canvas.drawText("${idx + 1}", bx, by + numP.textSize * 0.35f, numP)
+        }
+    }
+
+    /** v14.7.0 1.5s High-Energy Shorts Climax Teaser Hook banner on Scene 1 (0..1450ms). */
+    fun drawShortsClimaxTeaserHook(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        elapsedMs: Long,
+        unit: Float
+    ) {
+        if (elapsedMs !in 0L..1450L) return
+        val fadeOut = if (elapsedMs > 1180L) ((1450L - elapsedMs) / 270f).coerceIn(0f, 1f) else 1f
+        val popIn = (elapsedMs / 160f).coerceIn(0.3f, 1f)
+        val bannerW = width * 0.78f
+        val bannerH = (62f * unit).coerceAtLeast(46f)
+        val cx = width * 0.5f
+        val cy = height * 0.145f
+        val rect = RectF(cx - bannerW * 0.5f, cy - bannerH * 0.5f, cx + bannerW * 0.5f, cy + bannerH * 0.5f)
+        canvas.save()
+        canvas.scale(popIn, popIn, cx, cy)
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((240 * fadeOut).toInt(), 220, 38, 38) }
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((255 * fadeOut).toInt(), 12, 12, 16)
+            style = Paint.Style.STROKE
+            strokeWidth = (5f * unit).coerceAtLeast(3f)
+        }
+        canvas.drawRect(RectF(rect.left + 6f * unit, rect.top + 6f * unit, rect.right + 6f * unit, rect.bottom + 6f * unit), Paint().apply { color = Color.argb((180 * fadeOut).toInt(), 0, 0, 0) })
+        canvas.drawRect(rect, bg)
+        canvas.drawRect(rect, border)
+        val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((255 * fadeOut).toInt(), 255, 232, 66)
+            textSize = (24f * unit).coerceIn(16f, 34f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("WAIT FOR THE ENDING ⚡", cx, cy + txt.textSize * 0.34f, txt)
+        canvas.restore()
+    }
+
+    fun drawComicSpeechBubble(canvas: Canvas, bounds: RectF, scene: SceneBeat, progress: Float, unit: Float) {
+        val pop = (progress * 4.2f).coerceIn(0.25f, 1f)
+        canvas.save()
+        canvas.scale(pop, pop, bounds.centerX(), bounds.centerY())
+
+        val rawNarrator = scene.style.comicBubbleNarratorLabel.trim()
+        val showNarrator = !rawNarrator.equals("NONE", ignoreCase = true)
+        val narratorText = when {
+            rawNarrator.isNotBlank() -> rawNarrator
+            scene.headline.isNotBlank() -> scene.headline
+            else -> ""
+        }
+
+        val bubbleTop = if (showNarrator && narratorText.isNotBlank()) {
+            val narRect = RectF(bounds.left + 12f * unit, bounds.top + 6f * unit, bounds.left + bounds.width() * 0.66f, bounds.top + 44f * unit)
+            drawInkCard(canvas, narRect, Color.rgb(255, 226, 66), unit * 0.7f)
+            val narP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = (17f * unit).coerceIn(12f, 23f)
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            }
+            canvas.drawText(
+                FrameLayoutEngine.ellipsizeToFit(narP, narratorText.uppercase(), narRect.width() - 16f * unit),
+                narRect.left + 10f * unit,
+                narRect.centerY() + 6f * unit,
+                narP
+            )
+            bounds.top + 54f * unit
+        } else {
+            bounds.top + 10f * unit
+        }
+
+        // Spoken comic bubble with crisp comic shadow & bold ink outline
+        val bub = RectF(bounds.left + 14f * unit, bubbleTop, bounds.right - 14f * unit, bounds.bottom - 24f * unit)
+        canvas.drawRoundRect(
+            RectF(bub.left + 6f * unit, bub.top + 7f * unit, bub.right + 6f * unit, bub.bottom + 7f * unit),
+            30f * unit, 30f * unit,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(145, 0, 0, 0) }
+        )
+        canvas.drawRoundRect(bub, 30f * unit, 30f * unit, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        canvas.drawRoundRect(bub, 30f * unit, 30f * unit, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = (5f * unit).coerceAtLeast(3f)
+        })
+
+        // Tail (LEFT, RIGHT, or NONE)
+        val tailMode = scene.style.comicBubbleTailSide.uppercase()
+        if (tailMode == "LEFT" || tailMode == "RIGHT") {
+            val tail = Path().apply {
+                if (tailMode == "RIGHT") {
+                    moveTo(bub.right - 54f * unit, bub.bottom - 2f * unit)
+                    lineTo(bub.right - 24f * unit, bub.bottom + 24f * unit)
+                    lineTo(bub.right - 84f * unit, bub.bottom - 2f * unit)
+                } else {
+                    moveTo(bub.left + 54f * unit, bub.bottom - 2f * unit)
+                    lineTo(bub.left + 24f * unit, bub.bottom + 24f * unit)
+                    lineTo(bub.left + 84f * unit, bub.bottom - 2f * unit)
+                }
+                close()
+            }
+            canvas.drawPath(tail, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+            canvas.drawPath(tail, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = (4f * unit).coerceAtLeast(2.5f) })
+        }
+
+        // Editable multi-line wrapped bubble text
+        val quote = scene.style.comicBubbleText.trim()
+            .ifBlank { extractQuotedDialogue(scene.line) }
+            .ifBlank { scene.graphicCalloutText.trim() }
+            .ifBlank { scene.line }
+            .uppercase()
+
+        val txtP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(14, 14, 18)
+            textSize = (22f * unit).coerceIn(14f, 29f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val maxLineW = (bub.width() - 34f * unit).coerceAtLeast(60f)
+        val words = quote.split(Regex("\s+")).filter { it.isNotBlank() }
+        val lines = mutableListOf<String>()
+        var cur = ""
+        for (w in words) {
+            val cand = if (cur.isEmpty()) w else "$cur $w"
+            if (txtP.measureText(cand) <= maxLineW || cur.isEmpty()) {
+                cur = cand
+            } else {
+                lines += cur
+                cur = w
+                if (lines.size >= 3) break
+            }
+        }
+        if (cur.isNotEmpty() && lines.size < 3) lines += cur
+        val lineH = txtP.textSize * 1.22f
+        val startY = bub.centerY() - ((lines.size - 1) * lineH) * 0.5f + txtP.textSize * 0.34f
+        lines.forEachIndexed { i, ln ->
+            canvas.drawText(FrameLayoutEngine.ellipsizeToFit(txtP, ln, maxLineW), bub.centerX(), startY + i * lineH, txtP)
+        }
         canvas.restore()
     }
 

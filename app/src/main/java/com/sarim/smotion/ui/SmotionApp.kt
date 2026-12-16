@@ -2601,6 +2601,7 @@ private fun SceneDirectorStage(
     onSearchMuseumArt: (String) -> Unit,
     onGenerateComicPage: () -> Unit,
     onToggleGuidedComicPan: (Boolean) -> Unit,
+    onApplyChannelPreset: (com.sarim.smotion.model.ChannelProfilePreset) -> Unit,
     onApplyComicOverlay: (VoxGraphicOverlay) -> Unit,
     onLoadComicTemplate: (ComicAndMangaOverlaysRenderer.ComicScriptTemplate) -> Unit,
     onSelectDirectorTab: (DirectorStudioTab) -> Unit,
@@ -5888,19 +5889,156 @@ private fun SceneDirectorStage(
                 Text(if (ui.isGeneratingComicPage) "Generating 4-Panel Comic Page..." else "Generate Full 4-Panel Comic Page (HD PNG)")
             }
 
+            // v14.7.0 1-Tap Channel Profile Presets
+            Text("1-Tap Channel Presets", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(com.sarim.smotion.model.ChannelProfilePreset.entries) { cp ->
+                    ElevatedAssistChip(
+                        onClick = { onApplyChannelPreset(cp) },
+                        label = { Text(cp.label, maxLines = 1) }
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Guided-View 4-Panel Camera Pan", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
-                    Text("Smoothly pans Panel 1 → 2 → 3 → 4 on imported or generated comic pages.", style = MaterialTheme.typography.labelSmall)
+                    Text("Guided-View Panel Camera & 3D Pop-Out", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                    Text("Auto-detects comic panels and pops each panel synced to your voiceover.", style = MaterialTheme.typography.labelSmall)
                 }
                 Switch(
                     checked = scene.guidedComicPanelPan,
                     onCheckedChange = onToggleGuidedComicPan
                 )
+            }
+
+            // v14.7.0 Interactive Panel Guides, Manga R->L, Per-Panel Auto-SFX & Custom Panel Order
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    FilterChip(
+                        selected = scene.style.showComicPanelGuides,
+                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(showComicPanelGuides = !st.showComicPanelGuides) } },
+                        label = { Text("Show Panel Boxes (1-2-3)", maxLines = 1) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = scene.style.comicMangaRightToLeft,
+                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(comicMangaRightToLeft = !st.comicMangaRightToLeft) } },
+                        label = { Text("Manga (R → L)", maxLines = 1) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = scene.style.comicPanelSwitchSfx,
+                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(comicPanelSwitchSfx = !st.comicPanelSwitchSfx) } },
+                        label = { Text("Per-Panel Auto-SFX", maxLines = 1) }
+                    )
+                }
+            }
+
+            var panelOrderDraft by remember(scene.id, scene.style.comicPanelOrderCsv) { mutableStateOf(scene.style.comicPanelOrderCsv) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = panelOrderDraft,
+                    onValueChange = { v ->
+                        panelOrderDraft = v
+                        onUpdateSceneStyle(false) { st -> st.copy(comicPanelOrderCsv = v) }
+                    },
+                    label = { Text("Custom Panel Order (e.g. 1,2,3 or 3,1,2)", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = {
+                        val rev = "3,2,1"
+                        panelOrderDraft = rev
+                        onUpdateSceneStyle(false) { st -> st.copy(comicPanelOrderCsv = rev) }
+                    }
+                ) { Text("Rev") }
+                OutlinedButton(
+                    onClick = {
+                        panelOrderDraft = ""
+                        onUpdateSceneStyle(false) { st -> st.copy(comicPanelOrderCsv = "") }
+                    }
+                ) { Text("Auto") }
+            }
+
+            // v14.7.0 Editable Comic Speech Bubble Text & Narrator Box
+            Text("Comic Speech Bubble Editor", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            var bubbleTextDraft by remember(scene.id, scene.style.comicBubbleText) { mutableStateOf(scene.style.comicBubbleText) }
+            var narratorDraft by remember(scene.id, scene.style.comicBubbleNarratorLabel) { mutableStateOf(scene.style.comicBubbleNarratorLabel) }
+            OutlinedTextField(
+                value = bubbleTextDraft,
+                onValueChange = { v ->
+                    bubbleTextDraft = v
+                    onUpdateSceneStyle(false) { st -> st.copy(comicBubbleText = v) }
+                },
+                label = { Text("Speech Bubble Text (live preview)", style = MaterialTheme.typography.labelSmall) },
+                placeholder = { Text("Type dialogue or leave blank for auto-quotes") },
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 3
+            )
+            OutlinedTextField(
+                value = narratorDraft,
+                onValueChange = { v ->
+                    narratorDraft = v
+                    onUpdateSceneStyle(false) { st -> st.copy(comicBubbleNarratorLabel = v) }
+                },
+                label = { Text("Yellow Narrator Box (e.g. MEANWHILE... or NONE)", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf("LEFT" to "Tail Left", "RIGHT" to "Tail Right", "NONE" to "No Tail")) { (key, lbl) ->
+                    FilterChip(
+                        selected = scene.style.comicBubbleTailSide.equals(key, ignoreCase = true),
+                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(comicBubbleTailSide = key) } },
+                        label = { Text(lbl, maxLines = 1) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = scene.style.comicAutoQuoteBubble,
+                        onClick = { onUpdateSceneStyle(false) { st -> st.copy(comicAutoQuoteBubble = !st.comicAutoQuoteBubble) } },
+                        label = { Text("Auto Quotes", maxLines = 1) }
+                    )
+                }
+                item {
+                    ElevatedAssistChip(
+                        onClick = {
+                            bubbleTextDraft = ""
+                            onUpdateSceneStyle(false) { st -> st.copy(comicBubbleText = "", comicAutoQuoteBubble = false) }
+                        },
+                        label = { Text("Clear Bubble", maxLines = 1) }
+                    )
+                }
+            }
+
+            // v14.7.0 Shorts Retention Engine (Seamless Loop & 1.5s Climax Teaser Hook)
+            Text("Shorts Retention Engine", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    FilterChip(
+                        selected = scene.style.shortsSeamlessLoop,
+                        onClick = { onUpdateSceneStyle(true) { st -> st.copy(shortsSeamlessLoop = !st.shortsSeamlessLoop) } },
+                        label = { Text("Seamless Shorts Loop", maxLines = 1) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = scene.style.shortsClimaxTeaserHook,
+                        onClick = { onUpdateSceneStyle(true) { st -> st.copy(shortsClimaxTeaserHook = !st.shortsClimaxTeaserHook) } },
+                        label = { Text("1.5s Climax Teaser Hook", maxLines = 1) }
+                    )
+                }
             }
 
             Text("1-Tap Comic & Manga Visualizers (Auto-Adds Comic SFX)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
@@ -7258,6 +7396,7 @@ private fun SceneDirectorStageHost(
                     onSearchMuseumArt = viewModel::searchMuseumMythArtForActiveScene,
                     onGenerateComicPage = viewModel::generateFullComicPageForActiveScene,
                     onToggleGuidedComicPan = viewModel::toggleGuidedComicPanelPan,
+                    onApplyChannelPreset = viewModel::applyChannelProfilePreset,
                     onApplyComicOverlay = viewModel::applyComicOverlayToActiveScene,
                     onLoadComicTemplate = viewModel::loadComicScriptTemplate,
                     onSelectDirectorTab = viewModel::setDirectorTab,

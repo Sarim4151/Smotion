@@ -279,7 +279,12 @@ object ComicPanelDetector {
         canvasHeight: Int
     ): GuidedPanelState {
         val detection = detectPanels(bitmap)
-        val panels = detection.panels
+        val orderedPanels = applyReadingOrderAndCustomCsv(
+            raw = detection.panels,
+            mangaRightToLeft = scene.style.comicMangaRightToLeft,
+            customOrderCsv = scene.style.comicPanelOrderCsv
+        )
+        val panels = if (orderedPanels.isNotEmpty()) orderedPanels else detection.panels
         val count = panels.size.coerceAtLeast(1)
 
         val sceneStart = scene.startMs
@@ -378,7 +383,37 @@ object ComicPanelDetector {
         return Triple(cx, cy, zoom)
     }
 
-    private fun computeVoiceSyncedBoundaries(
+    private fun applyReadingOrderAndCustomCsv(
+        raw: List<RectF>,
+        mangaRightToLeft: Boolean,
+        customOrderCsv: String
+    ): List<RectF> {
+        if (raw.size <= 1) return raw
+        // 1. Optional Manga Right-to-Left ordering within each horizontal row band
+        val base = if (mangaRightToLeft) {
+            val rows = mutableListOf<MutableList<RectF>>()
+            for (r in raw.sortedBy { it.centerY() }) {
+                val matched = rows.firstOrNull { row ->
+                    val avgY = row.map { it.centerY() }.average().toFloat()
+                    abs(r.centerY() - avgY) <= r.height() * 0.45f
+                }
+                if (matched != null) matched += r else rows += mutableListOf(r)
+            }
+            rows.flatMap { row -> row.sortedByDescending { it.centerX() } }
+        } else {
+            raw
+        }
+        // 2. Optional user custom 1-based CSV order (e.g. "3,1,2" or "1,2,3,4")
+        val trimmed = customOrderCsv.trim()
+        if (trimmed.isBlank()) return base
+        val indices = trimmed.split(",", " ", "-", ">")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .map { it - 1 }
+            .filter { it in base.indices }
+        return if (indices.isNotEmpty()) indices.map { base[it] } else base
+    }
+
+    fun computeVoiceSyncedBoundaries(
         scene: SceneBeat,
         count: Int,
         sceneStart: Long,

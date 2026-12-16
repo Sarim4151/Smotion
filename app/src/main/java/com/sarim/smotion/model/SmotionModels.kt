@@ -673,7 +673,18 @@ data class SceneStyleConfig(
     val cinematicAeMode: Boolean = false,
     val aeForegroundBokeh: Boolean = false,
     val aeGlowingEditorialType: Boolean = false,
-    val aeSubjectColorMatch: Boolean = false
+    val aeSubjectColorMatch: Boolean = false,
+    /** v14.7.0 Comic Panel Order, Manga R->L, Visual Guides, Per-Panel SFX, Editable Speech Bubble & Shorts Retention */
+    val comicMangaRightToLeft: Boolean = false,
+    val comicPanelOrderCsv: String = "",
+    val showComicPanelGuides: Boolean = false,
+    val comicPanelSwitchSfx: Boolean = true,
+    val comicAutoQuoteBubble: Boolean = true,
+    val comicBubbleText: String = "",
+    val comicBubbleNarratorLabel: String = "",
+    val comicBubbleTailSide: String = "LEFT",
+    val shortsSeamlessLoop: Boolean = false,
+    val shortsClimaxTeaserHook: Boolean = false
 )
 
 @Serializable
@@ -901,6 +912,54 @@ enum class CreatorStylePreset(
         theme = VoxTheme.EDITORIAL_DARK,
         posterize12Fps = false,
         filmGrain = true
+    )
+}
+
+/** v14.7.0 1-Tap Channel Profile Presets (switches Theme, Captions, Aspect, Guided-View & Paper/Comic mode together) */
+enum class ChannelProfilePreset(
+    val label: String,
+    val theme: VoxTheme,
+    val captionStyle: CaptionStylePreset,
+    val aspectFormat: AspectFormat,
+    val stylePreset: CreatorStylePreset,
+    val isComic: Boolean,
+    val isAe: Boolean
+) {
+    COMICZ_STORYTELLER(
+        label = "Comic Storyteller",
+        theme = VoxTheme.COMIC_POP,
+        captionStyle = CaptionStylePreset.COMIC_INK,
+        aspectFormat = AspectFormat.VERTICAL_9_16,
+        stylePreset = CreatorStylePreset.COMIC_SUPERHERO,
+        isComic = true,
+        isAe = false
+    ),
+    WHAT_IF_PAPER(
+        label = "What If & Why (Paper)",
+        theme = VoxTheme.VOX_YELLOW,
+        captionStyle = CaptionStylePreset.HORMOZI_BOLD_POP,
+        aspectFormat = AspectFormat.VERTICAL_9_16,
+        stylePreset = CreatorStylePreset.WHAT_IF_AND_WHY,
+        isComic = false,
+        isAe = false
+    ),
+    ECHOES_MYTHOLOGY(
+        label = "Mythology Dark",
+        theme = VoxTheme.MYTHOLOGY_GOLD,
+        captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
+        aspectFormat = AspectFormat.VERTICAL_9_16,
+        stylePreset = CreatorStylePreset.MYTH_AND_LEGEND,
+        isComic = false,
+        isAe = true
+    ),
+    CLEAN_DOCUMENTARY(
+        label = "16:9 Documentary",
+        theme = VoxTheme.EDITORIAL_DARK,
+        captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
+        aspectFormat = AspectFormat.HORIZONTAL_16_9,
+        stylePreset = CreatorStylePreset.CINEMATIC_AE_EDITORIAL,
+        isComic = false,
+        isAe = true
     )
 }
 

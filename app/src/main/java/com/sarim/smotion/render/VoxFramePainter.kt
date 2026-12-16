@@ -322,6 +322,14 @@ class VoxFramePainter(
                     unit = unit,
                     bitmapPaint = bitmapPaint
                 )
+                if (scene.style.showComicPanelGuides) {
+                    ComicAndMangaOverlaysRenderer.drawComicPanelGuidesOverlay(
+                        canvas = target,
+                        pageRect = pageRect,
+                        state = guidedPanelState,
+                        unit = unit
+                    )
+                }
             } else if (isComicStoryMode && bmpRatio > canvasRatio * 1.15f) {
                 // v14.3.0 Comicz-Style 9:16 Panel Framing: soft darkened zoomed comic backdrop + crisp ink-bordered panel center!
                 drawCoverParallax(target, bgBitmap, width, height, progress)
@@ -1696,6 +1704,24 @@ class VoxFramePainter(
         canvas.restoreToCount(cameraSaved)
 
         if (isComicStoryMode) {
+            // v14.7.0 Quote-Aware & Editable Comic Speech Bubble Auto-Pop
+            val wantsBubble = effectiveOverlay == VoxGraphicOverlay.NONE && (
+                scene.style.comicBubbleText.isNotBlank() ||
+                    (scene.style.comicAutoQuoteBubble && ComicAndMangaOverlaysRenderer.extractQuotedDialogue(scene.line).isNotBlank())
+                )
+            if (wantsBubble) {
+                val bubW = (width * 0.84f).coerceAtMost(width - 28f * unit)
+                val bubH = (height * 0.165f).coerceIn(112f * unit, 220f * unit)
+                val bubLeft = (width - bubW) * 0.5f
+                val bubTop = height * 0.13f
+                ComicAndMangaOverlaysRenderer.drawComicSpeechBubble(
+                    canvas = canvas,
+                    bounds = RectF(bubLeft, bubTop, bubLeft + bubW, bubTop + bubH),
+                    scene = scene,
+                    progress = progress,
+                    unit = unit
+                )
+            }
             ComicAndMangaOverlaysRenderer.drawComicNarratorBoxAndActionSfx(
                 canvas = canvas,
                 width = width,
@@ -1731,6 +1757,15 @@ class VoxFramePainter(
         )
 
         // v10.36.3 3-Second Hook Pattern Interrupt Opener drawn ABOVE Scene 1 cut transition so it is never hidden by DIP_TO_BLACK
+        // v14.7.0 1.5s Climax Teaser Flash Hook on Scene 1
+        if (sceneIndex == 0 && scene.style.shortsClimaxTeaserHook && elapsed <= 1450L) {
+            ComicAndMangaOverlaysRenderer.drawShortsClimaxTeaserHook(canvas, width, height, elapsed, unit)
+        }
+        // v14.7.0 Seamless Shorts Loop visual wrap-bridge on final 300ms
+        if (scene.style.shortsSeamlessLoop && sceneIndex == totalScenes - 1 && progress >= 0.90f) {
+            val bridgeAlpha = (((progress - 0.90f) / 0.10f).coerceIn(0f, 1f) * 85f).toInt()
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply { color = Color.argb(bridgeAlpha, 10, 12, 18) })
+        }
         if (sceneIndex == 0 && enablePaperTearHook && !isComicStoryMode && elapsed < 2600L) {
             TornPaperMotionRenderer.drawHookPatternInterrupt(
                 canvas = canvas,

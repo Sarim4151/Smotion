@@ -3038,6 +3038,36 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** v14.7.0 1-Tap Channel Profile Preset Switcher (updates Theme, Captions, Aspect, Guided-View & Styles together). */
+    fun applyChannelProfilePreset(preset: com.sarim.smotion.model.ChannelProfilePreset) {
+        _ui.update { st ->
+            val updatedScenes = st.scenes.map { sc ->
+                sc.copy(
+                    guidedComicPanelPan = preset.isComic,
+                    style = sc.style.copy(
+                        pureCutoutMode = !preset.isComic && !preset.isAe,
+                        hideAutoProp = preset.isComic || sc.assets.any { it.pickedUri != null },
+                        stopMotionFps = if (preset.isComic || preset.isAe) 0 else 12,
+                        paperDioramaPreset = if (preset.isComic) "NONE" else sc.style.paperDioramaPreset,
+                        cinematicAeMode = preset.isAe,
+                        aeForegroundBokeh = preset.isAe,
+                        comicPanelSwitchSfx = preset.isComic,
+                        comicAutoQuoteBubble = preset.isComic
+                    )
+                )
+            }
+            st.copy(
+                theme = preset.theme,
+                captionStyle = preset.captionStyle,
+                aspectFormat = preset.aspectFormat,
+                stylePreset = preset.stylePreset,
+                scenes = updatedScenes,
+                comicToolStatus = "Applied ${preset.label} preset to all ${updatedScenes.size} scenes!"
+            )
+        }
+        refreshLivePreview()
+    }
+
     fun toggleGuidedComicPanelPan(enabled: Boolean) {
         val idx = _ui.value.activeSceneIndex
         _ui.update { st ->

@@ -382,6 +382,33 @@ object AudioMixerTranscoder {
                 val startSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
                 val seed = scene.id * 97 + idx * 31 + 13
 
+                // v14.7.0 Per-Panel Auto-SFX Hits synced to exact Guided-View voice-synced panel switches
+                if (scene.guidedComicPanelPan && scene.style.comicPanelSwitchSfx && sfxMult > 0.01f) {
+                    val panelCount = scene.style.comicPanelOrderCsv.trim()
+                        .takeIf { it.isNotBlank() }
+                        ?.split(",", " ", "-", ">")
+                        ?.count { it.trim().toIntOrNull() != null }
+                        ?.coerceIn(2, 6) ?: 3
+                    val boundaries = com.sarim.smotion.render.ComicPanelDetector.computeVoiceSyncedBoundaries(
+                        scene = scene,
+                        count = panelCount,
+                        sceneStart = scene.startMs,
+                        sceneEnd = scene.endMs.coerceAtLeast(scene.startMs + 600L)
+                    )
+                    val lowerLine = scene.line.lowercase()
+                    val isActionBeat = lowerLine.contains("punch") || lowerLine.contains("uppercut") ||
+                        lowerLine.contains("smash") || lowerLine.contains("crash") || lowerLine.contains("blast") ||
+                        lowerLine.contains("slam") || lowerLine.contains("hit ") || lowerLine.contains("explode")
+                    for (k in 1 until panelCount) {
+                        val bSample = ((boundaries[k] * SAMPLE_RATE) / 1000L).toInt()
+                        if (isActionBeat && k == panelCount - 1) {
+                            addComicPunchImpact(mix, bSample, gain = 0.24f * sfxMult)
+                        } else {
+                            addComicPageSnap(mix, bSample, gain = 0.19f * sfxMult)
+                        }
+                    }
+                }
+
                 // Opening documentary boom + crisp paper-rip hook whoosh on scene 0 when AUTO
                 if (scene.sfxCue == SceneSfxCue.AUTO && idx == 0 && smartPlan[0]?.cue != SceneSfxCue.PAPER_TEAR_BOARD) {
                     addDramaticBoom(mix, startSample, gain = 0.34f * sfxMult)
