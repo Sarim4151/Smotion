@@ -7525,7 +7525,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             collageKitEnabled = state.collageKitEnabled,
             retentionMotion = state.retentionMotionEnabled,
             beatGrid = state.beatGrid,
-            motionEnergyScale = state.motionEnergy.scale
+            motionEnergyScale = state.motionEnergy.scale,
+            isPreviewMode = true
         )
         cachedPreviewPainterKey = pKey
         cachedPreviewPainter = fresh
@@ -7664,6 +7665,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         previewTrigger.close()
         cachedPreviewLayers.forEach { runCatching { it.recycle() } }
         cachedPreviewLayers = emptyList()
+        for (i in previewDoubleBuf.indices) {
+            runCatching { previewDoubleBuf[i]?.recycle() }
+            previewDoubleBuf[i] = null
+        }
+        cachedPreviewPainter = null
+        cachedPreviewPainterKey = null
         brain.release()
         LocalNeuralVoiceEngine.release()
     }

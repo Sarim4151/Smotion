@@ -564,6 +564,22 @@ object AudioMixerTranscoder {
             }
         }
 
+        // v15.0.0 Seamless Shorts Loop audio micro-fade (220ms cosine tail + 18ms head) to eliminate replay click
+        if (scenes.lastOrNull()?.style?.shortsSeamlessLoop == true && totalSamples > 0) {
+            val tailFadeSamples = min(totalSamples, (SAMPLE_RATE * 0.220).toInt())
+            val startFade = totalSamples - tailFadeSamples
+            for (k in 0 until tailFadeSamples) {
+                val t = k.toDouble() / tailFadeSamples.coerceAtLeast(1).toDouble()
+                val env = (0.5 * (1.0 + kotlin.math.cos(PI * t))).toFloat()
+                mix[startFade + k] *= env
+            }
+            val headFadeSamples = min(totalSamples, (SAMPLE_RATE * 0.018).toInt())
+            for (k in 0 until headFadeSamples) {
+                val t = k.toDouble() / headFadeSamples.coerceAtLeast(1).toDouble()
+                mix[k] *= (0.5 * (1.0 - kotlin.math.cos(PI * t))).toFloat()
+            }
+        }
+
         val pcm16 = ShortArray(totalSamples) { i ->
             (mix[i].coerceIn(-0.98f, 0.98f) * 32767f).toInt().toShort()
         }

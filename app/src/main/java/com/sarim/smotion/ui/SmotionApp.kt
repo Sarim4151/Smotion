@@ -2954,8 +2954,11 @@ private fun SceneDirectorStage(
                 }
                 // v11.9.0 + v12.0.0 Quick 1-Tap Layer Target Bar & Per-Asset Entrance/Exit Timing + Spoken-Word Sync
                 val importedSceneAssets = scene.assets.filter { it.importedUri != null }
-                if (importedSceneAssets.isNotEmpty()) {
-                    if (importedSceneAssets.size > 1) {
+                val hasComicBubble = scene.style.comicBubbleText.isNotBlank() ||
+                    scene.graphicOverlay == VoxGraphicOverlay.COMIC_SPEECH_BUBBLE ||
+                    (scene.guidedComicPanelPan && scene.style.comicAutoQuoteBubble)
+                if (importedSceneAssets.isNotEmpty() || hasComicBubble) {
+                    if (importedSceneAssets.size > 1 || hasComicBubble) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2978,7 +2981,7 @@ private fun SceneDirectorStage(
                                     label = { Text("$icon #${aIdx + 1}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                                 )
                             }
-                            if (scene.style.comicBubbleText.isNotBlank() || scene.graphicOverlay == VoxGraphicOverlay.COMIC_SPEECH_BUBBLE || (scene.guidedComicPanelPan && scene.style.comicAutoQuoteBubble)) {
+                            if (hasComicBubble) {
                                 item {
                                     FilterChip(
                                         selected = touchTarget == "COMIC_BUBBLE",
@@ -7615,6 +7618,12 @@ private fun hitTestPreviewLayer(
     val candidates = mutableListOf<String>()
     scene.customTextOverlays.asReversed().forEach { candidates.add("TXT:${it.id}") }
     scene.customAnnotations.asReversed().forEach { candidates.add("ANN:${it.id}") }
+    if (scene.style.comicBubbleText.isNotBlank() ||
+        scene.graphicOverlay == VoxGraphicOverlay.COMIC_SPEECH_BUBBLE ||
+        (scene.guidedComicPanelPan && scene.style.comicAutoQuoteBubble)
+    ) {
+        candidates.add("COMIC_BUBBLE")
+    }
     val imported = scene.assets.filter { it.importedUri != null }
     val primaryMainId = imported.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }?.assetId
     imported.asReversed().forEach { asset ->

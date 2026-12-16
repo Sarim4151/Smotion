@@ -29,6 +29,15 @@ object ComicAndMangaOverlaysRenderer {
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val BOLD_SANS: Typeface by lazy { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
 
+    // v15.0.0 Thread-safe scratch graphics objects to avoid per-frame native Camera/Matrix/Rect/Paint allocations
+    private val tlCamera = ThreadLocal.withInitial { Camera() }
+    private val tlMatrix = ThreadLocal.withInitial { Matrix() }
+    private val tlSrcRect = ThreadLocal.withInitial { Rect() }
+    private val tlDstRect = ThreadLocal.withInitial { RectF() }
+    private val tlShadowRect = ThreadLocal.withInitial { RectF() }
+    private val tlSheenPath = ThreadLocal.withInitial { Path() }
+    private val tlFillPaint = ThreadLocal.withInitial { Paint(Paint.ANTI_ALIAS_FLAG) }
+
     enum class ComicScriptTemplate(val label: String, val title: String, val script: String) {
         WHAT_IF_VILLAIN(
             "What If? Hero Turned Villain",
@@ -159,12 +168,15 @@ object ComicAndMangaOverlaysRenderer {
         val bh = bgBitmap.height.coerceAtLeast(1)
 
         // 1. Dim surrounding page so viewer focus snaps instantly to the narrated panel
+        val fillPaint = tlFillPaint.get()!!
+        fillPaint.style = Paint.Style.FILL
         val dimAlpha = (156f * (0.65f + 0.35f * state.transitionMix)).toInt().coerceIn(0, 178)
-        val dimPaint = Paint().apply { color = Color.argb(dimAlpha, 6, 8, 14) }
-        canvas.drawRect(pageRect, dimPaint)
+        fillPaint.color = Color.argb(dimAlpha, 6, 8, 14)
+        canvas.drawRect(pageRect, fillPaint)
 
         // 2. Exact source pixel crop & destination rect inside the comic page
-        val srcRect = Rect(
+        val srcRect = tlSrcRect.get()!!
+        srcRect.set(
             (p.left * bw).toInt().coerceIn(0, bw - 1),
             (p.top * bh).toInt().coerceIn(0, bh - 1),
             (p.right * bw).toInt().coerceIn(1, bw),
@@ -172,7 +184,8 @@ object ComicAndMangaOverlaysRenderer {
         )
         if (srcRect.width() < 4 || srcRect.height() < 4) return
 
-        val dstRect = RectF(
+        val dstRect = tlDstRect.get()!!
+        dstRect.set(
             pageRect.left + p.left * pageRect.width(),
             pageRect.top + p.top * pageRect.height(),
             pageRect.left + p.right * pageRect.width(),
@@ -198,8 +211,9 @@ object ComicAndMangaOverlaysRenderer {
         canvas.save()
         canvas.translate(dstRect.centerX(), dstRect.centerY() + liftY)
         if (tiltXDeg != 0f) {
-            val cam = Camera()
-            val m = Matrix()
+            val cam = tlCamera.get()!!
+            val m = tlMatrix.get()!!
+            m.reset()
             cam.save()
             cam.setLocation(0f, 0f, -18f)
             cam.rotateX(tiltXDeg)
@@ -212,16 +226,13 @@ object ComicAndMangaOverlaysRenderer {
         canvas.translate(-dstRect.centerX(), -dstRect.centerY())
 
         // 4. Deep multi-pass 3D drop shadow underneath the lifted comic panel
-        val shadowOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(122, 0, 0, 0) }
-        val shadowInner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(178, 0, 0, 0) }
-        canvas.drawRect(
-            RectF(dstRect.left - 5f * unit, dstRect.top + 10f * unit, dstRect.right + 16f * unit, dstRect.bottom + 24f * unit),
-            shadowOuter
-        )
-        canvas.drawRect(
-            RectF(dstRect.left + 3f * unit, dstRect.top + 6f * unit, dstRect.right + 9f * unit, dstRect.bottom + 12f * unit),
-            shadowInner
-        )
+        val shadowRect = tlShadowRect.get()!!
+        fillPaint.color = Color.argb(122, 0, 0, 0)
+        shadowRect.set(dstRect.left - 5f * unit, dstRect.top + 10f * unit, dstRect.right + 16f * unit, dstRect.bottom + 24f * unit)
+        canvas.drawRect(shadowRect, fillPaint)
+        fillPaint.color = Color.argb(178, 0, 0, 0)
+        shadowRect.set(dstRect.left + 3f * unit, dstRect.top + 6f * unit, dstRect.right + 9f * unit, dstRect.bottom + 12f * unit)
+        canvas.drawRect(shadowRect, fillPaint)
 
         // 5. Crisp full-brightness popped panel artwork WITH subtle living 2.5D character motion inside the frame!
         canvas.save()
@@ -239,14 +250,15 @@ object ComicAndMangaOverlaysRenderer {
             val sweepT = state.panelElapsedMs.toFloat() / 320f
             val sweepX = dstRect.left - dstRect.width() * 0.35f + sweepT * dstRect.width() * 1.7f
             val sheenAlpha = ((1f - sweepT) * 78f).toInt().coerceIn(0, 80)
-            val sheenPath = Path().apply {
-                moveTo(sweepX, dstRect.top)
-                lineTo(sweepX + dstRect.width() * 0.16f, dstRect.top)
-                lineTo(sweepX + dstRect.width() * 0.04f, dstRect.bottom)
-                lineTo(sweepX - dstRect.width() * 0.12f, dstRect.bottom)
-                close()
-            }
-            canvas.drawPath(sheenPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(sheenAlpha, 255, 252, 232) })
+            val sheenPath = tlSheenPath.get()!!
+            sheenPath.reset()
+            sheenPath.moveTo(sweepX, dstRect.top)
+            sheenPath.lineTo(sweepX + dstRect.width() * 0.16f, dstRect.top)
+            sheenPath.lineTo(sweepX + dstRect.width() * 0.04f, dstRect.bottom)
+            sheenPath.lineTo(sweepX - dstRect.width() * 0.12f, dstRect.bottom)
+            sheenPath.close()
+            fillPaint.color = Color.argb(sheenAlpha, 255, 252, 232)
+            canvas.drawPath(sheenPath, fillPaint)
         }
 
         // 5C. Subtle comic action speedline bursts in corners on punch/impact beats
@@ -529,10 +541,11 @@ object ComicAndMangaOverlaysRenderer {
         elapsedMs: Long,
         progress: Float,
         accentHex: Int,
-        unit: Float
+        unit: Float,
+        activePanelIndex: Int = 0
     ) {
         when (overlay) {
-            VoxGraphicOverlay.COMIC_SPEECH_BUBBLE -> drawComicSpeechBubble(canvas, bounds, scene, progress, unit)
+            VoxGraphicOverlay.COMIC_SPEECH_BUBBLE -> drawComicSpeechBubble(canvas, bounds, scene, progress, unit, activePanelIndex = activePanelIndex)
             VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA -> drawComicOnomatopoeia(canvas, bounds, scene, progress, accentHex, unit)
             VoxGraphicOverlay.SUPERHERO_POWER_GRID -> drawSuperheroPowerGrid(canvas, bounds, scene, progress, accentHex, unit)
             VoxGraphicOverlay.COMIC_ISSUE_COVER_CARD -> drawComicIssueCoverCard(canvas, bounds, scene, accentHex, unit)

@@ -70,7 +70,8 @@ class VoxFramePainter(
     /** Pacing punch-ins, hook slam, exits, auto map/stat/pointer, key-word captions. */
     private val retentionMotion: Boolean = true,
     private val beatGrid: BeatGrid.Grid? = null,
-    private val motionEnergyScale: Float = 1.0f
+    private val motionEnergyScale: Float = 1.0f,
+    private val isPreviewMode: Boolean = false
 ) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -325,7 +326,7 @@ class VoxFramePainter(
                     speechEnergy = sampleSpeechEnergy(timeMs),
                     isActionBeat = panelActionBeat
                 )
-                if (scene.style.showComicPanelGuides) {
+                if (isPreviewMode && scene.style.showComicPanelGuides) {
                     ComicAndMangaOverlaysRenderer.drawComicPanelGuidesOverlay(
                         canvas = target,
                         pageRect = pageRect,
@@ -1582,7 +1583,7 @@ class VoxFramePainter(
                     OfflineGeoMapRenderer.drawPaperCountryZoom(canvas, overlayRect, autoMapPlace, elapsed, progress, unit, theme.accentHex, customTypeface)
                 }
             } else {
-                drawVoxGraphicOverlay(canvas, overlayRect, elapsed, scene, effectiveOverlay, wiggleDeg, unit)
+                drawVoxGraphicOverlay(canvas, overlayRect, elapsed, scene, effectiveOverlay, wiggleDeg, unit, activePanelIndex = guidedPanelState?.activeIndex ?: 0)
                 if (effectiveOverlay == VoxGraphicOverlay.STAT_COUNTER || effectiveOverlay == VoxGraphicOverlay.TIMELINE_ERAS || scene.scienceDiagram != ScienceDiagramType.NONE) {
                     ProPaperMotionKit.drawTrimPathGeometryAccent(canvas, overlayRect, progress, theme.accentHex, unit)
                 }
@@ -1867,7 +1868,8 @@ class VoxFramePainter(
         scene: SceneBeat,
         overlayType: VoxGraphicOverlay,
         wiggleDeg: Float,
-        unit: Float
+        unit: Float,
+        activePanelIndex: Int = 0
     ) {
         val t = easeOutCubic(((elapsedMs - 160L).coerceAtLeast(0L) / 650f).coerceIn(0f, 1f))
         if (t <= 0.01f) return
@@ -1900,7 +1902,8 @@ class VoxFramePainter(
                 elapsedMs = elapsedMs,
                 progress = ovProgress,
                 accentHex = theme.accentHex,
-                unit = unit
+                unit = unit,
+                activePanelIndex = activePanelIndex
             )
             return
         }
