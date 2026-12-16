@@ -31,6 +31,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.google.common.collect.ImmutableList
+import com.sarim.smotion.audio.PostRenderAutoCaptionEngine
 import com.sarim.smotion.audio.PostRenderAutoCaptionEngine.EditableCaptionCue
 import com.sarim.smotion.audio.PostRenderAutoCaptionEngine.PostCaptionStyle
 import com.sarim.smotion.storage.SmotionLogStore
@@ -40,11 +41,12 @@ import java.io.FileInputStream
 import kotlin.coroutines.resume
 
 /**
- * v11.2+ Jetpack Media3 Hardware-Accelerated GPU Export & Post-Render Caption Burn-In Pipeline.
+ * v15.2 Jetpack Media3 Hardware-Accelerated GPU Export & Post-Render Karaoke Caption Burn-In Pipeline.
  *
  * Uses official AndroidX Media3 [Transformer] to run hardware-accelerated OpenGL/MediaCodec passes:
  * - Editorial contrast polish + fast-start H.264/AAC MP4 remuxing
- * - v15.1 GPU-accelerated post-render caption burn-in via [OverlayEffect] + [BitmapOverlay]
+ * - GPU-accelerated post-render caption burn-in via [OverlayEffect] + [BitmapOverlay] with
+ *   active word-by-word karaoke highlighting
  */
 object Media3GpuExportPipeline {
 
@@ -91,12 +93,12 @@ object Media3GpuExportPipeline {
                 try {
                     val mediaItem = MediaItem.fromUri(Uri.fromFile(inputFile))
                     val videoEffects = if (applyEditorialContrastPolish) {
-                        listOf(Contrast(0.06f)) // Subtle GPU punch for crisp dark-editorial look
+                        listOf(Contrast(0.06f))
                     } else {
                         emptyList()
                     }
                     val editedMediaItem = EditedMediaItem.Builder(mediaItem)
-                        .setEffects(Effects(/* audioProcessors = */ emptyList(), videoEffects))
+                        .setEffects(Effects(emptyList(), videoEffects))
                         .build()
 
                     val progressHolder = ProgressHolder()
@@ -211,8 +213,9 @@ object Media3GpuExportPipeline {
     }
 
     /**
-     * v15.1 Burns edited post-render captions onto an existing rendered MP4 on GPU using Media3
-     * [OverlayEffect] + [BitmapOverlay], then saves the captioned MP4 into Movies/Smotion.
+     * v15.2 Burns edited post-render captions (with optional active word-by-word karaoke
+     * highlighting) onto an existing rendered MP4 on GPU using Media3 [OverlayEffect] +
+     * [BitmapOverlay], then saves the captioned MP4 into Movies/Smotion.
      */
     @OptIn(UnstableApi::class)
     suspend fun burnCaptionsWithMedia3Gpu(
@@ -222,6 +225,7 @@ object Media3GpuExportPipeline {
         cues: List<EditableCaptionCue>,
         style: PostCaptionStyle = PostCaptionStyle.SHORTS_YELLOW,
         verticalPosition: Float = 0.78f,
+        highlightActiveWord: Boolean = true,
         onProgress: (Float) -> Unit = {}
     ): CaptionBurnResult {
         val sortedCues = cues.filter { it.text.isNotBlank() }.sortedBy { it.startMs }
@@ -243,7 +247,8 @@ object Media3GpuExportPipeline {
             height = vidH,
             cues = sortedCues,
             style = style,
-            verticalPosition = verticalPosition.coerceIn(0.15f, 0.88f)
+            verticalPosition = verticalPosition.coerceIn(0.15f, 0.88f),
+            highlightActiveWord = highlightActiveWord
         )
 
         val transformOk = suspendCancellableCoroutine<Pair<Boolean, String>> { cont ->
@@ -344,13 +349,14 @@ object Media3GpuExportPipeline {
         val savedUri = saveCaptionedMp4ToMovies(context, outFile, projectTitle)
         onProgress(1f)
         return if (savedUri != null) {
-            SmotionLogStore.i(TAG, "Burned ${sortedCues.size} captions on GPU in ${elapsed}ms -> $savedUri")
+            val modeLabel = if (highlightActiveWord) "karaoke captions" else "captions"
+            SmotionLogStore.i(TAG, "Burned ${sortedCues.size} $modeLabel on GPU in ${elapsed}ms -> $savedUri")
             CaptionBurnResult(
                 success = true,
                 savedUri = savedUri,
                 outputFile = outFile,
                 elapsedMs = elapsed,
-                note = "Burned ${sortedCues.size} edited captions on GPU (${String.format("%.1f", elapsed / 1000.0)}s) -> Movies/Smotion"
+                note = "Burned ${sortedCues.size} $modeLabel on GPU (${String.format("%.1f", elapsed / 1000.0)}s) -> Movies/Smotion"
             )
         } else {
             CaptionBurnResult(
@@ -369,7 +375,8 @@ object Media3GpuExportPipeline {
         private val height: Int,
         private val cues: List<EditableCaptionCue>,
         private val style: PostCaptionStyle,
-        private val verticalPosition: Float
+        private val verticalPosition: Float,
+        private val highlightActiveWord: Boolean
     ) : BitmapOverlay() {
 
         private val emptyBitmap: Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -379,15 +386,15 @@ object Media3GpuExportPipeline {
         private val canvasB = Canvas(slotB)
 
         private var useSlotA = true
-        private var lastCueIdx = -2
+        private var lastStateKey = Int.MIN_VALUE
         private var lastReturnedBitmap: Bitmap = emptyBitmap
 
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
+            textAlign = Paint.Align.LEFT
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
+            textAlign = Paint.Align.LEFT
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             this.style = Paint.Style.STROKE
             strokeJoin = Paint.Join.ROUND
@@ -403,10 +410,16 @@ object Media3GpuExportPipeline {
         override fun getBitmap(presentationTimeUs: Long): Bitmap {
             val timeMs = presentationTimeUs / 1000L
             val activeIdx = findCueIndex(timeMs)
-            if (activeIdx == lastCueIdx) {
+            val activeWordIdx = if (activeIdx >= 0 && highlightActiveWord) {
+                PostRenderAutoCaptionEngine.resolveActiveWordIndex(cues[activeIdx], timeMs)
+            } else {
+                -1
+            }
+            val stateKey = (activeIdx shl 16) xor (activeWordIdx and 0xFFFF)
+            if (stateKey == lastStateKey) {
                 return lastReturnedBitmap
             }
-            lastCueIdx = activeIdx
+            lastStateKey = stateKey
             if (activeIdx < 0) {
                 lastReturnedBitmap = emptyBitmap
                 return emptyBitmap
@@ -418,13 +431,12 @@ object Media3GpuExportPipeline {
             useSlotA = !useSlotA
 
             targetCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-            drawCueOnCanvas(targetCanvas, cues[activeIdx].text)
+            drawCueOnCanvas(targetCanvas, cues[activeIdx], activeWordIdx)
             lastReturnedBitmap = targetBitmap
             return targetBitmap
         }
 
         private fun findCueIndex(timeMs: Long): Int {
-            // Binary search over sorted cues
             var lo = 0
             var hi = cues.lastIndex
             while (lo <= hi) {
@@ -439,7 +451,7 @@ object Media3GpuExportPipeline {
             return -1
         }
 
-        private fun drawCueOnCanvas(canvas: Canvas, rawText: String) {
+        private fun drawCueOnCanvas(canvas: Canvas, cue: EditableCaptionCue, activeWordIdx: Int) {
             val isPortrait = height >= width
             val baseDim = minOf(width, height).toFloat()
             val textSizePx = when (style) {
@@ -451,22 +463,31 @@ object Media3GpuExportPipeline {
             textPaint.textSize = textSizePx
             strokePaint.textSize = textSizePx
 
-            val displayText = when (style) {
-                PostCaptionStyle.SHORTS_YELLOW, PostCaptionStyle.COMIC_BOLD -> rawText.trim().uppercase()
-                else -> rawText.trim()
-            }
+            val rawWords = cue.text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (rawWords.isEmpty()) return
+            val upper = style == PostCaptionStyle.SHORTS_YELLOW || style == PostCaptionStyle.COMIC_BOLD
+            val displayWords = rawWords.map { if (upper) it.uppercase() else it }
+
             val maxTextWidth = width * 0.86f
-            val lines = wrapLines(displayText, textPaint, maxTextWidth, maxLines = 2)
-            if (lines.isEmpty()) return
+            val wrappedLines = wrapWordIndices(displayWords, textPaint, maxTextWidth, maxLines = 2)
+            if (wrappedLines.isEmpty()) return
 
             val fm = textPaint.fontMetrics
-            val lineHeight = (fm.descent - fm.ascent) * 1.16f
-            val totalBlockH = lineHeight * lines.size
+            val lineHeight = (fm.descent - fm.ascent) * 1.18f
+            val totalBlockH = lineHeight * wrappedLines.size
             val centerX = width * 0.5f
-            val centerY = (height * verticalPosition).coerceIn(totalBlockH * 0.6f + 24f, height - totalBlockH * 0.6f - 24f)
+            val centerY = (height * verticalPosition).coerceIn(
+                totalBlockH * 0.6f + 24f,
+                height - totalBlockH * 0.6f - 24f
+            )
             val startBaselineY = centerY - totalBlockH * 0.5f - fm.ascent
 
-            val maxLineW = lines.maxOf { textPaint.measureText(it) }
+            val spaceW = textPaint.measureText(" ")
+            val lineWidths = wrappedLines.map { indices ->
+                indices.sumOf { textPaint.measureText(displayWords[it]).toDouble() }.toFloat() +
+                    spaceW * (indices.size - 1).coerceAtLeast(0)
+            }
+            val maxLineW = lineWidths.maxOrNull() ?: 0f
             val padX = textSizePx * 0.45f
             val padY = textSizePx * 0.28f
             val boxRect = RectF(
@@ -476,18 +497,8 @@ object Media3GpuExportPipeline {
                 (centerY + totalBlockH * 0.5f + padY).coerceAtMost(height - 16f)
             )
 
+            // Draw background box for box/pill styles
             when (style) {
-                PostCaptionStyle.SHORTS_YELLOW -> {
-                    strokePaint.color = Color.BLACK
-                    strokePaint.strokeWidth = (textSizePx * 0.20f).coerceAtLeast(6f)
-                    textPaint.color = Color.parseColor("#FFE600")
-                    textPaint.setShadowLayer(textSizePx * 0.14f, 0f, textSizePx * 0.08f, Color.argb(210, 0, 0, 0))
-                    lines.forEachIndexed { idx, line ->
-                        val y = startBaselineY + idx * lineHeight
-                        canvas.drawText(line, centerX, y, strokePaint)
-                        canvas.drawText(line, centerX, y, textPaint)
-                    }
-                }
                 PostCaptionStyle.COMIC_BOLD -> {
                     bgPaint.color = Color.argb(232, 16, 18, 28)
                     borderPaint.color = Color.parseColor("#FFD600")
@@ -495,64 +506,101 @@ object Media3GpuExportPipeline {
                     val radius = textSizePx * 0.24f
                     canvas.drawRoundRect(boxRect, radius, radius, bgPaint)
                     canvas.drawRoundRect(boxRect, radius, radius, borderPaint)
-
-                    textPaint.color = Color.WHITE
-                    textPaint.clearShadowLayer()
-                    strokePaint.color = Color.BLACK
-                    strokePaint.strokeWidth = (textSizePx * 0.10f).coerceAtLeast(3f)
-                    lines.forEachIndexed { idx, line ->
-                        val y = startBaselineY + idx * lineHeight
-                        canvas.drawText(line, centerX, y, strokePaint)
-                        canvas.drawText(line, centerX, y, textPaint)
-                    }
                 }
                 PostCaptionStyle.DARK_PILL -> {
                     bgPaint.color = Color.argb(198, 12, 14, 22)
                     val radius = textSizePx * 0.42f
                     canvas.drawRoundRect(boxRect, radius, radius, bgPaint)
-
-                    textPaint.color = Color.WHITE
-                    textPaint.clearShadowLayer()
-                    lines.forEachIndexed { idx, line ->
-                        val y = startBaselineY + idx * lineHeight
-                        canvas.drawText(line, centerX, y, textPaint)
-                    }
                 }
-                PostCaptionStyle.MINIMAL_WHITE -> {
-                    strokePaint.color = Color.argb(210, 0, 0, 0)
-                    strokePaint.strokeWidth = (textSizePx * 0.12f).coerceAtLeast(3f)
-                    textPaint.color = Color.WHITE
-                    textPaint.setShadowLayer(textSizePx * 0.12f, 0f, textSizePx * 0.06f, Color.argb(200, 0, 0, 0))
-                    lines.forEachIndexed { idx, line ->
-                        val y = startBaselineY + idx * lineHeight
-                        canvas.drawText(line, centerX, y, strokePaint)
-                        canvas.drawText(line, centerX, y, textPaint)
+                else -> Unit
+            }
+
+            // Configure stroke & colors
+            val useStroke = style != PostCaptionStyle.DARK_PILL
+            strokePaint.color = if (style == PostCaptionStyle.MINIMAL_WHITE) Color.argb(210, 0, 0, 0) else Color.BLACK
+            strokePaint.strokeWidth = when (style) {
+                PostCaptionStyle.SHORTS_YELLOW -> (textSizePx * 0.20f).coerceAtLeast(6f)
+                PostCaptionStyle.COMIC_BOLD -> (textSizePx * 0.11f).coerceAtLeast(3f)
+                PostCaptionStyle.MINIMAL_WHITE -> (textSizePx * 0.12f).coerceAtLeast(3f)
+                PostCaptionStyle.DARK_PILL -> 0f
+            }
+
+            val baseTextColor = when {
+                highlightActiveWord && style == PostCaptionStyle.SHORTS_YELLOW -> Color.WHITE
+                style == PostCaptionStyle.SHORTS_YELLOW -> Color.parseColor("#FFE600")
+                else -> Color.WHITE
+            }
+            val activeTextColor = when (style) {
+                PostCaptionStyle.SHORTS_YELLOW -> Color.parseColor("#FFE600")
+                PostCaptionStyle.COMIC_BOLD -> Color.parseColor("#FFD600")
+                PostCaptionStyle.DARK_PILL -> Color.parseColor("#00FF88")
+                PostCaptionStyle.MINIMAL_WHITE -> Color.parseColor("#FFE600")
+            }
+
+            if (style == PostCaptionStyle.SHORTS_YELLOW || style == PostCaptionStyle.MINIMAL_WHITE) {
+                textPaint.setShadowLayer(textSizePx * 0.14f, 0f, textSizePx * 0.08f, Color.argb(210, 0, 0, 0))
+            } else {
+                textPaint.clearShadowLayer()
+            }
+
+            // Draw word-by-word so the active spoken word pops cleanly
+            wrappedLines.forEachIndexed { lineIdx, wordIndices ->
+                val y = startBaselineY + lineIdx * lineHeight
+                var x = centerX - lineWidths[lineIdx] * 0.5f
+                wordIndices.forEachIndexed { posInLine, wordIdx ->
+                    val wordText = displayWords[wordIdx]
+                    val wordW = textPaint.measureText(wordText)
+                    val isActive = highlightActiveWord && wordIdx == activeWordIdx
+
+                    if (isActive) {
+                        val popScale = 1.09f
+                        canvas.save()
+                        canvas.scale(popScale, popScale, x + wordW * 0.5f, y - textSizePx * 0.35f)
+                        textPaint.color = activeTextColor
+                        if (useStroke) canvas.drawText(wordText, x, y, strokePaint)
+                        canvas.drawText(wordText, x, y, textPaint)
+                        canvas.restore()
+                    } else {
+                        textPaint.color = baseTextColor
+                        if (useStroke) canvas.drawText(wordText, x, y, strokePaint)
+                        canvas.drawText(wordText, x, y, textPaint)
                     }
+
+                    x += wordW + if (posInLine < wordIndices.lastIndex) spaceW else 0f
                 }
             }
         }
 
-        private fun wrapLines(text: String, paint: Paint, maxWidth: Float, maxLines: Int): List<String> {
-            val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        private fun wrapWordIndices(
+            words: List<String>,
+            paint: Paint,
+            maxWidth: Float,
+            maxLines: Int
+        ): List<List<Int>> {
             if (words.isEmpty()) return emptyList()
-            val lines = mutableListOf<String>()
-            var current = StringBuilder()
+            val lines = mutableListOf<MutableList<Int>>()
+            var current = mutableListOf<Int>()
+            var currentWidth = 0f
+            val spaceW = paint.measureText(" ")
+
             for (idx in words.indices) {
-                val word = words[idx]
-                val candidate = if (current.isEmpty()) word else "$current $word"
-                if (paint.measureText(candidate) <= maxWidth || current.isEmpty()) {
-                    if (current.isNotEmpty()) current.append(' ')
-                    current.append(word)
+                val w = paint.measureText(words[idx])
+                val addedW = if (current.isEmpty()) w else spaceW + w
+                if (currentWidth + addedW <= maxWidth || current.isEmpty()) {
+                    current += idx
+                    currentWidth += addedW
                 } else {
-                    lines += current.toString()
+                    lines += current
                     if (lines.size >= maxLines - 1) {
-                        current = StringBuilder(words.subList(idx, words.size).joinToString(" "))
-                        break
+                        val rest = (idx until words.size).toMutableList()
+                        lines += rest
+                        return lines
                     }
-                    current = StringBuilder(word)
+                    current = mutableListOf(idx)
+                    currentWidth = w
                 }
             }
-            if (current.isNotEmpty()) lines += current.toString()
+            if (current.isNotEmpty()) lines += current
             return lines.take(maxLines)
         }
 

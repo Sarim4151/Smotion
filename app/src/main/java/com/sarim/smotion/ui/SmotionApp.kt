@@ -741,7 +741,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onPickCustomOutro = { customOutroPicker.launch(arrayOf("video/*")) },
                     onClearCustomOutro = { viewModel.setCustomOutroVideo(null) },
                     onExportShortsClip = viewModel::renderShortsHighlightClip,
-                    onOpenPostRenderStudio = viewModel::openPostRenderStudio
+                    onOpenPostRenderStudio = viewModel::openPostRenderStudio,
+                    onToggleRenderCleanForPostCaptions = viewModel::setRenderCleanForPostCaptions
                 )
             }
         }
@@ -1636,6 +1637,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             scriptText = ui.scriptText,
             scenes = ui.scenes,
             aspectFormat = ui.aspectFormat,
+            inRenderCaptionsWereBaked = ui.scenes.any { it.style.showCaptions } && !ui.renderCleanForPostCaptions,
             onVideoUpdated = { newUri, note -> viewModel.updateExportedVideoFromStudio(newUri, note) },
             onDismiss = viewModel::closePostRenderStudio
         )
@@ -6238,7 +6240,8 @@ private fun FinalExportStage(
     onPickCustomOutro: () -> Unit,
     onClearCustomOutro: () -> Unit,
     onExportShortsClip: (Int, Int) -> Unit,
-    onOpenPostRenderStudio: () -> Unit
+    onOpenPostRenderStudio: () -> Unit,
+    onToggleRenderCleanForPostCaptions: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var sfxQuery by remember { mutableStateOf("thunder") }
@@ -6657,6 +6660,38 @@ private fun FinalExportStage(
             style = MaterialTheme.typography.labelSmall,
             color = if (ui.useMedia3GpuPipeline) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    "Render Clean for Post-Render Captions",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "Skips in-render captions so Sherpa-ONNX Auto-Caption Studio won't double-caption",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = ui.renderCleanForPostCaptions,
+                onCheckedChange = onToggleRenderCleanForPostCaptions,
+                enabled = !ui.isRendering
+            )
+        }
     }
 
     Button(

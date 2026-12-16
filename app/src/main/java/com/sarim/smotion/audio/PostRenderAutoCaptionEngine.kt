@@ -25,11 +25,12 @@ import java.net.URL
 import java.util.UUID
 
 /**
- * v15.1 Post-Render Offline AI Auto-Caption Engine.
+ * v15.2 Post-Render Offline AI Auto-Caption Engine.
  *
  * Uses Sherpa-ONNX [OfflineRecognizer] (bundled via sherpa-onnx-1.12.21.aar) with the official
  * English Zipformer GigaSpeech int8 transducer model to transcribe any rendered MP4's audio track
- * into accurate word-level timed captions completely offline on-device.
+ * into accurate word-level timed captions completely offline on-device, preserving per-word
+ * timestamps for viral Shorts karaoke word-by-word highlighting.
  */
 object PostRenderAutoCaptionEngine {
 
@@ -47,11 +48,18 @@ object PostRenderAutoCaptionEngine {
     private const val SRC_SAMPLE_RATE = 44_100
     private const val CHUNK_SECONDS = 24
 
+    data class TimedWord(
+        val word: String,
+        val startMs: Long,
+        val endMs: Long
+    )
+
     data class EditableCaptionCue(
         val id: String = UUID.randomUUID().toString(),
         val startMs: Long,
         val endMs: Long,
-        val text: String
+        val text: String,
+        val words: List<TimedWord> = emptyList()
     )
 
     enum class PostCaptionStyle(val label: String) {
@@ -68,12 +76,6 @@ object PostRenderAutoCaptionEngine {
         val error: String? = null
     )
 
-    private data class TimedWord(
-        val word: String,
-        val startMs: Long,
-        val endMs: Long
-    )
-
     fun modelDir(context: Context): File =
         File(context.filesDir, "smotion_asr_models/zipformer_gigaspeech_en")
 
@@ -83,6 +85,91 @@ object PostRenderAutoCaptionEngine {
         return required.all { name ->
             val f = File(dir, name)
             f.exists() && f.length() > 1024L
+        }
+    }
+
+    /**
+     * Keeps per-word karaoke timings synchronized when the user edits a cue's text or timing.
+     */
+    fun syncWordsWithEditedText(cue: EditableCaptionCue, newText: String): EditableCaptionCue {
+        val tokens = newText.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) {
+            return cue.copy(text = newText, words = emptyList())
+        }
+        val syncedWords = if (cue.words.size == tokens.size) {
+            cue.words.mapIndexed { idx, oldW -> oldW.copy(word = tokens[idx]) }
+        } else {
+            distributeWordsEvenly(tokens, cue.startMs, cue.endMs)
+        }
+        return cue.copy(text = newText, words = syncedWords)
+    }
+
+    fun rescaleCueWords(cue: EditableCaptionCue, newStartMs: Long, newEndMs: Long): EditableCaptionCue {
+        val safeStart = newStartMs.coerceAtLeast(0L)
+        val safeEnd = newEndMs.coerceAtLeast(safeStart + 200L)
+        val tokens = cue.text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return cue.copy(startMs = safeStart, endMs = safeEnd, words = emptyList())
+        return cue.copy(
+            startMs = safeStart,
+            endMs = safeEnd,
+            words = distributeWordsEvenly(tokens, safeStart, safeEnd)
+        )
+    }
+
+    fun splitCue(target: EditableCaptionCue): Pair<EditableCaptionCue, EditableCaptionCue> {
+        val words = target.text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val midMs = ((target.startMs + target.endMs) / 2L).coerceAtLeast(target.startMs + 200L)
+        val splitIdx = (words.size / 2).coerceAtLeast(1)
+        val firstWords = if (words.size >= 2) words.take(splitIdx) else words
+        val secondWords = if (words.size >= 2) words.drop(splitIdx) else words
+        val secondEnd = target.endMs.coerceAtLeast(midMs + 300L)
+        val firstCue = target.copy(
+            endMs = midMs,
+            text = firstWords.joinToString(" "),
+            words = distributeWordsEvenly(firstWords, target.startMs, midMs)
+        )
+        val secondCue = EditableCaptionCue(
+            startMs = midMs,
+            endMs = secondEnd,
+            text = secondWords.joinToString(" "),
+            words = distributeWordsEvenly(secondWords, midMs, secondEnd)
+        )
+        return firstCue to secondCue
+    }
+
+    fun resolveActiveWordIndex(cue: EditableCaptionCue, timeMs: Long): Int {
+        val words = if (cue.words.isNotEmpty()) {
+            cue.words
+        } else {
+            val tokens = cue.text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            distributeWordsEvenly(tokens, cue.startMs, cue.endMs)
+        }
+        if (words.isEmpty()) return -1
+        for (i in words.indices) {
+            if (timeMs >= words[i].startMs && timeMs <= words[i].endMs) return i
+        }
+        if (timeMs < words.first().startMs) return 0
+        if (timeMs > words.last().endMs) return words.lastIndex
+        // Between words: highlight the most recently started word
+        var best = 0
+        for (i in words.indices) {
+            if (words[i].startMs <= timeMs) best = i else break
+        }
+        return best
+    }
+
+    private fun distributeWordsEvenly(tokens: List<String>, startMs: Long, endMs: Long): List<TimedWord> {
+        if (tokens.isEmpty()) return emptyList()
+        val total = (endMs - startMs).coerceAtLeast(200L)
+        val totalChars = tokens.sumOf { it.length.coerceAtLeast(1) }.coerceAtLeast(1)
+        var cursor = startMs
+        return tokens.mapIndexed { idx, token ->
+            val share = ((token.length.coerceAtLeast(1).toDouble() / totalChars.toDouble()) * total).toLong()
+                .coerceAtLeast(80L)
+            val wStart = cursor
+            val wEnd = if (idx == tokens.lastIndex) endMs else (wStart + share).coerceAtMost(endMs)
+            cursor = wEnd
+            TimedWord(word = token, startMs = wStart, endMs = wEnd.coerceAtLeast(wStart + 60L))
         }
     }
 
@@ -103,7 +190,14 @@ object PostRenderAutoCaptionEngine {
                         .replace(Regex("\\s+"), " ")
                         .trim()
                     if (text.isNotBlank()) {
-                        out += EditableCaptionCue(startMs = start, endMs = end, text = text)
+                        val timed = chunk.map { w ->
+                            TimedWord(
+                                word = w.word.trim(),
+                                startMs = w.startMs.coerceAtLeast(start),
+                                endMs = w.endMs.coerceAtLeast(w.startMs + 80L)
+                            )
+                        }
+                        out += EditableCaptionCue(startMs = start, endMs = end, text = text, words = timed)
                         lastEndMs = end
                     }
                 }
@@ -116,13 +210,15 @@ object PostRenderAutoCaptionEngine {
                 val chunkDur = (totalDur / chunks.size.coerceAtLeast(1)).coerceAtLeast(350L)
                 chunks.forEachIndexed { idx, chunk ->
                     val s = sceneStart + idx * chunkDur
-                    val e = if (idx == chunks.lastIndex) sceneEnd else (s + chunkDur).coerceAtMost(sceneEnd)
+                    val e = (if (idx == chunks.lastIndex) sceneEnd else (s + chunkDur).coerceAtMost(sceneEnd))
+                        .coerceAtLeast(s + 300L)
                     out += EditableCaptionCue(
                         startMs = s,
-                        endMs = e.coerceAtLeast(s + 300L),
-                        text = chunk.joinToString(" ")
+                        endMs = e,
+                        text = chunk.joinToString(" "),
+                        words = distributeWordsEvenly(chunk, s, e)
                     )
-                    lastEndMs = e.coerceAtLeast(s + 300L)
+                    lastEndMs = e
                 }
             }
         }
@@ -212,7 +308,7 @@ object PostRenderAutoCaptionEngine {
 
     /**
      * Transcribes the rendered MP4's audio track with Sherpa-ONNX [OfflineRecognizer] and returns
-     * tightly synced word-grouped [EditableCaptionCue] items.
+     * tightly synced word-grouped [EditableCaptionCue] items with per-word timestamps.
      */
     suspend fun transcribeRenderedVideo(
         context: Context,
@@ -416,10 +512,18 @@ object PostRenderAutoCaptionEngine {
                 .trim()
             if (text.isNotBlank()) {
                 val safeStart = cues.lastOrNull()?.endMs?.let { maxOf(start, it) } ?: start
+                val safeEnd = end.coerceAtLeast(safeStart + 280L)
+                val clampedWords = bucket.map { w ->
+                    w.copy(
+                        startMs = w.startMs.coerceIn(safeStart, safeEnd),
+                        endMs = w.endMs.coerceIn(w.startMs.coerceIn(safeStart, safeEnd), safeEnd)
+                    )
+                }
                 cues += EditableCaptionCue(
                     startMs = safeStart,
-                    endMs = end.coerceAtLeast(safeStart + 280L),
-                    text = text
+                    endMs = safeEnd,
+                    text = text,
+                    words = clampedWords
                 )
             }
             bucket.clear()
@@ -445,7 +549,6 @@ object PostRenderAutoCaptionEngine {
     private fun formatWordCasing(raw: String): String {
         val lettersOnly = raw.filter { it.isLetter() }
         if (lettersOnly.length >= 2 && lettersOnly.all { it.isUpperCase() }) {
-            // GigaSpeech Zipformer outputs ALL CAPS; convert to clean title/sentence readability
             val lower = raw.lowercase()
             return if (lower == "i" || lower.startsWith("i'")) {
                 lower.replaceFirstChar { it.uppercase() }
@@ -489,7 +592,7 @@ object PostRenderAutoCaptionEngine {
                 instanceFollowRedirects = false
                 connectTimeout = 30_000
                 readTimeout = 60_000
-                setRequestProperty("User-Agent", "Smotion-Android/15.1")
+                setRequestProperty("User-Agent", "Smotion-Android/15.2")
             }
             val code = conn.responseCode
             if (code in 300..399) {

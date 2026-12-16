@@ -283,6 +283,7 @@ data class SmotionUiState(
     val exportedVideoUri: Uri? = null,
     val exportedVideoNote: String? = null,
     val showPostRenderStudio: Boolean = false,
+    val renderCleanForPostCaptions: Boolean = false,
     val customStylePresets: List<CustomStylePreset> = emptyList(),
     val errorMessage: String? = null
 )
@@ -7204,6 +7205,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         _ui.update { it.copy(showPostRenderStudio = false) }
     }
 
+    fun setRenderCleanForPostCaptions(enabled: Boolean) {
+        _ui.update { it.copy(renderCleanForPostCaptions = enabled) }
+    }
+
     fun updateExportedVideoFromStudio(uri: Uri, note: String) {
         _ui.update {
             it.copy(
@@ -7251,8 +7256,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val res = VoxVideoRenderer.renderVideo(
                     context = ctx,
                     title = state.projectTitle,
-                    // Beat sync: cuts within 150 ms of a music beat move onto it.
-                    scenes = if (state.retentionMotionEnabled && state.voiceoverUri == null) BeatGrid.snapCuts(auditedScenes, state.beatGrid) else auditedScenes,
+                    // Beat sync + Double-Caption Guard: strip in-render captions if user chose clean export for Post-Render Studio
+                    scenes = (if (state.retentionMotionEnabled && state.voiceoverUri == null) BeatGrid.snapCuts(auditedScenes, state.beatGrid) else auditedScenes)
+                        .let { list ->
+                            if (state.renderCleanForPostCaptions) list.map { it.copy(style = it.style.copy(showCaptions = false)) } else list
+                        },
                     format = state.aspectFormat,
                     theme = state.theme,
                     voiceoverUri = state.voiceoverUri,
@@ -7355,7 +7363,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val res = VoxVideoRenderer.renderVideo(
                     context = ctx,
                     title = shortTitle,
-                    scenes = auditedShort,
+                    scenes = if (state.renderCleanForPostCaptions) {
+                        auditedShort.map { it.copy(style = it.style.copy(showCaptions = false)) }
+                    } else {
+                        auditedShort
+                    },
                     format = AspectFormat.VERTICAL_9_16,
                     theme = state.theme,
                     voiceoverUri = state.voiceoverUri,
