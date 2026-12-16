@@ -93,6 +93,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.AlertDialog
@@ -185,6 +186,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         }
     }
     var showMemoryDialog by remember { mutableStateOf(false) }
+    var showPlaybookStudio by remember { mutableStateOf(false) }
     var showVaultDialog by remember { mutableStateOf(false) }
     var renamingAsset by remember { mutableStateOf<com.sarim.smotion.model.VaultAsset?>(null) }
     var showPackSyncDialog by remember { mutableStateOf(false) }
@@ -294,7 +296,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v14.5.1",
+                                    text = "v15.4.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -344,6 +346,14 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 contentDescription = "Projects Shelf",
                                 modifier = Modifier.size(19.dp),
                                 tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(onClick = { showPlaybookStudio = true }, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                Icons.Default.AutoStories,
+                                contentDescription = "Director Playbook Studio",
+                                modifier = Modifier.size(19.dp),
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(onClick = { showMemoryDialog = true }, modifier = Modifier.size(36.dp)) {
@@ -1117,6 +1127,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             ui = ui,
             onAddRule = viewModel::addManualLesson,
             onDeleteRule = viewModel::deleteLesson,
+            onOpenPlaybookStudio = {
+                showMemoryDialog = false
+                showPlaybookStudio = true
+            },
             onDismiss = { showMemoryDialog = false }
         )
     }
@@ -1642,6 +1656,22 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             inRenderCaptionsWereBaked = ui.scenes.any { it.style.showCaptions } && !ui.renderCleanForPostCaptions,
             onVideoUpdated = { newUri, note -> viewModel.updateExportedVideoFromStudio(newUri, note) },
             onDismiss = viewModel::closePostRenderStudio
+        )
+    }
+
+    if (showPlaybookStudio) {
+        PlaybookStudioDialog(
+            scenes = ui.scenes,
+            scriptText = ui.scriptText,
+            selectedMode = ui.playbookDirectorMode,
+            lessons = ui.lessons,
+            onSelectMode = viewModel::setPlaybookDirectorMode,
+            onApplyPlaybookToTimeline = viewModel::applyPlaybookModeToTimeline,
+            onAuditAndAutoFixAll = viewModel::auditAndUpgradeTimelineWithPlaybook,
+            onJumpToScene = viewModel::jumpToSceneFromPlaybook,
+            onAddRule = viewModel::addManualLesson,
+            onDeleteRule = viewModel::deleteLesson,
+            onDismiss = { showPlaybookStudio = false }
         )
     }
 }
@@ -6742,6 +6772,7 @@ private fun AiMemoryDialog(
     ui: SmotionUiState,
     onAddRule: (String) -> Unit,
     onDeleteRule: (Long) -> Unit,
+    onOpenPlaybookStudio: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var newRule by remember { mutableStateOf("") }
@@ -6751,9 +6782,17 @@ private fun AiMemoryDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Smotion combines its built-in Vox Motion Graphics Playbook with your personal learned rules below.",
+                    "Smotion combines its v15.4.0 Master Director Playbook (6 Modes, 60 Overlays, 0-100 Audit) with your personal learned rules below.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                OutlinedButton(
+                    onClick = onOpenPlaybookStudio,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open Full Playbook Studio & Feature Guide")
+                }
                 OutlinedTextField(
                     value = newRule,
                     onValueChange = { newRule = it },

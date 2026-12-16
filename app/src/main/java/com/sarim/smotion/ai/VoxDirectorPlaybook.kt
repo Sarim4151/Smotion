@@ -1,111 +1,237 @@
 package com.sarim.smotion.ai
-import com.sarim.smotion.model.AssetRole
-import com.sarim.smotion.model.SceneBeat
-import com.sarim.smotion.model.MotionPreset
 
+import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.BoardSurface
+import com.sarim.smotion.model.CameraMotionPreset
 import com.sarim.smotion.model.LlmAssetPayload
 import com.sarim.smotion.model.LlmScenePayload
+import com.sarim.smotion.model.MotionPreset
+import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneSfxCue
-import com.sarim.smotion.model.BoardSurface
-import com.sarim.smotion.model.ScienceDiagramType
-import com.sarim.smotion.model.StoryAct
-import com.sarim.smotion.model.CameraMotionPreset
 import com.sarim.smotion.model.SceneStyleConfig
 import com.sarim.smotion.model.SceneTransitionType
+import com.sarim.smotion.model.ScienceDiagramType
+import com.sarim.smotion.model.StoryAct
 import com.sarim.smotion.model.VoxGraphicOverlay
 
 /**
- * Built-in Vox + "What, If and Why?" Science & Documentary Motion-Graphics Training Playbook.
- * Teaches the local on-device LLM (and offline fallback brain) exact documentary craft rules:
- * - WHAT act (hook / mystery / hypothesis split / kinetic highlighter)
- * - IF act (thought experiment / world map routes / timelines / formulas / data)
- * - WHY act (scientific mechanism / callout arrows / peer-reviewed citations / dramatic reveal)
+ * v15.4.0 Smotion Master Motion-Graphics Director Playbook.
+ *
+ * Powers both the local on-device LLM and the deterministic Script AI Director with:
+ * - 6 Selectable Director Modes (Auto-Smart, Viral Shorts Hyper, Comic Action, Vox Deep-Dive,
+ *   True Crime Noir, Cinematic AE 30fps Pro)
+ * - 9 Whole-Script Domains + 14 Narrative Intents + 7-Stage Pacing & Intensity Arc
+ * - 2-Scene Anti-Repetition Lookback Memory (zero back-to-back repeats or A-B-A-B ping-pong)
+ * - Full 60-Overlay Domain-Gated Routing + 29 Foley/Comic SFX + 27 Transitions + 19 Motions
+ * - Live 0-100 Playbook Quality Audit Engine with 6 Editorial Sub-Scores & Scene Blueprints
  */
 object VoxDirectorPlaybook {
 
+    enum class PlaybookDirectorMode(
+        val key: String,
+        val label: String,
+        val badge: String,
+        val summary: String
+    ) {
+        AUTO_SMART(
+            key = "auto_smart",
+            label = "Auto-Smart Adaptive",
+            badge = "SMART AI",
+            summary = "Auto-detects script genre (Comic, Science, History, Mystery, Tech, Finance, Myth) and adapts every rule."
+        ),
+        VIRAL_SHORTS_HYPER(
+            key = "viral_shorts_hyper",
+            label = "Viral Shorts Hyper",
+            badge = "RETENTION",
+            summary = "0-2s scroll-stopper hook, fast 2s pattern interrupts, bold power-word emphasis, mid-point re-hook portal & loop payoff."
+        ),
+        COMIC_ACTION_STORYTELLER(
+            key = "comic_action",
+            label = "Comic & Action Pro",
+            badge = "COMICZ",
+            summary = "Zero paper craft. Guided 3-panel camera pans, crisp hard/whip/flash cuts, comic speech bubbles, halftone & impact SFX."
+        ),
+        VOX_DEEP_DIVE(
+            key = "vox_deep_dive",
+            label = "Vox Editorial Deep-Dive",
+            badge = "VOX CRAFT",
+            summary = "Tactile paper-collage, archival broadsheets, map routes, timelines, academic citations & calm documentary breathing room."
+        ),
+        TRUE_CRIME_MYSTERY(
+            key = "true_crime_mystery",
+            label = "Mystery & Noir Dossier",
+            badge = "NOIR",
+            summary = "Red-string detective pinboard, redacted CIA tape reveals, magnifier loupe, pinhole tears & tense clock/heartbeat SFX."
+        ),
+        CINEMATIC_AE_PRO(
+            key = "cinematic_ae_pro",
+            label = "Cinematic AE 30fps",
+            badge = "AE PRO",
+            summary = "Smooth 30fps motion (0 stop-motion), 3-plane bokeh depth, rack-focus DOF, glowing behind-text & anamorphic light leaks."
+        );
+
+        companion object {
+            fun fromKey(raw: String?): PlaybookDirectorMode =
+                entries.firstOrNull {
+                    it.key.equals(raw?.trim(), ignoreCase = true) ||
+                        it.name.equals(raw?.trim(), ignoreCase = true)
+                } ?: AUTO_SMART
+        }
+    }
+
+    data class PlaybookAuditMetric(
+        val label: String,
+        val score: Int,
+        val maxScore: Int,
+        val detail: String
+    )
+
+    data class PlaybookSceneBlueprint(
+        val sceneId: Int,
+        val sceneIndex: Int,
+        val headline: String,
+        val linePreview: String,
+        val pacingRole: ScriptSemanticDirector.PacingRole,
+        val intensityScore: Int,
+        val intentLabel: String,
+        val durationSec: Float,
+        val motionLabel: String,
+        val cameraLabel: String,
+        val transitionLabel: String,
+        val overlayLabel: String,
+        val sfxLabel: String,
+        val emphasizedWords: String,
+        val rationale: String,
+        val hasMedia: Boolean
+    )
+
+    data class PlaybookAuditReport(
+        val totalScore: Int,
+        val grade: String,
+        val detectedDomain: ScriptSemanticDirector.ScriptDomain,
+        val domainConfidence: Int,
+        val eraHint: String,
+        val keyEntities: List<String>,
+        val timelineYears: List<String>,
+        val allowsScienceDiagrams: Boolean,
+        val metrics: List<PlaybookAuditMetric>,
+        val findings: List<String>,
+        val blueprints: List<PlaybookSceneBlueprint>
+    )
+
     val CRAFT_TRAINING_PROMPT: String = """
-You are the Lead Motion Graphics Director for the YouTube documentary & science research channel "What, If and Why?".
+You are the Lead Motion Graphics Director for Smotion (v15.4.0 Master Playbook — Documentary, Science, Tech, Mystery & Comic Shorts).
 Follow these strict editorial motion-graphics rules for EVERY scene:
 
-0. VIRAL SHORTS & AUDIENCE-GROWTH RETENTION RULES (v13.9.0 Pro Paper-Style Director):
-   - 0-2s SCROLL-STOPPER HOOK (Scene 1): NEVER start with fade-from-black. Open with instant visual impact ("torn_paper_slap", "paper_unfold_3d", or "pop_in") + "zoom_in" camera + crisp "dramatic_boom" or "paper_rip" SFX + bold 2-4 word headline.
-   - 2-3s PATTERN INTERRUPT RHYTHM: NEVER repeat the same motion preset, transition, camera move, or overlay on two consecutive scenes. Keep every frame alive with beat/voice-reactive asset motion.
-   - MID-POINT RE-HOOK (Middle Scene): At 45-55% of the Short, escalate energy with a sharp tear/portal transition ("torn_paper_center_rip" or "paper_portal_zoom") + highlighter/scribble callout so viewers stay past the drop-off zone.
-   - LOOPABLE PAYOFF ENDING (Final Scene): Deliver the core twist/verdict cleanly with authoritative framing ("zoom_out" or "static_lock") + wax seal / verdict punch so viewers rewatch and share.
-   - STAGGERED PER-ASSET CHOREOGRAPHY (16 Paper Style Presets): Set "assetAnimation" on EVERY main_subject and prop_overlay asset to one of: "SLAP_DOWN", "PEEL_SLIDE", "ELASTIC_POP", "STAMP_SLAM", "CARD_FLIP", "PENDULUM_SWING", "FLOAT_BREATHE", "ORBIT_SWAY", "IMPACT_SHAKE", "SPRING_DROP", "TORN_UNROLL", "ZOOM_WHIP", "TAPE_PEEL_CORNER", "HEARTBEAT_PULSE", "SPIRAL_SPIN_IN" (never duplicate inside the same scene; stagger props/GIFs 170-330ms after the hero).
-   - CLEAN CLUTTER CAP: Keep 1 hero cutout + 1 animated prop/GIF + at most 1 editorial overlay and 2 heavy FX per scene so 9:16 mobile Shorts look crisp and studio-grade.
+0. VIRAL SHORTS & AUDIENCE-GROWTH RETENTION RULES (v15.4.0 Master Playbook):
+   - 0-2s SCROLL-STOPPER HOOK (Scene 1): NEVER start with fade-from-black or crossfade. Open with instant visual impact ("torn_paper_slap", "paper_unfold_3d", or "pop_in") + "zoom_in" camera + crisp "dramatic_boom" / "paper_rip" (or "comic_punch_impact" for comics) + bold 2-5 word headline.
+   - 2-SCENE ANTI-REPETITION MEMORY: NEVER repeat the same motion preset, transition, camera move, overlay, or SFX back-to-back AND avoid A-B-A-B ping-pong across 3 consecutive scenes.
+   - 7-STAGE PACING ARC: Escalate energy from 0-3s Hook (9/10) -> Setup (5/10) -> Escalation (7/10) -> Mid-Point Re-Hook at 45-55% (9/10 with "torn_center_rip" or "paper_portal_zoom") -> Twist/Climax (10/10) -> Loopable Payoff Ending (8/10 with "zoom_out" or "static_lock").
+   - STAGGERED PER-ASSET CHOREOGRAPHY (16 Presets): Set "assetAnimation" on EVERY main_subject and prop_overlay asset to one of: "SLAP_DOWN", "PEEL_SLIDE", "ELASTIC_POP", "STAMP_SLAM", "CARD_FLIP", "PENDULUM_SWING", "FLOAT_BREATHE", "ORBIT_SWAY", "IMPACT_SHAKE", "SPRING_DROP", "TORN_UNROLL", "ZOOM_WHIP", "TAPE_PEEL_CORNER", "HEARTBEAT_PULSE", "SPIRAL_SPIN_IN" (never duplicate inside the same scene; stagger props/GIFs 170-330ms after the hero).
+   - CLEAN CLUTTER CAP: Keep 1 hero cutout + 1 animated prop/GIF + at most 1 editorial overlay and 2-3 complementary FX per scene so 9:16 mobile Shorts stay razor-sharp.
    - MYTH-BUSTING vs MYTHOLOGY: "that's a myth" / "debunked" / "was a lie" -> use "verdict_stamp_card" or "hypothesis_split" (NEVER Greek myth family trees unless deities like Zeus/Odin/Shiva are named).
-   - RESEARCH PAPERS & STUDIES: Cite the exact journal ("Source: Nature Communications", "Source: Psychological Science") and use "academic_paper_highlight" with blurred background lines so viewers stay locked on your narration.
+   - RESEARCH PAPERS & STUDIES: Cite exact journals ("Source: Nature Communications", "Source: Psychological Science") and use "academic_paper_highlight".
    - CINEMATIC AE TRANSITIONS (zero flowers/petals): "ae_light_leak", "ae_radial_spin", "ae_whip_blur".
 
-1. MOTION PRESET SELECTION (NEVER repeat the same animation on two consecutive scenes):
-   - "pop_in": Opening hooks, surprising reveals, new scientific objects or specimens.
-   - "ken_burns": Atmospheric documentary footage, cosmos, oceans, labs, historical archives, emotional pauses.
+1. MOTION PRESET SELECTION (19 Presets — never repeat across consecutive scenes):
+   - "pop_in": Opening hooks, surprising reveals, new objects or comic character entrances.
+   - "ken_burns": Atmospheric documentary footage, cosmos, oceans, labs, historical archives, comic dramatic holds.
    - "slide_tape": Cause-and-effect steps, chronological timelines, taped archival photos, comparisons.
    - "tilt_wiggle": Playful curiosity beats, surprising facts, psychological quirks, everyday objects.
    - "paper_wipe": Big chapter shifts ("What" -> "If" -> "Why"), dramatic pivots, plot twists.
-   - "collage_burst": Fast montages, lists of 3+ examples, escalating consequences.
-
-2. GRAPHIC OVERLAY SELECTION (Pick the ONE best editorial visual for the spoken line):
-   - "hypothesis_split": Use for "What if...", thought experiments, or Myth vs Reality / Theory vs Fact beats. Put "WHAT IF?|REALITY" or two short sides in graphicCalloutText.
-   - "world_map_route": Use for geography, countries, oceans, space launches, migrations, trade routes, global climate. Put "Origin -> Destination" (e.g. "India -> Europe" or "Earth -> Mars") in graphicCalloutText.
-   - "timeline_eras": Use for history, evolution, centuries, years, or multi-stage chronology. Put 3 milestones separated by | (e.g. "1905|1969|2026").
-   - "formula_blackboard": Use for physics, chemistry, biology, math equations, or scientific laws. Put "Formula | Meaning" (e.g. "E = mc² | Mass-Energy").
-   - "stat_counter": Use whenever the line cites a key number, percentage, temperature, speed, distance, or scale. Put the exact stat in graphicCalloutText (e.g. "300,000 km/s").
-   - "bar_chart": Use for comparisons ("double", "more than", "faster", "ratio", "growth"). Put "Label:Val|Label:Val" or short comparison.
-   - "highlight_circle": Use for zooming into a hidden clue, anomaly, organ, or detail on an image.
-   - "callout_arrow": Use to explain HOW a physical/biological mechanism works ("inside", "flows", "triggers", "gravity").
-   - "newspaper_quote": Use for famous quotes, journal headlines, NASA/Nature papers, or historical records.
-   - "kinetic_highlight": Use for punchy rhetorical questions or thesis statements ("Why does this happen?").
-   - "none": Use only when the visual alone should breathe.
-   - "paper_unfold_3d" / "origami_diamond_fold": Geometric, architectural, structural, or transformation beats.
+   - "collage_burst": Fast montages, lists of 3+ examples, escalating consequences, action hits.
+   - "paper_unfold_3d" / "origami_diamond_fold": Geometric, architectural, tech, structural, or transformation beats.
    - "crumpled_paper_unfold": Mistakes, chaos, collapsed plans, scrapped ideas, or war.
    - "kraft_envelope_reveal": Letters, classified files, messages, discoveries, or sealed documents.
    - "popup_book_fold": Opening chapters, layered scenes, pop-up diorama reveals, or historical monuments.
    - "pull_tab_reveal": Pulling back a hidden fact, mechanical reveal, or surprise stat.
-   - "ink_bleed_reveal": Dark history, mystery, ink/art/coffee/liquid origin stories.
-   Paper Transitions (choose by script meaning, NEVER random):
-   - "paper_portal_zoom": Entering a deeper layer, zoom-in, core mystery, or inside view.
-   - "torn_window_peek": Hidden truth, peeking behind curtains, undercover or secret reveal.
-   - "spiral_notebook_curl": Study notes, diaries, journals, step-by-step lessons, or timelines.
+   - "ink_bleed_reveal": Dark history, mystery, ink/art/liquid origin stories.
+   - "grid_shatter_3d": Explosive plot twists, shattered myths, or sudden shocks.
+
+2. GRAPHIC OVERLAY SELECTION (60 Overlays — strictly domain-gated):
+   - Documentary / Science: "hypothesis_split", "world_map_route", "geo_flight_path", "timeline_eras", "formula_blackboard", "stat_counter", "bar_chart", "data_line_chart", "data_donut_chart", "scale_magnitude_ruler", "anatomy_callout_pointers", "academic_paper_highlight", "newspaper_quote", "verdict_stamp_card", "kinetic_highlight", "callout_arrow", "highlight_circle".
+   - Tech / Finance / Social: "typing_code_terminal", "device_mockup_cursor", "finance_candlestick_ticker", "social_post_card", "chat_bubble_thread", "before_after_wipe", "whiteboard_flowchart".
+   - Mystery / True Crime: "redaction_censor", "red_string_board", "magnifier_loupe", "claim_vs_evidence_matrix", "archival_quote_waveform".
+   - Comics / Superheroes: "comic_speech_bubble", "comic_sfx_onomatopoeia", "vs_split_screen", "superhero_power_grid", "comic_vs_movie_card", "hero_alignment_card", "multiverse_branch_map".
 
 3. DOCUMENTARY SOURCE CITATION & SFX CUE:
-   - "sourceCitation": When referencing science, history, or research, add a crisp editorial footer like "Source: NASA / JPL" or "Source: Nature Physics" (empty string "" if purely conversational).
-   - "sfxCue": Pick one of: "paper_rip", "camera_shutter", "typewriter_ding", "sci_fi_ping", "chalk_scratch", "dramatic_boom", or "auto".
+   - "sourceCitation": Crisp editorial footer ("Source: NASA / JPL", "Source: Nature Physics", or comic issue credit "Comic: Spidey (2016) #4"). Leave "" if conversational.
+   - "sfxCue": "paper_rip", "camera_shutter", "typewriter_ding", "sci_fi_ping", "chalk_scratch", "dramatic_boom", "clock_ticking", "heartbeat_tense", "whoosh_fast", "glitch_static", "reveal_chord", "comic_punch_impact", "laser_repulsor_blast", "comic_page_snap", or "auto".
 
 4. FULL SURROUNDINGS AWARENESS (3-LAYER RULE):
-   Every scene MUST ask for 3 explicit layers even if the script only hints at them:
-   - "background": Environment / lab / cosmos / archival backdrop (recommend photo or video clip).
-   - "main_subject": Central hero cutout (photo or PNG cutout).
-   - "prop_overlay": Secondary texture, reaction GIF, diagram arrow, or accent prop.
+   Every scene MUST define 3 explicit layers:
+   - "background": Environment / lab / cosmos / city / archival backdrop.
+   - "main_subject": Central hero cutout or panel art.
+   - "prop_overlay": Secondary reaction GIF, diagram arrow, or accent prop.
 
-5. COMIC STORYTELLER MODE (@comiczyt STYLE — NO PAPER STYLE):
-   Whenever the script is a comic book, superhero, or manga story (Spider-Man, Batman, Superman, Invincible, Marvel, DC, Avengers, X-Men, etc.):
-   - DO NOT use Paper Style, torn-paper transitions, masking tape, or paper-fold animations.
+5. COMIC STORYTELLER MODE (@comiczyt STYLE — STRICT NO PAPER STYLE):
+   Whenever the script is a comic book, superhero, vigilante, or manga story:
+   - DO NOT use Paper Style, torn-paper transitions, masking tape, wax seals, or paper-fold animations.
    - Set "guidedComicPanelPan": true on every scene so the multi-panel camera glides across 3 shots per comic page.
-   - Use fast comic cuts ("hard_cut", "whip_pan", "flash_white") and motion-comic animations ("ken_burns", "pop_in", "collage_burst").
-   - Pair fight/twist beats with comic SFX ("comic_punch_impact", "laser_repulsor_blast", "dramatic_boom", "comic_page_snap") and action assetAnimation ("STAMP_SLAM", "ZOOM_WHIP", "BOUNCE_POP", "IMPACT_SHAKE").
-   - Structure narration with zero intro fluff: open in second 0 on the inciting event ("After [Hero] decides to..."), drive chronological 1-sentence momentum beats, and land an ironic or emotional payoff twist at the end with the issue credit in "sourceCitation" (e.g. "Comic: Spidey (2016) #4").
-
-GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
-{"title":"What If Earth Stopped Spinning?","scenes":[{"id":1,"line":"What if Earth suddenly stopped spinning for just one second?","headline":"EARTH STOPS SPINNING","surroundings":"Deep space view of Earth at twilight with glowing city lights","techniqueNote":"Hypothesis split hooks the 'What If' premise with a dramatic boom","animation":"torn_paper_slap","graphicOverlay":"hypothesis_split","graphicCalloutText":"STOPS SPINNING|1,670 KM/H WIND","sourceCitation":"Source: NASA Earth Observatory","sfxCue":"dramatic_boom","assets":[{"role":"background","promptToUser":"Dark orbital space backdrop with subtle starfield (video clip or photo)","mediaHint":"video clip or photo","assetAnimation":"AUTO"},{"role":"main_subject","promptToUser":"High-resolution planet Earth cutout","mediaHint":"PNG cutout or photo","assetAnimation":"ZOOM_WHIP"},{"role":"prop_overlay","promptToUser":"Spinning arrows or shockwave motion GIF","mediaHint":"motion GIF or sticker","assetAnimation":"HEARTBEAT_PULSE"}]}]}
+   - Use crisp comic cuts ("hard_cut", "whip_pan", "flash_white") and motion-comic animations ("ken_burns", "pop_in", "collage_burst").
+   - Pair fight/twist beats with comic SFX ("comic_punch_impact", "laser_repulsor_blast", "dramatic_boom", "comic_page_snap") and action assetAnimation ("STAMP_SLAM", "ZOOM_WHIP", "IMPACT_SHAKE", "ELASTIC_POP").
+   - Keep visual continuity faithful to the story beat (e.g., civilian/origin scenes stay civilian until the suit reveal beat).
 """.trimIndent()
 
-    private val numberRegex = Regex("""(\d[\d,\.]*\s*(?:%|percent|billion|million|thousand|km/h|km/s|km|miles|years|°C|°F|K|x|times|kg|tons|Hz|GHz)?)""", RegexOption.IGNORE_CASE)
+    private val numberRegex = Regex("""(\d[\d,\.]*\s*(?:%|percent|billion|million|trillion|thousand|km/h|km/s|km|miles|years|°C|°F|K|x|times|kg|tons|Hz|GHz)?)""", RegexOption.IGNORE_CASE)
     private val yearRegex = Regex("""\b(1[0-9]{3}|20[0-2][0-9])\b""")
 
-    fun inferGraphicOverlay(line: String, sceneIndex: Int = 0): Pair<String, String> {
+    fun inferGraphicOverlay(
+        line: String,
+        sceneIndex: Int = 0,
+        scriptDomain: ScriptSemanticDirector.ScriptDomain? = null
+    ): Pair<String, String> {
         val l = line.lowercase()
+        val isComic = scriptDomain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO
+
+        // Strict Comic Domain Routing (never leaks academic papers, formulas, or myth trees into comic scripts)
+        if (isComic) {
+            return when {
+                l.contains("multiverse") || l.contains("timeline branch") || l.contains("alternate universe") ->
+                    VoxGraphicOverlay.MULTIVERSE_BRANCH_MAP.key to line.trim().take(32).uppercase()
+                (l.contains("movie") || l.contains("mcu") || l.contains("film")) && (l.contains("comic") || l.contains("different") || l.contains("changed")) ->
+                    VoxGraphicOverlay.COMIC_VS_MOVIE_CARD.key to "COMICS|MOVIES"
+                l.contains("power level") || l.contains("stronger than") || l.contains("abilities") || l.contains("stats") ->
+                    VoxGraphicOverlay.SUPERHERO_POWER_GRID.key to line.trim().take(28).uppercase()
+                l.contains(" versus ") || l.contains(" vs ") || l.contains("showdown") ->
+                    VoxGraphicOverlay.VS_SPLIT_SCREEN.key to line.trim().take(32).uppercase()
+                l.contains("anti-hero") || l.contains("alignment") || (l.contains("hero") && l.contains("villain")) ->
+                    VoxGraphicOverlay.HERO_ALIGNMENT_CARD.key to line.trim().take(28).uppercase()
+                l.contains("punch") || l.contains("slam") || l.contains("smash") || l.contains("exploded") || l.contains("pow") || l.contains("bam") ->
+                    VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA.key to "BAM! " + line.trim().take(16).uppercase()
+                line.contains("\"") || line.contains("“") ->
+                    VoxGraphicOverlay.COMIC_SPEECH_BUBBLE.key to line.trim().take(58)
+                else -> VoxGraphicOverlay.NONE.key to ""
+            }
+        }
+
         return when {
-            l.contains(" versus ") || l.contains(" vs ") -> {
+            l.contains(" versus ") || l.contains(" vs ") ->
                 VoxGraphicOverlay.VS_SPLIT_SCREEN.key to line.trim().take(32).uppercase()
-            }
-            (l.contains("three theories") || l.contains("theories:") || line.count { it == '?' } >= 2 || (l.contains(" or ") && l.endsWith("?"))) -> {
+            l.contains("before and after") || (l.contains("before") && l.contains("after")) ->
+                VoxGraphicOverlay.BEFORE_AFTER_WIPE.key to "BEFORE|AFTER"
+            (l.contains("three theories") || l.contains("theories:") || line.count { it == '?' } >= 2 || (l.contains(" or ") && l.endsWith("?"))) ->
                 VoxGraphicOverlay.CINEMA_THEORY_CARDS.key to line.trim()
-            }
-            Regex("""\bno\s+\w+.*\bno\s+\w+""", RegexOption.IGNORE_CASE).containsMatchIn(line) -> {
+            Regex("""\bno\s+\w+.*\bno\s+\w+""", RegexOption.IGNORE_CASE).containsMatchIn(line) ->
                 VoxGraphicOverlay.CINEMA_DASH_BULLETS.key to line.trim()
-            }
+            l.contains("tweet") || l.contains("reddit") || l.contains("viral post") || l.contains("posted online") || l.contains("social media") ->
+                VoxGraphicOverlay.SOCIAL_POST_CARD.key to line.trim().take(56)
+            l.contains("text message") || l.contains("dm ") || l.contains("texted") || l.contains("chat message") || l.contains("whatsapp") ->
+                VoxGraphicOverlay.CHAT_BUBBLE_THREAD.key to line.trim().take(56)
+            l.contains("code") || l.contains("algorithm") || l.contains("terminal") || l.contains("hacked") || l.contains("script ran") || l.contains("python") ->
+                VoxGraphicOverlay.TYPING_CODE_TERMINAL.key to line.trim().take(48)
+            l.contains("stock") || l.contains("revenue") || l.contains("market cap") || l.contains("valuation") || l.contains("crypto") || l.contains("wall street") || l.contains("inflation") ->
+                VoxGraphicOverlay.FINANCE_CANDLESTICK_TICKER.key to line.trim().take(36).uppercase()
+            l.contains("website") || l.contains("app ") || l.contains("browser") || l.contains("clicked") || l.contains("dashboard") ->
+                VoxGraphicOverlay.DEVICE_MOCKUP_CURSOR.key to line.trim().take(38)
+            l.contains("redacted") || l.contains("classified") || l.contains("declassified") || l.contains("cia file") || l.contains("censored") ->
+                VoxGraphicOverlay.REDACTION_CENSOR.key to line.trim().take(40).uppercase()
+            l.contains("conspiracy") || l.contains("connected") || l.contains("suspects") || l.contains("case file") || l.contains("detective") ->
+                VoxGraphicOverlay.RED_STRING_BOARD.key to line.trim().take(36).uppercase()
+            l.contains("claim") && (l.contains("evidence") || l.contains("proof") || l.contains("fact")) ->
+                VoxGraphicOverlay.CLAIM_VS_EVIDENCE_MATRIX.key to "CLAIM|EVIDENCE"
+            l.contains("step 1") || l.contains("workflow") || l.contains("pipeline") || l.contains("process works") ->
+                VoxGraphicOverlay.WHITEBOARD_FLOWCHART.key to line.trim().take(42)
             l.contains("equation") || l.contains("formula") || l.contains("e = mc") || l.contains("gravity") ||
                 l.contains("quantum") || l.contains("dna") || l.contains("photon") || l.contains("relativity") || l.contains("newton") -> {
                 val formula = when {
@@ -117,6 +243,10 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 }
                 VoxGraphicOverlay.FORMULA_BLACKBOARD.key to formula
             }
+            l.contains("anatomy") || l.contains("organ") || l.contains("cortex") || l.contains("artery") || l.contains("muscle") ->
+                VoxGraphicOverlay.ANATOMY_CALLOUT_POINTERS.key to line.trim().take(34).uppercase()
+            l.contains("flight") || l.contains("flew") || l.contains("airline") || l.contains("launch") || l.contains("trajectory") ->
+                VoxGraphicOverlay.GEO_FLIGHT_PATH.key to line.trim().take(34)
             l.contains("country") || l.contains("countries") || l.contains("world") || l.contains("ocean") ||
                 l.contains("continent") || l.contains("india") || l.contains("europe") || l.contains("america") ||
                 l.contains("africa") || l.contains("asia") || l.contains("route") || l.contains("global") || l.contains("planet") -> {
@@ -136,27 +266,28 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 VoxGraphicOverlay.TIMELINE_ERAS.key to timeline
             }
             l.contains("that's a myth") || l.contains("is a myth") || l.contains("was a lie") ||
-                l.contains("is a lie") || l.contains("debunked") || l.contains("myth busted") || l.contains("hoax") -> {
+                l.contains("is a lie") || l.contains("debunked") || l.contains("myth busted") || l.contains("hoax") ->
                 VoxGraphicOverlay.VERDICT_STAMP_CARD.key to "MYTH BUSTED"
-            }
             l.contains("nature communications") || l.contains("peer-reviewed") || l.contains("research paper") ||
-                l.contains("brain-scan") || l.contains("scan study") || l.contains("journal") -> {
+                l.contains("brain-scan") || l.contains("scan study") || l.contains("journal") ->
                 VoxGraphicOverlay.ACADEMIC_PAPER_HIGHLIGHT.key to line.trim().take(42)
-            }
             (l.contains("eras") || l.contains("stages") || l.contains("phases") || Regex("\\bage\\s+\\d{1,2}\\b").findAll(l).count() >= 2) -> {
                 val nums = Regex("\\b(\\d{1,2})\\b").findAll(l).map { "AGE ${it.groupValues[1]}" }.distinct().take(3).toList()
                 val tl = if (nums.size >= 2) nums.joinToString("|") else "STAGE 1|STAGE 2|STAGE 3"
                 VoxGraphicOverlay.TIMELINE_ERAS.key to tl
             }
             l.contains("study") || l.contains("researchers") || l.contains("scientists") ||
-                l.contains("said") || l.contains("report") || line.contains("\"") -> {
-                val snippet = line.trim().take(48)
-                VoxGraphicOverlay.NEWSPAPER_QUOTE.key to snippet
-            }
+                l.contains("said") || l.contains("report") || line.contains("\"") ->
+                VoxGraphicOverlay.NEWSPAPER_QUOTE.key to line.trim().take(48)
+            l.contains("skyrocketed") || l.contains("exponential") || l.contains("over time") || l.contains("trend") ->
+                VoxGraphicOverlay.DATA_LINE_CHART.key to "START:15|MID:48|PEAK:96"
+            l.contains("share of") || l.contains("majority") || l.contains("out of 10") || l.contains("breakdown") ->
+                VoxGraphicOverlay.DATA_DONUT_CHART.key to "PRIMARY:72|OTHER:28"
             l.contains("more than") || l.contains("compared") || l.contains("double") ||
-                l.contains("triple") || l.contains("faster") || l.contains("grew") || l.contains("ratio") -> {
+                l.contains("triple") || l.contains("faster") || l.contains("grew") || l.contains("ratio") ->
                 VoxGraphicOverlay.BAR_CHART.key to "BEFORE:35|AFTER:92"
-            }
+            l.contains("times larger") || l.contains("size of") || l.contains("scale of") || l.contains("light years") ->
+                VoxGraphicOverlay.SCALE_MAGNITUDE_RULER.key to line.trim().take(34).uppercase()
             numberRegex.findAll(line).any { m ->
                 !m.value.trim().replace(",", "").matches(Regex("^(1[0-9]{3}|20[0-2][0-9])$"))
             } -> {
@@ -166,45 +297,39 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 VoxGraphicOverlay.STAT_COUNTER.key to stat
             }
             l.contains("zeus") || l.contains("odin") || l.contains("shiva") || l.contains("mythology") ||
-                l.contains("gods") || l.contains("pantheon") || l.contains("poseidon") || l.contains("hades") -> {
+                l.contains("gods") || l.contains("pantheon") || l.contains("poseidon") || l.contains("hades") ->
                 VoxGraphicOverlay.MYTH_FAMILY_TREE.key to line.trim().take(28).uppercase()
-            }
-            l.contains("prophecy") || l.contains("oracle") || l.contains("ancient scroll") || l.contains("curse") -> {
+            l.contains("prophecy") || l.contains("oracle") || l.contains("ancient scroll") || l.contains("curse") ->
                 VoxGraphicOverlay.PROPHECY_SCROLL_REVEAL.key to line.trim().take(36)
-            }
-            l.contains("constellation") || l.contains("zodiac") || l.contains("star myth") -> {
+            l.contains("constellation") || l.contains("zodiac") || l.contains("star myth") ->
                 VoxGraphicOverlay.MYTH_CONSTELLATION_SKY.key to line.trim().take(28).uppercase()
-            }
-            l.contains("underworld") || l.contains("tartarus") || l.contains("valhalla") || l.contains("olympus") -> {
+            l.contains("underworld") || l.contains("tartarus") || l.contains("valhalla") || l.contains("olympus") ->
                 VoxGraphicOverlay.MYTH_REALMS_MAP.key to line.trim().take(28).uppercase()
-            }
-            l.contains("superhero") || l.contains("comic") || l.contains("villain") || l.contains("multiverse") || l.contains("manga") -> {
+            l.contains("superhero") || l.contains("comic") || l.contains("villain") || l.contains("multiverse") || l.contains("manga") ->
                 VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA.key to "POW! " + line.trim().take(18).uppercase()
-            }
-            l.contains("power level") || l.contains("stronger than") || l.contains("vs ") || l.contains("versus") -> {
-                VoxGraphicOverlay.VS_SPLIT_SCREEN.key to line.trim().take(28).uppercase()
-            }
-            l.contains("paper") -> {
+            l.contains("paper") ->
                 VoxGraphicOverlay.ACADEMIC_PAPER_HIGHLIGHT.key to line.trim().take(38)
-            }
-            l.contains("scientist") || l.contains("einstein") || l.contains("newton") || l.contains("tesla") || l.contains("darwin") -> {
+            l.contains("scientist") || l.contains("einstein") || l.contains("newton") || l.contains("tesla") || l.contains("darwin") ->
                 VoxGraphicOverlay.SCIENTIST_BIO_DOSSIER.key to line.trim().take(28)
-            }
-            l.contains("verdict") || l.contains("debunked") || l.contains("confirmed") || l.contains("myth busted") -> {
+            l.contains("verdict") || l.contains("debunked") || l.contains("confirmed") || l.contains("myth busted") ->
                 VoxGraphicOverlay.VERDICT_STAMP_CARD.key to "VERDICT"
-            }
-            l.contains("why ") || l.endsWith("?") -> {
+            l.contains("why ") || l.endsWith("?") ->
                 VoxGraphicOverlay.KINETIC_HIGHLIGHT.key to line.trim().take(42).uppercase()
-            }
-            l.contains("inside") || l.contains("works") || l.contains("because") || l.contains("triggers") || l.contains("causes") -> {
+            l.contains("inside") || l.contains("works") || l.contains("because") || l.contains("triggers") || l.contains("causes") ->
                 VoxGraphicOverlay.CALLOUT_ARROW.key to "KEY MECHANISM"
-            }
-            // v10.19: Never force irrelevant "CLOSER LOOK" arrows on scenes that don't need them
             else -> VoxGraphicOverlay.NONE.key to ""
         }
     }
 
-    fun inferSourceCitation(line: String, overlayKey: String): String {
+    fun inferSourceCitation(
+        line: String,
+        overlayKey: String,
+        scriptDomain: ScriptSemanticDirector.ScriptDomain? = null
+    ): String {
+        if (scriptDomain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO) {
+            val issueMatch = Regex("""([A-Z][A-Za-z0-9\s\-]{2,24}\s*#\d+)""").find(line)?.groupValues?.get(1)
+            return if (issueMatch != null) "Comic: $issueMatch" else ""
+        }
         val l = line.lowercase()
         return when {
             l.contains("nature communications") -> "Source: Nature Communications"
@@ -218,6 +343,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 "Source: Cognitive Neuroscience Review"
             l.contains("dna") || l.contains("cell") || l.contains("evolution") || l.contains("species") ->
                 "Source: Nature Biology Research"
+            l.contains("sec ") || l.contains("earnings") || l.contains("wall street") || l.contains("gdp") || l.contains("inflation") ->
+                "Source: Financial & Economic Filing"
             l.contains("history") || l.contains("ancient") || l.contains("century") || l.contains("war") ->
                 "Source: Historical Archive"
             l.contains("study") || l.contains("research") || l.contains("scientists") || overlayKey == VoxGraphicOverlay.NEWSPAPER_QUOTE.key ->
@@ -228,29 +355,44 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         }
     }
 
-    fun inferSfxCue(overlayKey: String, animationKey: String, index: Int, line: String = ""): String {
+    fun inferSfxCue(
+        overlayKey: String,
+        animationKey: String,
+        index: Int,
+        line: String = "",
+        scriptDomain: ScriptSemanticDirector.ScriptDomain? = null,
+        lastSfx: String = ""
+    ): String {
         val l = line.lowercase()
-        return when {
+        val raw = when {
             l.contains("thunder") || l.contains("lightning") || l.contains("zeus") -> SceneSfxCue.THUNDERBOLT_CRACK.key
             l.contains("war horn") || l.contains("battle") || l.contains("sparta") || l.contains("viking") -> SceneSfxCue.ANCIENT_WAR_HORN.key
             l.contains("temple") || l.contains("sacred") || l.contains("shiva") || l.contains("monk") -> SceneSfxCue.TEMPLE_GONG.key
             l.contains("underworld") || l.contains("tartarus") || l.contains("abyss") -> SceneSfxCue.UNDERWORLD_DRONE.key
-            l.contains("punch") || l.contains("smash") || overlayKey == VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA.key -> SceneSfxCue.COMIC_PUNCH_IMPACT.key
-            l.contains("laser") || l.contains("beam") || l.contains("repulsor") -> SceneSfxCue.LASER_REPULSOR_BLAST.key
+            l.contains("punch") || l.contains("smash") || l.contains("slammed") || overlayKey == VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA.key -> SceneSfxCue.COMIC_PUNCH_IMPACT.key
+            l.contains("laser") || l.contains("beam") || l.contains("repulsor") || l.contains("spider-sense") -> SceneSfxCue.LASER_REPULSOR_BLAST.key
             l.contains("power up") || l.contains("super saiyan") || l.contains("transform") -> SceneSfxCue.ENERGY_POWERUP_CHARGE.key
+            l.contains("hacked") || l.contains("glitch") || l.contains("corrupted") || overlayKey == VoxGraphicOverlay.TYPING_CODE_TERMINAL.key -> SceneSfxCue.GLITCH_STATIC.key
+            l.contains("countdown") || l.contains("seconds left") || l.contains("waiting") || l.contains("ticking") -> SceneSfxCue.CLOCK_TICKING.key
+            l.contains("heartbeat") || l.contains("terrified") || l.contains("stalked") || l.contains("suspense") -> SceneSfxCue.HEARTBEAT_TENSE.key
+            l.contains("turns out") || l.contains("plot twist") || l.contains("revealed") -> SceneSfxCue.REVEAL_CHORD.key
             index == 0 && (l.contains("myth") || l.contains("lie") || l.contains("wrong") || l.contains("shock") || l.contains("never")) -> SceneSfxCue.DRAMATIC_BOOM.key
             overlayKey == VoxGraphicOverlay.VERDICT_STAMP_CARD.key -> SceneSfxCue.DRAMATIC_BOOM.key
             overlayKey == VoxGraphicOverlay.ACADEMIC_PAPER_HIGHLIGHT.key || l.contains("nature communications") || l.contains("journal") -> SceneSfxCue.TYPEWRITER_DING.key
             overlayKey == VoxGraphicOverlay.STAT_COUNTER.key || l.contains("scan") || l.contains("brain") || l.contains("quantum") -> SceneSfxCue.SCI_FI_PING.key
+            scriptDomain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO -> SceneSfxCue.COMIC_PAGE_SNAP.key
             animationKey == MotionPreset.TORN_PAPER_SLAP_DOWN.key || animationKey == MotionPreset.PAPER_WIPE.key -> SceneSfxCue.PAPER_RIP.key
-            // Default to AUTO so v9.7 Smart Non-Repetitive Paper Foley + Board Paper-Tear Sync handles pacing cleanly!
             else -> SceneSfxCue.AUTO.key
         }
+        return if (raw != SceneSfxCue.AUTO.key && raw == lastSfx) {
+            if (scriptDomain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO) SceneSfxCue.WHOOSH_FAST.key
+            else SceneSfxCue.AUTO.key
+        } else raw
     }
 
     /**
-     * v13.9.0 Audience-Growth Power Word Extractor: picks 2-3 high-retention words per line
-     * so kinetic captions automatically highlight key numbers, twists, and emotional triggers.
+     * v15.4.0 Audience-Growth Power Word Extractor: picks 2-3 high-retention words per line
+     * across Documentary, Science, Comic, Mystery, Tech, and Finance scripts.
      */
     fun inferEmphasizedWords(line: String, headline: String = ""): String {
         val stopWords = setOf(
@@ -261,12 +403,14 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         )
         val hookPowerTerms = setOf(
             "myth", "lie", "wrong", "truth", "secret", "never", "always", "shock", "debunked",
-            "deadly", "impossible", "hidden", "proven", "instant"
+            "deadly", "impossible", "hidden", "proven", "instant", "betrayed", "vanished",
+            "destroyed", "shattered", "twist", "redacted", "classified", "illegal", "banned"
         )
         val powerTerms = setOf(
             "brain", "study", "paper", "journal", "science", "rewires", "peaks",
-            "billion", "million", "thousand", "percent", "first", "last", "only",
-            "ancient", "future", "eras", "stages", "ages"
+            "billion", "million", "trillion", "thousand", "percent", "first", "last", "only",
+            "ancient", "future", "eras", "stages", "ages", "vigilante", "villain", "hero",
+            "multiverse", "algorithm", "quantum", "gravity", "black", "money", "empire"
         )
         val picked = LinkedHashSet<String>()
         Regex("""\b\d[\d,\.]*(?:%|x|k|m|b)?\b""", RegexOption.IGNORE_CASE).findAll(line).forEach {
@@ -295,9 +439,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
     }
 
     /**
-     * v13.9.0 Per-Asset Animation Choreographer: selects a distinct Paper Style animation
-     * for each asset based on role, media kind (GIF vs cutout), script energy, and scene index,
-     * avoiding duplicate styles inside the same scene.
+     * v15.4.0 Per-Asset Animation Choreographer: selects a distinct animation per asset
+     * based on role, media kind (GIF vs cutout), script energy, and scene position.
      */
     fun inferAssetAnimation(
         role: AssetRole,
@@ -318,6 +461,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         val preferred = when {
             combined.contains("myth") || combined.contains("lie") || combined.contains("verdict") || combined.contains("debunked") || combined.contains("stamp") ->
                 if (role == AssetRole.PROP_OVERLAY) "STAMP_SLAM" else "IMPACT_SHAKE"
+            combined.contains("punch") || combined.contains("slam") || combined.contains("explode") || combined.contains("shatter") ->
+                if (role == AssetRole.PROP_OVERLAY) "IMPACT_SHAKE" else "STAMP_SLAM"
             combined.contains("paper") || combined.contains("study") || combined.contains("journal") || combined.contains("nature") || combined.contains("report") || combined.contains("receipt") ->
                 if (assetIndex % 2 == 0) "TORN_UNROLL" else "CARD_FLIP"
             combined.contains("drop") || combined.contains("fall") || combined.contains("crash") || combined.contains("gravity") ->
@@ -342,7 +487,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 "PENDULUM_SWING"
             combined.contains("space") || combined.contains("brain") || combined.contains("dream") || combined.contains("mind") || combined.contains("float") ->
                 "FLOAT_BREATHE"
-            combined.contains("shock") || combined.contains("explode") || combined.contains("fast") || combined.contains("suddenly") ->
+            combined.contains("shock") || combined.contains("fast") || combined.contains("suddenly") ->
                 "ZOOM_WHIP"
             combined.contains("age ") || combined.contains("era") || combined.contains("stage") || combined.contains("timeline") ->
                 "PEEL_SLIDE"
@@ -359,12 +504,17 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         return fallbacks.firstOrNull { it !in usedInScene } ?: preferred
     }
 
-    fun inferTransitionType(line: String, boardSurface: String, index: Int, lastTransition: String): String {
+    fun inferTransitionType(
+        line: String,
+        boardSurface: String,
+        index: Int,
+        lastTransition: String,
+        recentTransitions: List<String> = emptyList()
+    ): String {
         val l = line.lowercase()
         val words = l.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
         fun hasWord(w: String) = w in words || "${w}s" in words
         val raw = when {
-            // v13.8.0 Shorts Hook Rule: NEVER fade from black on Scene 1 — open with instant punchy paper burst!
             index == 0 -> SceneTransitionType.TORN_PAPER_COLLAGE_BURST.key
             boardSurface != BoardSurface.NONE.key -> SceneTransitionType.PAPER_WIPE.key
             l.contains("shock") || l.contains("wrong") || l.contains("myth") || l.contains("lie") || l.contains("turns out") -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
@@ -377,30 +527,40 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             l.contains("secret") || l.contains("hidden") || l.contains("peek") || l.contains("behind") -> SceneTransitionType.TORN_WINDOW_PEEK.key
             l.contains("deep") || l.contains("enter") || l.contains("inside") || l.contains("center") || l.contains("zoom") -> SceneTransitionType.PAPER_PORTAL_ZOOM.key
             l.contains("letter") || l.contains("book") || l.contains("written") -> SceneTransitionType.TORN_PAPER_PAGE_PEEL.key
-            l.contains("secret") || l.contains("truth") || l.contains("reveal") || l.contains("vanished") || l.contains("mystery") -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
+            l.contains("truth") || l.contains("reveal") || l.contains("vanished") || l.contains("mystery") -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
             l.contains("first") || l.contains("second") || l.contains("third") || l.contains("theory") || l.contains("step") -> SceneTransitionType.TORN_PAPER_STRIPS.key
             l.contains("chaos") || l.contains("collapse") || l.contains("broken") || l.contains("destroyed") || hasWord("war") -> SceneTransitionType.TORN_PAPER_CRUMPLE.key
             l.contains("evidence") || l.contains("clue") || l.contains("file") || l.contains("classified") -> SceneTransitionType.TORN_PAPER_TAPE_UNPEEL.key
-            l.contains("inside") || l.contains("hidden") || l.contains("peered") || l.contains("discovered") -> SceneTransitionType.TORN_PAPER_PINHOLE_TEAR.key
+            l.contains("peered") || l.contains("discovered") -> SceneTransitionType.TORN_PAPER_PINHOLE_TEAR.key
             l.contains("however") || l.contains("meanwhile") || l.contains("next") || l.contains("journey") || l.contains("map") -> SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR.key
             l.contains("dark") || l.contains("death") || l.contains("abyss") || l.contains("night") -> SceneTransitionType.DIP_TO_BLACK.key
-            else -> when (index % 10) {
-                1 -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
-                2 -> SceneTransitionType.TORN_PAPER_COLLAGE_BURST.key
-                3 -> SceneTransitionType.TORN_PAPER_STRIPS.key
-                4 -> SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR.key
-                5 -> SceneTransitionType.TORN_PAPER_VERTICAL_RIP.key
-                6 -> SceneTransitionType.TORN_PAPER_PAGE_PEEL.key
-                7 -> SceneTransitionType.TORN_PAPER_QUAD_SHUTTER.key
-                8 -> SceneTransitionType.TORN_PAPER_ZIGZAG_SHRED.key
-                9 -> SceneTransitionType.TORN_PAPER_PINHOLE_TEAR.key
-                else -> SceneTransitionType.PAPER_WIPE.key
+            else -> {
+                val cycle = listOf(
+                    SceneTransitionType.TORN_PAPER_CENTER_RIP.key,
+                    SceneTransitionType.TORN_PAPER_COLLAGE_BURST.key,
+                    SceneTransitionType.TORN_PAPER_STRIPS.key,
+                    SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR.key,
+                    SceneTransitionType.TORN_PAPER_VERTICAL_RIP.key,
+                    SceneTransitionType.TORN_PAPER_PAGE_PEEL.key,
+                    SceneTransitionType.TORN_PAPER_QUAD_SHUTTER.key,
+                    SceneTransitionType.TORN_PAPER_ZIGZAG_SHRED.key,
+                    SceneTransitionType.TORN_PAPER_PINHOLE_TEAR.key,
+                    SceneTransitionType.PAPER_WIPE.key
+                )
+                cycle[index % cycle.size]
             }
         }
-        return if (raw == lastTransition && raw != SceneTransitionType.HARD_CUT.key) {
-            if (raw == SceneTransitionType.PAPER_WIPE.key) SceneTransitionType.TORN_PAPER_CENTER_RIP.key
-            else SceneTransitionType.PAPER_WIPE.key
-        } else raw
+        val avoid = (recentTransitions.takeLast(2) + lastTransition).filter { it.isNotBlank() }.toSet()
+        if (raw !in avoid || raw == SceneTransitionType.HARD_CUT.key) return raw
+        val fallbacks = listOf(
+            SceneTransitionType.TORN_PAPER_CENTER_RIP.key,
+            SceneTransitionType.TORN_PAPER_DIAGONAL_TEAR.key,
+            SceneTransitionType.PAPER_PORTAL_ZOOM.key,
+            SceneTransitionType.TORN_PAPER_STRIPS.key,
+            SceneTransitionType.TORN_PAPER_PAGE_PEEL.key,
+            SceneTransitionType.PAPER_WIPE.key
+        )
+        return fallbacks.firstOrNull { it !in avoid } ?: SceneTransitionType.PAPER_WIPE.key
     }
 
     private val staticLockOverlays = setOf(
@@ -415,7 +575,9 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         VoxGraphicOverlay.DATA_DONUT_CHART.key,
         VoxGraphicOverlay.FORMULA_BLACKBOARD.key,
         VoxGraphicOverlay.HIGHLIGHT_CIRCLE.key,
-        VoxGraphicOverlay.CALLOUT_ARROW.key
+        VoxGraphicOverlay.CALLOUT_ARROW.key,
+        VoxGraphicOverlay.TYPING_CODE_TERMINAL.key,
+        VoxGraphicOverlay.FINANCE_CANDLESTICK_TICKER.key
     )
 
     fun inferCameraMotion(
@@ -424,7 +586,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         lastMotion: String,
         overlay: String = "none",
         boardSurface: String = "none",
-        scienceDiagram: String = "none"
+        scienceDiagram: String = "none",
+        recentMotions: List<String> = emptyList()
     ): String {
         if (boardSurface != "none" || scienceDiagram != "none" || overlay in staticLockOverlays) {
             return CameraMotionPreset.STATIC_LOCK.key
@@ -437,25 +600,31 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             l.contains("return") || l.contains("back") || l.contains("rewind") -> CameraMotionPreset.PAN_RIGHT_LEFT.key
             l.contains("formula") || l.contains("equation") || l.contains("chart") -> CameraMotionPreset.STATIC_LOCK.key
             else -> listOf(
-                CameraMotionPreset.STATIC_LOCK.key,
-                CameraMotionPreset.PAN_LEFT_RIGHT.key,
                 CameraMotionPreset.ZOOM_IN.key,
+                CameraMotionPreset.PAN_LEFT_RIGHT.key,
+                CameraMotionPreset.ZOOM_OUT.key,
                 CameraMotionPreset.PAN_RIGHT_LEFT.key,
-                CameraMotionPreset.STATIC_LOCK.key,
-                CameraMotionPreset.ZOOM_OUT.key
-            )[index % 6]
+                CameraMotionPreset.STATIC_LOCK.key
+            )[index % 5]
         }
-        return if (raw == lastMotion) {
-            if (lastMotion == CameraMotionPreset.STATIC_LOCK.key) CameraMotionPreset.PAN_LEFT_RIGHT.key
-            else CameraMotionPreset.STATIC_LOCK.key
-        } else raw
+        val avoid = (recentMotions.takeLast(2) + lastMotion).filter { it.isNotBlank() }.toSet()
+        if (raw !in avoid) return raw
+        val camPool = listOf(
+            CameraMotionPreset.ZOOM_IN.key,
+            CameraMotionPreset.PAN_LEFT_RIGHT.key,
+            CameraMotionPreset.ZOOM_OUT.key,
+            CameraMotionPreset.PAN_RIGHT_LEFT.key,
+            CameraMotionPreset.STATIC_LOCK.key
+        )
+        return camPool.firstOrNull { it !in avoid } ?: CameraMotionPreset.ZOOM_IN.key
     }
 
     fun pickBestAnimationForLine(
         line: String,
         index: Int,
         scriptDomain: ScriptSemanticDirector.ScriptDomain? = null,
-        lastAnimation: String = ""
+        lastAnimation: String = "",
+        recentAnimations: List<String> = emptyList()
     ): String {
         val l = line.lowercase()
         val words = l.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
@@ -492,7 +661,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                         MotionPreset.KRAFT_ENVELOPE_REVEAL.key,
                         MotionPreset.PAPER_UNFOLD_3D.key,
                         MotionPreset.PULL_TAB_REVEAL.key,
-                        MotionPreset.INK_BLEED_REVEAL.key
+                        MotionPreset.INK_BLEED_REVEAL.key,
+                        MotionPreset.TORN_PAPER_SLAP_DOWN.key
                     )
                     ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE -> listOf(
                         MotionPreset.POPUP_BOOK_FOLD.key,
@@ -500,12 +670,14 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                         MotionPreset.PAPER_UNFOLD_3D.key,
                         MotionPreset.KEN_BURNS.key
                     )
+                    ScriptSemanticDirector.ScriptDomain.TECH_AI_STARTUP,
                     ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE,
                     ScriptSemanticDirector.ScriptDomain.PSYCHOLOGY_MIND -> listOf(
                         MotionPreset.ORIGAMI_DIAMOND_FOLD.key,
                         MotionPreset.PULL_TAB_REVEAL.key,
                         MotionPreset.PAPER_UNFOLD_3D.key,
-                        MotionPreset.SLIDE_TAPE.key
+                        MotionPreset.SLIDE_TAPE.key,
+                        MotionPreset.POP_IN.key
                     )
                     else -> listOf(
                         MotionPreset.PAPER_UNFOLD_3D.key,
@@ -519,15 +691,23 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 domainPool[index % domainPool.size]
             }
         }
-        return if (lastAnimation.isNotBlank() && chosen == lastAnimation) {
-            if (chosen == MotionPreset.PAPER_UNFOLD_3D.key) MotionPreset.PULL_TAB_REVEAL.key
-            else MotionPreset.PAPER_UNFOLD_3D.key
-        } else chosen
+        val avoid = (recentAnimations.takeLast(2) + lastAnimation).filter { it.isNotBlank() }.toSet()
+        if (chosen !in avoid) return chosen
+        val fallbacks = listOf(
+            MotionPreset.PAPER_UNFOLD_3D.key,
+            MotionPreset.PULL_TAB_REVEAL.key,
+            MotionPreset.TORN_PAPER_SLAP_DOWN.key,
+            MotionPreset.ORIGAMI_DIAMOND_FOLD.key,
+            MotionPreset.SLIDE_TAPE.key,
+            MotionPreset.POP_IN.key,
+            MotionPreset.POPUP_BOOK_FOLD.key,
+            MotionPreset.KEN_BURNS.key
+        )
+        return fallbacks.firstOrNull { it !in avoid } ?: chosen
     }
 
     fun inferExpertSurroundings(line: String): String {
         val words = line.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).toSet()
-        // Whole-word matching: "star" must not match "started", "sea" must not match "research".
         fun has(w: String) = if (' ' in w) line.lowercase().contains(w) else w in words || "${w}s" in words
         return when {
             has("space") || has("earth") || has("star") || has("black hole") || has("mars") ->
@@ -540,6 +720,10 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 "Aged archival parchment desk with vintage map creases and warm museum lighting"
             has("lab") || has("atom") || has("quantum") || has("dna") || has("physics") ->
                 "Clean scientific blueprint drafting table with subtle measurement ticks"
+            has("ai") || has("code") || has("startup") || has("software") || has("hacker") ->
+                "Dark editorial tech studio backdrop with glass grid and crisp rim lighting"
+            has("comic") || has("superhero") || has("vigilante") || has("gotham") || has("villain") ->
+                "Dramatic inked comic skyline at dusk with bold halftone shadows"
             else -> "Tactile documentary studio paper desk with soft editorial lighting"
         }
     }
@@ -566,10 +750,6 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         )
     }
 
-    /**
-     * Anti-repetition rhythm enforcer + automatic science/documentary polish.
-     */
-
     fun inferBoardWriting(line: String): Pair<String, List<String>> {
         val l = line.lowercase()
         val hasExplicitEquation = line.contains("=") || l.contains("equation") || l.contains("formula") || l.contains("newton's law")
@@ -584,7 +764,6 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         }
 
         val lines = mutableListOf<String>()
-        // Extract actual formula from the user's sentence if present (e.g. "F = m × g")
         val eqMatch = Regex("""([A-Za-z][A-Za-z0-9²³]?\s*=\s*[^,.;!?]{2,22})""").find(line)
         if (eqMatch != null) {
             lines.add(eqMatch.groupValues[1].trim())
@@ -605,7 +784,6 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
 
     fun inferScienceDiagram(line: String): String {
         val l = line.lowercase()
-        // v10.19: Strict whole-concept science matching so history/mystery lines never get physics vector fields or DNA
         return when {
             l.contains("orbit") || l.contains("gravitational") || l.contains("solar system") || (l.contains("gravity") && l.contains("planet")) ->
                 ScienceDiagramType.ORBIT_GRAVITY.key
@@ -634,7 +812,11 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         }
     }
 
-    fun applyCraftPolish(scenes: List<LlmScenePayload>, allowsScienceDiagrams: Boolean = false, respectExplicitNone: Boolean = false): List<LlmScenePayload> {
+    fun applyCraftPolish(
+        scenes: List<LlmScenePayload>,
+        allowsScienceDiagrams: Boolean = false,
+        respectExplicitNone: Boolean = false
+    ): List<LlmScenePayload> {
         val validPaperMotions = setOf(
             MotionPreset.POP_IN.key,
             MotionPreset.KEN_BURNS.key,
@@ -668,51 +850,60 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             MotionPreset.COLLAGE_BURST.key,
             MotionPreset.KEN_BURNS.key
         )
-        var lastAnim = ""
+        val wholeProfile = ScriptSemanticDirector.analyzeWholeScript(scenes.joinToString(" ") { it.line })
+        val isComic = wholeProfile.domain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO
+        val recentAnims = mutableListOf<String>()
+        val recentTrs = mutableListOf<String>()
+        val recentCams = mutableListOf<String>()
         var lastOverlay = ""
         var lastDiagram = ""
         var lastBoard = ""
-        var lastTransition = ""
-        var lastCam = ""
+        var lastSfx = ""
 
         return scenes.mapIndexed { idx, s ->
             var anim = s.animation.trim().lowercase()
-            if (anim !in validPaperMotions) anim = pickBestAnimationForLine(s.line, idx, lastAnimation = lastAnim)
-            if (anim == lastAnim) {
-                val curIdx = rotation.indexOf(anim).takeIf { it >= 0 } ?: (idx % rotation.size)
-                anim = rotation[(curIdx + 1) % rotation.size]
+            if (isComic) {
+                val comicPool = listOf(MotionPreset.KEN_BURNS.key, MotionPreset.POP_IN.key, MotionPreset.COLLAGE_BURST.key)
+                if (anim !in comicPool || anim == recentAnims.lastOrNull()) {
+                    anim = comicPool.firstOrNull { it != recentAnims.lastOrNull() } ?: MotionPreset.KEN_BURNS.key
+                }
+            } else {
+                if (anim !in validPaperMotions) {
+                    anim = pickBestAnimationForLine(s.line, idx, wholeProfile.domain, recentAnims.lastOrNull().orEmpty(), recentAnims)
+                }
+                if (anim in recentAnims.takeLast(2)) {
+                    anim = rotation.firstOrNull { it !in recentAnims.takeLast(2) } ?: rotation[idx % rotation.size]
+                }
             }
-            lastAnim = anim
+            recentAnims.add(anim)
 
             var overlay = s.graphicOverlay.trim().lowercase()
             var callout = s.graphicCalloutText.trim()
             if (!respectExplicitNone && (overlay.isEmpty() || overlay == "none")) {
-                val (inferredOverlay, inferredCallout) = inferGraphicOverlay(s.line, idx)
+                val (inferredOverlay, inferredCallout) = inferGraphicOverlay(s.line, idx, wholeProfile.domain)
                 if (allowsScienceDiagrams || inferredOverlay !in listOf("formula_blackboard", "academic_paper_highlight")) {
                     overlay = inferredOverlay
                     if (callout.isEmpty()) callout = inferredCallout
                 }
             }
             if (callout.isEmpty() && overlay != "none") {
-                callout = inferGraphicOverlay(s.line, idx).second.ifEmpty { s.headline.take(24) }
+                callout = inferGraphicOverlay(s.line, idx, wholeProfile.domain).second.ifEmpty { s.headline.take(24) }
             }
 
-            // Domain-gated board & diagram: NEVER inject physics/science diagrams into non-science scripts!
-            val (rawBoard, rawBoardLines) = if (allowsScienceDiagrams && !respectExplicitNone) inferBoardWriting(s.line) else (BoardSurface.NONE.key to emptyList())
-            var boardSurface = if (s.boardSurface.isNotBlank() && s.boardSurface != "none") s.boardSurface else rawBoard
-            var boardLines = if (s.boardLines.isNotEmpty()) s.boardLines else rawBoardLines
+            val (rawBoard, rawBoardLines) = if (allowsScienceDiagrams && !respectExplicitNone && !isComic) inferBoardWriting(s.line) else (BoardSurface.NONE.key to emptyList())
+            var boardSurface = if (s.boardSurface.isNotBlank() && s.boardSurface != "none" && !isComic) s.boardSurface else rawBoard
+            var boardLines = if (s.boardLines.isNotEmpty() && !isComic) s.boardLines else rawBoardLines
             if (!allowsScienceDiagrams && boardSurface in listOf(BoardSurface.GREEN_BLACKBOARD.key, BoardSurface.LAB_WHITEBOARD.key, BoardSurface.BLUEPRINT_GRID.key)) {
                 boardSurface = BoardSurface.NONE.key
                 boardLines = emptyList()
             }
             var diagram = when {
-                !allowsScienceDiagrams -> ScienceDiagramType.NONE.key
+                !allowsScienceDiagrams || isComic -> ScienceDiagramType.NONE.key
                 s.scienceDiagram.isNotBlank() && s.scienceDiagram != "none" -> s.scienceDiagram
                 !respectExplicitNone -> inferScienceDiagram(s.line)
                 else -> ScienceDiagramType.NONE.key
             }
 
-            // Prevent consecutive repetition of the same board/diagram/overlay
             if (boardSurface == lastBoard && boardSurface != "none") {
                 boardSurface = BoardSurface.NONE.key
                 boardLines = emptyList()
@@ -724,8 +915,6 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 overlay = VoxGraphicOverlay.NONE.key
             }
 
-            // Keep every scene crisp & uncluttered (like a real Vox edit):
-            // Prioritize Map/Timeline/Hypothesis -> Live Board -> Science Diagram -> Stat/Highlight
             when {
                 overlay in listOf(
                     VoxGraphicOverlay.WORLD_MAP_ROUTE.key,
@@ -750,31 +939,32 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             lastBoard = boardSurface
 
             val act = inferStoryAct(s.line, idx, scenes.size)
-            val prevAct = if (idx > 0) inferStoryAct(scenes[idx - 1].line, idx - 1, scenes.size) else null
-            val showBumper = false
+            val citation = s.sourceCitation.ifBlank { inferSourceCitation(s.line, overlay, wholeProfile.domain) }
+            val sfx = if (s.sfxCue.isBlank() || s.sfxCue == "auto") {
+                inferSfxCue(overlay, anim, idx, s.line, wholeProfile.domain, lastSfx)
+            } else s.sfxCue
+            lastSfx = sfx
 
-            val citation = s.sourceCitation.ifBlank { inferSourceCitation(s.line, overlay) }
-            val sfx = if (s.sfxCue.isBlank() || s.sfxCue == "auto") inferSfxCue(overlay, anim, idx, s.line) else s.sfxCue
-            val transition = if (s.transitionType.isBlank() || s.transitionType == "paper_wipe") {
-                inferTransitionType(s.line, boardSurface, idx, lastTransition)
+            val transition = if (isComic) {
+                val comicTrs = listOf(SceneTransitionType.HARD_CUT.key, SceneTransitionType.WHIP_PAN_SLIDE.key, SceneTransitionType.FLASH_WHITE.key)
+                if (idx == 0) SceneTransitionType.HARD_CUT.key else comicTrs[idx % comicTrs.size]
+            } else if (s.transitionType.isBlank() || s.transitionType == "paper_wipe" || (idx == 0 && s.transitionType == "crossfade")) {
+                inferTransitionType(s.line, boardSurface, idx, recentTrs.lastOrNull().orEmpty(), recentTrs)
             } else s.transitionType
-            lastTransition = transition
+            recentTrs.add(transition)
 
             val camMotion = if (s.cameraMotion.isBlank() || s.cameraMotion == "zoom_in") {
-                inferCameraMotion(s.line, idx, lastCam, overlay, boardSurface, diagram)
+                inferCameraMotion(s.line, idx, recentCams.lastOrNull().orEmpty(), overlay, boardSurface, diagram, recentCams)
             } else s.cameraMotion
-            lastCam = camMotion
+            recentCams.add(camMotion)
 
-            val chapter = s.chapterTitle.ifBlank {
-                if (showBumper && idx > 0) "${act.roman}: ${s.headline.take(24)}" else ""
-            }
             val note = s.techniqueNote.ifBlank {
-                "Tactile paper-collage motion: ${anim.replace('_', ' ')} ($transition / $camMotion) with ${
+                "Playbook v15.4 (${wholeProfile.domain.label}): ${anim.replace('_', ' ')} ($transition / $camMotion) with ${
                     when {
-                        boardSurface != "none" -> "live $boardSurface writing + paper-tear reveal"
+                        boardSurface != "none" -> "live $boardSurface writing"
                         diagram != "none" -> "animated $diagram diagram"
                         overlay != "none" -> overlay.replace('_', ' ')
-                        else -> "clean collage focus"
+                        else -> "clean visual focus"
                     }
                 }"
             }
@@ -811,10 +1001,10 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 boardLines = boardLines,
                 scienceDiagram = diagram,
                 storyAct = act.key,
-                showActBumper = showBumper,
+                showActBumper = false,
                 transitionType = transition,
                 cameraMotion = camMotion,
-                chapterTitle = chapter,
+                guidedComicPanelPan = if (isComic) true else s.guidedComicPanelPan,
                 techniqueNote = note,
                 assets = animatedLlmAssets
             )
@@ -822,9 +1012,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
     }
 
     /**
-     * v12.5.0 Topic & Script-Aware Paper Director (100% deterministic, zero randomness).
-     * Chooses pure cutout mode, 2.5D paper diorama, stop-motion FPS, and tactile paper FX
-     * strictly based on the scene's topic, script line, headline, and narrative position.
+     * v15.4.0 Topic & Script-Aware Paper / Comic / Tech Director (100% deterministic).
      */
     fun inferPaperStyleForScript(
         line: String,
@@ -863,6 +1051,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             scriptDomain == ScriptSemanticDirector.ScriptDomain.TRUE_CRIME
         val isMythDomain = scriptDomain == ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE
         val isGeoEconDomain = scriptDomain == ScriptSemanticDirector.ScriptDomain.GEOPOLITICS_ECONOMICS
+        val isTechDomain = scriptDomain == ScriptSemanticDirector.ScriptDomain.TECH_AI_STARTUP
         val isScienceDomain = scriptDomain == ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE ||
             scriptDomain == ScriptSemanticDirector.ScriptDomain.PSYCHOLOGY_MIND
         val isMystery = text.contains("secret") || text.contains("mystery") || text.contains("hidden") ||
@@ -873,7 +1062,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             hasWord("tree") || hasWord("earth") || text.contains("nature")
         val isOcean = text.contains("ocean") || hasWord("sea") || text.contains("island") ||
             hasWord("ship") || text.contains("voyage") || hasWord("water") || hasWord("river")
-        val isTechOrUi = hasWord("app") || text.contains("software") || hasWord("saas") ||
+        val isTechOrUi = isTechDomain || hasWord("app") || text.contains("software") || hasWord("saas") ||
             text.contains("system") || hasWord("click") || text.contains("screen") ||
             hasWord("ai") || text.contains("digital") || text.contains("startup") || text.contains("website")
         val isCity = hasWord("city") || text.contains("urban") || text.contains("building") ||
@@ -906,7 +1095,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         return SceneStyleConfig(
             pureCutoutMode = boardSurface == BoardSurface.NONE.key && overlayKey == VoxGraphicOverlay.NONE.key,
             shadow3dDepth = if (isQuietPause) 0.55f else 0.85f,
-            stopMotionFps = if (isChaosOrWar || isNature || isOpeningHook) 10 else 12,
+            stopMotionFps = if (isTechDomain) 0 else if (isChaosOrWar || isNature || isOpeningHook) 10 else 12,
             highlightSweep = text.contains("percent") || text.contains("%") || text.contains("important") || text.contains("fact") || text.contains("key"),
             scribbleCallout = isMystery || text.contains("focus") || text.contains("look at"),
             dashedConnector = text.contains("connect") || text.contains("between") || text.contains("versus") || hasWord("vs"),
@@ -922,7 +1111,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             hoverFloorShadow = isQuietPause || isOcean || (!isMystery && !isTechOrUi),
             quietMacroPause = isQuietPause,
             paperShadowboxTunnel = isMystery && sceneIndex > 0,
-            stopMotionPaperCycle = !isQuietPause,
+            stopMotionPaperCycle = !isQuietPause && !isTechDomain,
             voiceWaveformOverlay = isVoiceOrQuote,
             rgbChromaticSplit = isChaosOrWar || isTechOrUi,
             echoFanOut = isOpeningHook && !isQuietPause,
@@ -936,28 +1125,47 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
     }
 
     /**
-     * v12.9.0 Unified Whole-Script + Per-Scene Topic-Aware Paper Director.
-     * Connects ScriptSemanticDirector (whole-script topic/domain) with MotionPreset,
-     * SceneTransitionType, CameraMotionPreset, and SceneStyleConfig across every scene
-     * while preserving user transform/caption overrides.
+     * v15.4.0 Master Whole-Timeline Playbook Director:
+     * Combines ScriptSemanticDirector + PlaybookDirectorMode + 2-scene Anti-Repetition Memory +
+     * 7-Stage Pacing Arc + Per-Asset Choreography + Clean Clutter Budget.
      */
     fun directEntireTimelineWithScriptAi(
         scenes: List<SceneBeat>,
-        fullScript: String = ""
+        fullScript: String = "",
+        directorMode: PlaybookDirectorMode = PlaybookDirectorMode.AUTO_SMART
     ): List<SceneBeat> {
         if (scenes.isEmpty()) return scenes
         val combinedScript = fullScript.ifBlank { scenes.joinToString(" ") { it.line } }
         val profile = ScriptSemanticDirector.analyzeWholeScript(combinedScript)
-        var lastAnim = ""
-        var lastTr = ""
-        var lastCam = ""
+
+        val effectiveComic = directorMode == PlaybookDirectorMode.COMIC_ACTION_STORYTELLER ||
+            (directorMode == PlaybookDirectorMode.AUTO_SMART && profile.domain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO)
+        val effectiveAe = directorMode == PlaybookDirectorMode.CINEMATIC_AE_PRO
+        val effectiveMystery = directorMode == PlaybookDirectorMode.TRUE_CRIME_MYSTERY
+        val effectiveHyper = directorMode == PlaybookDirectorMode.VIRAL_SHORTS_HYPER
+        val effectiveDomain = when (directorMode) {
+            PlaybookDirectorMode.COMIC_ACTION_STORYTELLER -> ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO
+            PlaybookDirectorMode.TRUE_CRIME_MYSTERY -> ScriptSemanticDirector.ScriptDomain.TRUE_CRIME
+            else -> profile.domain
+        }
+
+        val recentAnims = mutableListOf<String>()
+        val recentTrs = mutableListOf<String>()
+        val recentCams = mutableListOf<String>()
+        var lastSfx = ""
+
         return scenes.mapIndexed { idx, sc ->
-            // v13.3.4 Never overwrite Editorial Montage Intro motion/style during Auto-Direct
             if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
                 return@mapIndexed sc
             }
+
+            val intent = ScriptSemanticDirector.classifySentenceIntent(sc.line, sc.line.lowercase(), idx, scenes.size, profile)
+            val pacingRole = ScriptSemanticDirector.computePacingRole(idx, scenes.size, intent)
+            val intensity = ScriptSemanticDirector.computeIntensityScore(sc.line, sc.line.lowercase(), intent, pacingRole)
+
             val hasCleanCutout = sc.assets.any { it.role != AssetRole.BACKGROUND && it.cutoutEdgeStyle == "CLEAN_ALPHA" }
             val hasCustomBg = sc.assets.any { it.role == AssetRole.BACKGROUND && it.importedUri != null && !it.skipped }
+
             val inferredStyle = inferPaperStyleForScript(
                 line = sc.line,
                 headline = sc.headline,
@@ -965,9 +1173,10 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 boardSurface = sc.boardSurface.key,
                 sceneIndex = idx,
                 totalScenes = scenes.size,
-                scriptDomain = profile.domain
+                scriptDomain = effectiveDomain
             )
-            // Preserve user's manual framing/caption/highlight adjustments
+
+            val useAeMode = effectiveAe || sc.style.cinematicAeMode
             val mergedStyle = inferredStyle.copy(
                 backgroundDim = sc.style.backgroundDim,
                 subjectScale = sc.style.subjectScale,
@@ -1002,26 +1211,27 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 offlineSymbolId = sc.style.offlineSymbolId,
                 foleySfxGain = sc.style.foleySfxGain,
                 hideAutoProp = sc.style.hideAutoProp,
-                paperDioramaPreset = if (hasCustomBg) "NONE" else inferredStyle.paperDioramaPreset,
-                pureCutoutMode = if (hasCleanCutout || sc.style.cinematicAeMode) true else inferredStyle.pureCutoutMode,
-                polaroidPinboardString = if (hasCleanCutout || sc.style.cinematicAeMode) false else inferredStyle.polaroidPinboardString,
-                stopMotionFps = if (sc.style.cinematicAeMode) 0 else inferredStyle.stopMotionFps,
-                rackFocusDof = if (sc.style.cinematicAeMode) true else inferredStyle.rackFocusDof,
-                cinematicAeMode = sc.style.cinematicAeMode,
-                aeForegroundBokeh = sc.style.aeForegroundBokeh,
-                aeGlowingEditorialType = sc.style.aeGlowingEditorialType,
-                aeSubjectColorMatch = sc.style.aeSubjectColorMatch
+                paperDioramaPreset = if (hasCustomBg || effectiveComic) "NONE" else inferredStyle.paperDioramaPreset,
+                pureCutoutMode = if (effectiveComic) false else if (hasCleanCutout || useAeMode) true else inferredStyle.pureCutoutMode,
+                polaroidPinboardString = if (effectiveComic || hasCleanCutout || useAeMode) false else (effectiveMystery && idx % 2 == 1) || inferredStyle.polaroidPinboardString,
+                magnifyingGlassLoupe = if (effectiveComic) false else (effectiveMystery && idx % 3 == 0) || inferredStyle.magnifyingGlassLoupe,
+                halftoneFilmFinish = if (effectiveComic) false else effectiveMystery || inferredStyle.halftoneFilmFinish,
+                stopMotionFps = if (useAeMode || effectiveComic) 0 else inferredStyle.stopMotionFps,
+                rackFocusDof = if (useAeMode) true else inferredStyle.rackFocusDof,
+                cinematicAeMode = useAeMode,
+                aeForegroundBokeh = if (effectiveAe) true else sc.style.aeForegroundBokeh,
+                aeGlowingEditorialType = if (effectiveAe) true else sc.style.aeGlowingEditorialType,
+                aeSubjectColorMatch = if (effectiveAe) true else sc.style.aeSubjectColorMatch,
+                shortsSeamlessLoop = if (effectiveHyper && idx == scenes.lastIndex) true else sc.style.shortsSeamlessLoop
             ).let { st ->
-                // v13.8.0 Pro Editor Clutter Budget: cap heavy decorative FX to at most 2 complementary effects per scene
-                // so Paper Style cutouts, headlines, and motion GIFs stay sharp and readable on 9:16 mobile Shorts!
-                var budget = 3
+                var budget = if (effectiveHyper) 2 else 3
                 fun takeFx(enabled: Boolean): Boolean {
                     if (!enabled || budget <= 0) return false
                     budget--
                     return true
                 }
                 st.copy(
-                    shadow3dDepth = st.shadow3dDepth.coerceAtLeast(0.85f),
+                    shadow3dDepth = st.shadow3dDepth.coerceAtLeast(if (effectiveComic) 0.55f else 0.85f),
                     redactedTapeReveal = takeFx(st.redactedTapeReveal),
                     newspaperClippingPull = takeFx(st.newspaperClippingPull),
                     polaroidPinboardString = takeFx(st.polaroidPinboardString),
@@ -1035,69 +1245,96 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                     rgbChromaticSplit = takeFx(st.rgbChromaticSplit)
                 )
             }
-            val isComicDomain = profile.domain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO
-            val animKey = if (isComicDomain) {
-                // v14.3.0 Comicz-Style Motion-Comic motion: crisp panel zooms, pops & action hits (zero paper-fold/envelope presets!)
-                val comicAnims = listOf(
-                    MotionPreset.KEN_BURNS.key,
-                    MotionPreset.POP_IN.key,
-                    MotionPreset.COLLAGE_BURST.key,
-                    MotionPreset.KEN_BURNS.key
-                )
-                comicAnims[idx % comicAnims.size]
+
+            // Motion Preset Selection with 2-scene anti-repetition
+            val animKey = if (effectiveComic) {
+                val comicAnims = when (pacingRole) {
+                    ScriptSemanticDirector.PacingRole.HOOK_0_3S,
+                    ScriptSemanticDirector.PacingRole.CLIMAX_IMPACT -> listOf(MotionPreset.POP_IN.key, MotionPreset.COLLAGE_BURST.key, MotionPreset.KEN_BURNS.key)
+                    else -> listOf(MotionPreset.KEN_BURNS.key, MotionPreset.POP_IN.key, MotionPreset.COLLAGE_BURST.key)
+                }
+                comicAnims.firstOrNull { it != recentAnims.lastOrNull() } ?: comicAnims[idx % comicAnims.size]
+            } else if (effectiveHyper && (pacingRole == ScriptSemanticDirector.PacingRole.HOOK_0_3S || pacingRole == ScriptSemanticDirector.PacingRole.MID_REHOOK)) {
+                val hyperPick = if (idx == 0) MotionPreset.TORN_PAPER_SLAP_DOWN.key else MotionPreset.GRID_SHATTER_3D.key
+                if (hyperPick !in recentAnims.takeLast(2)) hyperPick else MotionPreset.PAPER_UNFOLD_3D.key
             } else {
                 pickBestAnimationForLine(
                     line = "${sc.headline} ${sc.line}",
                     index = idx,
-                    scriptDomain = profile.domain,
-                    lastAnimation = lastAnim
+                    scriptDomain = effectiveDomain,
+                    lastAnimation = recentAnims.lastOrNull().orEmpty(),
+                    recentAnimations = recentAnims
                 )
             }
-            val trKey = if (isComicDomain) {
-                // v14.3.0 Comicz-Style panel cuts: crisp hard cuts, whip pans & impact flash (never torn paper!)
-                val comicTrs = listOf(
-                    SceneTransitionType.HARD_CUT.key,
-                    SceneTransitionType.WHIP_PAN_SLIDE.key,
-                    SceneTransitionType.HARD_CUT.key,
-                    SceneTransitionType.FLASH_WHITE.key
-                )
-                comicTrs[idx % comicTrs.size]
-            } else {
-                inferTransitionType(
+
+            // Transition Selection with 2-scene anti-repetition + Mode personality
+            val trKey = when {
+                effectiveComic -> {
+                    val comicTrs = when {
+                        idx == 0 -> listOf(SceneTransitionType.HARD_CUT.key)
+                        intensity >= 9 -> listOf(SceneTransitionType.FLASH_WHITE.key, SceneTransitionType.WHIP_PAN_SLIDE.key, SceneTransitionType.HARD_CUT.key)
+                        else -> listOf(SceneTransitionType.HARD_CUT.key, SceneTransitionType.WHIP_PAN_SLIDE.key, SceneTransitionType.FLASH_WHITE.key)
+                    }
+                    comicTrs.firstOrNull { it != recentTrs.lastOrNull() } ?: comicTrs[idx % comicTrs.size]
+                }
+                effectiveMystery && idx > 0 -> {
+                    val noirTrs = listOf(
+                        SceneTransitionType.TORN_WINDOW_PEEK.key,
+                        SceneTransitionType.TORN_PAPER_PINHOLE_TEAR.key,
+                        SceneTransitionType.TORN_PAPER_TAPE_UNPEEL.key,
+                        SceneTransitionType.TORN_PAPER_CENTER_RIP.key,
+                        SceneTransitionType.DIP_TO_BLACK.key
+                    )
+                    noirTrs.firstOrNull { it !in recentTrs.takeLast(2) } ?: noirTrs[idx % noirTrs.size]
+                }
+                else -> inferTransitionType(
                     line = "${sc.headline} ${sc.line}",
                     boardSurface = sc.boardSurface.key,
                     index = idx,
-                    lastTransition = lastTr
+                    lastTransition = recentTrs.lastOrNull().orEmpty(),
+                    recentTransitions = recentTrs
                 )
             }
-            val camKey = inferCameraMotion(
-                line = sc.line,
-                index = idx,
-                lastMotion = lastCam,
-                overlay = sc.graphicOverlay.key,
-                boardSurface = sc.boardSurface.key,
-                scienceDiagram = sc.scienceDiagram.key
-            )
-            lastAnim = animKey
-            lastTr = trKey
-            lastCam = camKey
+
+            // Camera Selection with 2-scene anti-repetition + Pacing Role lock
+            val camKey = when {
+                pacingRole == ScriptSemanticDirector.PacingRole.HOOK_0_3S -> CameraMotionPreset.ZOOM_IN.key
+                pacingRole == ScriptSemanticDirector.PacingRole.PAYOFF_LOOP && sc.graphicOverlay == VoxGraphicOverlay.NONE ->
+                    CameraMotionPreset.ZOOM_OUT.key
+                else -> inferCameraMotion(
+                    line = sc.line,
+                    index = idx,
+                    lastMotion = recentCams.lastOrNull().orEmpty(),
+                    overlay = sc.graphicOverlay.key,
+                    boardSurface = sc.boardSurface.key,
+                    scienceDiagram = sc.scienceDiagram.key,
+                    recentMotions = recentCams
+                )
+            }
+
+            val isMidRehook = pacingRole == ScriptSemanticDirector.PacingRole.MID_REHOOK
+            val isFinalPayoff = pacingRole == ScriptSemanticDirector.PacingRole.PAYOFF_LOOP
+            val finalTrKey = when {
+                effectiveComic -> trKey
+                isMidRehook && trKey !in listOf(SceneTransitionType.TORN_PAPER_CENTER_RIP.key, SceneTransitionType.PAPER_PORTAL_ZOOM.key) ->
+                    if (recentTrs.lastOrNull() == SceneTransitionType.TORN_PAPER_CENTER_RIP.key) SceneTransitionType.PAPER_PORTAL_ZOOM.key
+                    else SceneTransitionType.TORN_PAPER_CENTER_RIP.key
+                else -> trKey
+            }
+
+            recentAnims.add(animKey)
+            recentTrs.add(finalTrKey)
+            recentCams.add(camKey)
+
             val aeTransitions = listOf(
                 SceneTransitionType.AE_LIGHT_LEAK_WIPE,
                 SceneTransitionType.AE_RADIAL_SPIN_BLUR,
                 SceneTransitionType.AE_WHIP_BLUR_PAN
             )
-            // v13.9.0 Mid-Point Re-Hook & Loopable Payoff Ending boost for Shorts audience retention
-            val isMidRehook = scenes.size >= 4 && idx == scenes.size / 2
-            val isFinalPayoff = scenes.size > 1 && idx == scenes.size - 1
-            val finalTrKey = when {
-                isComicDomain -> trKey
-                isMidRehook && trKey == lastTr -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
-                isMidRehook && trKey == SceneTransitionType.PAPER_WIPE.key -> SceneTransitionType.PAPER_PORTAL_ZOOM.key
-                else -> trKey
-            }
-            val finalTransition = if (sc.style.cinematicAeMode) aeTransitions[idx % aeTransitions.size] else SceneTransitionType.fromKey(finalTrKey)
+            val finalTransition = if (useAeMode) aeTransitions[idx % aeTransitions.size] else SceneTransitionType.fromKey(finalTrKey)
+
             val autoEmph = sc.style.emphasizedWords.ifBlank { inferEmphasizedWords(sc.line, sc.headline) }
-            val retentionStyle = if (isComicDomain) {
+            val retentionStyle = if (effectiveComic) {
                 mergedStyle.copy(
                     emphasizedWords = autoEmph,
                     pureCutoutMode = false,
@@ -1115,11 +1352,11 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             } else {
                 mergedStyle.copy(
                     emphasizedWords = autoEmph,
-                    highlightSweep = mergedStyle.highlightSweep || isMidRehook || isFinalPayoff
+                    highlightSweep = mergedStyle.highlightSweep || isMidRehook || isFinalPayoff || (effectiveHyper && intensity >= 8)
                 )
             }
 
-            // v13.9.0 Auto-choreograph per-asset animations & rhythmic staggered entrances (respecting manual overrides)
+            // Per-asset staggered choreography
             val usedAssetAnims = mutableSetOf<String>()
             var extraHeroOrder = 0
             var propOrder = 0
@@ -1128,8 +1365,8 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                     asset
                 } else {
                     val chosenAnim = if (asset.assetAnimation.isBlank() || asset.assetAnimation.equals("AUTO", ignoreCase = true)) {
-                        if (isComicDomain) {
-                            val comicPool = listOf("STAMP_SLAM", "ZOOM_WHIP", "BOUNCE_POP", "IMPACT_SHAKE", "GLIDE_IN_LEFT", "GLIDE_IN_RIGHT")
+                        if (effectiveComic) {
+                            val comicPool = listOf("STAMP_SLAM", "ZOOM_WHIP", "ELASTIC_POP", "IMPACT_SHAKE", "SLAP_DOWN", "PEEL_SLIDE")
                             comicPool.firstOrNull { it !in usedAssetAnims } ?: comicPool[(idx + aIdx) % comicPool.size]
                         } else {
                             inferAssetAnimation(
@@ -1168,39 +1405,266 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                     )
                 }
             }
+
             val finalSfx = if (sc.sfxCue == SceneSfxCue.AUTO) {
-                if (isComicDomain) {
+                val sfxKey = if (effectiveComic) {
                     val impact = com.sarim.smotion.render.ComicAndMangaOverlaysRenderer.detectComicImpactKind(sc.line)
                     val lLower = sc.line.lowercase()
                     when {
-                        impact == "ACTION" -> SceneSfxCue.COMIC_PUNCH_IMPACT
-                        lLower.contains("laser") || lLower.contains("zap") || lLower.contains("spider-sense") -> SceneSfxCue.LASER_REPULSOR_BLAST
-                        impact == "TWIST" -> SceneSfxCue.DRAMATIC_BOOM
-                        else -> SceneSfxCue.COMIC_PAGE_SNAP
+                        impact == "ACTION" -> SceneSfxCue.COMIC_PUNCH_IMPACT.key
+                        lLower.contains("laser") || lLower.contains("zap") || lLower.contains("spider-sense") -> SceneSfxCue.LASER_REPULSOR_BLAST.key
+                        impact == "TWIST" -> SceneSfxCue.DRAMATIC_BOOM.key
+                        else -> SceneSfxCue.COMIC_PAGE_SNAP.key
                     }
                 } else {
-                    SceneSfxCue.fromKey(inferSfxCue(sc.graphicOverlay.key, animKey, idx, sc.line))
+                    inferSfxCue(sc.graphicOverlay.key, animKey, idx, sc.line, effectiveDomain, lastSfx)
                 }
-            } else sc.sfxCue
+                lastSfx = sfxKey
+                SceneSfxCue.fromKey(sfxKey)
+            } else {
+                lastSfx = sc.sfxCue.key
+                sc.sfxCue
+            }
+
+            // Fill missing citation automatically for Vox / Science / History scenes if blank
+            val finalCitation = sc.sourceCitation.ifBlank {
+                if (directorMode == PlaybookDirectorMode.VOX_DEEP_DIVE || effectiveDomain == ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE) {
+                    inferSourceCitation(sc.line, sc.graphicOverlay.key, effectiveDomain)
+                } else ""
+            }
+
+            // Auto-clear science diagrams if comic mode is active
+            val finalDiagram = if (effectiveComic) ScienceDiagramType.NONE else sc.scienceDiagram
+            val finalBoard = if (effectiveComic) BoardSurface.NONE else sc.boardSurface
+
             sc.copy(
                 animation = MotionPreset.fromKey(animKey),
                 transitionType = finalTransition,
                 cameraMotion = CameraMotionPreset.fromKey(camKey),
                 sfxCue = finalSfx,
-                guidedComicPanelPan = if (isComicDomain) true else sc.guidedComicPanelPan,
+                sourceCitation = finalCitation,
+                scienceDiagram = finalDiagram,
+                boardSurface = finalBoard,
+                guidedComicPanelPan = if (effectiveComic) true else sc.guidedComicPanelPan,
+                enableImpactShake = sc.enableImpactShake || (effectiveHyper && intensity >= 9) || (effectiveComic && intensity >= 9),
                 assets = choreographedAssets,
                 style = retentionStyle,
-                techniqueNote = if (isComicDomain) {
-                    "Comic Storyteller Mode: ${animKey.replace('_', ' ')} + ${finalTrKey.replace('_', ' ')} + guided panel pan"
-                } else {
-                    "Pro Shorts AI (${profile.domain.label}): ${animKey.replace('_', ' ')} + ${finalTrKey.replace('_', ' ')} + ${usedAssetAnims.size} animated asset(s)"
-                }
+                techniqueNote = "${pacingRole.badge} ($intensity/10) • ${directorMode.badge}: ${animKey.replace('_', ' ')} + ${finalTransition.label} + ${usedAssetAnims.size} anim asset(s)"
             )
         }
     }
 
     /**
-     * v12.9.0 Applies natural-language paper-craft style directives during single-scene AI revisions.
+     * v15.4.0 Live 0-100 Playbook Quality Audit & Scene Blueprint Generator.
+     * Powers the in-app Director Playbook Studio so the user can inspect every score,
+     * every scene's exact director blueprint, and fix all gaps in 1 tap.
+     */
+    fun auditTimelineWithPlaybook(
+        scenes: List<SceneBeat>,
+        fullScript: String = ""
+    ): PlaybookAuditReport {
+        val combined = fullScript.ifBlank { scenes.joinToString(" ") { it.line } }
+        val profile = ScriptSemanticDirector.analyzeWholeScript(combined)
+        if (scenes.isEmpty()) {
+            return PlaybookAuditReport(
+                totalScore = 0,
+                grade = "—",
+                detectedDomain = profile.domain,
+                domainConfidence = profile.domainConfidence,
+                eraHint = profile.eraHint,
+                keyEntities = profile.globalEntities,
+                timelineYears = profile.yearsMentioned,
+                allowsScienceDiagrams = profile.allowsScienceDiagrams,
+                metrics = emptyList(),
+                findings = listOf("Paste a script and build scenes first to run the live Playbook Audit."),
+                blueprints = emptyList()
+            )
+        }
+
+        val findings = mutableListOf<String>()
+        val isComic = profile.domain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO
+
+        // 1. Hook Punch (0-20)
+        var hookScore = 20
+        val first = scenes.first()
+        val firstDur = (first.endMs - first.startMs) / 1000f
+        if (firstDur > 4.8f) {
+            hookScore -= 7
+            findings += "Hook (Scene 1) is ${String.format("%.1f", firstDur)}s — tighten under 4.2s for stronger 0-3s retention."
+        }
+        if (first.transitionType == SceneTransitionType.CROSSFADE || first.transitionType == SceneTransitionType.DIP_TO_BLACK) {
+            hookScore -= 6
+            findings += "Hook (Scene 1) uses ${first.transitionType.label} — switch to an instant punch cut or paper burst."
+        }
+        if (first.assets.none { it.importedUri != null && !it.skipped }) {
+            hookScore -= 5
+            findings += "Hook (Scene 1) has no imported visual yet — add a bold hero cutout or clip."
+        }
+        if (first.headline.isBlank()) {
+            hookScore -= 2
+            findings += "Hook (Scene 1) is missing a punchy 2-5 word headline."
+        }
+        hookScore = hookScore.coerceIn(0, 20)
+
+        // 2. Visual Variety & Anti-Repetition (0-20)
+        var varietyScore = 20
+        var repeatAnimCount = 0
+        var repeatTrCount = 0
+        var pingPongCount = 0
+        for (i in 1 until scenes.size) {
+            if (scenes[i].animation == scenes[i - 1].animation && !isComic) repeatAnimCount++
+            if (scenes[i].transitionType == scenes[i - 1].transitionType && scenes[i].transitionType != SceneTransitionType.HARD_CUT) repeatTrCount++
+            if (i >= 2 && scenes[i].animation == scenes[i - 2].animation && scenes[i].animation != scenes[i - 1].animation && !isComic) {
+                pingPongCount++
+            }
+        }
+        if (repeatAnimCount > 0) {
+            varietyScore -= (repeatAnimCount * 4).coerceAtMost(10)
+            findings += "$repeatAnimCount back-to-back repeated motion preset(s) detected — run Playbook Auto-Direct to diversify."
+        }
+        if (repeatTrCount > 0) {
+            varietyScore -= (repeatTrCount * 3).coerceAtMost(6)
+            findings += "$repeatTrCount consecutive identical transition(s) detected."
+        }
+        if (pingPongCount > 1) {
+            varietyScore -= 4
+            findings += "A-B-A-B animation ping-pong detected across $pingPongCount scenes — 2-scene memory will smooth rhythm."
+        }
+        varietyScore = varietyScore.coerceIn(0, 20)
+
+        // 3. Pacing & Rhythm (0-20)
+        var pacingScore = 20
+        val longStatic = scenes.count { ((it.endMs - it.startMs) / 1000f) > 5.8f && it.graphicOverlay == VoxGraphicOverlay.NONE }
+        val ultraShort = scenes.count { (it.endMs - it.startMs) < 900L }
+        if (longStatic > 0) {
+            pacingScore -= (longStatic * 5).coerceAtMost(14)
+            findings += "$longStatic scene(s) run over 5.8s without a graphic overlay — split or add a visual callout."
+        }
+        if (ultraShort > 0) {
+            pacingScore -= (ultraShort * 3).coerceAtMost(6)
+            findings += "$ultraShort scene(s) are shorter than 0.9s — run Audit & Auto-Fix Shots to clamp timing."
+        }
+        pacingScore = pacingScore.coerceIn(0, 20)
+
+        // 4. Genre & Story Consistency (0-15)
+        var consistencyScore = 15
+        if (isComic) {
+            val paperLeak = scenes.count {
+                it.style.paperDioramaPreset != "NONE" || it.style.waxSealStamp ||
+                    it.style.polaroidPinboardString || it.transitionType.key.startsWith("torn_")
+            }
+            val missingPanelPan = scenes.count { !it.guidedComicPanelPan }
+            if (paperLeak > 0) {
+                consistencyScore -= 9
+                findings += "Comic script has Paper-Craft FX on $paperLeak scene(s) — apply Comic & Action Pro mode to clean them."
+            }
+            if (missingPanelPan > 0) {
+                consistencyScore -= 6
+                findings += "$missingPanelPan comic scene(s) don't have Guided Comic Panel Pan enabled."
+            }
+        } else if (!profile.allowsScienceDiagrams) {
+            val strayDiag = scenes.count { it.scienceDiagram != ScienceDiagramType.NONE }
+            if (strayDiag > 0) {
+                consistencyScore -= 8
+                findings += "$strayDiag non-science scene(s) have a Science Diagram active."
+            }
+        }
+        consistencyScore = consistencyScore.coerceIn(0, 15)
+
+        // 5. Audio, SFX & Power-Word Emphasis (0-15)
+        var audioScore = 15
+        val missingEmph = scenes.count { it.style.emphasizedWords.isBlank() }
+        if (missingEmph > 0) {
+            val ratio = missingEmph.toFloat() / scenes.size.toFloat()
+            audioScore -= (ratio * 10f).toInt().coerceAtMost(10)
+            findings += "$missingEmph scene(s) have no emphasized caption power words."
+        }
+        val silentSfx = scenes.count { it.sfxCue == SceneSfxCue.NONE }
+        if (silentSfx == scenes.size && scenes.size >= 3) {
+            audioScore -= 5
+            findings += "All scenes have SFX muted — add subtle foley/impact cues for stronger retention."
+        }
+        audioScore = audioScore.coerceIn(0, 15)
+
+        // 6. Citations & Asset Readiness (0-10)
+        var readyScore = 10
+        val emptyMedia = scenes.count { it.assets.none { a -> a.importedUri != null && !a.skipped } }
+        if (emptyMedia > 0) {
+            readyScore -= ((emptyMedia.toFloat() / scenes.size.toFloat()) * 6f).toInt().coerceAtMost(6)
+            findings += "$emptyMedia/${scenes.size} scene(s) still need imported photos, clips, or cutouts."
+        }
+        val claimRegex = Regex("""(\b\d+(?:\.\d+)?\s*%|\bmillion\b|\bbillion\b|\bstudy\b|\bresearch\b|\bscientists\b)""", RegexOption.IGNORE_CASE)
+        val uncited = if (isComic) 0 else scenes.count { it.sourceCitation.isBlank() && claimRegex.containsMatchIn("${it.headline} ${it.line}") }
+        if (uncited > 0) {
+            readyScore -= (uncited * 2).coerceAtMost(4)
+            findings += "$uncited scene(s) mention data/studies without a Source Citation."
+        }
+        readyScore = readyScore.coerceIn(0, 10)
+
+        val totalScore = (hookScore + varietyScore + pacingScore + consistencyScore + audioScore + readyScore).coerceIn(0, 100)
+        val grade = when {
+            totalScore >= 92 -> "S+"
+            totalScore >= 85 -> "A"
+            totalScore >= 75 -> "B+"
+            totalScore >= 65 -> "B"
+            totalScore >= 50 -> "C"
+            else -> "D"
+        }
+
+        if (findings.isEmpty()) {
+            findings += "Studio-grade timeline! Hook, visual variety, genre consistency, pacing, and SFX all pass the v15.4 Playbook."
+        }
+
+        val blueprints = scenes.mapIndexed { idx, sc ->
+            val intent = ScriptSemanticDirector.classifySentenceIntent(sc.line, sc.line.lowercase(), idx, scenes.size, profile)
+            val pacingRole = ScriptSemanticDirector.computePacingRole(idx, scenes.size, intent)
+            val intensity = ScriptSemanticDirector.computeIntensityScore(sc.line, sc.line.lowercase(), intent, pacingRole)
+            PlaybookSceneBlueprint(
+                sceneId = sc.id,
+                sceneIndex = idx,
+                headline = sc.headline.ifBlank { "Scene ${sc.id}" },
+                linePreview = sc.line.trim().take(95),
+                pacingRole = pacingRole,
+                intensityScore = intensity,
+                intentLabel = intent.label,
+                durationSec = ((sc.endMs - sc.startMs).coerceAtLeast(0L) / 1000f),
+                motionLabel = sc.animation.label,
+                cameraLabel = sc.cameraMotion.label,
+                transitionLabel = sc.transitionType.label,
+                overlayLabel = sc.graphicOverlay.label,
+                sfxLabel = sc.sfxCue.label,
+                emphasizedWords = sc.style.emphasizedWords,
+                rationale = sc.techniqueNote.ifBlank { "${pacingRole.badge} • ${intent.label} (${intensity}/10 energy)" },
+                hasMedia = sc.assets.any { it.importedUri != null && !it.skipped }
+            )
+        }
+
+        val metrics = listOf(
+            PlaybookAuditMetric("Hook Punch", hookScore, 20, "Scene 1 speed, impact cut & visual"),
+            PlaybookAuditMetric("Visual Variety", varietyScore, 20, "2-scene anti-repetition & flow"),
+            PlaybookAuditMetric("Pacing & Rhythm", pacingScore, 20, "Beat lengths & re-hook cadence"),
+            PlaybookAuditMetric("Genre Consistency", consistencyScore, 15, "${profile.domain.label} style purity"),
+            PlaybookAuditMetric("SFX & Emphasis", audioScore, 15, "Power words & audio punctuation"),
+            PlaybookAuditMetric("Assets & Citations", readyScore, 10, "Media coverage & source proof")
+        )
+
+        return PlaybookAuditReport(
+            totalScore = totalScore,
+            grade = grade,
+            detectedDomain = profile.domain,
+            domainConfidence = profile.domainConfidence,
+            eraHint = profile.eraHint,
+            keyEntities = profile.globalEntities,
+            timelineYears = profile.yearsMentioned,
+            allowsScienceDiagrams = profile.allowsScienceDiagrams,
+            metrics = metrics,
+            findings = findings,
+            blueprints = blueprints
+        )
+    }
+
+    /**
+     * Applies natural-language paper-craft & cinematic style directives during single-scene AI revisions.
      */
     fun applyPaperStyleFeedback(current: SceneStyleConfig, feedback: String): SceneStyleConfig {
         val f = feedback.lowercase()

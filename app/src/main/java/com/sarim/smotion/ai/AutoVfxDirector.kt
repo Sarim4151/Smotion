@@ -7,12 +7,12 @@ import com.sarim.smotion.model.SceneVfxPreset
 import com.sarim.smotion.model.VoxGraphicOverlay
 
 /**
- * v10.4 Clean Paper-Collage Auto-VFX & Particle Director:
+ * v15.4.0 Clean Paper-Collage + Comic + Documentary Auto-VFX & Particle Director:
  * Defaults standard paper-collage documentary, science, history, and explainer scenes to
  * clean NONE particles & NONE VFX so tactile paper graphics stay crisp and uncluttered.
  * Automatically adds particles STRICTLY ONLY where the scene explicitly depicts a real
  * atmospheric or genre phenomenon (space starfield, rain/storm, fire/volcano, snow,
- * underworld ash, or explicit comic/multiverse energy). Manual Stage 2 overrides still work.
+ * underworld ash, comic action/multiverse energy, cyber data rain, currency boom, or divine rays).
  */
 object AutoVfxDirector {
 
@@ -67,7 +67,7 @@ object AutoVfxDirector {
         return when {
             // 1. Explicit Cosmic Comic / Multiverse Energy
             scene.graphicOverlay == VoxGraphicOverlay.MULTIVERSE_BRANCH_MAP ||
-                hasAny("multiverse", "kirby krackle", "energy blast", "galactus", "darkseid") ->
+                hasAny("multiverse", "kirby krackle", "energy blast", "galactus", "darkseid", "infinity gauntlet") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.KIRBY_KRACKLE_ENERGY,
                     vfx = SceneVfxPreset.NONE,
@@ -78,17 +78,18 @@ object AutoVfxDirector {
 
             // 2. Explicit Comic Action / Manga Speedlines
             scene.graphicOverlay == VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA ||
+                (scene.guidedComicPanelPan && hasAny("punch", "slam", "smash", "exploded", "clash", "shattered", "ambush", "final battle")) ||
                 hasAny("manga", "pow!", "bam!", "comic punch") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.COMIC_SPEEDLINES,
                     vfx = SceneVfxPreset.COMIC_HALFTONE_DOTS,
                     impactShake = true,
                     parallax3D = true,
-                    reason = "Comic action beat -> Speedlines + Halftone"
+                    reason = "Comic action beat -> Speedlines + Halftone + Impact Shake"
                 )
 
             // 3. Explicit Rain / Storm / Lightning
-            hasAny("thunderstorm", "lightning", "hurricane", "downpour", "heavy rain", "monsoon", "tsunami") ->
+            hasAny("thunderstorm", "lightning", "hurricane", "downpour", "heavy rain", "monsoon", "tsunami", "pouring rain") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.STORM_RAIN_LIGHTNING,
                     vfx = SceneVfxPreset.NONE,
@@ -98,7 +99,7 @@ object AutoVfxDirector {
                 )
 
             // 4. Explicit Fire / Volcano / Lava / Explosion
-            hasAny("volcano", "lava", "wildfire", "inferno", "nuclear blast") ->
+            hasAny("volcano", "lava", "wildfire", "inferno", "nuclear blast", "flames", "burned down") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.FIRE_EMBERS,
                     vfx = SceneVfxPreset.NONE,
@@ -127,7 +128,38 @@ object AutoVfxDirector {
                     reason = "Dark underworld beat -> Tartarus Ash"
                 )
 
-            // 7. Explicit Snow / Blizzard / Arctic
+            // 7. Explicit Divine / Sacred / Olympus God Rays
+            hasAny("mount olympus", "olympus", "heavenly", "divine light", "sacred temple", "immortal god") ->
+                ResolvedSceneVfx(
+                    particle = SceneParticlePreset.DIVINE_GOD_RAYS,
+                    vfx = SceneVfxPreset.NONE,
+                    impactShake = false,
+                    parallax3D = true,
+                    reason = "Mythic divine beat -> Golden God-Rays"
+                )
+
+            // 8. Explicit Cyber / Hacking / Matrix / AI Terminal
+            scene.graphicOverlay == VoxGraphicOverlay.TYPING_CODE_TERMINAL ||
+                hasAny("cyberattack", "hacked into", "matrix", "dark web", "malware", "zero-day") ->
+                ResolvedSceneVfx(
+                    particle = SceneParticlePreset.DIGITAL_DATA_RAIN,
+                    vfx = SceneVfxPreset.CRT_VHS_GLITCH,
+                    impactShake = false,
+                    parallax3D = true,
+                    reason = "Cyber / Code beat -> Digital Data Rain"
+                )
+
+            // 9. Explicit Wealth / Cash / Billion-Dollar Surge
+            hasAny("printed money", "cash flow", "billion-dollar", "trillion dollars", "wall street boom", "hyperinflation") ->
+                ResolvedSceneVfx(
+                    particle = SceneParticlePreset.FLOATING_CURRENCY,
+                    vfx = SceneVfxPreset.NONE,
+                    impactShake = false,
+                    parallax3D = true,
+                    reason = "Finance surge beat -> Floating Currency"
+                )
+
+            // 10. Explicit Snow / Blizzard / Arctic
             hasAny("blizzard", "snowfall", "snowstorm", "glacier", "antarctica", "arctic storm") ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.SNOW_MIST,
@@ -137,14 +169,14 @@ object AutoVfxDirector {
                     reason = "Snow / Arctic beat -> Drifting Snow"
                 )
 
-            // 8. Default: Clean Paper-Collage Motion Graphics (zero clutter particles!)
+            // 11. Default: Clean Paper-Collage / Comic Motion Graphics (zero clutter particles!)
             else ->
                 ResolvedSceneVfx(
                     particle = SceneParticlePreset.NONE,
                     vfx = SceneVfxPreset.NONE,
                     impactShake = sceneIndex == 0 && scene.sfxCue == SceneSfxCue.DRAMATIC_BOOM,
                     parallax3D = true,
-                    reason = "Clean Paper-Collage beat -> Crisp tactile graphics (no clutter particles)"
+                    reason = "Clean Motion-Graphics beat -> Crisp graphics (no clutter particles)"
                 )
         }
     }
@@ -154,6 +186,7 @@ object AutoVfxDirector {
      * - Weak or overly long first hook (> 5.5s)
      * - Scenes longer than 6.5s without a graphic overlay or visual shift
      * - Missing media slots
+     * - Uncited statistical/scientific claims
      */
     fun auditRetentionPacing(scenes: List<SceneBeat>): RetentionAuditReport {
         if (scenes.isEmpty()) {
@@ -205,7 +238,7 @@ object AutoVfxDirector {
         }
 
         if (findings.isEmpty()) {
-            findings += "Pacing looks sharp! Every beat has tight duration, visual shifts, and crisp paper-collage motion."
+            findings += "Pacing looks sharp! Every beat has tight duration, visual shifts, and crisp motion."
         }
 
         val score = (100 - penalty).coerceIn(35, 100)
@@ -213,7 +246,7 @@ object AutoVfxDirector {
     }
 
     /**
-     * v10.16 Dinoctor-style pre-export shot self-audit:
+     * v10.16+ Pre-export shot self-audit:
      * Ensures no scene has an empty visual frame or overlapping/sub-900ms cut timing.
      */
     fun auditAndFixShotsBeforeRender(scenes: List<SceneBeat>): Pair<List<SceneBeat>, List<String>> {

@@ -283,6 +283,7 @@ data class SmotionUiState(
     val exportedVideoUri: Uri? = null,
     val exportedVideoNote: String? = null,
     val showPostRenderStudio: Boolean = false,
+    val playbookDirectorMode: com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode = com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode.AUTO_SMART,
     val renderCleanForPostCaptions: Boolean = false,
     val lastExportCleanVoiceoverUri: Uri? = null,
     val customStylePresets: List<CustomStylePreset> = emptyList(),
@@ -6239,7 +6240,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         // Run Topic & Script-Aware Paper AI (respecting CLEAN_ALPHA cutouts, hideAutoProp & AE Editorial mode)
         val directedNonIntro = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(
             scenes = preparedNonIntro,
-            fullScript = st.scriptText
+            fullScript = st.scriptText,
+            directorMode = st.playbookDirectorMode
         )
 
         // Rebuild full scene list & refresh any saved Editorial Montage Intro (full title + freshly harvested assets)
@@ -6295,6 +6297,48 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
         autoSave()
         refreshLivePreview()
+    }
+
+    fun setPlaybookDirectorMode(mode: com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode) {
+        _ui.update {
+            it.copy(
+                playbookDirectorMode = mode,
+                plannerStatus = "Playbook Director Mode set to ${mode.label}"
+            )
+        }
+    }
+
+    fun applyPlaybookModeToTimeline(mode: com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode) {
+        _ui.update { it.copy(playbookDirectorMode = mode) }
+        autoDirectAllScenesWithPaperAi()
+    }
+
+    fun auditAndUpgradeTimelineWithPlaybook(mode: com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode) {
+        _ui.update { it.copy(playbookDirectorMode = mode) }
+        autoDirectAllScenesWithPaperAi()
+        val afterDirect = _ui.value
+        if (afterDirect.scenes.isEmpty()) return
+        val (auditedScenes, fixes) = AutoVfxDirector.auditAndFixShotsBeforeRender(afterDirect.scenes)
+        val report = AutoVfxDirector.auditRetentionPacing(auditedScenes)
+        val pbAudit = com.sarim.smotion.ai.VoxDirectorPlaybook.auditTimelineWithPlaybook(auditedScenes, afterDirect.scriptText)
+        _ui.update {
+            it.copy(
+                scenes = auditedScenes,
+                retentionAuditReport = report,
+                plannerStatus = "Playbook v15.4 (${mode.badge}) upgraded ${auditedScenes.size} scenes • Score ${pbAudit.totalScore}/100 (${pbAudit.grade})" +
+                    if (fixes.isNotEmpty()) " • ${fixes.size} shot fix(es)" else ""
+            )
+        }
+        autoSave()
+        refreshLivePreview()
+    }
+
+    fun jumpToSceneFromPlaybook(index: Int) {
+        val st = _ui.value
+        if (index in st.scenes.indices) {
+            _ui.update { it.copy(stage = WorkflowStage.SCENE_DIRECTOR) }
+            selectScene(index)
+        }
     }
 
     fun setAssetTiming(assetId: String, enterDelayMs: Long, exitAtMs: Long) {

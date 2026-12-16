@@ -43,6 +43,8 @@ object AiImageGenerator {
             "Atmospheric noir documentary archive illustration, desaturated slate shadows, subtle warm desk lamp highlight, tactile paper texture, no text, no watermark"
         com.sarim.smotion.ai.ScriptSemanticDirector.ScriptDomain.GEOPOLITICS_ECONOMICS ->
             "Modern editorial magazine collage illustration (Economist and Vox style), muted slate and warm amber palette, crisp architectural ink lines, no text, no watermark"
+        com.sarim.smotion.ai.ScriptSemanticDirector.ScriptDomain.TECH_AI_STARTUP ->
+            "Sleek editorial tech-magazine illustration (Wired and Vox style), dark slate glass lighting with crisp electric cyan accents, minimal clean composition, no text, no watermark"
         else ->
             "Vintage documentary paper-collage editorial illustration, warm archival parchment tones, crisp woodcut ink etching details, no text, no watermark"
     }
