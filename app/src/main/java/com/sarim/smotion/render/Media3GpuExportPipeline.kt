@@ -228,7 +228,7 @@ object Media3GpuExportPipeline {
         highlightActiveWord: Boolean = true,
         onProgress: (Float) -> Unit = {}
     ): CaptionBurnResult {
-        val sortedCues = cues.filter { it.text.isNotBlank() }.sortedBy { it.startMs }
+        val sortedCues = PostRenderAutoCaptionEngine.normalizeCues(cues)
         if (sortedCues.isEmpty()) {
             return CaptionBurnResult(
                 success = false,

@@ -245,21 +245,28 @@ object YouTubeDirectUploader {
      * Converts a local date (`YYYY-MM-DD`) and time (`HH:MM`) to YouTube's required ISO-8601 UTC
      * `publishAt` format (`YYYY-MM-DD'T'HH:mm:ss'Z'`). Returns null if blank or invalid.
      */
-    fun parseLocalScheduleToUtcIso(dateYmd: String, timeHm: String): String? {
+    fun parseLocalScheduleToUtcIso(dateYmd: String, timeHm: String): Pair<String?, String?> {
         val d = dateYmd.trim()
         val t = timeHm.trim()
-        if (d.isBlank() || t.isBlank()) return null
+        if (d.isBlank() || t.isBlank()) return null to "Enter schedule date (YYYY-MM-DD) and time (HH:MM)."
         return runCatching {
             val localFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply {
                 isLenient = false
                 timeZone = TimeZone.getDefault()
             }
-            val parsed = localFmt.parse("$d $t") ?: return null
+            val parsed = localFmt.parse("$d $t")
+                ?: return null to "Invalid schedule format. Use YYYY-MM-DD and HH:MM (24h)."
+            val minFutureMs = System.currentTimeMillis() + 5 * 60 * 1000L
+            if (parsed.time < minFutureMs) {
+                return null to "Scheduled time must be at least 5 minutes in the future."
+            }
             val utcFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
-            utcFmt.format(parsed)
-        }.getOrNull()
+            utcFmt.format(parsed) to null
+        }.getOrElse {
+            null to "Invalid schedule format. Use YYYY-MM-DD and HH:MM (24h)."
+        }
     }
 
     /**

@@ -69,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -127,6 +128,7 @@ import java.util.Locale
 @Composable
 fun PostRenderStudioDialog(
     videoUri: Uri,
+    cleanVoiceoverUri: Uri? = null,
     projectTitle: String,
     channelName: String,
     scriptText: String,
@@ -142,6 +144,7 @@ fun PostRenderStudioDialog(
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeVideoUri by remember(videoUri) { mutableStateOf(videoUri) }
     var captionsBurned by remember(videoUri) { mutableStateOf(false) }
+    var previewBurnedResult by remember(videoUri) { mutableStateOf(false) }
 
     // --- Auto-Caption State ---
     var cues by remember(videoUri) {
@@ -384,6 +387,8 @@ fun PostRenderStudioDialog(
                                             if (res.success && res.savedUri != null) {
                                                 activeVideoUri = res.savedUri
                                                 captionsBurned = true
+                                                previewBurnedResult = true
+                                                previewPositionMs = 0L
                                                 captionStatus = res.note
                                                 onVideoUpdated(res.savedUri, res.note)
                                             } else {
@@ -415,7 +420,14 @@ fun PostRenderStudioDialog(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding),
-                        previewUri = videoUri,
+                        previewUri = if (previewBurnedResult && captionsBurned) activeVideoUri else videoUri,
+                        showingBurnedMp4 = previewBurnedResult && captionsBurned,
+                        onTogglePreviewSource = {
+                            runCatching { videoViewRef?.pause() }
+                            isPreviewPlaying = false
+                            previewPositionMs = 0L
+                            previewBurnedResult = !previewBurnedResult
+                        },
                         aspectFormat = aspectFormat,
                         cues = cues,
                         selectedStyle = selectedStyle,
@@ -483,6 +495,7 @@ fun PostRenderStudioDialog(
                                 val res = PostRenderAutoCaptionEngine.transcribeRenderedVideo(
                                     context = context,
                                     videoUri = videoUri,
+                                    cleanVoiceoverUri = cleanVoiceoverUri,
                                     wordsPerCue = wordsPerCue,
                                     onProgress = { p, msg ->
                                         captionProgress = p
@@ -614,16 +627,16 @@ fun PostRenderStudioDialog(
                             }
                         },
                         onDirectApiUpload = {
-                            val publishAtIso = if (scheduleEnabled) {
+                            val (publishAtIso, scheduleErr) = if (scheduleEnabled) {
                                 YouTubeDirectUploader.parseLocalScheduleToUtcIso(
                                     scheduleDateYmd,
                                     scheduleTimeHm
                                 )
                             } else {
-                                null
+                                null to null
                             }
-                            if (scheduleEnabled && publishAtIso == null) {
-                                uploadStatus = "Invalid schedule format. Use YYYY-MM-DD and HH:MM (24h)."
+                            if (scheduleEnabled && scheduleErr != null) {
+                                uploadStatus = scheduleErr
                             } else {
                                 val cfg = YouTubeOAuthConfig(
                                     accessToken = accessTokenInput.trim(),
@@ -677,6 +690,8 @@ fun PostRenderStudioDialog(
 private fun AutoCaptionStudioTab(
     modifier: Modifier,
     previewUri: Uri,
+    showingBurnedMp4: Boolean,
+    onTogglePreviewSource: () -> Unit,
     aspectFormat: AspectFormat,
     cues: List<EditableCaptionCue>,
     selectedStyle: PostCaptionStyle,
@@ -753,25 +768,28 @@ private fun AutoCaptionStudioTab(
                             .clickable(enabled = !isBusy) { onTogglePlay() }
                     ) {
                         val boxHeight = maxHeight
-                        AndroidView(
-                            factory = { ctx ->
-                                VideoView(ctx).apply {
-                                    setVideoURI(previewUri)
-                                    setOnPreparedListener { mp ->
-                                        mp.isLooping = false
-                                        onPreviewPrepared(mp.duration.toLong())
-                                        seekTo(1)
+                        key(previewUri) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    VideoView(ctx).apply {
+                                        setVideoURI(previewUri)
+                                        setOnPreparedListener { mp ->
+                                            mp.isLooping = false
+                                            onPreviewPrepared(mp.duration.toLong())
+                                            seekTo(1)
+                                        }
+                                        setOnCompletionListener {
+                                            onPreviewCompleted()
+                                        }
+                                        onVideoViewReady(this)
                                     }
-                                    setOnCompletionListener {
-                                        onPreviewCompleted()
-                                    }
-                                    onVideoViewReady(this)
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
 
-                        if (activeCue != null && activeCue.text.isNotBlank()) {
+                        // Hide draft Compose overlay when previewing the real GPU-burned MP4!
+                        if (!showingBurnedMp4 && activeCue != null && activeCue.text.isNotBlank()) {
                             val topOffset = (boxHeight * verticalPosition - 22.dp)
                                 .coerceIn(6.dp, (boxHeight - 40.dp).coerceAtLeast(6.dp))
                             Box(
@@ -814,6 +832,19 @@ private fun AutoCaptionStudioTab(
                         enabled = !isBusy,
                         modifier = Modifier.weight(1f)
                     )
+                    if (captionsBurned) {
+                        TextButton(
+                            onClick = onTogglePreviewSource,
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                if (showingBurnedMp4) "Burned" else "Draft",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     TextButton(
                         onClick = { showVideoPreview = !showVideoPreview },
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)

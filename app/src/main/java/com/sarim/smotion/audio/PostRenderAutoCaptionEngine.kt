@@ -116,6 +116,34 @@ object PostRenderAutoCaptionEngine {
         )
     }
 
+    /**
+     * Sorts cues chronologically and clamps any overlapping endMs to the next cue's startMs so
+     * GPU binary-search lookup and .SRT output are always strictly monotonic and deterministic.
+     */
+    fun normalizeCues(cues: List<EditableCaptionCue>): List<EditableCaptionCue> {
+        val sorted = cues.filter { it.text.isNotBlank() }.sortedBy { it.startMs }
+        if (sorted.isEmpty()) return emptyList()
+        val result = ArrayList<EditableCaptionCue>(sorted.size)
+        for (i in sorted.indices) {
+            val cur = sorted[i]
+            val minStart = if (i == 0) cur.startMs.coerceAtLeast(0L) else maxOf(cur.startMs, result[i - 1].endMs)
+            val nextStart = sorted.getOrNull(i + 1)?.startMs
+            val maxEnd = if (nextStart != null && nextStart > minStart + 120L) {
+                minOf(cur.endMs, nextStart)
+            } else {
+                cur.endMs
+            }
+            val safeEnd = maxEnd.coerceAtLeast(minStart + 160L)
+            val clampedWords = cur.words.map { w ->
+                val ws = w.startMs.coerceIn(minStart, safeEnd)
+                val we = w.endMs.coerceIn(ws, safeEnd)
+                w.copy(startMs = ws, endMs = we)
+            }
+            result += cur.copy(startMs = minStart, endMs = safeEnd, words = clampedWords)
+        }
+        return result
+    }
+
     fun shiftAllCues(cues: List<EditableCaptionCue>, deltaMs: Long): List<EditableCaptionCue> {
         return cues.map { cue ->
             val newStart = (cue.startMs + deltaMs).coerceAtLeast(0L)
@@ -326,6 +354,7 @@ object PostRenderAutoCaptionEngine {
     suspend fun transcribeRenderedVideo(
         context: Context,
         videoUri: Uri,
+        cleanVoiceoverUri: Uri? = null,
         wordsPerCue: Int = 4,
         onProgress: (Float, String) -> Unit = { _, _ -> }
     ): AutoCaptionResult = withContext(Dispatchers.Default) {
@@ -341,11 +370,23 @@ object PostRenderAutoCaptionEngine {
             )
         }
 
-        onProgress(0.48f, "Extracting audio track from rendered MP4...")
-        val durationMs = queryVideoDurationMs(context, videoUri).coerceIn(1_000L, 600_000L)
+        val useCleanVoice = cleanVoiceoverUri != null
+        onProgress(
+            0.48f,
+            if (useCleanVoice) "Extracting clean voiceover track (no BGM/SFX noise)..." else "Extracting audio track from rendered MP4..."
+        )
+        val durationMs = queryVideoDurationMs(context, cleanVoiceoverUri ?: videoUri).coerceIn(1_000L, 600_000L)
         val maxSamples44k = ((durationMs / 1000.0) * SRC_SAMPLE_RATE).toInt()
             .coerceIn(SRC_SAMPLE_RATE, SRC_SAMPLE_RATE * 600)
-        val pcm44k = AudioMixerTranscoder.decodeAudioToMono44100(
+        var usedIsolatedVoice = false
+        val pcm44k = (if (cleanVoiceoverUri != null) {
+            AudioMixerTranscoder.decodeAudioToMono44100(
+                context = context,
+                uri = cleanVoiceoverUri,
+                maxOutSamples = maxSamples44k,
+                startOffsetMs = 0L
+            )?.also { usedIsolatedVoice = true }
+        } else null) ?: AudioMixerTranscoder.decodeAudioToMono44100(
             context = context,
             uri = videoUri,
             maxOutSamples = maxSamples44k,
@@ -428,11 +469,12 @@ object PostRenderAutoCaptionEngine {
             val fullTranscript = transcriptParts.joinToString(" ").replace(Regex("\\s+"), " ").trim()
             SmotionLogStore.i(TAG, "Sherpa-ONNX transcribed ${allWords.size} words -> ${cues.size} caption cues")
             onProgress(1f, "Auto-caption complete (${cues.size} cues)")
+            val srcLabel = if (usedIsolatedVoice) "Clean Voiceover" else "Rendered Audio"
             AutoCaptionResult(
-                cues = cues,
+                cues = normalizeCues(cues),
                 transcript = fullTranscript,
-                engineLabel = "Sherpa-ONNX Zipformer (Offline)",
-                error = if (cues.isEmpty()) "No speech detected in the rendered audio track." else null
+                engineLabel = "Sherpa-ONNX Zipformer ($srcLabel)",
+                error = if (cues.isEmpty()) "No speech detected in the audio track." else null
             )
         } catch (t: Throwable) {
             SmotionLogStore.e(TAG, "Sherpa-ONNX ASR failed: ${t.message}", t)
@@ -526,16 +568,25 @@ object PostRenderAutoCaptionEngine {
             if (text.isNotBlank()) {
                 val safeStart = cues.lastOrNull()?.endMs?.let { maxOf(start, it) } ?: start
                 val safeEnd = end.coerceAtLeast(safeStart + 280L)
-                val clampedWords = bucket.map { w ->
+                val prevGap = cues.lastOrNull()?.let { safeStart - it.endMs } ?: Long.MAX_VALUE
+                val shouldCapFirst = cues.isEmpty() || prevGap >= 650L
+                val clampedWords = bucket.mapIndexed { idx, w ->
+                    val displayW = if (idx == 0 && shouldCapFirst) {
+                        w.word.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.uppercase() else ch.toString() }
+                    } else {
+                        w.word
+                    }
                     w.copy(
+                        word = displayW,
                         startMs = w.startMs.coerceIn(safeStart, safeEnd),
                         endMs = w.endMs.coerceIn(w.startMs.coerceIn(safeStart, safeEnd), safeEnd)
                     )
                 }
+                val finalCueText = clampedWords.joinToString(" ") { it.word }
                 cues += EditableCaptionCue(
                     startMs = safeStart,
                     endMs = safeEnd,
-                    text = text,
+                    text = finalCueText,
                     words = clampedWords
                 )
             }
@@ -626,7 +677,7 @@ object PostRenderAutoCaptionEngine {
     fun buildSrtFromCues(cues: List<EditableCaptionCue>): String {
         val sb = StringBuilder()
         var idx = 1
-        for (cue in cues.sortedBy { it.startMs }) {
+        for (cue in normalizeCues(cues)) {
             val txt = cue.text.replace(Regex("\\s+"), " ").trim()
             if (txt.isBlank()) continue
             sb.appendLine(idx++)

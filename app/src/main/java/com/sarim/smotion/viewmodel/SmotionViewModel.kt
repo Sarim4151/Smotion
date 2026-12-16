@@ -284,6 +284,7 @@ data class SmotionUiState(
     val exportedVideoNote: String? = null,
     val showPostRenderStudio: Boolean = false,
     val renderCleanForPostCaptions: Boolean = false,
+    val lastExportCleanVoiceoverUri: Uri? = null,
     val customStylePresets: List<CustomStylePreset> = emptyList(),
     val errorMessage: String? = null
 )
@@ -2387,6 +2388,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 previewBitmap = null,
                 exportedVideoUri = null,
                 exportedVideoNote = null,
+                showPostRenderStudio = false,
+                lastExportCleanVoiceoverUri = null,
                 savedProjects = updated,
                 projectAssets = emptyList(),
                 projectAssetCounts = counts,
@@ -7231,6 +7234,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     renderStatus = "Starting master audio & hardware video encoder...",
                     exportedVideoUri = null,
                     exportedVideoNote = null,
+                    showPostRenderStudio = false,
+                    lastExportCleanVoiceoverUri = null,
                     errorMessage = null
                 )
             }
@@ -7313,7 +7318,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         renderStatus = "Export complete!",
                         exportedVideoUri = res.savedUri,
                         exportedVideoNote = res.note,
-                        showPostRenderStudio = res.savedUri != null
+                        showPostRenderStudio = res.savedUri != null,
+                        lastExportCleanVoiceoverUri = if (state.customIntroVideoUri == null) state.voiceoverUri else null
                     )
                 }
             } catch (t: Throwable) {
@@ -7346,6 +7352,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     renderStatus = "Rendering 9:16 Short (Scenes ${sIdx + 1}–${eIdx + 1}, ${String.format("%.1f", slice.durationMs / 1000.0)}s)...",
                     exportedVideoUri = null,
                     exportedVideoNote = null,
+                    showPostRenderStudio = false,
+                    lastExportCleanVoiceoverUri = null,
                     errorMessage = null
                 )
             }
