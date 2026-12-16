@@ -1160,4 +1160,54 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertTrue(heroAnim != propAnim)
         assertEquals("TORN_UNROLL", heroAnim)
     }
+
+    @Test
+    fun v142VoiceoverMasterDurationAlwaysGovernsScenes() {
+        val shortScenes = listOf(
+            SceneBeat(
+                id = 1,
+                line = "Everyone told you your brain stops developing at twenty five.",
+                startMs = 0L,
+                endMs = 4000L,
+                words = listOf(
+                    com.sarim.smotion.model.CaptionWord("Everyone", 0L, 1000L),
+                    com.sarim.smotion.model.CaptionWord("twenty", 2000L, 3000L),
+                    com.sarim.smotion.model.CaptionWord("five.", 3000L, 4000L)
+                )
+            ),
+            SceneBeat(
+                id = 2,
+                line = "New brain scans prove it actually reshapes itself five times.",
+                startMs = 4000L,
+                endMs = 8000L,
+                words = listOf(
+                    com.sarim.smotion.model.CaptionWord("New", 4000L, 5000L),
+                    com.sarim.smotion.model.CaptionWord("five", 6500L, 7200L),
+                    com.sarim.smotion.model.CaptionWord("times.", 7200L, 8000L)
+                )
+            )
+        )
+        val fitted = com.sarim.smotion.audio.VoiceoverAligner.fitScenesToFullVoiceoverDuration(shortScenes, 20_000L)
+        assertEquals(2, fitted.size)
+        assertEquals(0L, fitted[0].startMs)
+        assertEquals(10_000L, fitted[0].endMs)
+        assertEquals(10_000L, fitted[1].startMs)
+        assertEquals(20_000L, fitted[1].endMs)
+        assertTrue(fitted[1].words.last().endMs <= 20_000L)
+        assertTrue(fitted[1].words.first().startMs >= 10_000L)
+
+        val withIntro = listOf(
+            SceneBeat(
+                id = 1,
+                line = "",
+                startMs = 0L,
+                endMs = 5000L,
+                graphicOverlay = com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
+            )
+        ) + shortScenes.map { it.copy(id = it.id + 1, startMs = it.startMs + 5000L, endMs = it.endMs + 5000L) }
+        val fittedWithIntro = com.sarim.smotion.audio.VoiceoverAligner.fitScenesToFullVoiceoverDuration(withIntro, 20_000L)
+        assertEquals(3, fittedWithIntro.size)
+        assertEquals(5_000L, fittedWithIntro[0].endMs)
+        assertEquals(25_000L, fittedWithIntro.last().endMs)
+    }
 }

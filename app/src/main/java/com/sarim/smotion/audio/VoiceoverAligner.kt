@@ -152,7 +152,15 @@ object VoiceoverAligner {
     ): List<SceneBeat> = withContext(Dispatchers.Default) {
         if (plan.scenes.isEmpty()) return@withContext emptyList()
 
-        val useExactRanges = exactSentenceRangesMs.size == plan.scenes.size
+        val provisionalDurationMs = if (audioUri != null) {
+            readAudioDurationMs(context, audioUri) ?: estimateDurationMs(plan)
+        } else {
+            estimateDurationMs(plan)
+        }
+        val exactRangesCoverVoice = exactSentenceRangesMs.size == plan.scenes.size &&
+            exactSentenceRangesMs.isNotEmpty() &&
+            exactSentenceRangesMs.last().third >= (provisionalDurationMs * 0.80).toLong()
+        val useExactRanges = exactRangesCoverVoice
         val balancedScenes = if (useExactRanges) plan.scenes else splitOversizedPlanScenes(plan.scenes)
         val effectivePlan = plan.copy(scenes = balancedScenes)
 
@@ -184,9 +192,16 @@ object VoiceoverAligner {
         )
 
         balancedScenes.mapIndexed { idx, scene ->
-            val startMs = if (useExactRanges) exactSentenceRangesMs[idx].first else boundaries[idx]
-            val spokenEndMs = if (useExactRanges) exactSentenceRangesMs[idx].second else boundaries[idx + 1]
-            val endMs = if (useExactRanges) exactSentenceRangesMs[idx].third else boundaries[idx + 1]
+            val rawStartMs = if (useExactRanges) exactSentenceRangesMs[idx].first else boundaries[idx]
+            val rawSpokenEndMs = if (useExactRanges) exactSentenceRangesMs[idx].second else boundaries[idx + 1]
+            val rawEndMs = if (useExactRanges) exactSentenceRangesMs[idx].third else boundaries[idx + 1]
+            val startMs = rawStartMs.coerceAtLeast(0L)
+            val endMs = if (idx == balancedScenes.lastIndex) {
+                maxOf(rawEndMs, totalDurationMs).coerceAtLeast(startMs + 500L)
+            } else {
+                rawEndMs.coerceAtLeast(startMs + 500L)
+            }
+            val spokenEndMs = rawSpokenEndMs.coerceIn(startMs + 250L, endMs)
             val words = buildWordTimings(scene.line, startMs, spokenEndMs)
             var mainOrder = 0
             var propOrder = 0
@@ -533,7 +548,8 @@ object VoiceoverAligner {
     suspend fun realignExistingScenesToVoiceover(
         context: Context,
         scenes: List<SceneBeat>,
-        audioUri: Uri
+        audioUri: Uri,
+        exactSentenceRangesMs: List<Triple<Long, Long, Long>> = emptyList()
     ): List<SceneBeat> = withContext(Dispatchers.Default) {
         if (scenes.isEmpty()) return@withContext scenes
         // v13.3.5: Preserve any Editorial Montage Intro scene duration & position; align only spoken scenes to voiceover!
@@ -548,28 +564,55 @@ object VoiceoverAligner {
         val totalDurationMs = readAudioDurationMs(context, audioUri)
             ?: spokenScenes.maxOfOrNull { it.endMs }?.coerceAtLeast(3000L)
             ?: return@withContext scenes
-        val profile = detectSpeechProfile(context, audioUri, totalDurationMs)
-        val weights = spokenScenes.map { scene ->
-            scene.line.split(Regex("\\s+"))
-                .filter { it.isNotBlank() }
-                .sumOf { spokenWeight(it) }
-                .coerceAtLeast(10.0)
-        }
-        val boundaries = computeProgressivePauseBoundaries(
-            weights = weights,
-            pauses = profile.pauses,
-            startAnchorMs = profile.firstSpeechMs,
-            endAnchorMs = profile.lastSpeechMs,
-            totalDurationMs = totalDurationMs
-        )
-        val alignedSpoken = spokenScenes.mapIndexed { idx, scene ->
-            val startMs = boundaries[idx]
-            val endMs = boundaries[idx + 1].coerceAtLeast(startMs + 500L)
-            scene.copy(
-                startMs = startMs,
-                endMs = endMs,
-                words = buildWordTimings(scene.line, startMs, endMs)
+        val useExactRanges = exactSentenceRangesMs.size == spokenScenes.size &&
+            exactSentenceRangesMs.isNotEmpty() &&
+            exactSentenceRangesMs.last().third >= (totalDurationMs * 0.80).toLong()
+
+        val alignedSpoken = if (useExactRanges) {
+            spokenScenes.mapIndexed { idx, scene ->
+                val startMs = exactSentenceRangesMs[idx].first.coerceAtLeast(0L)
+                val rawEndMs = exactSentenceRangesMs[idx].third
+                val endMs = if (idx == spokenScenes.lastIndex) {
+                    maxOf(rawEndMs, totalDurationMs).coerceAtLeast(startMs + 500L)
+                } else {
+                    rawEndMs.coerceAtLeast(startMs + 500L)
+                }
+                val spokenEndMs = exactSentenceRangesMs[idx].second.coerceIn(startMs + 250L, endMs)
+                scene.copy(
+                    startMs = startMs,
+                    endMs = endMs,
+                    words = buildWordTimings(scene.line, startMs, spokenEndMs)
+                )
+            }
+        } else {
+            val profile = detectSpeechProfile(context, audioUri, totalDurationMs)
+            val weights = spokenScenes.map { scene ->
+                scene.line.split(Regex("\\s+"))
+                    .filter { it.isNotBlank() }
+                    .sumOf { spokenWeight(it) }
+                    .coerceAtLeast(10.0)
+            }
+            val boundaries = computeProgressivePauseBoundaries(
+                weights = weights,
+                pauses = profile.pauses,
+                startAnchorMs = profile.firstSpeechMs,
+                endAnchorMs = profile.lastSpeechMs,
+                totalDurationMs = totalDurationMs
             )
+            spokenScenes.mapIndexed { idx, scene ->
+                val startMs = boundaries[idx]
+                val rawEndMs = boundaries[idx + 1]
+                val endMs = if (idx == spokenScenes.lastIndex) {
+                    maxOf(rawEndMs, totalDurationMs).coerceAtLeast(startMs + 500L)
+                } else {
+                    rawEndMs.coerceAtLeast(startMs + 500L)
+                }
+                scene.copy(
+                    startMs = startMs,
+                    endMs = endMs,
+                    words = buildWordTimings(scene.line, startMs, endMs)
+                )
+            }
         }
         if (introEntries.isEmpty()) return@withContext alignedSpoken
 
@@ -579,6 +622,98 @@ object VoiceoverAligner {
         }
         var cursorMs = 0L
         combined.mapIndexed { idx, sc ->
+            val dur = (sc.endMs - sc.startMs).coerceAtLeast(500L)
+            val newStart = cursorMs
+            val newEnd = cursorMs + dur
+            cursorMs = newEnd
+            val delta = newStart - sc.startMs
+            sc.copy(
+                id = idx + 1,
+                startMs = newStart,
+                endMs = newEnd,
+                words = if (sc.graphicOverlay == com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
+                    emptyList()
+                } else {
+                    sc.words.map { w -> w.copy(startMs = w.startMs + delta, endMs = w.endMs + delta) }
+                }
+            )
+        }
+    }
+
+    /**
+     * v14.2.0 Voiceover-Master Scene Fit:
+     * Guarantees that spoken scenes ALWAYS cover 100% of the full voiceover duration
+     * (never cutting off mid-sentence or leaving audio hanging after the last scene ends).
+     * Preserves any Editorial Montage Intro scene duration and shifts spoken scenes cleanly around it.
+     */
+    fun fitScenesToFullVoiceoverDuration(
+        scenes: List<SceneBeat>,
+        voiceDurationMs: Long
+    ): List<SceneBeat> {
+        if (scenes.isEmpty() || voiceDurationMs <= 0L) return scenes
+        val introEntries = scenes.mapIndexedNotNull { idx, sc ->
+            if (sc.graphicOverlay == com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) idx to sc else null
+        }
+        val spokenScenes = scenes.filter {
+            it.graphicOverlay != com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
+        }
+        if (spokenScenes.isEmpty()) return scenes
+
+        val spokenDurs = spokenScenes.map { (it.endMs - it.startMs).coerceAtLeast(500L) }
+        val spokenSpanMs = spokenDurs.sum()
+        if (abs(spokenSpanMs - voiceDurationMs) <= 250L) return scenes
+
+        val scale = voiceDurationMs.toDouble() / spokenSpanMs.coerceAtLeast(1L).toDouble()
+        var spokenCursorMs = 0L
+        val fittedSpoken = spokenScenes.mapIndexed { idx, sc ->
+            val oldStart = sc.startMs
+            val oldDur = spokenDurs[idx]
+            val newStart = spokenCursorMs
+            val newEnd = if (idx == spokenScenes.lastIndex) {
+                maxOf(voiceDurationMs, newStart + 500L)
+            } else {
+                val targetDur = (oldDur * scale).toLong().coerceAtLeast(500L)
+                val remainingScenes = spokenScenes.size - 1 - idx
+                val maxAllowedEnd = (voiceDurationMs - remainingScenes * 500L).coerceAtLeast(newStart + 500L)
+                (newStart + targetDur).coerceAtMost(maxAllowedEnd)
+            }
+            spokenCursorMs = newEnd
+            val newDur = (newEnd - newStart).coerceAtLeast(500L)
+            val wordScale = newDur.toDouble() / oldDur.toDouble()
+            val scaledWords = if (sc.words.isNotEmpty()) {
+                sc.words.map { w ->
+                    val wStart = newStart + ((w.startMs - oldStart).coerceAtLeast(0L) * wordScale).toLong()
+                    val wEnd = (newStart + ((w.endMs - oldStart).coerceAtLeast(40L) * wordScale).toLong())
+                        .coerceIn(wStart + 40L, newEnd)
+                    w.copy(startMs = wStart.coerceIn(newStart, newEnd), endMs = wEnd)
+                }
+            } else {
+                buildWordTimings(sc.line, newStart, newEnd)
+            }
+            val scaledAssets = sc.assets.map { a ->
+                val newExit = if (a.exitAtMs > 0L) {
+                    (a.exitAtMs * wordScale).toLong().coerceIn(250L, newDur)
+                } else a.exitAtMs
+                if (newExit != a.exitAtMs) a.copy(exitAtMs = newExit) else a
+            }
+            sc.copy(
+                startMs = newStart,
+                endMs = newEnd,
+                words = scaledWords,
+                assets = scaledAssets
+            )
+        }
+
+        if (introEntries.isEmpty()) {
+            return fittedSpoken.mapIndexed { idx, sc -> sc.copy(id = idx + 1) }
+        }
+
+        val combined = fittedSpoken.toMutableList()
+        for ((origIdx, intro) in introEntries.sortedBy { it.first }) {
+            combined.add(origIdx.coerceIn(0, combined.size), intro)
+        }
+        var cursorMs = 0L
+        return combined.mapIndexed { idx, sc ->
             val dur = (sc.endMs - sc.startMs).coerceAtLeast(500L)
             val newStart = cursorMs
             val newEnd = cursorMs + dur

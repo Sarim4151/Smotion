@@ -1059,16 +1059,26 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             if (result.uri != null) {
                 val dur = VoiceoverAligner.readAudioDurationMs(ctx, result.uri)
                 val voiceLabel = ElevenLabsVoiceClient.PRESETS.firstOrNull { it.id == st.elevenLabsVoiceId }?.label ?: "ElevenLabs Studio"
+                val curScenes = _ui.value.scenes
+                val syncedScenes = if (curScenes.isNotEmpty()) {
+                    VoiceoverAligner.realignExistingScenesToVoiceover(ctx, curScenes, result.uri)
+                } else curScenes
                 _ui.update {
                     it.copy(
                         isGeneratingElevenLabs = false,
+                        scenes = syncedScenes,
                         voiceoverUri = result.uri,
                         voiceoverName = "ElevenLabs: $voiceLabel",
                         voiceoverDurationMs = dur,
-                        plannerStatus = "ElevenLabs voiceover ready! Natural breath pauses & documentary cadence applied."
+                        plannerStatus = if (syncedScenes.isNotEmpty()) {
+                            "ElevenLabs voiceover ready & ${syncedScenes.size} scenes auto-synced to full audio length!"
+                        } else {
+                            "ElevenLabs voiceover ready! Natural breath pauses & documentary cadence applied."
+                        }
                     )
                 }
                 refreshWaveform(result.uri)
+                if (syncedScenes.isNotEmpty()) refreshLivePreview()
                 autoSave()
             } else {
                 _ui.update {
@@ -1109,16 +1119,26 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 lastNeuralSentenceRangesMs = draftRes.sentenceRangesMs
                 lastTimedVoiceUri = wavUri
                 val dur = VoiceoverAligner.readAudioDurationMs(ctx, wavUri)
+                val curScenes = _ui.value.scenes
+                val syncedScenes = if (curScenes.isNotEmpty()) {
+                    VoiceoverAligner.realignExistingScenesToVoiceover(ctx, curScenes, wavUri, draftRes.sentenceRangesMs)
+                } else curScenes
                 _ui.update {
                     it.copy(
                         isGeneratingDraftVoice = false,
+                        scenes = syncedScenes,
                         voiceoverUri = wavUri,
                         voiceoverName = "Offline Draft Narrator (WAV)",
                         voiceoverDurationMs = dur,
-                        plannerStatus = "Generated offline draft voiceover! You can replace it with your real mic recording anytime."
+                        plannerStatus = if (syncedScenes.isNotEmpty()) {
+                            "Offline draft voiceover ready & ${syncedScenes.size} scenes auto-synced to full audio length!"
+                        } else {
+                            "Generated offline draft voiceover! You can replace it with your real mic recording anytime."
+                        }
                     )
                 }
                 refreshWaveform(wavUri)
+                if (syncedScenes.isNotEmpty()) refreshLivePreview()
                 autoSave()
             } else {
                 _ui.update {
@@ -1297,17 +1317,27 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 lastNeuralSentenceRangesMs = res.sentenceRangesMs
                 lastTimedVoiceUri = res.uri
                 val dur = if (res.durationMs > 0L) res.durationMs else VoiceoverAligner.readAudioDurationMs(ctx, res.uri)
+                val curScenes = _ui.value.scenes
+                val syncedScenes = if (curScenes.isNotEmpty()) {
+                    VoiceoverAligner.realignExistingScenesToVoiceover(ctx, curScenes, res.uri, res.sentenceRangesMs)
+                } else curScenes
                 _ui.update {
                     it.copy(
                         isGeneratingNeuralVoice = false,
+                        scenes = syncedScenes,
                         voiceoverUri = res.uri,
                         voiceoverName = "AI Human Voice: ${res.usedPackName}",
                         voiceoverDurationMs = dur,
                         neuralVoiceStatus = "Human AI voiceover ready (${res.usedPackName}) — 100% offline!",
-                        plannerStatus = "Generated 100% offline human AI voiceover (${res.usedPackName})!"
+                        plannerStatus = if (syncedScenes.isNotEmpty()) {
+                            "AI voiceover ready (${res.usedPackName}) & ${syncedScenes.size} scenes auto-synced to full audio length!"
+                        } else {
+                            "Generated 100% offline human AI voiceover (${res.usedPackName})!"
+                        }
                     )
                 }
                 refreshWaveform(res.uri)
+                if (syncedScenes.isNotEmpty()) refreshLivePreview()
                 autoSave()
             } else {
                 _ui.update {
@@ -4917,6 +4947,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         }
         val refreshedVault = AssetVaultStore.loadVault(ctx)
         val storageMb = AssetVaultStore.computeVaultStorageMb(ctx)
+        val effectivePackVoiceUri = pack.voiceoverUri ?: _ui.value.voiceoverUri
+        val effectivePackVoiceDur = effectivePackVoiceUri?.let { VoiceoverAligner.readAudioDurationMs(ctx, it) }
+        val basePackScenes = if (pack.scenes.isNotEmpty()) pack.scenes else _ui.value.scenes
+        val alignedPackScenes = if (effectivePackVoiceUri != null && basePackScenes.isNotEmpty()) {
+            VoiceoverAligner.realignExistingScenesToVoiceover(ctx, basePackScenes, effectivePackVoiceUri)
+        } else basePackScenes
         _ui.update { st ->
             st.copy(
                 isImportingPack = false,
@@ -4926,17 +4962,18 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 aspectFormat = pack.aspectFormat ?: st.aspectFormat,
                 hostPersona = pack.hostPersona ?: st.hostPersona,
                 channelWatermark = pack.channelWatermark ?: st.channelWatermark,
-                scenes = if (pack.scenes.isNotEmpty()) pack.scenes else st.scenes,
+                scenes = alignedPackScenes,
                 activeSceneIndex = 0,
-                voiceoverUri = pack.voiceoverUri ?: st.voiceoverUri,
+                voiceoverUri = effectivePackVoiceUri,
+                voiceoverDurationMs = effectivePackVoiceDur ?: st.voiceoverDurationMs,
                 bgmUri = pack.bgmUri ?: st.bgmUri,
                 vaultAssets = refreshedVault,
                 vaultStorageMb = storageMb,
-                stage = if (pack.scenes.isNotEmpty()) WorkflowStage.SCENE_DIRECTOR else WorkflowStage.SETUP,
-                plannerStatus = "Episode Pack '${pack.title}' synced! (${pack.scenes.size} scenes, ${pack.bundledAssetsCount} assets saved to Vault)"
+                stage = if (alignedPackScenes.isNotEmpty()) WorkflowStage.SCENE_DIRECTOR else WorkflowStage.SETUP,
+                plannerStatus = "Episode Pack '${pack.title}' synced! (${alignedPackScenes.size} scenes, ${pack.bundledAssetsCount} assets saved to Vault)"
             )
         }
-        if (pack.voiceoverUri != null) refreshWaveform(pack.voiceoverUri)
+        if (effectivePackVoiceUri != null) refreshWaveform(effectivePackVoiceUri)
         refreshLivePreview()
         autoSave()
     }
