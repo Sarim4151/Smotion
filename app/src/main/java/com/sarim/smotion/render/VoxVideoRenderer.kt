@@ -211,7 +211,15 @@ object VoxVideoRenderer {
         val renderH = if (exportProfile.is720p) (format.height * 2 / 3) else format.height
 
         val voiceDurMs = if (voiceoverOffsetMs > 0L) 0L else (voiceoverUri?.let { com.sarim.smotion.audio.VoiceoverAligner.readAudioDurationMs(context, it) } ?: 0L)
-        val totalDurationMs = maxOf(scenes.maxOf { it.endMs }, voiceDurMs).coerceAtLeast(1000L)
+        val effectiveScenes = if (voiceDurMs > 0L && voiceoverOffsetMs == 0L) {
+            com.sarim.smotion.audio.VoiceoverAligner.fitScenesToFullVoiceoverDuration(scenes, voiceDurMs)
+        } else {
+            scenes
+        }
+        val introDurMs = effectiveScenes
+            .filter { it.graphicOverlay == com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+            .sumOf { (it.endMs - it.startMs).coerceAtLeast(1000L) }
+        val totalDurationMs = maxOf(effectiveScenes.maxOf { it.endMs }, voiceDurMs + introDurMs).coerceAtLeast(1000L)
         val segments = computeVideoSegments(totalDurationMs, renderFps)
         val totalFrames = segments.last().endFrame
         val outFile = File(context.cacheDir, "Smotion_${System.currentTimeMillis()}.mp4")
@@ -223,7 +231,7 @@ object VoxVideoRenderer {
             voiceoverUri = voiceoverUri,
             bgmUri = bgmUri,
             enableAutoSfx = enableAutoSfx,
-            scenes = scenes,
+            scenes = effectiveScenes,
             voiceEnhancerEnabled = voiceEnhancerEnabled,
             voiceGain = voiceGain,
             bgmGainMultiplier = bgmGain,
@@ -249,7 +257,7 @@ object VoxVideoRenderer {
                 renderH = renderH,
                 renderFps = renderFps,
                 renderBitrate = renderBitrate,
-                scenes = scenes,
+                scenes = effectiveScenes,
                 format = format,
                 theme = theme,
                 posterize12Fps = posterize12Fps,
@@ -342,7 +350,7 @@ object VoxVideoRenderer {
                     renderH = renderH,
                     renderFps = renderFps,
                     renderBitrate = renderBitrate,
-                    scenes = scenes,
+                    scenes = effectiveScenes,
                     format = format,
                     theme = theme,
                     posterize12Fps = posterize12Fps,

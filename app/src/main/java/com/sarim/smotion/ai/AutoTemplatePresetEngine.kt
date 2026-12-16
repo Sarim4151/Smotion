@@ -124,15 +124,20 @@ object AutoTemplatePresetEngine {
         ),
         DocumentaryTemplate(
             id = "comic_panel_pop",
-            label = "Comic & Manga Action",
-            badge = "Halftone Pop • Panels • SFX",
+            label = "Comic Storyteller (No Paper)",
+            badge = "Motion-Comic Panels • Bold Ink Pop",
             theme = VoxTheme.COMIC_POP,
             colorGrade = CinemaColorGrade.VIBRANT_COMIC_POP,
             captionStyle = CaptionStylePreset.COMIC_INK,
-            posterize12Fps = true,
+            posterize12Fps = false,
             filmGrain = false,
             suggestedEmotion = LocalNeuralVoiceEngine.VoiceEmotionMode.ENERGETIC,
-            keywords = listOf("comic", "marvel", "dc", "batman", "spider", "superman", "anime", "manga", "hero", "villain", "issue")
+            keywords = listOf(
+                "comic", "comics", "marvel", "dc", "batman", "spider", "spiderman", "spider-man",
+                "superman", "invincible", "doom", "avengers", "fantastic four", "x-men", "joker",
+                "wolverine", "deadpool", "venom", "iron man", "captain america", "justice league",
+                "anime", "manga", "superhero", "hero", "villain", "issue", "panel"
+            )
         ),
         DocumentaryTemplate(
             id = "crime_red_string",

@@ -79,6 +79,14 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
    - "main_subject": Central hero cutout (photo or PNG cutout).
    - "prop_overlay": Secondary texture, reaction GIF, diagram arrow, or accent prop.
 
+5. COMIC STORYTELLER MODE (@comiczyt STYLE — NO PAPER STYLE):
+   Whenever the script is a comic book, superhero, or manga story (Spider-Man, Batman, Superman, Invincible, Marvel, DC, Avengers, X-Men, etc.):
+   - DO NOT use Paper Style, torn-paper transitions, masking tape, or paper-fold animations.
+   - Set "guidedComicPanelPan": true on every scene so the multi-panel camera glides across 3 shots per comic page.
+   - Use fast comic cuts ("hard_cut", "whip_pan", "flash_white") and motion-comic animations ("ken_burns", "pop_in", "collage_burst").
+   - Pair fight/twist beats with comic SFX ("comic_punch_impact", "laser_repulsor_blast", "dramatic_boom", "comic_page_snap") and action assetAnimation ("STAMP_SLAM", "ZOOM_WHIP", "BOUNCE_POP", "IMPACT_SHAKE").
+   - Structure narration with zero intro fluff: open in second 0 on the inciting event ("After [Hero] decides to..."), drive chronological 1-sentence momentum beats, and land an ironic or emotional payoff twist at the end with the issue credit in "sourceCitation" (e.g. "Comic: Spidey (2016) #4").
+
 GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
 {"title":"What If Earth Stopped Spinning?","scenes":[{"id":1,"line":"What if Earth suddenly stopped spinning for just one second?","headline":"EARTH STOPS SPINNING","surroundings":"Deep space view of Earth at twilight with glowing city lights","techniqueNote":"Hypothesis split hooks the 'What If' premise with a dramatic boom","animation":"torn_paper_slap","graphicOverlay":"hypothesis_split","graphicCalloutText":"STOPS SPINNING|1,670 KM/H WIND","sourceCitation":"Source: NASA Earth Observatory","sfxCue":"dramatic_boom","assets":[{"role":"background","promptToUser":"Dark orbital space backdrop with subtle starfield (video clip or photo)","mediaHint":"video clip or photo","assetAnimation":"AUTO"},{"role":"main_subject","promptToUser":"High-resolution planet Earth cutout","mediaHint":"PNG cutout or photo","assetAnimation":"ZOOM_WHIP"},{"role":"prop_overlay","promptToUser":"Spinning arrows or shockwave motion GIF","mediaHint":"motion GIF or sticker","assetAnimation":"HEARTBEAT_PULSE"}]}]}
 """.trimIndent()
@@ -827,6 +835,23 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         totalScenes: Int,
         scriptDomain: ScriptSemanticDirector.ScriptDomain? = null
     ): SceneStyleConfig {
+        if (scriptDomain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO) {
+            return SceneStyleConfig(
+                pureCutoutMode = false,
+                paperDioramaPreset = "NONE",
+                stopMotionFps = 0,
+                shadow3dDepth = 0.55f,
+                emphasizedWords = inferEmphasizedWords(line, headline),
+                highlightSweep = false,
+                polaroidPinboardString = false,
+                waxSealStamp = false,
+                newspaperClippingPull = false,
+                redactedTapeReveal = false,
+                paperPlaneFlight = false,
+                isometricPaperStack = false,
+                paperShadowboxTunnel = false
+            )
+        }
         val text = "$headline $line".lowercase()
         val words = text.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
         fun hasWord(w: String) = w in words || "${w}s" in words
@@ -1010,18 +1035,41 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                     rgbChromaticSplit = takeFx(st.rgbChromaticSplit)
                 )
             }
-            val animKey = pickBestAnimationForLine(
-                line = "${sc.headline} ${sc.line}",
-                index = idx,
-                scriptDomain = profile.domain,
-                lastAnimation = lastAnim
-            )
-            val trKey = inferTransitionType(
-                line = "${sc.headline} ${sc.line}",
-                boardSurface = sc.boardSurface.key,
-                index = idx,
-                lastTransition = lastTr
-            )
+            val isComicDomain = profile.domain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO
+            val animKey = if (isComicDomain) {
+                // v14.3.0 Comicz-Style Motion-Comic motion: crisp panel zooms, pops & action hits (zero paper-fold/envelope presets!)
+                val comicAnims = listOf(
+                    MotionPreset.KEN_BURNS.key,
+                    MotionPreset.POP_IN.key,
+                    MotionPreset.COLLAGE_BURST.key,
+                    MotionPreset.KEN_BURNS.key
+                )
+                comicAnims[idx % comicAnims.size]
+            } else {
+                pickBestAnimationForLine(
+                    line = "${sc.headline} ${sc.line}",
+                    index = idx,
+                    scriptDomain = profile.domain,
+                    lastAnimation = lastAnim
+                )
+            }
+            val trKey = if (isComicDomain) {
+                // v14.3.0 Comicz-Style panel cuts: crisp hard cuts, whip pans & impact flash (never torn paper!)
+                val comicTrs = listOf(
+                    SceneTransitionType.HARD_CUT.key,
+                    SceneTransitionType.WHIP_PAN_SLIDE.key,
+                    SceneTransitionType.HARD_CUT.key,
+                    SceneTransitionType.FLASH_WHITE.key
+                )
+                comicTrs[idx % comicTrs.size]
+            } else {
+                inferTransitionType(
+                    line = "${sc.headline} ${sc.line}",
+                    boardSurface = sc.boardSurface.key,
+                    index = idx,
+                    lastTransition = lastTr
+                )
+            }
             val camKey = inferCameraMotion(
                 line = sc.line,
                 index = idx,
@@ -1042,16 +1090,34 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             val isMidRehook = scenes.size >= 4 && idx == scenes.size / 2
             val isFinalPayoff = scenes.size > 1 && idx == scenes.size - 1
             val finalTrKey = when {
+                isComicDomain -> trKey
                 isMidRehook && trKey == lastTr -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
                 isMidRehook && trKey == SceneTransitionType.PAPER_WIPE.key -> SceneTransitionType.PAPER_PORTAL_ZOOM.key
                 else -> trKey
             }
             val finalTransition = if (sc.style.cinematicAeMode) aeTransitions[idx % aeTransitions.size] else SceneTransitionType.fromKey(finalTrKey)
             val autoEmph = sc.style.emphasizedWords.ifBlank { inferEmphasizedWords(sc.line, sc.headline) }
-            val retentionStyle = mergedStyle.copy(
-                emphasizedWords = autoEmph,
-                highlightSweep = mergedStyle.highlightSweep || isMidRehook || isFinalPayoff
-            )
+            val retentionStyle = if (isComicDomain) {
+                mergedStyle.copy(
+                    emphasizedWords = autoEmph,
+                    pureCutoutMode = false,
+                    paperDioramaPreset = "NONE",
+                    polaroidPinboardString = false,
+                    waxSealStamp = false,
+                    newspaperClippingPull = false,
+                    redactedTapeReveal = false,
+                    paperPlaneFlight = false,
+                    isometricPaperStack = false,
+                    paperShadowboxTunnel = false,
+                    stopMotionFps = 0,
+                    highlightSweep = false
+                )
+            } else {
+                mergedStyle.copy(
+                    emphasizedWords = autoEmph,
+                    highlightSweep = mergedStyle.highlightSweep || isMidRehook || isFinalPayoff
+                )
+            }
 
             // v13.9.0 Auto-choreograph per-asset animations & rhythmic staggered entrances (respecting manual overrides)
             val usedAssetAnims = mutableSetOf<String>()
@@ -1062,16 +1128,21 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                     asset
                 } else {
                     val chosenAnim = if (asset.assetAnimation.isBlank() || asset.assetAnimation.equals("AUTO", ignoreCase = true)) {
-                        inferAssetAnimation(
-                            role = asset.role,
-                            mediaKindName = asset.mediaKind.name,
-                            promptHint = "${asset.promptToUser} ${asset.mediaHint}",
-                            line = sc.line,
-                            sceneIndex = idx,
-                            totalScenes = scenes.size,
-                            assetIndex = aIdx,
-                            usedInScene = usedAssetAnims
-                        )
+                        if (isComicDomain) {
+                            val comicPool = listOf("STAMP_SLAM", "ZOOM_WHIP", "BOUNCE_POP", "IMPACT_SHAKE", "GLIDE_IN_LEFT", "GLIDE_IN_RIGHT")
+                            comicPool.firstOrNull { it !in usedAssetAnims } ?: comicPool[(idx + aIdx) % comicPool.size]
+                        } else {
+                            inferAssetAnimation(
+                                role = asset.role,
+                                mediaKindName = asset.mediaKind.name,
+                                promptHint = "${asset.promptToUser} ${asset.mediaHint}",
+                                line = sc.line,
+                                sceneIndex = idx,
+                                totalScenes = scenes.size,
+                                assetIndex = aIdx,
+                                usedInScene = usedAssetAnims
+                            )
+                        }
                     } else asset.assetAnimation
                     usedAssetAnims.add(chosenAnim)
                     val staggeredDelay = if (asset.enterDelayMs >= 0L) {
@@ -1098,16 +1169,32 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 }
             }
             val finalSfx = if (sc.sfxCue == SceneSfxCue.AUTO) {
-                SceneSfxCue.fromKey(inferSfxCue(sc.graphicOverlay.key, animKey, idx, sc.line))
+                if (isComicDomain) {
+                    val impact = com.sarim.smotion.render.ComicAndMangaOverlaysRenderer.detectComicImpactKind(sc.line)
+                    val lLower = sc.line.lowercase()
+                    when {
+                        impact == "ACTION" -> SceneSfxCue.COMIC_PUNCH_IMPACT
+                        lLower.contains("laser") || lLower.contains("zap") || lLower.contains("spider-sense") -> SceneSfxCue.LASER_REPULSOR_BLAST
+                        impact == "TWIST" -> SceneSfxCue.DRAMATIC_BOOM
+                        else -> SceneSfxCue.COMIC_PAGE_SNAP
+                    }
+                } else {
+                    SceneSfxCue.fromKey(inferSfxCue(sc.graphicOverlay.key, animKey, idx, sc.line))
+                }
             } else sc.sfxCue
             sc.copy(
                 animation = MotionPreset.fromKey(animKey),
                 transitionType = finalTransition,
                 cameraMotion = CameraMotionPreset.fromKey(camKey),
                 sfxCue = finalSfx,
+                guidedComicPanelPan = if (isComicDomain) true else sc.guidedComicPanelPan,
                 assets = choreographedAssets,
                 style = retentionStyle,
-                techniqueNote = "Pro Shorts AI (${profile.domain.label}): ${animKey.replace('_', ' ')} + ${finalTrKey.replace('_', ' ')} + ${usedAssetAnims.size} animated asset(s)"
+                techniqueNote = if (isComicDomain) {
+                    "Comic Storyteller Mode: ${animKey.replace('_', ' ')} + ${finalTrKey.replace('_', ' ')} + guided panel pan"
+                } else {
+                    "Pro Shorts AI (${profile.domain.label}): ${animKey.replace('_', ' ')} + ${finalTrKey.replace('_', ' ')} + ${usedAssetAnims.size} animated asset(s)"
+                }
             )
         }
     }

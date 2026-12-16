@@ -226,10 +226,34 @@ class VoxFramePainter(
         } else {
             0f to 0f
         }
+        // 1. Resolve background bitmap up front so Guided-View Panel Detector can segment real comic panels
+        val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
+        val bgBitmap = bgLayer?.frameAt(elapsed)
+        val guidedPanelState = if (scene.guidedComicPanelPan && bgBitmap != null) {
+            ComicPanelDetector.computeGuidedState(
+                bitmap = bgBitmap,
+                scene = scene,
+                timeMs = timeMs,
+                progress = progress,
+                canvasWidth = width,
+                canvasHeight = height
+            )
+        } else null
+
         val cameraSaved = canvas.save()
         val isAeMode = scene.style.cinematicAeMode
         if (scene.guidedComicPanelPan) {
-            ComicAndMangaOverlaysRenderer.applyGuidedPanelCamera(canvas, width, height, progress)
+            if (guidedPanelState != null) {
+                ComicAndMangaOverlaysRenderer.applyGuidedPanelCamera(canvas, width, height, guidedPanelState)
+            } else {
+                ComicAndMangaOverlaysRenderer.applyGuidedPanelCamera(canvas, width, height, progress, sceneIndex)
+            }
+            if (elapsed in 0L..210L && ComicAndMangaOverlaysRenderer.detectComicImpactKind(scene.line) != "NONE") {
+                val decay = 1f - (elapsed / 210f).coerceIn(0f, 1f)
+                val sx = kotlin.math.sin(elapsed * 0.095).toFloat() * 14f * unit * decay
+                val sy = kotlin.math.cos(elapsed * 0.12).toFloat() * 10f * unit * decay
+                canvas.translate(sx, sy)
+            }
         } else if (isAeMode) {
             CinematicEditorialAeEngine.applyAeSpeedRampedCamera(
                 canvas = canvas,
@@ -257,7 +281,7 @@ class VoxFramePainter(
                 canvas.translate(shakeDx + parallaxDx * pScale, shakeDy + parallaxDy * pScale)
             }
         }
-        if (retentionMotion) {
+        if (retentionMotion && guidedPanelState == null) {
             val punch = RetentionMotionKit.hookSlamScale(sceneIndex, elapsed) *
                 RetentionMotionKit.pacingPunchScale(scene.startMs, elapsed, sceneDur.toLong(), beatGrid)
             if (punch != 1f) canvas.scale(punch, punch, width / 2f, height / 2f)
@@ -265,21 +289,82 @@ class VoxFramePainter(
 
         val collageLook = if (collageKitEnabled) CollageMotionKit.lookFor(scene, sceneIndex) else null
         val visualTemplate = DynamicSceneTemplatesRenderer.templateForScene(sceneIndex, scene)
-        // 1. Tactile Paper-Cutout Collage World OR imported background photo/video/GIF
-        val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
-        val bgBitmap = bgLayer?.frameAt(elapsed)
-        val pureCutout = scene.style.pureCutoutMode || isAeMode
-        val smFps = if (isAeMode) 0 else scene.style.stopMotionFps
+        val isComicStoryMode = theme == VoxTheme.COMIC_POP ||
+            scene.guidedComicPanelPan ||
+            scene.graphicOverlay == VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA ||
+            scene.graphicOverlay == VoxGraphicOverlay.COMIC_PANEL_PAN ||
+            scene.graphicOverlay == VoxGraphicOverlay.COMIC_SPEECH_BUBBLE
+        val pureCutout = !isComicStoryMode && (scene.style.pureCutoutMode || isAeMode)
+        val smFps = if (isAeMode || isComicStoryMode) 0 else scene.style.stopMotionFps
         val effElapsed = MotionGraphicsFxEngine.posterizeTimeMs(elapsed, smFps)
         fun drawBackgroundTo(target: Canvas) {
         if (bgBitmap != null) {
             target.drawColor(theme.bgHex)
-            drawCoverParallax(target, bgBitmap, width, height, progress)
-            if (isAeMode) {
+            val bmpRatio = bgBitmap.width.toFloat() / bgBitmap.height.coerceAtLeast(1).toFloat()
+            val canvasRatio = width.toFloat() / height.coerceAtLeast(1).toFloat()
+            if (guidedPanelState != null && guidedPanelState.hasDetectedPanels) {
+                // v14.6.0 Real Multi-Panel Guided View: exact cover-fit comic page + voice-synced 3D panel pop-out spotlight
+                val coverScale = max(width.toFloat() / bgBitmap.width.coerceAtLeast(1), height.toFloat() / bgBitmap.height.coerceAtLeast(1))
+                val drawW = bgBitmap.width * coverScale
+                val drawH = bgBitmap.height * coverScale
+                val pageRect = RectF(
+                    (width - drawW) * 0.5f,
+                    (height - drawH) * 0.5f,
+                    (width + drawW) * 0.5f,
+                    (height + drawH) * 0.5f
+                )
+                target.drawBitmap(bgBitmap, null, pageRect, bitmapPaint)
+                ComicAndMangaOverlaysRenderer.drawGuidedPanelPopSpotlight(
+                    canvas = target,
+                    bgBitmap = bgBitmap,
+                    pageRect = pageRect,
+                    state = guidedPanelState,
+                    unit = unit,
+                    bitmapPaint = bitmapPaint
+                )
+            } else if (isComicStoryMode && bmpRatio > canvasRatio * 1.15f) {
+                // v14.3.0 Comicz-Style 9:16 Panel Framing: soft darkened zoomed comic backdrop + crisp ink-bordered panel center!
+                drawCoverParallax(target, bgBitmap, width, height, progress)
+                val blurVeil = Paint().apply { color = Color.argb(150, 12, 14, 20) }
+                target.drawRect(0f, 0f, width.toFloat(), height.toFloat(), blurVeil)
+                val panelW = width * 0.94f
+                val panelH = (panelW / bmpRatio).coerceIn(height * 0.28f, height * 0.72f)
+                val left = (width - panelW) * 0.5f
+                val top = (height - panelH) * 0.44f
+                val panelRect = RectF(left, top, left + panelW, top + panelH)
+                val shadowP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(175, 0, 0, 0)
+                }
+                target.drawRect(RectF(left + 8f * unit, top + 10f * unit, panelRect.right + 8f * unit, panelRect.bottom + 10f * unit), shadowP)
+                target.drawBitmap(bgBitmap, null, panelRect, bitmapPaint)
+                val gutterBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.BLACK
+                    style = Paint.Style.STROKE
+                    strokeWidth = (6f * unit).coerceAtLeast(3.5f)
+                }
+                target.drawRect(panelRect, gutterBorder)
+            } else {
+                drawCoverParallax(target, bgBitmap, width, height, progress)
+            }
+            if (isAeMode && !isComicStoryMode) {
                 CinematicEditorialAeEngine.drawBackdropColorWash(target, width, height, sceneIndex)
             } else if (scene.style.backgroundDim > 0.01f) {
                 dimPaint.alpha = (scene.style.backgroundDim.coerceIn(0f, 0.85f) * 255).toInt()
                 target.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
+            }
+        } else if (isComicStoryMode) {
+            // v14.5.1 Clean dark comic ink halftone backdrop when no panel image is attached yet (never paper desk!)
+            target.drawColor(Color.rgb(16, 18, 26))
+            val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(38, 255, 224, 51) }
+            val step = (28f * unit).coerceAtLeast(18f)
+            var y = step * 0.5f
+            while (y < height) {
+                var x = step * 0.5f
+                while (x < width) {
+                    target.drawCircle(x, y, (2.2f * unit).coerceAtLeast(1.3f), dotP)
+                    x += step
+                }
+                y += step
             }
         } else if (isAeMode) {
             CinematicEditorialAeEngine.drawCinemaEditorialBackdrop(
@@ -425,7 +510,7 @@ class VoxFramePainter(
         )
 
         // v10.36 Stop-Motion Paper Grain Boil (~7 fps) & Ambient Desk Dust Motes (skipped in smooth AE mode)
-        if (!isAeMode) TornPaperMotionRenderer.drawStopMotionPaperGrainAndDust(
+        if (!isAeMode && !isComicStoryMode) TornPaperMotionRenderer.drawStopMotionPaperGrainAndDust(
             canvas = canvas,
             width = width,
             height = height,
@@ -481,7 +566,8 @@ class VoxFramePainter(
         // Auto paper-map zoom when the line names a place and nothing else claims the overlay slot.
         val autoMapPlace = if (retentionMotion) RetentionMotionKit.autoMapPlace(scene) else null
         val hasOverlay = effectiveOverlay != VoxGraphicOverlay.NONE || autoMapPlace != null
-        val showProceduralProp = mainBmp == null && !hasBoard && !hasDiagram && !scene.style.hideAutoProp
+        // v14.5.2 Never stamp procedural paper-cutout icons (e.g. vintage camera) over real backgrounds or Comic Story Mode
+        val showProceduralProp = mainBmp == null && bgBitmap == null && !hasBoard && !hasDiagram && !scene.style.hideAutoProp && !isComicStoryMode
         val hasHero = mainBmp != null || showProceduralProp
 
         // v10.19: Alternate left/right editorial composition on odd scenes in landscape so scenes feel dynamic
@@ -898,11 +984,20 @@ class VoxFramePainter(
                     scene.animation == MotionPreset.POPUP_BOOK_FOLD ||
                     scene.animation == MotionPreset.PULL_TAB_REVEAL
                 val use3dPureCutout = pureCutout ||
+                    isComicStoryMode ||
                     isCleanAlphaHero ||
                     isThinWhiteHero ||
                     scene.animation == MotionPreset.PAPER_UNFOLD_3D ||
                     scene.animation == MotionPreset.INK_BLEED_REVEAL ||
                     isSpecialPaperReveal
+                if (isComicStoryMode) {
+                    // v14.4.0 2.5D Comic Character Pop-Out Parallax: foreground hero drifts subtly faster than panel backdrop
+                    val px = (progress - 0.5f) * 26f * unit
+                    val py = -kotlin.math.sin(progress * kotlin.math.PI).toFloat() * 9f * unit
+                    val pScale = 1f + progress * 0.045f
+                    canvas.translate(px, py)
+                    canvas.scale(pScale, pScale)
+                }
                 val heroDrawPaint = if (isAeMode || scene.style.aeSubjectColorMatch) {
                     CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex)
                 } else {
@@ -958,7 +1053,7 @@ class VoxFramePainter(
                         calloutText = scene.graphicCalloutText
                     )
                 }
-                TornPaperMotionRenderer.drawHeroMotionAccent(
+                if (!isComicStoryMode) TornPaperMotionRenderer.drawHeroMotionAccent(
                     canvas = canvas,
                     preset = scene.animation,
                     halfW = mainBmp.width * 0.5f,
@@ -968,7 +1063,7 @@ class VoxFramePainter(
                     seed = scene.id + sceneIndex * 11
                 )
                 if (primaryAssetPose != null) {
-                    AssetAnimationEngine.drawAssetHardwareAccent(
+                    if (!isComicStoryMode) AssetAnimationEngine.drawAssetHardwareAccent(
                         canvas = canvas,
                         effectiveStyle = primaryAssetPose.effectiveStyle,
                         halfW = mainBmp.width * 0.5f,
@@ -1087,7 +1182,7 @@ class VoxFramePainter(
                     }
                     canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, drawPaint)
                 }
-                AssetAnimationEngine.drawAssetHardwareAccent(
+                if (!isComicStoryMode) AssetAnimationEngine.drawAssetHardwareAccent(
                     canvas = canvas,
                     effectiveStyle = pose.effectiveStyle,
                     halfW = bmp.width * 0.5f,
@@ -1191,7 +1286,7 @@ class VoxFramePainter(
             } else {
                 canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, propPaint)
             }
-            AssetAnimationEngine.drawAssetHardwareAccent(
+            if (!isComicStoryMode) AssetAnimationEngine.drawAssetHardwareAccent(
                 canvas = canvas,
                 effectiveStyle = propPose.effectiveStyle,
                 halfW = propBmp.width * 0.5f,
@@ -1583,7 +1678,7 @@ class VoxFramePainter(
                 customTypeface = customTypeface
             )
         }
-        if (enablePaperTearHook && sceneIndex == 0 && elapsed <= 650L) {
+        if (enablePaperTearHook && !isComicStoryMode && sceneIndex == 0 && elapsed <= 650L) {
             SpecialSceneEffectsRenderer.drawPaperTearHookOpener(canvas, width, height, elapsed, unit)
         }
 
@@ -1599,6 +1694,25 @@ class VoxFramePainter(
         )
 
         canvas.restoreToCount(cameraSaved)
+
+        if (isComicStoryMode) {
+            ComicAndMangaOverlaysRenderer.drawComicNarratorBoxAndActionSfx(
+                canvas = canvas,
+                width = width,
+                height = height,
+                scene = scene,
+                elapsedMs = elapsed,
+                progress = progress,
+                unit = unit
+            )
+            ComicAndMangaOverlaysRenderer.drawComicImpactFlash(
+                canvas = canvas,
+                width = width,
+                height = height,
+                scene = scene,
+                elapsedMs = elapsed
+            )
+        }
 
         ProPaperMotionKit.drawDirectionalSceneLight(canvas, width, height, sceneIndex, theme.accentHex)
         ProPaperMotionKit.drawAgslLensBeatPass(canvas, width, height, RetentionMotionKit.beatPulse(timeMs, beatGrid))
@@ -1617,7 +1731,7 @@ class VoxFramePainter(
         )
 
         // v10.36.3 3-Second Hook Pattern Interrupt Opener drawn ABOVE Scene 1 cut transition so it is never hidden by DIP_TO_BLACK
-        if (sceneIndex == 0 && enablePaperTearHook && elapsed < 2600L) {
+        if (sceneIndex == 0 && enablePaperTearHook && !isComicStoryMode && elapsed < 2600L) {
             TornPaperMotionRenderer.drawHookPatternInterrupt(
                 canvas = canvas,
                 width = width,

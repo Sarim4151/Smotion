@@ -348,18 +348,54 @@ object CinemaPolishAndTransitionsRenderer {
             }
 
             CaptionStylePreset.COMIC_INK -> {
-                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.BLACK
-                    textSize = (38f * unit).coerceIn(22f, 48f)
-                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
+                // v14.3.0 Comicz-Style Motion-Comic Captions: 1-2 bold ALL-CAPS words, heavy black ink outline,
+                // dynamic color-pop cycling (Yellow / Green / Red / Cyan) with zero boxy pill covering the art!
+                val activeWord = scene.words.getOrNull(activeIdx)?.word?.trim().orEmpty()
+                val nextWord = scene.words.getOrNull(activeIdx + 1)?.word?.trim().orEmpty()
+                val comicPhrase = when {
+                    activeWord.isBlank() -> text.uppercase()
+                    activeWord.length <= 4 && nextWord.isNotBlank() && (activeWord.length + nextWord.length) <= 12 ->
+                        "${activeWord.uppercase()} ${nextWord.uppercase()}"
+                    else -> activeWord.uppercase()
                 }
-                val safe = FrameLayoutEngine.ellipsizeToFit(p, text.uppercase(), maxW - 36f * unit)
-                val tw = p.measureText(safe)
-                val box = RectF(width * 0.5f - tw * 0.5f - 18f * unit, shiftedY - 38f * unit, width * 0.5f + tw * 0.5f + 18f * unit, shiftedY + 14f * unit)
-                canvas.drawRect(box, Paint().apply { color = Color.rgb(255, 228, 72) })
-                canvas.drawRect(box, Paint().apply { color = Color.BLACK; this.style = Paint.Style.STROKE; strokeWidth = 4.5f * unit })
-                canvas.drawText(safe, width * 0.5f, shiftedY, p)
+                val wordStart = scene.words.getOrNull(activeIdx)?.startMs ?: timeMs
+                val popT = ((timeMs - wordStart).coerceAtLeast(0L) / 140f).coerceIn(0f, 1f)
+                val popScale = 1f + 0.16f * (1f - popT) * (1f - popT)
+                val comicPalette = intArrayOf(
+                    Color.rgb(255, 224, 51),  // Electric Comic Yellow
+                    Color.rgb(54, 232, 112),  // Hero Green
+                    Color.rgb(255, 72, 72),   // Action Red
+                    Color.rgb(56, 214, 255)   // Spider Cyan
+                )
+                val fillColor = comicPalette[activeIdx % comicPalette.size]
+                val textSizePx = (52f * unit).coerceIn(30f, 68f)
+                val comicTf = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.BLACK
+                    textSize = textSizePx
+                    typeface = comicTf
+                    textAlign = Paint.Align.CENTER
+                    this.style = Paint.Style.STROKE
+                    strokeWidth = (11f * unit).coerceAtLeast(6f)
+                    strokeJoin = Paint.Join.ROUND
+                    strokeCap = Paint.Cap.ROUND
+                    setShadowLayer(8f * unit, 0f, 4f * unit, Color.argb(215, 0, 0, 0))
+                }
+                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = fillColor
+                    textSize = textSizePx
+                    typeface = comicTf
+                    textAlign = Paint.Align.CENTER
+                    this.style = Paint.Style.FILL
+                }
+                val safe = FrameLayoutEngine.ellipsizeToFit(fillPaint, comicPhrase, maxW - 24f * unit)
+                val comicY = (height * 0.62f + scene.style.captionOffsetY * height * 0.25f)
+                    .coerceIn(height * 0.24f, height * 0.84f)
+                canvas.save()
+                canvas.scale(popScale, popScale, width * 0.5f, comicY - textSizePx * 0.3f)
+                canvas.drawText(safe, width * 0.5f, comicY, strokePaint)
+                canvas.drawText(safe, width * 0.5f, comicY, fillPaint)
+                canvas.restore()
             }
 
             CaptionStylePreset.VOX_CLASSIC_BAR -> {
