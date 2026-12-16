@@ -41,6 +41,11 @@ object ComicAndMangaOverlaysRenderer {
             "Multiverse Timeline Crisis",
             "How the Multiverse Broke",
             "ACT I — WHAT: One split-second nexus choice fractured the main comic timeline into infinite colliding realities.\nACT II — IF: What happens when two variant universes occupy the exact same space? Incursions erase entire worlds unless one hero pays the ultimate price.\nACT III — WHY: Why did comics invent the multiverse? To let creators ask the wildest What-If questions without erasing classic canon."
+        ),
+        COMICZ_STORY_RECAP(
+            "Comicz-Style Story Recap",
+            "The Hero's Worst Day Off",
+            "After Spider-Man decides to take one quiet day off at the museum, his spider-sense suddenly screams about an art thief.\nHe swings in expecting a petty crook, only to freeze when he realizes the robber is actually Doctor Doom.\nSpider-Man punches straight through Doom's armor in a panic, knocking off his head and discovering it was just a Doombot decoy.\nRight away Peter races to the city power plant, where an entire army of stronger Doombots blasts him straight through six concrete walls.\nBruised and exhausted in Central Park, a young fan hands him half a sandwich and reminds him that Spider-Man always saves the day.\nFired up again, Peter launches himself into the reactor panel to shut down the army — only to learn the real Doom escaped with the paintings anyway."
         )
     }
 
@@ -59,32 +64,196 @@ object ComicAndMangaOverlaysRenderer {
     }
 
     /**
-     * ComiXology-style Guided-View 4-Panel Camera Transform:
-     * Smoothly pans & zooms across Panel 1 (TL) -> Panel 2 (TR) -> Panel 3 (BL) -> Panel 4 (BR).
+     * v14.4.0 Multi-Panel Guided Camera (1 Page -> 3 Cinematic Shots):
+     * Steps smoothly across 3 distinct panel zones on a single comic page (establishing -> reaction -> wide reveal)
+     * with micro push-in per beat and alternating shot choreography by sceneIndex.
      */
-    fun applyGuidedPanelCamera(canvas: Canvas, width: Int, height: Int, progress: Float) {
+    fun applyGuidedPanelCamera(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        progress: Float,
+        sceneIndex: Int = 0
+    ) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val targets = listOf(
-            0.27f to 0.30f, // Panel 1: Top-Left
-            0.73f to 0.30f, // Panel 2: Top-Right
-            0.27f to 0.72f, // Panel 3: Bottom-Left
-            0.73f to 0.72f  // Panel 4: Bottom-Right
-        )
-        val seg = (progress * 3.999f).coerceIn(0f, 3.999f)
-        val idx = seg.toInt().coerceIn(0, 3)
+        val shots = when (sceneIndex % 3) {
+            0 -> listOf(
+                Triple(0.32f, 0.32f, 1.48f), // Shot 1: Top-Left panel
+                Triple(0.68f, 0.34f, 1.56f), // Shot 2: Top-Right reaction
+                Triple(0.50f, 0.66f, 1.24f)  // Shot 3: Wide bottom reveal
+            )
+            1 -> listOf(
+                Triple(0.50f, 0.34f, 1.42f), // Shot 1: Top wide beat
+                Triple(0.34f, 0.64f, 1.54f), // Shot 2: Bottom-Left closeup
+                Triple(0.66f, 0.64f, 1.50f)  // Shot 3: Bottom-Right payoff
+            )
+            else -> listOf(
+                Triple(0.66f, 0.32f, 1.50f), // Shot 1: Top-Right entry
+                Triple(0.34f, 0.48f, 1.58f), // Shot 2: Mid-Left action
+                Triple(0.50f, 0.54f, 1.18f)  // Shot 3: Full-page pull-out
+            )
+        }
+        val seg = (progress.coerceIn(0f, 1f) * 2.999f).coerceIn(0f, 2.999f)
+        val idx = seg.toInt().coerceIn(0, 2)
         val local = seg - idx
-        val nextIdx = (idx + 1).coerceAtMost(3)
-        // Hold smoothly on each panel, then glide during last 22% of beat
-        val glide = ((local - 0.78f) / 0.22f).coerceIn(0f, 1f)
+        val nextIdx = (idx + 1).coerceAtMost(2)
+        val glide = ((local - 0.74f) / 0.26f).coerceIn(0f, 1f)
         val smooth = glide * glide * (3f - 2f * glide)
-        val fx = targets[idx].first + (targets[nextIdx].first - targets[idx].first) * smooth
-        val fy = targets[idx].second + (targets[nextIdx].second - targets[idx].second) * smooth
-        val zoom = 1.62f
+        val cur = shots[idx]
+        val nxt = shots[nextIdx]
+        val fx = cur.first + (nxt.first - cur.first) * smooth
+        val fy = cur.second + (nxt.second - cur.second) * smooth
+        val baseZoom = cur.third + (nxt.third - cur.third) * smooth
+        val microPush = 1f + local * 0.055f
+        val zoom = baseZoom * microPush
 
         canvas.translate(w * 0.5f, h * 0.5f)
         canvas.scale(zoom, zoom)
         canvas.translate(-w * fx, -h * fy)
+    }
+
+    /** v14.4.0 Detects whether a comic beat should trigger a 2-frame impact/twist flash & micro camera shake. */
+    fun detectComicImpactKind(line: String): String {
+        val l = line.lowercase()
+        return when {
+            l.contains("punch") || l.contains("smash") || l.contains("crash") || l.contains("explode") ||
+                l.contains("blast") || l.contains("throw") || l.contains("attack") || l.contains("hit ") ||
+                l.contains("slam") -> "ACTION"
+            l.contains("reveal") || l.contains("secret") || l.contains("actually") || l.contains("betray") ||
+                l.contains("kill") || l.contains("dead") || l.contains("shock") || l.contains("twist") ||
+                l.contains("trap") || l.contains("discover") -> "TWIST"
+            else -> "NONE"
+        }
+    }
+
+    /** v14.4.0 Picks an authentic hand-lettered comic onomatopoeia word for action/twist beats (or empty). */
+    fun inferComicActionSfxWord(line: String): String {
+        val l = line.lowercase()
+        return when {
+            l.contains("crash") || l.contains("wall") || l.contains("shatter") -> "CRASH!"
+            l.contains("punch") || l.contains("knock") || l.contains("hit ") -> "BAM!"
+            l.contains("explode") || l.contains("boom") || l.contains("blast") -> "KRAKOOM!"
+            l.contains("spider-sense") || l.contains("zap") || l.contains("laser") || l.contains("shock") -> "ZZZAP!"
+            l.contains("snap") || l.contains("break") || l.contains("crick") -> "SNAP!"
+            l.contains("smash") || l.contains("throw") || l.contains("slam") -> "WHAM!"
+            l.contains("race") || l.contains("swing") || l.contains("dash") || l.contains("launch") -> "WHOOSH!"
+            else -> ""
+        }
+    }
+
+    /** v14.4.0 Extracts a classic top-corner comic narrator caption box label when time/location/issue cues appear. */
+    fun inferComicNarratorBoxLabel(scene: SceneBeat): String {
+        val src = scene.sourceCitation.trim()
+        if (src.isNotBlank() && scene.id <= 1) return src.take(28).uppercase()
+        if (scene.chapterTitle.isNotBlank()) return scene.chapterTitle.trim().take(26).uppercase()
+        val l = scene.line.lowercase()
+        return when {
+            l.contains("meanwhile") -> "MEANWHILE..."
+            l.contains("later") || l.contains("next day") -> "LATER..."
+            l.contains("right away") || l.contains("suddenly") -> "SUDDENLY!"
+            l.contains("years ago") || l.contains("back in") -> "YEARS EARLIER..."
+            l.contains("new york") || l.contains("central park") -> "NEW YORK CITY"
+            l.contains("museum") -> "THE MUSEUM"
+            l.contains("power plant") -> "CITY POWER PLANT"
+            l.contains("alternate") || l.contains("multiverse") || l.contains("timeline") -> "ALTERNATE EARTH"
+            else -> ""
+        }
+    }
+
+    /**
+     * v14.4.0 Draws a 2-frame (~75ms) white or crimson comic impact flash on fight/twist scene cuts.
+     */
+    fun drawComicImpactFlash(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        scene: SceneBeat,
+        elapsedMs: Long
+    ) {
+        if (elapsedMs !in 0L..85L) return
+        val kind = detectComicImpactKind(scene.line)
+        if (kind == "NONE") return
+        val fade = 1f - (elapsedMs / 85f).coerceIn(0f, 1f)
+        val alpha = (fade * if (kind == "ACTION") 155f else 120f).toInt().coerceIn(0, 180)
+        val flashColor = if (kind == "TWIST") Color.argb(alpha, 235, 32, 48) else Color.argb(alpha, 255, 252, 235)
+        canvas.drawColor(flashColor)
+    }
+
+    /**
+     * v14.4.0 Draws authentic classic yellow/cream Comic Narrator Caption Box (top-left)
+     * and hand-lettered angled Comic Action SFX burst text (upper-right) without colliding with center captions.
+     */
+    fun drawComicNarratorBoxAndActionSfx(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        scene: SceneBeat,
+        elapsedMs: Long,
+        progress: Float,
+        unit: Float
+    ) {
+        val boxLabel = inferComicNarratorBoxLabel(scene)
+        if (boxLabel.isNotBlank() && progress <= 0.85f) {
+            val enterT = (elapsedMs / 180f).coerceIn(0f, 1f)
+            val slideX = (1f - enterT) * (-42f * unit)
+            val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(18, 18, 22)
+                textSize = (24f * unit).coerceIn(15f, 32f)
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC)
+            }
+            val padX = 16f * unit
+            val padY = 10f * unit
+            val tw = txtPaint.measureText(boxLabel).coerceAtMost(width * 0.62f)
+            val left = 24f * unit + slideX
+            val top = height * 0.085f
+            val boxRect = RectF(left, top, left + tw + padX * 2f, top + txtPaint.textSize + padY * 2f)
+            val shadowRect = RectF(boxRect.left + 5f * unit, boxRect.top + 5f * unit, boxRect.right + 5f * unit, boxRect.bottom + 5f * unit)
+            canvas.drawRect(shadowRect, Paint().apply { color = Color.argb(215, 0, 0, 0) })
+            canvas.drawRect(boxRect, Paint().apply { color = Color.rgb(255, 232, 92) })
+            canvas.drawRect(boxRect, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                style = Paint.Style.STROKE
+                strokeWidth = (3.8f * unit).coerceAtLeast(2.4f)
+            })
+            val safe = FrameLayoutEngine.ellipsizeToFit(txtPaint, boxLabel, width * 0.62f)
+            canvas.drawText(safe, boxRect.left + padX, boxRect.bottom - padY - 3f * unit, txtPaint)
+        }
+
+        val sfxWord = inferComicActionSfxWord(scene.line)
+        if (sfxWord.isNotBlank() && elapsedMs in 80L..1250L) {
+            val t = ((elapsedMs - 80f) / 220f).coerceIn(0f, 1f)
+            val exitFade = if (elapsedMs > 950L) (1f - (elapsedMs - 950f) / 300f).coerceIn(0f, 1f) else 1f
+            val scale = (0.45f + 0.70f * kotlin.math.sin(t * PI * 0.65).toFloat()).coerceIn(0.45f, 1.18f)
+            val cx = width * 0.74f
+            val cy = height * 0.24f
+            val alpha = (exitFade * 255f).toInt().coerceIn(0, 255)
+            val sfxSize = (46f * unit).coerceIn(28f, 64f)
+            val tf = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC)
+            val outlineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(alpha, 12, 12, 16)
+                textSize = sfxSize
+                typeface = tf
+                textAlign = Paint.Align.CENTER
+                style = Paint.Style.STROKE
+                strokeWidth = (10f * unit).coerceAtLeast(5.5f)
+                strokeJoin = Paint.Join.ROUND
+            }
+            val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(alpha, 255, 62, 48)
+                textSize = sfxSize
+                typeface = tf
+                textAlign = Paint.Align.CENTER
+                style = Paint.Style.FILL
+            }
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.rotate(-11f)
+            canvas.scale(scale, scale)
+            canvas.drawText(sfxWord, 0f, 0f, outlineP)
+            canvas.drawText(sfxWord, 0f, 0f, fillP)
+            canvas.restore()
+        }
     }
 
     // --- Comic / Manga Particles & VFX ---

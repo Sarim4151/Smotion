@@ -1241,4 +1241,27 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertFalse("Expected non-torn transition for comic story", s1.transitionType.key.contains("torn"))
         assertFalse("Expected comic asset animation without tape/paper", s1.assets[0].assetAnimation in setOf("PEEL_SLIDE", "TAPE_PEEL_CORNER", "TORN_UNROLL", "PENDULUM_SWING"))
     }
+
+    @Test
+    fun v144ComicStorytellerFullSuiteWorksEndToEnd() {
+        assertEquals("ACTION", com.sarim.smotion.render.ComicAndMangaOverlaysRenderer.detectComicImpactKind("Spider-Man crashes through six concrete walls!"))
+        assertEquals("TWIST", com.sarim.smotion.render.ComicAndMangaOverlaysRenderer.detectComicImpactKind("He discovers it was actually a Doombot decoy!"))
+        assertEquals("CRASH!", com.sarim.smotion.render.ComicAndMangaOverlaysRenderer.inferComicActionSfxWord("He crashes through six concrete walls."))
+        assertEquals("BAM!", com.sarim.smotion.render.ComicAndMangaOverlaysRenderer.inferComicActionSfxWord("Spider-Man punches straight through the armor."))
+
+        val comicScene = SceneBeat(
+            id = 1,
+            line = "Meanwhile in New York, Spider-Man punches Doctor Doom!",
+            sourceCitation = "Comic: Spidey #4",
+            guidedComicPanelPan = true
+        )
+        assertEquals("COMIC: SPIDEY #4", com.sarim.smotion.render.ComicAndMangaOverlaysRenderer.inferComicNarratorBoxLabel(comicScene))
+        assertTrue(com.sarim.smotion.ai.VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT.contains("COMIC STORYTELLER MODE"))
+
+        val directed = com.sarim.smotion.ai.VoxDirectorPlaybook.autoDirectAllScenes(
+            listOf(comicScene),
+            "After Spider-Man decides to take a day off in this Marvel comic story, he punches Doctor Doom."
+        )
+        assertEquals(com.sarim.smotion.model.SceneSfxCue.COMIC_PUNCH_IMPACT, directed[0].sfxCue)
+    }
 }

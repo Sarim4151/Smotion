@@ -85,15 +85,40 @@ object PaperFoleySfxEngine {
             // Anti-repetition breathing room:
             // - Never play more than 2 paper foley scenes in a row
             // - Enforce at least 2.4s cooldown between automatic paper sounds
-            if (consecutivePaperCount >= 2 || elapsedSinceLast < 2400L) {
+            val minCooldownMs = if (scene.guidedComicPanelPan) 1500L else 2400L
+            if (consecutivePaperCount >= 2 || elapsedSinceLast < minCooldownMs) {
                 consecutivePaperCount = 0
                 return@forEachIndexed
             }
 
             // Context-best candidate selection
+            val comicLineLower = scene.line.lowercase()
             val candidate: PlannedPaperCue? = when {
+                scene.guidedComicPanelPan -> {
+                    val comicCue = when {
+                        comicLineLower.contains("punch") || comicLineLower.contains("smash") ||
+                            comicLineLower.contains("crash") || comicLineLower.contains("hit ") ||
+                            comicLineLower.contains("slam") || comicLineLower.contains("attack") ->
+                            SceneSfxCue.COMIC_PUNCH_IMPACT
+                        comicLineLower.contains("laser") || comicLineLower.contains("zap") ||
+                            comicLineLower.contains("blast") || comicLineLower.contains("energy") ||
+                            comicLineLower.contains("spider-sense") ->
+                            SceneSfxCue.LASER_REPULSOR_BLAST
+                        comicLineLower.contains("reveal") || comicLineLower.contains("betray") ||
+                            comicLineLower.contains("secret") || comicLineLower.contains("kill") ||
+                            comicLineLower.contains("shock") || comicLineLower.contains("twist") ->
+                            SceneSfxCue.DRAMATIC_BOOM
+                        else -> SceneSfxCue.COMIC_PAGE_SNAP
+                    }
+                    PlannedPaperCue(
+                        cue = comicCue,
+                        offsetMs = 15L,
+                        gain = if (comicCue == SceneSfxCue.COMIC_PUNCH_IMPACT) 0.30f else 0.25f,
+                        seed = seed
+                    )
+                }
                 isChapterOrComic -> PlannedPaperCue(
-                    cue = if (scene.guidedComicPanelPan) SceneSfxCue.COMIC_PAGE_SNAP else SceneSfxCue.PAGE_FLIP,
+                    cue = SceneSfxCue.PAGE_FLIP,
                     offsetMs = 20L,
                     gain = 0.24f,
                     seed = seed

@@ -229,7 +229,13 @@ class VoxFramePainter(
         val cameraSaved = canvas.save()
         val isAeMode = scene.style.cinematicAeMode
         if (scene.guidedComicPanelPan) {
-            ComicAndMangaOverlaysRenderer.applyGuidedPanelCamera(canvas, width, height, progress)
+            ComicAndMangaOverlaysRenderer.applyGuidedPanelCamera(canvas, width, height, progress, sceneIndex)
+            if (elapsed in 0L..210L && ComicAndMangaOverlaysRenderer.detectComicImpactKind(scene.line) != "NONE") {
+                val decay = 1f - (elapsed / 210f).coerceIn(0f, 1f)
+                val sx = kotlin.math.sin(elapsed * 0.095).toFloat() * 14f * unit * decay
+                val sy = kotlin.math.cos(elapsed * 0.12).toFloat() * 10f * unit * decay
+                canvas.translate(sx, sy)
+            }
         } else if (isAeMode) {
             CinematicEditorialAeEngine.applyAeSpeedRampedCamera(
                 canvas = canvas,
@@ -933,6 +939,14 @@ class VoxFramePainter(
                     scene.animation == MotionPreset.PAPER_UNFOLD_3D ||
                     scene.animation == MotionPreset.INK_BLEED_REVEAL ||
                     isSpecialPaperReveal
+                if (isComicStoryMode) {
+                    // v14.4.0 2.5D Comic Character Pop-Out Parallax: foreground hero drifts subtly faster than panel backdrop
+                    val px = (progress - 0.5f) * 26f * unit
+                    val py = -kotlin.math.sin(progress * kotlin.math.PI).toFloat() * 9f * unit
+                    val pScale = 1f + progress * 0.045f
+                    canvas.translate(px, py)
+                    canvas.scale(pScale, pScale)
+                }
                 val heroDrawPaint = if (isAeMode || scene.style.aeSubjectColorMatch) {
                     CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex)
                 } else {
@@ -1629,6 +1643,25 @@ class VoxFramePainter(
         )
 
         canvas.restoreToCount(cameraSaved)
+
+        if (isComicStoryMode) {
+            ComicAndMangaOverlaysRenderer.drawComicNarratorBoxAndActionSfx(
+                canvas = canvas,
+                width = width,
+                height = height,
+                scene = scene,
+                elapsedMs = elapsed,
+                progress = progress,
+                unit = unit
+            )
+            ComicAndMangaOverlaysRenderer.drawComicImpactFlash(
+                canvas = canvas,
+                width = width,
+                height = height,
+                scene = scene,
+                elapsedMs = elapsed
+            )
+        }
 
         ProPaperMotionKit.drawDirectionalSceneLight(canvas, width, height, sceneIndex, theme.accentHex)
         ProPaperMotionKit.drawAgslLensBeatPass(canvas, width, height, RetentionMotionKit.beatPulse(timeMs, beatGrid))
