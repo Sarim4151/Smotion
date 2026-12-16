@@ -1040,7 +1040,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 // v14.3.0 Comicz-Style panel cuts: crisp hard cuts, whip pans & impact flash (never torn paper!)
                 val comicTrs = listOf(
                     SceneTransitionType.HARD_CUT.key,
-                    SceneTransitionType.WHIP_PAN.key,
+                    SceneTransitionType.WHIP_PAN_SLIDE.key,
                     SceneTransitionType.HARD_CUT.key,
                     SceneTransitionType.FLASH_WHITE.key
                 )

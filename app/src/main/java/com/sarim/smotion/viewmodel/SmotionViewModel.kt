@@ -4950,8 +4950,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val effectivePackVoiceUri = pack.voiceoverUri ?: _ui.value.voiceoverUri
         val effectivePackVoiceDur = effectivePackVoiceUri?.let { VoiceoverAligner.readAudioDurationMs(ctx, it) }
         val basePackScenes = if (pack.scenes.isNotEmpty()) pack.scenes else _ui.value.scenes
-        val alignedPackScenes = if (effectivePackVoiceUri != null && basePackScenes.isNotEmpty()) {
-            VoiceoverAligner.realignExistingScenesToVoiceover(ctx, basePackScenes, effectivePackVoiceUri)
+        val alignedPackScenes = if (effectivePackVoiceDur != null && effectivePackVoiceDur > 0L && basePackScenes.isNotEmpty()) {
+            VoiceoverAligner.fitScenesToFullVoiceoverDuration(basePackScenes, effectivePackVoiceDur)
         } else basePackScenes
         _ui.update { st ->
             st.copy(
@@ -4973,7 +4973,17 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 plannerStatus = "Episode Pack '${pack.title}' synced! (${alignedPackScenes.size} scenes, ${pack.bundledAssetsCount} assets saved to Vault)"
             )
         }
-        if (effectivePackVoiceUri != null) refreshWaveform(effectivePackVoiceUri)
+        if (effectivePackVoiceUri != null) {
+            refreshWaveform(effectivePackVoiceUri)
+            if (alignedPackScenes.isNotEmpty()) {
+                viewModelScope.launch {
+                    val synced = VoiceoverAligner.realignExistingScenesToVoiceover(ctx, alignedPackScenes, effectivePackVoiceUri)
+                    _ui.update { it.copy(scenes = synced) }
+                    refreshLivePreview()
+                    autoSave()
+                }
+            }
+        }
         refreshLivePreview()
         autoSave()
     }
