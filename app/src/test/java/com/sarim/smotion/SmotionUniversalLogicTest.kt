@@ -1167,24 +1167,32 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             SceneBeat(
                 id = 1,
                 line = "Everyone told you your brain stops developing at twenty five.",
+                headline = "AGE 25 MYTH",
+                surroundings = "editorial paper desk",
+                animation = MotionPreset.POP_IN,
                 startMs = 0L,
                 endMs = 4000L,
                 words = listOf(
                     com.sarim.smotion.model.CaptionWord("Everyone", 0L, 1000L),
                     com.sarim.smotion.model.CaptionWord("twenty", 2000L, 3000L),
                     com.sarim.smotion.model.CaptionWord("five.", 3000L, 4000L)
-                )
+                ),
+                assets = emptyList()
             ),
             SceneBeat(
                 id = 2,
                 line = "New brain scans prove it actually reshapes itself five times.",
+                headline = "FIVE BRAIN AGES",
+                surroundings = "mri research desk",
+                animation = MotionPreset.KEN_BURNS,
                 startMs = 4000L,
                 endMs = 8000L,
                 words = listOf(
                     com.sarim.smotion.model.CaptionWord("New", 4000L, 5000L),
                     com.sarim.smotion.model.CaptionWord("five", 6500L, 7200L),
                     com.sarim.smotion.model.CaptionWord("times.", 7200L, 8000L)
-                )
+                ),
+                assets = emptyList()
             )
         )
         val fitted = com.sarim.smotion.audio.VoiceoverAligner.fitScenesToFullVoiceoverDuration(shortScenes, 20_000L)
@@ -1200,8 +1208,13 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             SceneBeat(
                 id = 1,
                 line = "",
+                headline = "INTRO",
+                surroundings = "montage intro",
+                animation = MotionPreset.POP_IN,
                 startMs = 0L,
                 endMs = 5000L,
+                words = emptyList(),
+                assets = emptyList(),
                 graphicOverlay = com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
             )
         ) + shortScenes.map { it.copy(id = it.id + 1, startMs = it.startMs + 5000L, endMs = it.endMs + 5000L) }
@@ -1219,8 +1232,11 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
                 id = 1,
                 line = "After Spider-Man decides to take a day off at the museum, Doctor Doom attacks with Doombots.",
                 headline = "SPIDER-MAN DAY OFF",
+                surroundings = "comic museum panel",
+                animation = MotionPreset.POP_IN,
                 startMs = 0L,
                 endMs = 5000L,
+                words = emptyList(),
                 assets = listOf(
                     com.sarim.smotion.model.AssetRequirement(
                         assetId = "c1",
@@ -1231,7 +1247,7 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
                 )
             )
         )
-        val directed = com.sarim.smotion.ai.VoxDirectorPlaybook.autoDirectAllScenes(rawScenes, comicScript)
+        val directed = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(rawScenes, comicScript)
         assertEquals(1, directed.size)
         val s1 = directed[0]
         assertTrue("Expected guidedComicPanelPan enabled for comic story", s1.guidedComicPanelPan)
@@ -1252,13 +1268,20 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         val comicScene = SceneBeat(
             id = 1,
             line = "Meanwhile in New York, Spider-Man punches Doctor Doom!",
+            headline = "SPIDER-MAN VS DOOM",
+            surroundings = "comic city rooftop",
+            animation = MotionPreset.POP_IN,
+            startMs = 0L,
+            endMs = 4000L,
+            words = emptyList(),
+            assets = emptyList(),
             sourceCitation = "Comic: Spidey #4",
             guidedComicPanelPan = true
         )
         assertEquals("COMIC: SPIDEY #4", com.sarim.smotion.render.ComicAndMangaOverlaysRenderer.inferComicNarratorBoxLabel(comicScene))
         assertTrue(com.sarim.smotion.ai.VoxDirectorPlaybook.CRAFT_TRAINING_PROMPT.contains("COMIC STORYTELLER MODE"))
 
-        val directed = com.sarim.smotion.ai.VoxDirectorPlaybook.autoDirectAllScenes(
+        val directed = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(
             listOf(comicScene),
             "After Spider-Man decides to take a day off in this Marvel comic story, he punches Doctor Doom."
         )
