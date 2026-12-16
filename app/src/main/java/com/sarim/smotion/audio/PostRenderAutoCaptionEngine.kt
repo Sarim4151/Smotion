@@ -116,6 +116,19 @@ object PostRenderAutoCaptionEngine {
         )
     }
 
+    fun shiftAllCues(cues: List<EditableCaptionCue>, deltaMs: Long): List<EditableCaptionCue> {
+        return cues.map { cue ->
+            val newStart = (cue.startMs + deltaMs).coerceAtLeast(0L)
+            val newEnd = (cue.endMs + deltaMs).coerceAtLeast(newStart + 200L)
+            val shiftedWords = cue.words.map { w ->
+                val ws = (w.startMs + deltaMs).coerceIn(newStart, newEnd)
+                val we = (w.endMs + deltaMs).coerceIn(ws, newEnd)
+                w.copy(startMs = ws, endMs = we)
+            }
+            cue.copy(startMs = newStart, endMs = newEnd, words = shiftedWords)
+        }
+    }
+
     fun splitCue(target: EditableCaptionCue): Pair<EditableCaptionCue, EditableCaptionCue> {
         val words = target.text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         val midMs = ((target.startMs + target.endMs) / 2L).coerceAtLeast(target.startMs + 200L)

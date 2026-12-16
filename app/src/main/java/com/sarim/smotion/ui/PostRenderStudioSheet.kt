@@ -438,19 +438,21 @@ fun PostRenderStudioDialog(
                         },
                         onPreviewCompleted = { isPreviewPlaying = false },
                         onTogglePlay = {
-                            val vv = videoViewRef ?: return@AutoCaptionStudioTab
-                            if (isPreviewPlaying) {
-                                runCatching { vv.pause() }
-                                isPreviewPlaying = false
-                            } else {
-                                runCatching {
-                                    if (previewPositionMs >= previewDurationMs - 150L) {
-                                        vv.seekTo(0)
-                                        previewPositionMs = 0L
+                            val vv = videoViewRef
+                            if (vv != null) {
+                                if (isPreviewPlaying) {
+                                    runCatching { vv.pause() }
+                                    isPreviewPlaying = false
+                                } else {
+                                    runCatching {
+                                        if (previewPositionMs >= previewDurationMs - 150L) {
+                                            vv.seekTo(0)
+                                            previewPositionMs = 0L
+                                        }
+                                        vv.start()
                                     }
-                                    vv.start()
+                                    isPreviewPlaying = true
                                 }
-                                isPreviewPlaying = true
                             }
                         },
                         onSeekToMs = { targetMs ->
@@ -524,12 +526,17 @@ fun PostRenderStudioDialog(
                             cues = cues.toMutableList().also { it[idx] = updated }
                         },
                         onSplitCue = { idx ->
-                            val target = cues.getOrNull(idx) ?: return@AutoCaptionStudioTab
-                            val (firstCue, secondCue) = PostRenderAutoCaptionEngine.splitCue(target)
-                            val list = cues.toMutableList()
-                            list[idx] = firstCue
-                            list.add(idx + 1, secondCue)
-                            cues = list
+                            val target = cues.getOrNull(idx)
+                            if (target != null) {
+                                val (firstCue, secondCue) = PostRenderAutoCaptionEngine.splitCue(target)
+                                val list = cues.toMutableList()
+                                list[idx] = firstCue
+                                list.add(idx + 1, secondCue)
+                                cues = list
+                            }
+                        },
+                        onShiftAllCues = { deltaMs ->
+                            cues = PostRenderAutoCaptionEngine.shiftAllCues(cues, deltaMs)
                         },
                         onDeleteCue = { idx ->
                             cues = cues.toMutableList().also { if (idx in it.indices) it.removeAt(idx) }
@@ -608,51 +615,49 @@ fun PostRenderStudioDialog(
                         },
                         onDirectApiUpload = {
                             val publishAtIso = if (scheduleEnabled) {
-                                val parsed = YouTubeDirectUploader.parseLocalScheduleToUtcIso(
+                                YouTubeDirectUploader.parseLocalScheduleToUtcIso(
                                     scheduleDateYmd,
                                     scheduleTimeHm
                                 )
-                                if (parsed == null) {
-                                    uploadStatus = "Invalid schedule format. Use YYYY-MM-DD and HH:MM (24h)."
-                                    return@YouTubeUploadTab
-                                }
-                                parsed
                             } else {
                                 null
                             }
-
-                            val cfg = YouTubeOAuthConfig(
-                                accessToken = accessTokenInput.trim(),
-                                refreshToken = refreshTokenInput.trim(),
-                                clientId = clientIdInput.trim(),
-                                clientSecret = clientSecretInput.trim()
-                            )
-                            YouTubeDirectUploader.saveOAuthConfig(context, cfg)
-                            savedOAuth = cfg
-                            isUploading = true
-                            uploadProgress = 0.02f
-                            uploadedWatchUrl = null
-                            uploadStatus = "Connecting to YouTube Data API v3..."
-                            scope.launch {
-                                val res = YouTubeDirectUploader.uploadVideoResumable(
-                                    context = context,
-                                    videoUri = activeVideoUri,
-                                    title = ytTitle,
-                                    description = ytDescription,
-                                    tagsCsv = ytTags,
-                                    privacy = ytPrivacy,
-                                    madeForKids = ytMadeForKids,
-                                    config = cfg,
-                                    publishAtIso = publishAtIso,
-                                    thumbnailUri = thumbnailUri,
-                                    onProgress = { p, msg ->
-                                        uploadProgress = p
-                                        uploadStatus = msg
-                                    }
+                            if (scheduleEnabled && publishAtIso == null) {
+                                uploadStatus = "Invalid schedule format. Use YYYY-MM-DD and HH:MM (24h)."
+                            } else {
+                                val cfg = YouTubeOAuthConfig(
+                                    accessToken = accessTokenInput.trim(),
+                                    refreshToken = refreshTokenInput.trim(),
+                                    clientId = clientIdInput.trim(),
+                                    clientSecret = clientSecretInput.trim()
                                 )
-                                isUploading = false
-                                uploadStatus = res.message
-                                uploadedWatchUrl = res.watchUrl
+                                YouTubeDirectUploader.saveOAuthConfig(context, cfg)
+                                savedOAuth = cfg
+                                isUploading = true
+                                uploadProgress = 0.02f
+                                uploadedWatchUrl = null
+                                uploadStatus = "Connecting to YouTube Data API v3..."
+                                scope.launch {
+                                    val res = YouTubeDirectUploader.uploadVideoResumable(
+                                        context = context,
+                                        videoUri = activeVideoUri,
+                                        title = ytTitle,
+                                        description = ytDescription,
+                                        tagsCsv = ytTags,
+                                        privacy = ytPrivacy,
+                                        madeForKids = ytMadeForKids,
+                                        config = cfg,
+                                        publishAtIso = publishAtIso,
+                                        thumbnailUri = thumbnailUri,
+                                        onProgress = { p, msg ->
+                                            uploadProgress = p
+                                            uploadStatus = msg
+                                        }
+                                    )
+                                    isUploading = false
+                                    uploadStatus = res.message
+                                    uploadedWatchUrl = res.watchUrl
+                                }
                             }
                         },
                         onOpenUploadedUrl = { url ->
@@ -703,6 +708,7 @@ private fun AutoCaptionStudioTab(
     onAddCue: () -> Unit,
     onUpdateCue: (Int, EditableCaptionCue) -> Unit,
     onSplitCue: (Int) -> Unit,
+    onShiftAllCues: (Long) -> Unit,
     onDeleteCue: (Int) -> Unit
 ) {
     val activeCue = remember(cues, previewPositionMs) {
@@ -716,56 +722,28 @@ private fun AutoCaptionStudioTab(
         }
     }
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Double-caption guard warning banner
-        if (inRenderCaptionsWereBaked) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0x33FFB300),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = Color(0xFFFFB300),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "In-render captions were ON during export. Burning captions here will layer on top of them—turn on 'Render Clean for Post-Render Captions' on the Export screen to avoid double subtitles.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
+    var showVideoPreview by remember { mutableStateOf(true) }
 
-        // Embedded Inline Video Preview with Live Karaoke Caption Overlay
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+    Column(modifier = modifier) {
+        // Pinned Inline Video Preview ABOVE LazyColumn (prevents SurfaceView scroll clipping!)
+        Surface(
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (showVideoPreview) {
                     val previewModifier = if (aspectFormat == AspectFormat.VERTICAL_9_16) {
                         Modifier
-                            .height(260.dp)
+                            .height(210.dp)
                             .aspectRatio(9f / 16f)
                             .align(Alignment.CenterHorizontally)
                     } else {
                         Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
+                            .height(175.dp)
                     }
 
                     BoxWithConstraints(
@@ -793,9 +771,9 @@ private fun AutoCaptionStudioTab(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Live Styled Caption Preview Overlay positioned at verticalPosition
                         if (activeCue != null && activeCue.text.isNotBlank()) {
-                            val topOffset = (boxHeight * verticalPosition - 24.dp).coerceIn(8.dp, (boxHeight - 44.dp).coerceAtLeast(8.dp))
+                            val topOffset = (boxHeight * verticalPosition - 22.dp)
+                                .coerceIn(6.dp, (boxHeight - 40.dp).coerceAtLeast(6.dp))
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -811,40 +789,76 @@ private fun AutoCaptionStudioTab(
                             }
                         }
                     }
+                }
 
-                    // Play/Pause + Scrubber Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                // Play/Pause + Scrubber + Collapse Preview toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onTogglePlay, enabled = !isBusy, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            if (isPreviewPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPreviewPlaying) "Pause" else "Play"
+                        )
+                    }
+                    Text(
+                        PostRenderAutoCaptionEngine.formatTimeShort(previewPositionMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.width(42.dp)
+                    )
+                    Slider(
+                        value = previewPositionMs.toFloat().coerceIn(0f, previewDurationMs.toFloat()),
+                        onValueChange = { onSeekToMs(it.toLong()) },
+                        valueRange = 0f..previewDurationMs.toFloat().coerceAtLeast(1000f),
+                        enabled = !isBusy,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { showVideoPreview = !showVideoPreview },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                     ) {
-                        IconButton(onClick = onTogglePlay, enabled = !isBusy, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                if (isPreviewPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPreviewPlaying) "Pause" else "Play"
-                            )
-                        }
-                        Text(
-                            PostRenderAutoCaptionEngine.formatTimeShort(previewPositionMs),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.width(44.dp)
-                        )
-                        Slider(
-                            value = previewPositionMs.toFloat().coerceIn(0f, previewDurationMs.toFloat()),
-                            onValueChange = { onSeekToMs(it.toLong()) },
-                            valueRange = 0f..previewDurationMs.toFloat().coerceAtLeast(1000f),
-                            enabled = !isBusy,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            PostRenderAutoCaptionEngine.formatTimeShort(previewDurationMs),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.width(44.dp),
-                            textAlign = TextAlign.End
-                        )
+                        Text(if (showVideoPreview) "Hide" else "Preview", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
         }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Double-caption guard warning banner
+            if (inRenderCaptionsWereBaked) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0x33FFB300),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = Color(0xFFFFB300),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "In-render captions were ON during export. Burning captions here will layer on top of them—turn on 'Render Clean for Post-Render Captions' on the Export screen to avoid double subtitles.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
 
         // Sherpa-ONNX ASR Controls
         item {
@@ -975,20 +989,43 @@ private fun AutoCaptionStudioTab(
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    "Edit Captions (${cues.size} cues • Tap time to seek)",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                TextButton(onClick = onAddCue, enabled = !isBusy) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add Cue")
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Edit Captions (${cues.size} cues • Tap time to seek)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(onClick = onAddCue, enabled = !isBusy) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add Cue")
+                    }
+                }
+                if (cues.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("Shift All:", style = MaterialTheme.typography.labelSmall)
+                        OutlinedButton(
+                            onClick = { onShiftAllCues(-200L) },
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) { Text("-0.2s", style = MaterialTheme.typography.labelSmall) }
+                        OutlinedButton(
+                            onClick = { onShiftAllCues(200L) },
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) { Text("+0.2s", style = MaterialTheme.typography.labelSmall) }
+                    }
                 }
             }
         }
@@ -1022,6 +1059,7 @@ private fun AutoCaptionStudioTab(
                     onDelete = { onDeleteCue(idx) }
                 )
             }
+        }
         }
     }
 }

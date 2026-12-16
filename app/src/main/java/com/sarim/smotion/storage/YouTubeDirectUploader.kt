@@ -61,7 +61,7 @@ object YouTubeDirectUploader {
     private const val CHUNK_BYTES = 1024 * 1024 // 1 MB (multiple of 256 KB)
     private const val MAX_THUMBNAIL_BYTES = 1_900_000 // YouTube strict limit is 2 MB
 
-    private val _oauthEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _oauthEvents = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 4)
     val oauthEvents: SharedFlow<String> = _oauthEvents.asSharedFlow()
 
     enum class YouTubePrivacy(val apiValue: String, val label: String) {

@@ -239,7 +239,7 @@ object Media3GpuExportPipeline {
             )
         }
 
-        val (vidW, vidH) = queryVideoDimensions(context, inputUri)
+        val (vidW, vidH, hasAudioTrack) = queryVideoMetadata(context, inputUri)
         val outFile = File(context.cacheDir, "smotion_captioned_${System.currentTimeMillis()}.mp4")
         val startedMs = System.currentTimeMillis()
         val overlay = DynamicCaptionBitmapOverlay(
@@ -278,9 +278,12 @@ object Media3GpuExportPipeline {
                         }
                     }
 
-                    val transformer = Transformer.Builder(context)
+                    val transformerBuilder = Transformer.Builder(context)
                         .setVideoMimeType(MimeTypes.VIDEO_H264)
-                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    if (hasAudioTrack) {
+                        transformerBuilder.setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    }
+                    val transformer = transformerBuilder
                         .addListener(object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                                 if (finished) return
@@ -347,6 +350,9 @@ object Media3GpuExportPipeline {
 
         onProgress(0.98f)
         val savedUri = saveCaptionedMp4ToMovies(context, outFile, projectTitle)
+        if (savedUri != null) {
+            runCatching { if (outFile.exists()) outFile.delete() }
+        }
         onProgress(1f)
         return if (savedUri != null) {
             val modeLabel = if (highlightActiveWord) "karaoke captions" else "captions"
@@ -354,7 +360,7 @@ object Media3GpuExportPipeline {
             CaptionBurnResult(
                 success = true,
                 savedUri = savedUri,
-                outputFile = outFile,
+                outputFile = null,
                 elapsedMs = elapsed,
                 note = "Burned ${sortedCues.size} $modeLabel on GPU (${String.format("%.1f", elapsed / 1000.0)}s) -> Movies/Smotion"
             )
@@ -612,23 +618,24 @@ object Media3GpuExportPipeline {
         }
     }
 
-    private fun queryVideoDimensions(context: Context, uri: Uri): Pair<Int, Int> {
+    private fun queryVideoMetadata(context: Context, uri: Uri): Triple<Int, Int, Boolean> {
         val mmr = MediaMetadataRetriever()
         return try {
             mmr.setDataSource(context, uri)
             val rawW = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080
             val rawH = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
             val rot = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val hasAudio = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) != null
             val (w, h) = if (rot == 90 || rot == 270) rawH to rawW else rawW to rawH
             val maxEdge = maxOf(w, h)
             if (maxEdge > 1920) {
                 val scale = 1920f / maxEdge.toFloat()
-                ((w * scale).toInt().coerceAtLeast(320)) to ((h * scale).toInt().coerceAtLeast(320))
+                Triple((w * scale).toInt().coerceAtLeast(320), (h * scale).toInt().coerceAtLeast(320), hasAudio)
             } else {
-                w.coerceAtLeast(320) to h.coerceAtLeast(320)
+                Triple(w.coerceAtLeast(320), h.coerceAtLeast(320), hasAudio)
             }
         } catch (_: Throwable) {
-            1080 to 1920
+            Triple(1080, 1920, true)
         } finally {
             runCatching { mmr.release() }
         }
