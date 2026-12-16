@@ -740,7 +740,8 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onClearCustomIntro = { viewModel.setCustomIntroVideo(null) },
                     onPickCustomOutro = { customOutroPicker.launch(arrayOf("video/*")) },
                     onClearCustomOutro = { viewModel.setCustomOutroVideo(null) },
-                    onExportShortsClip = viewModel::renderShortsHighlightClip
+                    onExportShortsClip = viewModel::renderShortsHighlightClip,
+                    onOpenPostRenderStudio = viewModel::openPostRenderStudio
                 )
             }
         }
@@ -1624,6 +1625,19 @@ fun SmotionApp(viewModel: SmotionViewModel) {
             dismissButton = {
                 TextButton(onClick = { renamingAsset = null }) { Text("Cancel") }
             }
+        )
+    }
+
+    if (ui.showPostRenderStudio && ui.exportedVideoUri != null) {
+        PostRenderStudioDialog(
+            videoUri = ui.exportedVideoUri,
+            projectTitle = ui.projectTitle,
+            channelName = ui.channelWatermark,
+            scriptText = ui.scriptText,
+            scenes = ui.scenes,
+            aspectFormat = ui.aspectFormat,
+            onVideoUpdated = { newUri, note -> viewModel.updateExportedVideoFromStudio(newUri, note) },
+            onDismiss = viewModel::closePostRenderStudio
         )
     }
 }
@@ -6223,7 +6237,8 @@ private fun FinalExportStage(
     onClearCustomIntro: () -> Unit,
     onPickCustomOutro: () -> Unit,
     onClearCustomOutro: () -> Unit,
-    onExportShortsClip: (Int, Int) -> Unit
+    onExportShortsClip: (Int, Int) -> Unit,
+    onOpenPostRenderStudio: () -> Unit
 ) {
     val context = LocalContext.current
     var sfxQuery by remember { mutableStateOf("thunder") }
@@ -6606,6 +6621,12 @@ private fun FinalExportStage(
                 }
                 ui.exportedVideoNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 Button(
+                    onClick = onOpenPostRenderStudio,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Auto-Caption Editor & Direct YouTube Upload", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
                     onClick = {
                         val intent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(uri, "video/mp4")

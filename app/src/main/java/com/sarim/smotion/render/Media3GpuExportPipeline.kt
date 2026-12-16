@@ -1,14 +1,28 @@
 package com.sarim.smotion.render
 
+import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Contrast
+import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
@@ -16,19 +30,21 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import com.google.common.collect.ImmutableList
+import com.sarim.smotion.audio.PostRenderAutoCaptionEngine.EditableCaptionCue
+import com.sarim.smotion.audio.PostRenderAutoCaptionEngine.PostCaptionStyle
 import com.sarim.smotion.storage.SmotionLogStore
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
+import java.io.FileInputStream
 import kotlin.coroutines.resume
 
 /**
- * v11.2 Jetpack Media3 Hardware-Accelerated GPU Export Pipeline.
+ * v11.2+ Jetpack Media3 Hardware-Accelerated GPU Export & Post-Render Caption Burn-In Pipeline.
  *
- * Uses official AndroidX Media3 [Transformer] to run a hardware-accelerated OpenGL/MediaCodec
- * pass (subtle GPU editorial contrast polish + fast-start H.264/AAC MP4 remuxing for instant
- * YouTube/Shorts playback). Designed with a zero-crash safety net: if any OEM hardware codec
- * reports an error, it returns [GpuOptimizationResult.success] = false so the caller cleanly
- * keeps the already-rendered [VoxVideoRenderer] master file.
+ * Uses official AndroidX Media3 [Transformer] to run hardware-accelerated OpenGL/MediaCodec passes:
+ * - Editorial contrast polish + fast-start H.264/AAC MP4 remuxing
+ * - v15.1 GPU-accelerated post-render caption burn-in via [OverlayEffect] + [BitmapOverlay]
  */
 object Media3GpuExportPipeline {
 
@@ -37,6 +53,14 @@ object Media3GpuExportPipeline {
     data class GpuOptimizationResult(
         val success: Boolean,
         val outputFile: File,
+        val elapsedMs: Long,
+        val note: String
+    )
+
+    data class CaptionBurnResult(
+        val success: Boolean,
+        val savedUri: Uri?,
+        val outputFile: File?,
         val elapsedMs: Long,
         val note: String
     )
@@ -183,6 +207,410 @@ object Media3GpuExportPipeline {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * v15.1 Burns edited post-render captions onto an existing rendered MP4 on GPU using Media3
+     * [OverlayEffect] + [BitmapOverlay], then saves the captioned MP4 into Movies/Smotion.
+     */
+    @OptIn(UnstableApi::class)
+    suspend fun burnCaptionsWithMedia3Gpu(
+        context: Context,
+        inputUri: Uri,
+        projectTitle: String,
+        cues: List<EditableCaptionCue>,
+        style: PostCaptionStyle = PostCaptionStyle.SHORTS_YELLOW,
+        verticalPosition: Float = 0.78f,
+        onProgress: (Float) -> Unit = {}
+    ): CaptionBurnResult {
+        val sortedCues = cues.filter { it.text.isNotBlank() }.sortedBy { it.startMs }
+        if (sortedCues.isEmpty()) {
+            return CaptionBurnResult(
+                success = false,
+                savedUri = null,
+                outputFile = null,
+                elapsedMs = 0L,
+                note = "No non-empty captions to burn."
+            )
+        }
+
+        val (vidW, vidH) = queryVideoDimensions(context, inputUri)
+        val outFile = File(context.cacheDir, "smotion_captioned_${System.currentTimeMillis()}.mp4")
+        val startedMs = System.currentTimeMillis()
+        val overlay = DynamicCaptionBitmapOverlay(
+            width = vidW,
+            height = vidH,
+            cues = sortedCues,
+            style = style,
+            verticalPosition = verticalPosition.coerceIn(0.15f, 0.88f)
+        )
+
+        val transformOk = suspendCancellableCoroutine<Pair<Boolean, String>> { cont ->
+            val mainHandler = Handler(Looper.getMainLooper())
+            mainHandler.post {
+                try {
+                    val mediaItem = MediaItem.fromUri(inputUri)
+                    val overlayEffect = OverlayEffect(ImmutableList.of(overlay))
+                    val editedMediaItem = EditedMediaItem.Builder(mediaItem)
+                        .setEffects(Effects(emptyList(), listOf(overlayEffect)))
+                        .build()
+
+                    val progressHolder = ProgressHolder()
+                    var transformerRef: Transformer? = null
+                    var finished = false
+
+                    val progressRunnable = object : Runnable {
+                        override fun run() {
+                            if (finished) return
+                            val t = transformerRef ?: return
+                            val state = runCatching { t.getProgress(progressHolder) }
+                                .getOrDefault(Transformer.PROGRESS_STATE_NOT_STARTED)
+                            if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                                onProgress((progressHolder.progress / 100f).coerceIn(0f, 0.96f))
+                            }
+                            mainHandler.postDelayed(this, 120L)
+                        }
+                    }
+
+                    val transformer = Transformer.Builder(context)
+                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                        .addListener(object : Transformer.Listener {
+                            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                if (finished) return
+                                finished = true
+                                mainHandler.removeCallbacks(progressRunnable)
+                                val ok = outFile.exists() && outFile.length() > 4096L
+                                if (cont.isActive) {
+                                    cont.resume(ok to if (ok) "OK" else "Output video was empty")
+                                }
+                            }
+
+                            override fun onError(
+                                composition: Composition,
+                                exportResult: ExportResult,
+                                exportException: ExportException
+                            ) {
+                                if (finished) return
+                                finished = true
+                                mainHandler.removeCallbacks(progressRunnable)
+                                SmotionLogStore.e(
+                                    TAG,
+                                    "Caption burn-in failed: ${exportException.message}",
+                                    exportException
+                                )
+                                if (cont.isActive) {
+                                    cont.resume(false to "Media3 error (${exportException.errorCodeName}): ${exportException.message}")
+                                }
+                            }
+                        })
+                        .build()
+
+                    transformerRef = transformer
+                    cont.invokeOnCancellation {
+                        mainHandler.post {
+                            if (!finished) {
+                                finished = true
+                                mainHandler.removeCallbacks(progressRunnable)
+                                runCatching { transformer.cancel() }
+                            }
+                        }
+                    }
+
+                    transformer.start(editedMediaItem, outFile.absolutePath)
+                    mainHandler.postDelayed(progressRunnable, 120L)
+                } catch (t: Throwable) {
+                    if (cont.isActive) {
+                        cont.resume(false to "GPU caption burn-in init failed: ${t.message}")
+                    }
+                }
+            }
+        }
+
+        val elapsed = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
+        if (!transformOk.first) {
+            runCatching { if (outFile.exists()) outFile.delete() }
+            return CaptionBurnResult(
+                success = false,
+                savedUri = null,
+                outputFile = null,
+                elapsedMs = elapsed,
+                note = transformOk.second
+            )
+        }
+
+        onProgress(0.98f)
+        val savedUri = saveCaptionedMp4ToMovies(context, outFile, projectTitle)
+        onProgress(1f)
+        return if (savedUri != null) {
+            SmotionLogStore.i(TAG, "Burned ${sortedCues.size} captions on GPU in ${elapsed}ms -> $savedUri")
+            CaptionBurnResult(
+                success = true,
+                savedUri = savedUri,
+                outputFile = outFile,
+                elapsedMs = elapsed,
+                note = "Burned ${sortedCues.size} edited captions on GPU (${String.format("%.1f", elapsed / 1000.0)}s) -> Movies/Smotion"
+            )
+        } else {
+            CaptionBurnResult(
+                success = false,
+                savedUri = null,
+                outputFile = outFile,
+                elapsedMs = elapsed,
+                note = "Captions burned, but failed to save to Movies/Smotion."
+            )
+        }
+    }
+
+    @UnstableApi
+    private class DynamicCaptionBitmapOverlay(
+        private val width: Int,
+        private val height: Int,
+        private val cues: List<EditableCaptionCue>,
+        private val style: PostCaptionStyle,
+        private val verticalPosition: Float
+    ) : BitmapOverlay() {
+
+        private val emptyBitmap: Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        private val slotA: Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        private val slotB: Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        private val canvasA = Canvas(slotA)
+        private val canvasB = Canvas(slotB)
+
+        private var useSlotA = true
+        private var lastCueIdx = -2
+        private var lastReturnedBitmap: Bitmap = emptyBitmap
+
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            this.style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.style = Paint.Style.FILL
+        }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.style = Paint.Style.STROKE
+        }
+
+        override fun getBitmap(presentationTimeUs: Long): Bitmap {
+            val timeMs = presentationTimeUs / 1000L
+            val activeIdx = findCueIndex(timeMs)
+            if (activeIdx == lastCueIdx) {
+                return lastReturnedBitmap
+            }
+            lastCueIdx = activeIdx
+            if (activeIdx < 0) {
+                lastReturnedBitmap = emptyBitmap
+                return emptyBitmap
+            }
+
+            // Alternate between slotA and slotB so Media3 sees a new Bitmap reference and uploads the texture
+            val targetBitmap = if (useSlotA) slotA else slotB
+            val targetCanvas = if (useSlotA) canvasA else canvasB
+            useSlotA = !useSlotA
+
+            targetCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            drawCueOnCanvas(targetCanvas, cues[activeIdx].text)
+            lastReturnedBitmap = targetBitmap
+            return targetBitmap
+        }
+
+        private fun findCueIndex(timeMs: Long): Int {
+            // Binary search over sorted cues
+            var lo = 0
+            var hi = cues.lastIndex
+            while (lo <= hi) {
+                val mid = (lo + hi) ushr 1
+                val c = cues[mid]
+                when {
+                    timeMs < c.startMs -> hi = mid - 1
+                    timeMs > c.endMs -> lo = mid + 1
+                    else -> return mid
+                }
+            }
+            return -1
+        }
+
+        private fun drawCueOnCanvas(canvas: Canvas, rawText: String) {
+            val isPortrait = height >= width
+            val baseDim = minOf(width, height).toFloat()
+            val textSizePx = when (style) {
+                PostCaptionStyle.SHORTS_YELLOW -> baseDim * (if (isPortrait) 0.068f else 0.062f)
+                PostCaptionStyle.COMIC_BOLD -> baseDim * (if (isPortrait) 0.062f else 0.056f)
+                PostCaptionStyle.DARK_PILL -> baseDim * (if (isPortrait) 0.054f else 0.050f)
+                PostCaptionStyle.MINIMAL_WHITE -> baseDim * (if (isPortrait) 0.058f else 0.054f)
+            }
+            textPaint.textSize = textSizePx
+            strokePaint.textSize = textSizePx
+
+            val displayText = when (style) {
+                PostCaptionStyle.SHORTS_YELLOW, PostCaptionStyle.COMIC_BOLD -> rawText.trim().uppercase()
+                else -> rawText.trim()
+            }
+            val maxTextWidth = width * 0.86f
+            val lines = wrapLines(displayText, textPaint, maxTextWidth, maxLines = 2)
+            if (lines.isEmpty()) return
+
+            val fm = textPaint.fontMetrics
+            val lineHeight = (fm.descent - fm.ascent) * 1.16f
+            val totalBlockH = lineHeight * lines.size
+            val centerX = width * 0.5f
+            val centerY = (height * verticalPosition).coerceIn(totalBlockH * 0.6f + 24f, height - totalBlockH * 0.6f - 24f)
+            val startBaselineY = centerY - totalBlockH * 0.5f - fm.ascent
+
+            val maxLineW = lines.maxOf { textPaint.measureText(it) }
+            val padX = textSizePx * 0.45f
+            val padY = textSizePx * 0.28f
+            val boxRect = RectF(
+                (centerX - maxLineW * 0.5f - padX).coerceAtLeast(16f),
+                (centerY - totalBlockH * 0.5f - padY).coerceAtLeast(16f),
+                (centerX + maxLineW * 0.5f + padX).coerceAtMost(width - 16f),
+                (centerY + totalBlockH * 0.5f + padY).coerceAtMost(height - 16f)
+            )
+
+            when (style) {
+                PostCaptionStyle.SHORTS_YELLOW -> {
+                    strokePaint.color = Color.BLACK
+                    strokePaint.strokeWidth = (textSizePx * 0.20f).coerceAtLeast(6f)
+                    textPaint.color = Color.parseColor("#FFE600")
+                    textPaint.setShadowLayer(textSizePx * 0.14f, 0f, textSizePx * 0.08f, Color.argb(210, 0, 0, 0))
+                    lines.forEachIndexed { idx, line ->
+                        val y = startBaselineY + idx * lineHeight
+                        canvas.drawText(line, centerX, y, strokePaint)
+                        canvas.drawText(line, centerX, y, textPaint)
+                    }
+                }
+                PostCaptionStyle.COMIC_BOLD -> {
+                    bgPaint.color = Color.argb(232, 16, 18, 28)
+                    borderPaint.color = Color.parseColor("#FFD600")
+                    borderPaint.strokeWidth = (textSizePx * 0.08f).coerceAtLeast(4f)
+                    val radius = textSizePx * 0.24f
+                    canvas.drawRoundRect(boxRect, radius, radius, bgPaint)
+                    canvas.drawRoundRect(boxRect, radius, radius, borderPaint)
+
+                    textPaint.color = Color.WHITE
+                    textPaint.clearShadowLayer()
+                    strokePaint.color = Color.BLACK
+                    strokePaint.strokeWidth = (textSizePx * 0.10f).coerceAtLeast(3f)
+                    lines.forEachIndexed { idx, line ->
+                        val y = startBaselineY + idx * lineHeight
+                        canvas.drawText(line, centerX, y, strokePaint)
+                        canvas.drawText(line, centerX, y, textPaint)
+                    }
+                }
+                PostCaptionStyle.DARK_PILL -> {
+                    bgPaint.color = Color.argb(198, 12, 14, 22)
+                    val radius = textSizePx * 0.42f
+                    canvas.drawRoundRect(boxRect, radius, radius, bgPaint)
+
+                    textPaint.color = Color.WHITE
+                    textPaint.clearShadowLayer()
+                    lines.forEachIndexed { idx, line ->
+                        val y = startBaselineY + idx * lineHeight
+                        canvas.drawText(line, centerX, y, textPaint)
+                    }
+                }
+                PostCaptionStyle.MINIMAL_WHITE -> {
+                    strokePaint.color = Color.argb(210, 0, 0, 0)
+                    strokePaint.strokeWidth = (textSizePx * 0.12f).coerceAtLeast(3f)
+                    textPaint.color = Color.WHITE
+                    textPaint.setShadowLayer(textSizePx * 0.12f, 0f, textSizePx * 0.06f, Color.argb(200, 0, 0, 0))
+                    lines.forEachIndexed { idx, line ->
+                        val y = startBaselineY + idx * lineHeight
+                        canvas.drawText(line, centerX, y, strokePaint)
+                        canvas.drawText(line, centerX, y, textPaint)
+                    }
+                }
+            }
+        }
+
+        private fun wrapLines(text: String, paint: Paint, maxWidth: Float, maxLines: Int): List<String> {
+            val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (words.isEmpty()) return emptyList()
+            val lines = mutableListOf<String>()
+            var current = StringBuilder()
+            for (idx in words.indices) {
+                val word = words[idx]
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                if (paint.measureText(candidate) <= maxWidth || current.isEmpty()) {
+                    if (current.isNotEmpty()) current.append(' ')
+                    current.append(word)
+                } else {
+                    lines += current.toString()
+                    if (lines.size >= maxLines - 1) {
+                        current = StringBuilder(words.subList(idx, words.size).joinToString(" "))
+                        break
+                    }
+                    current = StringBuilder(word)
+                }
+            }
+            if (current.isNotEmpty()) lines += current.toString()
+            return lines.take(maxLines)
+        }
+
+        override fun release() {
+            super.release()
+            runCatching { if (!emptyBitmap.isRecycled) emptyBitmap.recycle() }
+            runCatching { if (!slotA.isRecycled) slotA.recycle() }
+            runCatching { if (!slotB.isRecycled) slotB.recycle() }
+        }
+    }
+
+    private fun queryVideoDimensions(context: Context, uri: Uri): Pair<Int, Int> {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(context, uri)
+            val rawW = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080
+            val rawH = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
+            val rot = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val (w, h) = if (rot == 90 || rot == 270) rawH to rawW else rawW to rawH
+            val maxEdge = maxOf(w, h)
+            if (maxEdge > 1920) {
+                val scale = 1920f / maxEdge.toFloat()
+                ((w * scale).toInt().coerceAtLeast(320)) to ((h * scale).toInt().coerceAtLeast(320))
+            } else {
+                w.coerceAtLeast(320) to h.coerceAtLeast(320)
+            }
+        } catch (_: Throwable) {
+            1080 to 1920
+        } finally {
+            runCatching { mmr.release() }
+        }
+    }
+
+    private fun saveCaptionedMp4ToMovies(context: Context, file: File, title: String): Uri? {
+        val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24).ifBlank { "Smotion" }
+        val fileName = "${safeTitle}_captioned_${System.currentTimeMillis()}.mp4"
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/Smotion")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(file).use { input -> input.copyTo(out) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            uri
+        } catch (_: Throwable) {
+            null
         }
     }
 }

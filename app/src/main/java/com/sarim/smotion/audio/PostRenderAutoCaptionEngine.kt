@@ -1,0 +1,579 @@
+package com.sarim.smotion.audio
+
+import android.content.ContentValues
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.storage.SmotionLogStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+
+/**
+ * v15.1 Post-Render Offline AI Auto-Caption Engine.
+ *
+ * Uses Sherpa-ONNX [OfflineRecognizer] (bundled via sherpa-onnx-1.12.21.aar) with the official
+ * English Zipformer GigaSpeech int8 transducer model to transcribe any rendered MP4's audio track
+ * into accurate word-level timed captions completely offline on-device.
+ */
+object PostRenderAutoCaptionEngine {
+
+    private const val TAG = "PostRenderASR"
+
+    private const val MODEL_ARCHIVE_URL =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-gigaspeech-2023-12-12.tar.bz2"
+
+    private const val ENCODER_FILE = "encoder-epoch-30-avg-1.int8.onnx"
+    private const val DECODER_FILE = "decoder-epoch-30-avg-1.onnx"
+    private const val JOINER_FILE = "joiner-epoch-30-avg-1.int8.onnx"
+    private const val TOKENS_FILE = "tokens.txt"
+
+    private const val ASR_SAMPLE_RATE = 16_000
+    private const val SRC_SAMPLE_RATE = 44_100
+    private const val CHUNK_SECONDS = 24
+
+    data class EditableCaptionCue(
+        val id: String = UUID.randomUUID().toString(),
+        val startMs: Long,
+        val endMs: Long,
+        val text: String
+    )
+
+    enum class PostCaptionStyle(val label: String) {
+        SHORTS_YELLOW("Shorts Yellow Pop"),
+        COMIC_BOLD("Comic Bold"),
+        DARK_PILL("Clean Dark Pill"),
+        MINIMAL_WHITE("Minimal White")
+    }
+
+    data class AutoCaptionResult(
+        val cues: List<EditableCaptionCue>,
+        val transcript: String,
+        val engineLabel: String,
+        val error: String? = null
+    )
+
+    private data class TimedWord(
+        val word: String,
+        val startMs: Long,
+        val endMs: Long
+    )
+
+    fun modelDir(context: Context): File =
+        File(context.filesDir, "smotion_asr_models/zipformer_gigaspeech_en")
+
+    fun isModelReady(context: Context): Boolean {
+        val dir = modelDir(context)
+        val required = listOf(ENCODER_FILE, DECODER_FILE, JOINER_FILE, TOKENS_FILE)
+        return required.all { name ->
+            val f = File(dir, name)
+            f.exists() && f.length() > 1024L
+        }
+    }
+
+    /**
+     * Populates an immediate editable cue list from the project's existing scenes/words so the
+     * Post-Render Auto-Caption Studio opens ready to edit even before running Sherpa-ONNX ASR.
+     */
+    fun buildInitialCuesFromScenes(scenes: List<SceneBeat>): List<EditableCaptionCue> {
+        val out = mutableListOf<EditableCaptionCue>()
+        var lastEndMs = 0L
+        for (scene in scenes) {
+            if (scene.words.isNotEmpty()) {
+                val chunks = scene.words.chunked(4)
+                for (chunk in chunks) {
+                    val start = chunk.first().startMs.coerceAtLeast(lastEndMs)
+                    val end = chunk.last().endMs.coerceAtLeast(start + 380L)
+                    val text = chunk.joinToString(" ") { it.word }
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                    if (text.isNotBlank()) {
+                        out += EditableCaptionCue(startMs = start, endMs = end, text = text)
+                        lastEndMs = end
+                    }
+                }
+            } else if (scene.line.isNotBlank()) {
+                val words = scene.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                val sceneStart = scene.startMs.coerceAtLeast(lastEndMs)
+                val sceneEnd = scene.endMs.coerceAtLeast(sceneStart + 900L)
+                val totalDur = (sceneEnd - sceneStart).coerceAtLeast(900L)
+                val chunks = words.chunked(4)
+                val chunkDur = (totalDur / chunks.size.coerceAtLeast(1)).coerceAtLeast(350L)
+                chunks.forEachIndexed { idx, chunk ->
+                    val s = sceneStart + idx * chunkDur
+                    val e = if (idx == chunks.lastIndex) sceneEnd else (s + chunkDur).coerceAtMost(sceneEnd)
+                    out += EditableCaptionCue(
+                        startMs = s,
+                        endMs = e.coerceAtLeast(s + 300L),
+                        text = chunk.joinToString(" ")
+                    )
+                    lastEndMs = e.coerceAtLeast(s + 300L)
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * Downloads and extracts the official Sherpa-ONNX English Zipformer GigaSpeech int8 model
+     * (~70 MB) into app-private storage using Apache Commons Compress.
+     */
+    suspend fun ensureModelDownloaded(
+        context: Context,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val dir = modelDir(context)
+        if (isModelReady(context)) {
+            onProgress(1f, "Sherpa-ONNX English ASR model ready")
+            return@withContext Result.success(dir)
+        }
+        dir.mkdirs()
+        val archiveFile = File(context.cacheDir, "sherpa_zipformer_gigaspeech_en.tar.bz2")
+        try {
+            onProgress(0.02f, "Connecting to Sherpa-ONNX model server (~70 MB)...")
+            val conn = openFollowingRedirects(MODEL_ARCHIVE_URL)
+            val totalBytes = conn.contentLengthLong.coerceAtLeast(70L * 1024L * 1024L)
+            var downloaded = 0L
+            conn.inputStream.use { rawIn ->
+                FileOutputStream(archiveFile).use { fos ->
+                    val buf = ByteArray(32 * 1024)
+                    var read = rawIn.read(buf)
+                    while (read >= 0) {
+                        if (read > 0) {
+                            fos.write(buf, 0, read)
+                            downloaded += read
+                            val pct = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0.02f, 0.78f)
+                            val mb = downloaded / (1024.0 * 1024.0)
+                            val totMb = totalBytes / (1024.0 * 1024.0)
+                            onProgress(pct, String.format("Downloading Sherpa-ONNX ASR: %.1f / %.1f MB", mb, totMb))
+                        }
+                        read = rawIn.read(buf)
+                    }
+                }
+            }
+            conn.disconnect()
+
+            onProgress(0.80f, "Extracting Zipformer ONNX weights...")
+            val neededNames = setOf(ENCODER_FILE, DECODER_FILE, JOINER_FILE, TOKENS_FILE)
+            var extractedCount = 0
+            archiveFile.inputStream().use { fis ->
+                BZip2CompressorInputStream(BufferedInputStream(fis, 64 * 1024)).use { bzis ->
+                    TarArchiveInputStream(bzis).use { tis ->
+                        var entry = tis.nextEntry
+                        while (entry != null) {
+                            val baseName = File(entry.name).name
+                            if (!entry.isDirectory && baseName in neededNames) {
+                                val outFile = File(dir, baseName)
+                                FileOutputStream(outFile).use { out ->
+                                    tis.copyTo(out, 32 * 1024)
+                                }
+                                extractedCount++
+                                onProgress(
+                                    0.80f + 0.18f * (extractedCount / 4f),
+                                    "Extracted $baseName ($extractedCount/4)"
+                                )
+                            }
+                            entry = tis.nextEntry
+                        }
+                    }
+                }
+            }
+            runCatching { archiveFile.delete() }
+
+            if (!isModelReady(context)) {
+                return@withContext Result.failure(
+                    IllegalStateException("Downloaded ASR archive missing required ONNX files.")
+                )
+            }
+            SmotionLogStore.i(TAG, "Sherpa-ONNX Zipformer English ASR model installed in ${dir.absolutePath}")
+            onProgress(1f, "Sherpa-ONNX ASR model ready!")
+            Result.success(dir)
+        } catch (t: Throwable) {
+            runCatching { archiveFile.delete() }
+            SmotionLogStore.e(TAG, "Failed to download Sherpa-ONNX ASR model: ${t.message}", t)
+            Result.failure(t)
+        }
+    }
+
+    /**
+     * Transcribes the rendered MP4's audio track with Sherpa-ONNX [OfflineRecognizer] and returns
+     * tightly synced word-grouped [EditableCaptionCue] items.
+     */
+    suspend fun transcribeRenderedVideo(
+        context: Context,
+        videoUri: Uri,
+        wordsPerCue: Int = 4,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): AutoCaptionResult = withContext(Dispatchers.Default) {
+        val modelRes = ensureModelDownloaded(context) { p, msg ->
+            onProgress(p * 0.45f, msg)
+        }
+        val dir = modelRes.getOrElse { err ->
+            return@withContext AutoCaptionResult(
+                cues = emptyList(),
+                transcript = "",
+                engineLabel = "Sherpa-ONNX Zipformer",
+                error = "Model download failed: ${err.message}"
+            )
+        }
+
+        onProgress(0.48f, "Extracting audio track from rendered MP4...")
+        val durationMs = queryVideoDurationMs(context, videoUri).coerceIn(1_000L, 600_000L)
+        val maxSamples44k = ((durationMs / 1000.0) * SRC_SAMPLE_RATE).toInt()
+            .coerceIn(SRC_SAMPLE_RATE, SRC_SAMPLE_RATE * 600)
+        val pcm44k = AudioMixerTranscoder.decodeAudioToMono44100(
+            context = context,
+            uri = videoUri,
+            maxOutSamples = maxSamples44k,
+            startOffsetMs = 0L
+        ) ?: return@withContext AutoCaptionResult(
+            cues = emptyList(),
+            transcript = "",
+            engineLabel = "Sherpa-ONNX Zipformer",
+            error = "Could not decode audio track from rendered video."
+        )
+
+        onProgress(0.56f, "Resampling audio to 16 kHz for neural ASR...")
+        val pcm16k = resample44100To16000(pcm44k)
+        if (pcm16k.size < 1600) {
+            return@withContext AutoCaptionResult(
+                cues = emptyList(),
+                transcript = "",
+                engineLabel = "Sherpa-ONNX Zipformer",
+                error = "Rendered video audio track is too short or silent."
+            )
+        }
+
+        onProgress(0.62f, "Loading Sherpa-ONNX Zipformer engine...")
+        var recognizer: OfflineRecognizer? = null
+        try {
+            val config = OfflineRecognizerConfig(
+                modelConfig = OfflineModelConfig(
+                    transducer = OfflineTransducerModelConfig(
+                        encoder = File(dir, ENCODER_FILE).absolutePath,
+                        decoder = File(dir, DECODER_FILE).absolutePath,
+                        joiner = File(dir, JOINER_FILE).absolutePath
+                    ),
+                    tokens = File(dir, TOKENS_FILE).absolutePath,
+                    numThreads = 2,
+                    provider = "cpu",
+                    modelType = "transducer"
+                )
+            )
+            recognizer = OfflineRecognizer(assetManager = null, config = config)
+
+            val chunkSize = CHUNK_SECONDS * ASR_SAMPLE_RATE
+            val totalChunks = ((pcm16k.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
+            val allWords = mutableListOf<TimedWord>()
+            val transcriptParts = mutableListOf<String>()
+
+            for (chunkIdx in 0 until totalChunks) {
+                val startSample = chunkIdx * chunkSize
+                val endSample = (startSample + chunkSize).coerceAtMost(pcm16k.size)
+                if (endSample - startSample < 800) continue
+
+                val pct = 0.65f + 0.32f * (chunkIdx.toFloat() / totalChunks.toFloat())
+                onProgress(pct, "Transcribing audio chunk ${chunkIdx + 1}/$totalChunks...")
+
+                val slice = pcm16k.copyOfRange(startSample, endSample)
+                val offsetMs = (startSample.toLong() * 1000L) / ASR_SAMPLE_RATE
+                val chunkDurationMs = ((endSample - startSample).toLong() * 1000L) / ASR_SAMPLE_RATE
+
+                val stream = recognizer.createStream()
+                try {
+                    stream.acceptWaveform(slice, ASR_SAMPLE_RATE)
+                    recognizer.decode(stream)
+                    val res = recognizer.getResult(stream)
+                    val text = res.text.trim()
+                    if (text.isNotBlank()) {
+                        transcriptParts += text
+                    }
+                    allWords += extractTimedWords(
+                        tokens = res.tokens,
+                        timestampsSec = res.timestamps,
+                        fallbackText = text,
+                        chunkOffsetMs = offsetMs,
+                        chunkDurationMs = chunkDurationMs
+                    )
+                } finally {
+                    runCatching { stream.release() }
+                }
+            }
+
+            val cues = groupWordsIntoCues(allWords, wordsPerCue.coerceIn(2, 7))
+            val fullTranscript = transcriptParts.joinToString(" ").replace(Regex("\\s+"), " ").trim()
+            SmotionLogStore.i(TAG, "Sherpa-ONNX transcribed ${allWords.size} words -> ${cues.size} caption cues")
+            onProgress(1f, "Auto-caption complete (${cues.size} cues)")
+            AutoCaptionResult(
+                cues = cues,
+                transcript = fullTranscript,
+                engineLabel = "Sherpa-ONNX Zipformer (Offline)",
+                error = if (cues.isEmpty()) "No speech detected in the rendered audio track." else null
+            )
+        } catch (t: Throwable) {
+            SmotionLogStore.e(TAG, "Sherpa-ONNX ASR failed: ${t.message}", t)
+            AutoCaptionResult(
+                cues = emptyList(),
+                transcript = "",
+                engineLabel = "Sherpa-ONNX Zipformer",
+                error = "Auto-caption error: ${t.message}"
+            )
+        } finally {
+            runCatching { recognizer?.release() }
+        }
+    }
+
+    private fun extractTimedWords(
+        tokens: Array<String>,
+        timestampsSec: FloatArray,
+        fallbackText: String,
+        chunkOffsetMs: Long,
+        chunkDurationMs: Long
+    ): List<TimedWord> {
+        if (tokens.isEmpty() || timestampsSec.isEmpty()) {
+            val words = fallbackText.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (words.isEmpty()) return emptyList()
+            val step = (chunkDurationMs / words.size).coerceAtLeast(180L)
+            return words.mapIndexed { i, w ->
+                val s = chunkOffsetMs + i * step
+                TimedWord(w, s, (s + step).coerceAtMost(chunkOffsetMs + chunkDurationMs))
+            }
+        }
+
+        val count = minOf(tokens.size, timestampsSec.size)
+        val merged = mutableListOf<TimedWord>()
+        val curText = StringBuilder()
+        var curStartMs = -1L
+        var curLastMs = -1L
+
+        fun flushWord(nextStartMs: Long?) {
+            val cleaned = curText.toString().trim()
+            if (cleaned.isNotEmpty() && curStartMs >= 0L) {
+                val naturalEnd = (curLastMs + 240L).coerceAtLeast(curStartMs + 160L)
+                val endMs = if (nextStartMs != null && nextStartMs > curStartMs) {
+                    minOf(naturalEnd, nextStartMs)
+                } else {
+                    naturalEnd.coerceAtMost(chunkOffsetMs + chunkDurationMs)
+                }
+                merged += TimedWord(
+                    word = formatWordCasing(cleaned),
+                    startMs = curStartMs,
+                    endMs = endMs.coerceAtLeast(curStartMs + 120L)
+                )
+            }
+            curText.setLength(0)
+            curStartMs = -1L
+            curLastMs = -1L
+        }
+
+        for (i in 0 until count) {
+            val rawTok = tokens[i]
+            if (rawTok.isEmpty()) continue
+            val tsMs = chunkOffsetMs + (timestampsSec[i] * 1000f).toLong().coerceAtLeast(0L)
+            val startsNewWord = rawTok.startsWith(" ") || rawTok.startsWith("\u2581")
+            val piece = rawTok.replace("\u2581", "").trim()
+            if (piece.isEmpty()) continue
+
+            if (startsNewWord && curText.isNotEmpty()) {
+                flushWord(tsMs)
+            }
+            if (curStartMs < 0L) {
+                curStartMs = tsMs
+            }
+            curLastMs = tsMs
+            curText.append(piece)
+        }
+        flushWord(null)
+        return merged
+    }
+
+    private fun groupWordsIntoCues(words: List<TimedWord>, maxWords: Int): List<EditableCaptionCue> {
+        if (words.isEmpty()) return emptyList()
+        val cues = mutableListOf<EditableCaptionCue>()
+        val bucket = mutableListOf<TimedWord>()
+
+        fun emitBucket() {
+            if (bucket.isEmpty()) return
+            val start = bucket.first().startMs
+            val end = bucket.last().endMs.coerceAtLeast(start + 320L)
+            val text = bucket.joinToString(" ") { it.word }
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (text.isNotBlank()) {
+                val safeStart = cues.lastOrNull()?.endMs?.let { maxOf(start, it) } ?: start
+                cues += EditableCaptionCue(
+                    startMs = safeStart,
+                    endMs = end.coerceAtLeast(safeStart + 280L),
+                    text = text
+                )
+            }
+            bucket.clear()
+        }
+
+        for (w in words) {
+            if (bucket.isNotEmpty()) {
+                val gap = w.startMs - bucket.last().endMs
+                val span = w.endMs - bucket.first().startMs
+                val prevEndedSentence = bucket.last().word.endsWith(".") ||
+                    bucket.last().word.endsWith("?") ||
+                    bucket.last().word.endsWith("!")
+                if (bucket.size >= maxWords || gap > 550L || span > 2_500L || prevEndedSentence) {
+                    emitBucket()
+                }
+            }
+            bucket += w
+        }
+        emitBucket()
+        return cues
+    }
+
+    private fun formatWordCasing(raw: String): String {
+        val lettersOnly = raw.filter { it.isLetter() }
+        if (lettersOnly.length >= 2 && lettersOnly.all { it.isUpperCase() }) {
+            // GigaSpeech Zipformer outputs ALL CAPS; convert to clean title/sentence readability
+            val lower = raw.lowercase()
+            return if (lower == "i" || lower.startsWith("i'")) {
+                lower.replaceFirstChar { it.uppercase() }
+            } else {
+                lower
+            }
+        }
+        return raw
+    }
+
+    private fun resample44100To16000(input: FloatArray): FloatArray {
+        val ratio = SRC_SAMPLE_RATE.toDouble() / ASR_SAMPLE_RATE.toDouble()
+        val outLen = (input.size / ratio).toInt().coerceAtLeast(1)
+        val out = FloatArray(outLen)
+        for (i in 0 until outLen) {
+            val srcPos = i * ratio
+            val idx0 = srcPos.toInt().coerceIn(0, input.lastIndex)
+            val idx1 = (idx0 + 1).coerceAtMost(input.lastIndex)
+            val frac = (srcPos - idx0).toFloat()
+            out[i] = input[idx0] * (1f - frac) + input[idx1] * frac
+        }
+        return out
+    }
+
+    private fun queryVideoDurationMs(context: Context, uri: Uri): Long {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(context, uri)
+            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 60_000L
+        } catch (_: Throwable) {
+            60_000L
+        } finally {
+            runCatching { mmr.release() }
+        }
+    }
+
+    private fun openFollowingRedirects(urlStr: String, maxRedirects: Int = 5): HttpURLConnection {
+        var current = urlStr
+        repeat(maxRedirects) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 30_000
+                readTimeout = 60_000
+                setRequestProperty("User-Agent", "Smotion-Android/15.1")
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) throw IllegalStateException("Redirect without Location header")
+                current = loc
+            } else if (code in 200..299) {
+                return conn
+            } else {
+                conn.disconnect()
+                throw IllegalStateException("HTTP $code downloading ASR model")
+            }
+        }
+        throw IllegalStateException("Too many redirects downloading ASR model")
+    }
+
+    fun buildSrtFromCues(cues: List<EditableCaptionCue>): String {
+        val sb = StringBuilder()
+        var idx = 1
+        for (cue in cues.sortedBy { it.startMs }) {
+            val txt = cue.text.replace(Regex("\\s+"), " ").trim()
+            if (txt.isBlank()) continue
+            sb.appendLine(idx++)
+            sb.appendLine("${formatSrtTime(cue.startMs)} --> ${formatSrtTime(cue.endMs)}")
+            sb.appendLine(txt)
+            sb.appendLine()
+        }
+        return sb.toString().trim() + "\n"
+    }
+
+    fun saveCuesSrtToDownloads(
+        context: Context,
+        projectTitle: String,
+        cues: List<EditableCaptionCue>
+    ): String? {
+        val srtText = buildSrtFromCues(cues)
+        val safeTitle = projectTitle.trim()
+            .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            .take(36)
+            .ifBlank { "Smotion_Video" }
+        val fileName = "${safeTitle}_edited_captions.srt"
+
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/x-subrip")
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Smotion")
+                }
+                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return@runCatching null
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(srtText.toByteArray(Charsets.UTF_8))
+                }
+                "Downloads/Smotion/$fileName"
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "Smotion"
+                ).apply { mkdirs() }
+                val outFile = File(dir, fileName)
+                outFile.writeText(srtText, Charsets.UTF_8)
+                outFile.absolutePath
+            }
+        }.getOrNull()
+    }
+
+    fun formatTimeShort(ms: Long): String {
+        val clamped = ms.coerceAtLeast(0L)
+        val secs = clamped / 1000L
+        val tenths = (clamped % 1000L) / 100L
+        val mins = secs / 60L
+        val remSecs = secs % 60L
+        return String.format("%d:%02d.%d", mins, remSecs, tenths)
+    }
+
+    private fun formatSrtTime(ms: Long): String {
+        val clamped = ms.coerceAtLeast(0L)
+        val hours = clamped / 3_600_000L
+        val mins = (clamped % 3_600_000L) / 60_000L
+        val secs = (clamped % 60_000L) / 1_000L
+        val millis = clamped % 1_000L
+        return String.format("%02d:%02d:%02d,%03d", hours, mins, secs, millis)
+    }
+}

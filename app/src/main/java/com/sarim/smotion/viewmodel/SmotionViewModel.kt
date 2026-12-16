@@ -282,6 +282,7 @@ data class SmotionUiState(
     val renderStatus: String? = null,
     val exportedVideoUri: Uri? = null,
     val exportedVideoNote: String? = null,
+    val showPostRenderStudio: Boolean = false,
     val customStylePresets: List<CustomStylePreset> = emptyList(),
     val errorMessage: String? = null
 )
@@ -7193,6 +7194,25 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         if (stage == WorkflowStage.SCENE_DIRECTOR) refreshLivePreview()
     }
 
+    fun openPostRenderStudio() {
+        if (_ui.value.exportedVideoUri != null) {
+            _ui.update { it.copy(showPostRenderStudio = true) }
+        }
+    }
+
+    fun closePostRenderStudio() {
+        _ui.update { it.copy(showPostRenderStudio = false) }
+    }
+
+    fun updateExportedVideoFromStudio(uri: Uri, note: String) {
+        _ui.update {
+            it.copy(
+                exportedVideoUri = uri,
+                exportedVideoNote = note
+            )
+        }
+    }
+
     fun renderFinalVideo() {
         stopPreviewPlayback()
         val state = _ui.value
@@ -7284,7 +7304,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         renderProgress = 1f,
                         renderStatus = "Export complete!",
                         exportedVideoUri = res.savedUri,
-                        exportedVideoNote = res.note
+                        exportedVideoNote = res.note,
+                        showPostRenderStudio = res.savedUri != null
                     )
                 }
             } catch (t: Throwable) {
@@ -7387,7 +7408,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         renderProgress = 1f,
                         renderStatus = "9:16 Short exported to Movies/Smotion!",
                         exportedVideoUri = res.savedUri,
-                        exportedVideoNote = "9:16 Short (Scenes ${sIdx + 1}–${eIdx + 1}) • ${res.note}"
+                        exportedVideoNote = "9:16 Short (Scenes ${sIdx + 1}–${eIdx + 1}) • ${res.note}",
+                        showPostRenderStudio = res.savedUri != null
                     )
                 }
             } catch (t: Throwable) {
