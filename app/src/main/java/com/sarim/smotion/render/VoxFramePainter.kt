@@ -236,6 +236,20 @@ class VoxFramePainter(
                 val sy = kotlin.math.cos(elapsed * 0.12).toFloat() * 10f * unit * decay
                 canvas.translate(sx, sy)
             }
+        } else if (isComicStoryMode) {
+            // v14.5.0 Clean dark comic ink halftone backdrop when no panel image is attached yet (never paper desk!)
+            target.drawColor(Color.rgb(16, 18, 26))
+            val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(38, 255, 224, 51) }
+            val step = (28f * unit).coerceAtLeast(18f)
+            var y = step * 0.5f
+            while (y < height) {
+                var x = step * 0.5f
+                while (x < width) {
+                    target.drawCircle(x, y, (2.2f * unit).coerceAtLeast(1.3f), dotP)
+                    x += step
+                }
+                y += step
+            }
         } else if (isAeMode) {
             CinematicEditorialAeEngine.applyAeSpeedRampedCamera(
                 canvas = canvas,
@@ -934,6 +948,7 @@ class VoxFramePainter(
                     scene.animation == MotionPreset.POPUP_BOOK_FOLD ||
                     scene.animation == MotionPreset.PULL_TAB_REVEAL
                 val use3dPureCutout = pureCutout ||
+                    isComicStoryMode ||
                     isCleanAlphaHero ||
                     isThinWhiteHero ||
                     scene.animation == MotionPreset.PAPER_UNFOLD_3D ||
@@ -1002,7 +1017,7 @@ class VoxFramePainter(
                         calloutText = scene.graphicCalloutText
                     )
                 }
-                TornPaperMotionRenderer.drawHeroMotionAccent(
+                if (!isComicStoryMode) TornPaperMotionRenderer.drawHeroMotionAccent(
                     canvas = canvas,
                     preset = scene.animation,
                     halfW = mainBmp.width * 0.5f,
@@ -1627,7 +1642,7 @@ class VoxFramePainter(
                 customTypeface = customTypeface
             )
         }
-        if (enablePaperTearHook && sceneIndex == 0 && elapsed <= 650L) {
+        if (enablePaperTearHook && !isComicStoryMode && sceneIndex == 0 && elapsed <= 650L) {
             SpecialSceneEffectsRenderer.drawPaperTearHookOpener(canvas, width, height, elapsed, unit)
         }
 
@@ -1680,7 +1695,7 @@ class VoxFramePainter(
         )
 
         // v10.36.3 3-Second Hook Pattern Interrupt Opener drawn ABOVE Scene 1 cut transition so it is never hidden by DIP_TO_BLACK
-        if (sceneIndex == 0 && enablePaperTearHook && elapsed < 2600L) {
+        if (sceneIndex == 0 && enablePaperTearHook && !isComicStoryMode && elapsed < 2600L) {
             TornPaperMotionRenderer.drawHookPatternInterrupt(
                 canvas = canvas,
                 width = width,

@@ -4953,12 +4953,20 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val alignedPackScenes = if (effectivePackVoiceDur != null && effectivePackVoiceDur > 0L && basePackScenes.isNotEmpty()) {
             VoiceoverAligner.fitScenesToFullVoiceoverDuration(basePackScenes, effectivePackVoiceDur)
         } else basePackScenes
+        val packIsComic = pack.theme == VoxTheme.COMIC_POP ||
+            ScriptSemanticDirector.analyzeWholeScript("${pack.title} ${pack.script}").domain ==
+            ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO
         _ui.update { st ->
             st.copy(
                 isImportingPack = false,
                 projectTitle = pack.title,
                 scriptText = pack.script.ifBlank { st.scriptText },
-                theme = pack.theme ?: st.theme,
+                theme = pack.theme ?: if (packIsComic) VoxTheme.COMIC_POP else st.theme,
+                colorGrade = if (packIsComic) CinemaColorGrade.VIBRANT_COMIC_POP else st.colorGrade,
+                captionStyle = if (packIsComic) CaptionStylePreset.COMIC_INK else st.captionStyle,
+                posterize12Fps = if (packIsComic) false else st.posterize12Fps,
+                filmGrainVignette = if (packIsComic) false else st.filmGrainVignette,
+                enablePaperTearHook = if (packIsComic) false else st.enablePaperTearHook,
                 aspectFormat = pack.aspectFormat ?: st.aspectFormat,
                 hostPersona = pack.hostPersona ?: st.hostPersona,
                 channelWatermark = pack.channelWatermark ?: st.channelWatermark,
@@ -5631,6 +5639,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     val s1 = if (!state.globalCaptionsEnabled) sc.copy(style = sc.style.copy(showCaptions = false)) else sc
                     val s2 = if (state.hideSourceCitationsByDefault) s1.copy(sourceCitation = "") else s1
                     if (state.stylePreset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL &&
+                        !s2.guidedComicPanelPan &&
                         s2.graphicOverlay != VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO
                     ) {
                         val aeTr = listOf(
@@ -5710,6 +5719,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         captionStyle = autoTpl?.captionStyle ?: it.captionStyle,
                         posterize12Fps = autoTpl?.posterize12Fps ?: it.posterize12Fps,
                         filmGrainVignette = autoTpl?.filmGrain ?: it.filmGrainVignette,
+                        enablePaperTearHook = if (autoTpl?.id == "comic_panel_pop") false else it.enablePaperTearHook,
                         activeAutoTemplateName = autoTpl?.label ?: it.activeAutoTemplateName,
                         voiceoverUri = activeVoiceUri,
                         voiceoverName = activeVoiceName,

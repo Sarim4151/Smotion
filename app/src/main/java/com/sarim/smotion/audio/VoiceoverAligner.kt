@@ -191,6 +191,11 @@ object VoiceoverAligner {
             totalDurationMs = totalDurationMs
         )
 
+        val wholeDomain = com.sarim.smotion.ai.ScriptSemanticDirector.analyzeWholeScript(
+            effectivePlan.scenes.joinToString(" ") { it.line }
+        ).domain
+        val isComicScript = wholeDomain == com.sarim.smotion.ai.ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO
+
         balancedScenes.mapIndexed { idx, scene ->
             val rawStartMs = if (useExactRanges) exactSentenceRangesMs[idx].first else boundaries[idx]
             val rawSpokenEndMs = if (useExactRanges) exactSentenceRangesMs[idx].second else boundaries[idx + 1]
@@ -232,13 +237,32 @@ object VoiceoverAligner {
                     assetAnimation = a.assetAnimation.ifBlank { "AUTO" }
                 )
             }
+            val resolvedAnim = if (isComicScript) {
+                val comicAnims = listOf(MotionPreset.KEN_BURNS, MotionPreset.POP_IN, MotionPreset.COLLAGE_BURST)
+                val parsed = MotionPreset.fromKey(scene.animation)
+                if (parsed in comicAnims) parsed else comicAnims[idx % comicAnims.size]
+            } else MotionPreset.fromKey(scene.animation)
+            val resolvedTransition = if (isComicScript) {
+                val comicTrs = listOf(SceneTransitionType.HARD_CUT, SceneTransitionType.WHIP_PAN_SLIDE, SceneTransitionType.HARD_CUT, SceneTransitionType.FLASH_WHITE)
+                val parsed = SceneTransitionType.fromKey(scene.transitionType)
+                if (parsed in comicTrs) parsed else comicTrs[idx % comicTrs.size]
+            } else SceneTransitionType.fromKey(scene.transitionType)
+            val resolvedAssets = if (isComicScript) {
+                val comicPool = listOf("STAMP_SLAM", "ZOOM_WHIP", "BOUNCE_POP", "IMPACT_SHAKE", "GLIDE_IN_LEFT", "GLIDE_IN_RIGHT")
+                assetReqs.mapIndexed { aIdx, a ->
+                    if (a.role == AssetRole.BACKGROUND) a
+                    else if (a.assetAnimation in setOf("AUTO", "PEEL_SLIDE", "TAPE_PEEL_CORNER", "TORN_UNROLL", "PENDULUM_SWING")) {
+                        a.copy(assetAnimation = comicPool[(idx + aIdx) % comicPool.size])
+                    } else a
+                }
+            } else assetReqs
             SceneBeat(
                 id = scene.id,
                 line = scene.line,
                 headline = scene.headline,
                 surroundings = scene.surroundings,
                 techniqueNote = scene.techniqueNote,
-                animation = MotionPreset.fromKey(scene.animation),
+                animation = resolvedAnim,
                 graphicOverlay = VoxGraphicOverlay.fromKey(scene.graphicOverlay),
                 graphicCalloutText = scene.graphicCalloutText,
                 sourceCitation = scene.sourceCitation,
@@ -251,7 +275,7 @@ object VoiceoverAligner {
                 startMs = startMs,
                 endMs = endMs,
                 words = words,
-                assets = assetReqs,
+                assets = resolvedAssets,
                 style = VoxDirectorPlaybook.inferPaperStyleForScript(
                     line = scene.line,
                     headline = scene.headline,
@@ -259,17 +283,15 @@ object VoiceoverAligner {
                     boardSurface = scene.boardSurface,
                     sceneIndex = idx,
                     totalScenes = effectivePlan.scenes.size,
-                    scriptDomain = com.sarim.smotion.ai.ScriptSemanticDirector.analyzeWholeScript(
-                        effectivePlan.scenes.joinToString(" ") { it.line }
-                    ).domain
+                    scriptDomain = wholeDomain
                 ),
                 particlePreset = SceneParticlePreset.fromKey(scene.particlePreset),
                 vfxPreset = SceneVfxPreset.fromKey(scene.vfxPreset),
-                transitionType = SceneTransitionType.fromKey(scene.transitionType),
+                transitionType = resolvedTransition,
                 cameraMotion = CameraMotionPreset.fromKey(scene.cameraMotion),
                 chartDataSpec = scene.chartDataSpec,
                 chapterTitle = scene.chapterTitle,
-                guidedComicPanelPan = scene.guidedComicPanelPan
+                guidedComicPanelPan = scene.guidedComicPanelPan || isComicScript
             )
         }
     }

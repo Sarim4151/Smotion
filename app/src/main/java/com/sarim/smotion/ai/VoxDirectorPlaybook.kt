@@ -835,6 +835,23 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         totalScenes: Int,
         scriptDomain: ScriptSemanticDirector.ScriptDomain? = null
     ): SceneStyleConfig {
+        if (scriptDomain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO) {
+            return SceneStyleConfig(
+                pureCutoutMode = false,
+                paperDioramaPreset = "NONE",
+                stopMotionFps = 0,
+                shadow3dDepth = 0.55f,
+                emphasizedWords = inferEmphasizedWords(line, headline),
+                highlightSweep = false,
+                polaroidPinboardString = false,
+                waxSealStamp = false,
+                newspaperClippingPull = false,
+                redactedTapeReveal = false,
+                paperPlaneFlight = false,
+                isometricPaperStack = false,
+                paperShadowboxTunnel = false
+            )
+        }
         val text = "$headline $line".lowercase()
         val words = text.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
         fun hasWord(w: String) = w in words || "${w}s" in words

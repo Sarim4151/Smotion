@@ -1287,4 +1287,22 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         )
         assertEquals(com.sarim.smotion.model.SceneSfxCue.COMIC_PUNCH_IMPACT, directed[0].sfxCue)
     }
+
+    @Test
+    fun v145InferPaperStyleReturnsCleanComicStyleForComicDomain() {
+        val comicStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
+            line = "Spider-Man punches Doctor Doom in New York City!",
+            headline = "SPIDER-MAN VS DOOM",
+            overlayKey = "none",
+            boardSurface = "none",
+            sceneIndex = 0,
+            totalScenes = 6,
+            scriptDomain = com.sarim.smotion.ai.ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO
+        )
+        assertFalse(comicStyle.pureCutoutMode)
+        assertEquals("NONE", comicStyle.paperDioramaPreset)
+        assertEquals(0, comicStyle.stopMotionFps)
+        assertFalse(comicStyle.polaroidPinboardString)
+        assertFalse(comicStyle.waxSealStamp)
+    }
 }

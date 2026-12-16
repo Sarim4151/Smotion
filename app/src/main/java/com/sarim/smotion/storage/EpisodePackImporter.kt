@@ -232,6 +232,18 @@ object EpisodePackImporter {
                     endMs = endMs,
                     words = captionWords,
                     assets = assets,
+                    style = if (s.optBoolean("guidedComicPanelPan", false) || theme == VoxTheme.COMIC_POP) {
+                        SceneStyleConfig(
+                            pureCutoutMode = false,
+                            paperDioramaPreset = "NONE",
+                            stopMotionFps = 0,
+                            shadow3dDepth = 0.55f,
+                            emphasizedWords = com.sarim.smotion.ai.VoxDirectorPlaybook.inferEmphasizedWords(line, headline)
+                        )
+                    } else SceneStyleConfig(
+                        emphasizedWords = com.sarim.smotion.ai.VoxDirectorPlaybook.inferEmphasizedWords(line, headline)
+                    ),
+                    guidedComicPanelPan = s.optBoolean("guidedComicPanelPan", theme == VoxTheme.COMIC_POP),
                     particlePreset = SceneParticlePreset.fromKey(s.optString("particlePreset", "auto")),
                     vfxPreset = SceneVfxPreset.fromKey(s.optString("vfxPreset", "auto")),
                     transitionType = SceneTransitionType.fromKey(s.optString("transitionType", "paper_wipe")),
