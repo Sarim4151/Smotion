@@ -293,6 +293,23 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private val storage = ProjectStorage(application.applicationContext)
 
     private var previewPlayJob: Job? = null
+    // v14.8.1 Zero-allocation double-buffered preview pool + cached VoxFramePainter
+    private val previewDoubleBuf = arrayOfNulls<Bitmap>(2)
+    private var previewBufIdx = 0
+    private var cachedPreviewPainterKey: String? = null
+    private var cachedPreviewPainter: VoxFramePainter? = null
+
+    private fun acquirePreviewBufferLocked(w: Int, h: Int): Bitmap {
+        previewBufIdx = (previewBufIdx + 1) and 1
+        val existing = previewDoubleBuf[previewBufIdx]
+        if (existing != null && !existing.isRecycled && existing.width == w && existing.height == h) {
+            existing.eraseColor(android.graphics.Color.TRANSPARENT)
+            return existing
+        }
+        val fresh = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        previewDoubleBuf[previewBufIdx] = fresh
+        return fresh
+    }
     private val previewAudioPlayer = SceneAudioPreviewPlayer()
     private var lastVoiceTestFile: java.io.File? = null
     private val previewTrigger = Channel<Unit>(Channel.CONFLATED)
@@ -7119,7 +7136,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     val bmp = previewMutex.withLock {
                         val layers = getOrLoadPreviewLayersLocked(ctx, curScene, curState)
                         val painter = buildPreviewPainter(ctx, curState)
-                        val out = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
+                        val out = acquirePreviewBufferLocked(prevW, prevH)
                         painter.drawFrame(
                             canvas = Canvas(out),
                             width = prevW,
@@ -7453,7 +7470,36 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             cachedLogoBmp = runCatching { CustomLogoManager.loadLogo(ctx) }.getOrNull()
             cachedLogoLoaded = true
         }
-        return VoxFramePainter(
+        val totalDur = state.scenes.maxOfOrNull { it.endMs } ?: 0L
+        val pKey = buildString {
+            append(state.theme.name).append('|')
+            append(state.posterize12Fps).append('|')
+            append(state.filmGrainVignette).append('|')
+            append(state.channelWatermark).append('|')
+            append(state.showChannelWatermark).append('|')
+            append(state.hostPersona.name).append('|')
+            append(state.speechEnvelope.size).append('|')
+            append(state.envelopeBinMs).append('|')
+            append(cachedIntroEnvelope.size).append('|')
+            append(state.showRetentionBar).append('|')
+            append(state.enablePaperTearHook).append('|')
+            append(state.showSubscribeStamp).append('|')
+            append(totalDur).append('|')
+            append(state.autoVfxDirectorEnabled).append('|')
+            append(state.enableEndScreenOutro).append('|')
+            append(state.colorGrade.name).append('|')
+            append(state.captionStyle.name).append('|')
+            append((state.captionVerticalPos * 100f).toInt()).append('|')
+            append(state.letterbox235).append('|')
+            append(state.enableBoardPaperTear).append('|')
+            append(state.collageKitEnabled).append('|')
+            append(state.retentionMotionEnabled).append('|')
+            append(state.beatGrid?.beatsMs?.size ?: 0).append('|')
+            append((state.motionEnergy.scale * 100f).toInt())
+        }
+        val cached = cachedPreviewPainter
+        if (cached != null && pKey == cachedPreviewPainterKey) return cached
+        val fresh = VoxFramePainter(
             theme = state.theme,
             posterize12Fps = state.posterize12Fps,
             filmGrainVignette = state.filmGrainVignette,
@@ -7468,7 +7514,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             showRetentionBar = state.showRetentionBar,
             enablePaperTearHook = state.enablePaperTearHook,
             showSubscribeStamp = state.showSubscribeStamp,
-            totalVideoDurationMs = state.scenes.maxOfOrNull { it.endMs } ?: 0L,
+            totalVideoDurationMs = totalDur,
             autoVfxDirectorEnabled = state.autoVfxDirectorEnabled,
             enableEndScreenOutro = state.enableEndScreenOutro,
             colorGrade = state.colorGrade,
@@ -7481,6 +7527,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             beatGrid = state.beatGrid,
             motionEnergyScale = state.motionEnergy.scale
         )
+        cachedPreviewPainterKey = pKey
+        cachedPreviewPainter = fresh
+        return fresh
     }
 
     private fun getOrLoadPreviewLayersLocked(
@@ -7540,7 +7589,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val prevH = if (latestState.aspectFormat == AspectFormat.VERTICAL_9_16) 720 else 360
                 val layers = getOrLoadPreviewLayersLocked(ctx, latestScene, latestState)
                 val painter = buildPreviewPainter(ctx, latestState)
-                val out = Bitmap.createBitmap(prevW, prevH, Bitmap.Config.ARGB_8888)
+                val out = acquirePreviewBufferLocked(prevW, prevH)
                 val sampleTime = latestScene.startMs + ((latestScene.endMs - latestScene.startMs) * latestState.previewProgress).toLong()
                 painter.drawFrame(
                     canvas = Canvas(out),

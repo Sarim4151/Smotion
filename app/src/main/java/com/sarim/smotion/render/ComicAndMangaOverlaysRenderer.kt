@@ -23,6 +23,10 @@ import kotlin.math.sin
  */
 object ComicAndMangaOverlaysRenderer {
 
+    private val QUOTE_REGEX = Regex("["“]([^"”]{3,90})["”]")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val BOLD_SANS: Typeface by lazy { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+
     enum class ComicScriptTemplate(val label: String, val title: String, val script: String) {
         WHAT_IF_VILLAIN(
             "What If? Hero Turned Villain",
@@ -488,7 +492,7 @@ object ComicAndMangaOverlaysRenderer {
 
     /** v14.7.0 Extracts quoted dialogue ("...") from a comic narration line when present. */
     fun extractQuotedDialogue(line: String): String {
-        val m = Regex("["“]([^"”]{3,90})["”]").find(line)
+        val m = QUOTE_REGEX.find(line)
         return m?.groupValues?.getOrNull(1)?.trim().orEmpty()
     }
 
@@ -508,7 +512,7 @@ object ComicAndMangaOverlaysRenderer {
         val numP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             textSize = (24f * unit).coerceIn(16f, 34f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = BOLD_SANS
             textAlign = Paint.Align.CENTER
         }
         state.panels.forEachIndexed { idx, norm ->
@@ -659,11 +663,11 @@ object ComicAndMangaOverlaysRenderer {
         val txtP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(14, 14, 18)
             textSize = (22f * unit).coerceIn(14f, 29f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = BOLD_SANS
             textAlign = Paint.Align.CENTER
         }
         val maxLineW = (bub.width() - 34f * unit).coerceAtLeast(60f)
-        val words = quote.split(Regex("\s+")).filter { it.isNotBlank() }
+        val words = quote.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
         val lines = mutableListOf<String>()
         var cur = ""
         for (w in words) {

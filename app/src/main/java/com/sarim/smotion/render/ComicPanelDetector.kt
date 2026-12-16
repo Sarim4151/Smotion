@@ -38,6 +38,11 @@ object ComicPanelDetector {
     )
 
     private val cache = LruCache<Long, DetectionResult>(16)
+    private val boundaryCache = LruCache<Long, LongArray>(32)
+    private val PIVOT_WORDS = setOf(
+        "and", "but", "then", "until", "before", "while", "when", "only",
+        "suddenly", "after", "now", "yet", "so", "as", "into", "where"
+    )
 
     fun detectPanels(bitmap: Bitmap): DetectionResult {
         val key = (System.identityHashCode(bitmap).toLong() shl 32) xor
@@ -419,10 +424,17 @@ object ComicPanelDetector {
         sceneStart: Long,
         sceneEnd: Long
     ): LongArray {
+        val bKey = (scene.id.toLong() * 31L + count.toLong()) * 1000003L xor
+            (sceneStart * 17L) xor (sceneEnd * 37L) xor (scene.words.size.toLong() shl 20)
+        boundaryCache.get(bKey)?.let { return it }
+
         val out = LongArray(count + 1)
         out[0] = sceneStart
         out[count] = sceneEnd
-        if (count <= 1) return out
+        if (count <= 1) {
+            boundaryCache.put(bKey, out)
+            return out
+        }
 
         val dur = (sceneEnd - sceneStart).coerceAtLeast(1L)
         val words = scene.words
@@ -430,14 +442,11 @@ object ComicPanelDetector {
             for (k in 1 until count) {
                 out[k] = sceneStart + (dur * k) / count
             }
+            boundaryCache.put(bKey, out)
             return out
         }
 
         // Score every word boundary between words[i-1] and words[i] for natural narrative beat splits
-        val pivotWords = setOf(
-            "and", "but", "then", "until", "before", "while", "when", "only",
-            "suddenly", "after", "now", "yet", "so", "as", "into", "where"
-        )
         val scores = FloatArray(words.size)
         for (i in 1 until words.size) {
             val prev = words[i - 1]
@@ -449,7 +458,7 @@ object ComicPanelDetector {
             val gapMs = (cur.startMs - prev.endMs).coerceAtLeast(0L)
             if (gapMs >= 160L) s += (gapMs / 90f).coerceAtMost(4.0f)
             val curClean = cur.word.trim().lowercase().trimEnd(',', '.', '!', '?', ';', ':')
-            if (curClean in pivotWords) s += 1.8f
+            if (curClean in PIVOT_WORDS) s += 1.8f
             scores[i] = s
         }
 
@@ -477,6 +486,7 @@ object ComicPanelDetector {
                 out[k] = targetTime.coerceIn(out[k - 1] + 220L, sceneEnd - 220L)
             }
         }
+        boundaryCache.put(bKey, out)
         return out
     }
 

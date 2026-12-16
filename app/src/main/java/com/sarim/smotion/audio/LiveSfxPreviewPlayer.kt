@@ -5,6 +5,8 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import kotlin.math.PI
 import kotlin.math.exp
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -22,19 +24,27 @@ object LiveSfxPreviewPlayer {
     }
 
     private const val SAMPLE_RATE = 22050
+    private const val MIN_COOLDOWN_MS = 90L
+    private val lastPlayedMs = AtomicLong(0L)
+    private val sfxExecutor = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "SmotionLiveSfx").apply { isDaemon = true }
+    }
 
     private val snapPcm: ShortArray by lazy { synthComicSnap() }
     private val punchPcm: ShortArray by lazy { synthComicPunch() }
     private val paperPopPcm: ShortArray by lazy { synthPaperPop() }
 
     fun play(kind: CueKind, gain: Float = 0.7f) {
+        val now = System.currentTimeMillis()
+        val prev = lastPlayedMs.get()
+        if (now - prev < MIN_COOLDOWN_MS || !lastPlayedMs.compareAndSet(prev, now)) return
         val clampedGain = gain.coerceIn(0.05f, 1.0f)
         val raw = when (kind) {
             CueKind.COMIC_SNAP -> snapPcm
             CueKind.COMIC_PUNCH -> punchPcm
             CueKind.PAPER_POP -> paperPopPcm
         }
-        Thread {
+        sfxExecutor.execute {
             var track: AudioTrack? = null
             try {
                 val scaled = ShortArray(raw.size) { i ->
@@ -68,7 +78,7 @@ object LiveSfxPreviewPlayer {
                 runCatching { track?.stop() }
                 runCatching { track?.release() }
             }
-        }.apply { isDaemon = true }.start()
+        }
     }
 
     private fun synthComicSnap(): ShortArray {
