@@ -236,20 +236,6 @@ class VoxFramePainter(
                 val sy = kotlin.math.cos(elapsed * 0.12).toFloat() * 10f * unit * decay
                 canvas.translate(sx, sy)
             }
-        } else if (isComicStoryMode) {
-            // v14.5.0 Clean dark comic ink halftone backdrop when no panel image is attached yet (never paper desk!)
-            target.drawColor(Color.rgb(16, 18, 26))
-            val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(38, 255, 224, 51) }
-            val step = (28f * unit).coerceAtLeast(18f)
-            var y = step * 0.5f
-            while (y < height) {
-                var x = step * 0.5f
-                while (x < width) {
-                    target.drawCircle(x, y, (2.2f * unit).coerceAtLeast(1.3f), dotP)
-                    x += step
-                }
-                y += step
-            }
         } else if (isAeMode) {
             CinematicEditorialAeEngine.applyAeSpeedRampedCamera(
                 canvas = canvas,
@@ -330,6 +316,20 @@ class VoxFramePainter(
             } else if (scene.style.backgroundDim > 0.01f) {
                 dimPaint.alpha = (scene.style.backgroundDim.coerceIn(0f, 0.85f) * 255).toInt()
                 target.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
+            }
+        } else if (isComicStoryMode) {
+            // v14.5.1 Clean dark comic ink halftone backdrop when no panel image is attached yet (never paper desk!)
+            target.drawColor(Color.rgb(16, 18, 26))
+            val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(38, 255, 224, 51) }
+            val step = (28f * unit).coerceAtLeast(18f)
+            var y = step * 0.5f
+            while (y < height) {
+                var x = step * 0.5f
+                while (x < width) {
+                    target.drawCircle(x, y, (2.2f * unit).coerceAtLeast(1.3f), dotP)
+                    x += step
+                }
+                y += step
             }
         } else if (isAeMode) {
             CinematicEditorialAeEngine.drawCinemaEditorialBackdrop(
