@@ -314,13 +314,16 @@ class VoxFramePainter(
                     (height + drawH) * 0.5f
                 )
                 target.drawBitmap(bgBitmap, null, pageRect, bitmapPaint)
+                val panelActionBeat = ComicAndMangaOverlaysRenderer.detectComicImpactKind(scene.line) != "NONE"
                 ComicAndMangaOverlaysRenderer.drawGuidedPanelPopSpotlight(
                     canvas = target,
                     bgBitmap = bgBitmap,
                     pageRect = pageRect,
                     state = guidedPanelState,
                     unit = unit,
-                    bitmapPaint = bitmapPaint
+                    bitmapPaint = bitmapPaint,
+                    speechEnergy = sampleSpeechEnergy(timeMs),
+                    isActionBeat = panelActionBeat
                 )
                 if (scene.style.showComicPanelGuides) {
                     ComicAndMangaOverlaysRenderer.drawComicPanelGuidesOverlay(
@@ -936,6 +939,14 @@ class VoxFramePainter(
                     }
                     landingLift = max(landingLift, (primaryAssetPose.zLift - 0.25f).coerceIn(0f, 1.4f))
                 }
+                // v14.9.0 Living Character Idle Animation: subtle breathing squash/stretch, head-bob sway & voice-reactive pop
+                val breathWave = sin(timeSec * 2.6f + scene.id).toFloat()
+                val bobWave = sin(timeSec * 1.85f + scene.id * 1.7f).toFloat()
+                val voiceKick = speechPulse.coerceIn(0f, 1f) * 0.032f
+                primaryPoseScaleX *= (1f - breathWave * 0.010f + voiceKick * 0.6f)
+                primaryPoseScaleY *= (1f + breathWave * 0.015f + voiceKick)
+                rot += bobWave * 1.35f
+                ty += sin(timeSec * 2.1f + scene.id).toFloat() * 3.2f * unit
 
                 val cx = (heroRect.centerX() + effOffsetX * layout.stageRect.width() * 0.35f)
                     .coerceIn(layout.stageRect.left + 40f * unit, layout.stageRect.right - 40f * unit)

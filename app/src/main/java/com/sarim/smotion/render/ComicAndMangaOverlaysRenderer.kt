@@ -1,8 +1,10 @@
 package com.sarim.smotion.render
 
 import android.graphics.Bitmap
+import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.DashPathEffect
 import android.graphics.Paint
@@ -147,7 +149,9 @@ object ComicAndMangaOverlaysRenderer {
         pageRect: RectF,
         state: ComicPanelDetector.GuidedPanelState,
         unit: Float,
-        bitmapPaint: Paint
+        bitmapPaint: Paint,
+        speechEnergy: Float = 0f,
+        isActionBeat: Boolean = false
     ) {
         if (!state.hasDetectedPanels) return
         val p = state.activePanelNorm
@@ -155,8 +159,8 @@ object ComicAndMangaOverlaysRenderer {
         val bh = bgBitmap.height.coerceAtLeast(1)
 
         // 1. Dim surrounding page so viewer focus snaps instantly to the narrated panel
-        val dimAlpha = (148f * (0.65f + 0.35f * state.transitionMix)).toInt().coerceIn(0, 170)
-        val dimPaint = Paint().apply { color = Color.argb(dimAlpha, 7, 9, 15) }
+        val dimAlpha = (156f * (0.65f + 0.35f * state.transitionMix)).toInt().coerceIn(0, 178)
+        val dimPaint = Paint().apply { color = Color.argb(dimAlpha, 6, 8, 14) }
         canvas.drawRect(pageRect, dimPaint)
 
         // 2. Exact source pixel crop & destination rect inside the comic page
@@ -175,35 +179,100 @@ object ComicAndMangaOverlaysRenderer {
             pageRect.top + p.bottom * pageRect.height()
         )
 
-        // 3. Elastic spring pop-out curve (snappy 1.00 -> 1.078 -> 1.042 over first 280ms of spoken beat)
-        val popT = (state.panelElapsedMs.toFloat() / 280f).coerceIn(0f, 1f)
-        val springScale = if (popT < 1f) {
-            val overshoot = sin(popT * PI).toFloat() * 0.042f * (1f - popT * 0.35f)
-            1.0f + 0.042f * (1f - (1f - popT) * (1f - popT)) + overshoot
+        // 3. Snappy 3D elastic spring pop-out + subtle living float & voice-reactive punch
+        val popT = (state.panelElapsedMs.toFloat() / 320f).coerceIn(0f, 1f)
+        val easeOut = 1f - (1f - popT) * (1f - popT) * (1f - popT)
+        val overshoot = if (popT < 1f) sin(popT * PI).toFloat() * 0.056f * (1f - popT * 0.25f) else 0f
+        val voiceKick = speechEnergy.coerceIn(0f, 1f) * 0.018f
+        val springScale = 0.96f + 0.088f * easeOut + overshoot + voiceKick
+        val idleFloatY = sin(state.localProgress * PI * 2.2).toFloat() * 2.6f * unit
+        val liftY = -6.5f * unit * easeOut + idleFloatY
+        val tiltXDeg = if (popT < 1f) -5.8f * (1f - popT) * cos(popT * PI * 1.35).toFloat() else 0f
+        val tiltZDeg = if (popT < 1f) {
+            val dir = if (state.activeIndex % 2 == 0) -1f else 1f
+            dir * 2.4f * (1f - popT) * cos(popT * PI * 1.4).toFloat()
         } else {
-            1.042f
+            sin(state.localProgress * PI * 1.6).toFloat() * 0.45f
         }
-        val liftY = -5.5f * unit * (1f - (1f - popT) * (1f - popT))
 
         canvas.save()
         canvas.translate(dstRect.centerX(), dstRect.centerY() + liftY)
+        if (tiltXDeg != 0f) {
+            val cam = Camera()
+            val m = Matrix()
+            cam.save()
+            cam.setLocation(0f, 0f, -18f)
+            cam.rotateX(tiltXDeg)
+            cam.getMatrix(m)
+            cam.restore()
+            canvas.concat(m)
+        }
+        canvas.rotate(tiltZDeg)
         canvas.scale(springScale, springScale)
         canvas.translate(-dstRect.centerX(), -dstRect.centerY())
 
         // 4. Deep multi-pass 3D drop shadow underneath the lifted comic panel
-        val shadowOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(115, 0, 0, 0) }
-        val shadowInner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(170, 0, 0, 0) }
+        val shadowOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(122, 0, 0, 0) }
+        val shadowInner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(178, 0, 0, 0) }
         canvas.drawRect(
-            RectF(dstRect.left - 4f * unit, dstRect.top + 8f * unit, dstRect.right + 14f * unit, dstRect.bottom + 20f * unit),
+            RectF(dstRect.left - 5f * unit, dstRect.top + 10f * unit, dstRect.right + 16f * unit, dstRect.bottom + 24f * unit),
             shadowOuter
         )
         canvas.drawRect(
-            RectF(dstRect.left + 3f * unit, dstRect.top + 5f * unit, dstRect.right + 8f * unit, dstRect.bottom + 11f * unit),
+            RectF(dstRect.left + 3f * unit, dstRect.top + 6f * unit, dstRect.right + 9f * unit, dstRect.bottom + 12f * unit),
             shadowInner
         )
 
-        // 5. Crisp full-brightness popped panel artwork
+        // 5. Crisp full-brightness popped panel artwork WITH subtle living 2.5D character motion inside the frame!
+        canvas.save()
+        canvas.clipRect(dstRect)
+        val internalZoom = 1.025f + state.localProgress * 0.055f + speechEnergy.coerceIn(0f, 1f) * 0.016f
+        val internalDriftX = sin(state.localProgress * PI * 1.5 + state.activeIndex).toFloat() * 4.5f * unit
+        val internalDriftY = cos(state.localProgress * PI * 1.2 + state.activeIndex).toFloat() * 3.0f * unit
+        canvas.translate(dstRect.centerX() + internalDriftX, dstRect.centerY() + internalDriftY)
+        canvas.scale(internalZoom, internalZoom)
+        canvas.translate(-dstRect.centerX(), -dstRect.centerY())
         canvas.drawBitmap(bgBitmap, srcRect, dstRect, bitmapPaint)
+
+        // 5B. Diagonal specular comic light-glint sweep on pop-in (0..320ms)
+        if (state.panelElapsedMs in 0L..320L) {
+            val sweepT = state.panelElapsedMs.toFloat() / 320f
+            val sweepX = dstRect.left - dstRect.width() * 0.35f + sweepT * dstRect.width() * 1.7f
+            val sheenAlpha = ((1f - sweepT) * 78f).toInt().coerceIn(0, 80)
+            val sheenPath = Path().apply {
+                moveTo(sweepX, dstRect.top)
+                lineTo(sweepX + dstRect.width() * 0.16f, dstRect.top)
+                lineTo(sweepX + dstRect.width() * 0.04f, dstRect.bottom)
+                lineTo(sweepX - dstRect.width() * 0.12f, dstRect.bottom)
+                close()
+            }
+            canvas.drawPath(sheenPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(sheenAlpha, 255, 252, 232) })
+        }
+
+        // 5C. Subtle comic action speedline bursts in corners on punch/impact beats
+        if (isActionBeat && state.panelElapsedMs in 0L..380L) {
+            val spFade = (1f - state.panelElapsedMs.toFloat() / 380f).coerceIn(0f, 1f)
+            val spPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb((spFade * 175f).toInt(), 255, 245, 200)
+                strokeWidth = (2.4f * unit).coerceAtLeast(1.4f)
+            }
+            val cx = dstRect.centerX()
+            val cy = dstRect.centerY()
+            val diag = max(dstRect.width(), dstRect.height()) * 0.62f
+            for (k in 0 until 14) {
+                val ang = k * (2.0 * PI / 14.0) + state.activeIndex * 0.35
+                val rIn = diag * (0.58f + (k % 3) * 0.06f)
+                val rOut = diag * 1.05f
+                canvas.drawLine(
+                    cx + cos(ang).toFloat() * rIn,
+                    cy + sin(ang).toFloat() * rIn,
+                    cx + cos(ang).toFloat() * rOut,
+                    cy + sin(ang).toFloat() * rOut,
+                    spPaint
+                )
+            }
+        }
+        canvas.restore()
 
         // 6. Bold comic ink border + bright pop-in rim highlight flash
         val inkBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -213,12 +282,12 @@ object ComicAndMangaOverlaysRenderer {
         }
         canvas.drawRect(dstRect, inkBorder)
 
-        val gleamFade = (1f - (state.panelElapsedMs.toFloat() / 220f)).coerceIn(0f, 1f)
-        val rimAlpha = (72 + (175f * gleamFade).toInt()).coerceIn(0, 248)
+        val gleamFade = (1f - (state.panelElapsedMs.toFloat() / 240f)).coerceIn(0f, 1f)
+        val rimAlpha = (78 + (174f * gleamFade).toInt()).coerceIn(0, 252)
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(rimAlpha, 255, 244, 196)
             style = Paint.Style.STROKE
-            strokeWidth = (2.6f * unit).coerceAtLeast(1.6f)
+            strokeWidth = (2.8f * unit).coerceAtLeast(1.6f)
         }
         val rimRect = RectF(dstRect).apply { inset(-2.5f * unit, -2.5f * unit) }
         canvas.drawRect(rimRect, rimPaint)
@@ -595,9 +664,21 @@ object ComicAndMangaOverlaysRenderer {
     ) {
         val resolvedQuote = resolveBubbleTextForPanel(scene, activePanelIndex)
         if (resolvedQuote.isBlank()) return
-        val pop = (progress * 4.2f).coerceIn(0.25f, 1f)
+        // v14.9.0 Elastic overshoot comic bubble pop-in + playful settle tilt + gentle living float
+        val popPhase = (progress / 0.16f).coerceIn(0f, 1f)
+        val popScale = if (popPhase < 1f) {
+            val ease = 1f - (1f - popPhase) * (1f - popPhase)
+            val bounce = sin(popPhase * PI).toFloat() * 0.14f
+            (0.22f + 0.78f * ease + bounce).coerceIn(0.2f, 1.13f)
+        } else {
+            1.0f + sin(progress * PI * 4.0).toFloat() * 0.012f
+        }
+        val tiltDeg = if (popPhase < 1f) -3.4f * (1f - popPhase) * cos(popPhase * PI * 1.4).toFloat() else 0f
+        val hoverY = sin(progress * PI * 3.5).toFloat() * 2.8f * unit
         canvas.save()
-        canvas.scale(pop, pop, bounds.centerX(), bounds.centerY())
+        canvas.translate(0f, hoverY)
+        canvas.rotate(tiltDeg, bounds.centerX(), bounds.centerY())
+        canvas.scale(popScale, popScale, bounds.centerX(), bounds.centerY())
 
         val rawNarrator = scene.style.comicBubbleNarratorLabel.trim()
         val showNarrator = !rawNarrator.equals("NONE", ignoreCase = true)
@@ -667,7 +748,10 @@ object ComicAndMangaOverlaysRenderer {
             textAlign = Paint.Align.CENTER
         }
         val maxLineW = (bub.width() - 34f * unit).coerceAtLeast(60f)
-        val words = quote.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
+        val allWords = quote.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
+        val revealFrac = (progress / 0.28f).coerceIn(0.18f, 1f)
+        val visibleCount = (allWords.size * revealFrac).toInt().coerceIn(1, allWords.size.coerceAtLeast(1))
+        val words = allWords.take(visibleCount)
         val lines = mutableListOf<String>()
         var cur = ""
         for (w in words) {
