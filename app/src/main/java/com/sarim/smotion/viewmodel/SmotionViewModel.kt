@@ -6285,7 +6285,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 graphicOverlay = VoxGraphicOverlay.NONE,
                 boardSurface = BoardSurface.NONE,
                 scienceDiagram = ScienceDiagramType.NONE,
-                style = scene.style.copy(hideAutoProp = true)
+                style = scene.style.copy(
+                    hideAutoProp = true,
+                    paperDioramaPreset = "NONE",
+                    cutoutAmbientProp = "NONE",
+                    pureCutoutMode = true
+                )
             )
         )
         _ui.update { it.copy(plannerStatus = "Cleared auto-graphic & fallback prop on Scene ${scene.id}.") }

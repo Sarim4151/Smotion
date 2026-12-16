@@ -317,21 +317,20 @@ class VoxFramePainter(
                     seed = scene.id + sceneIndex * 17
                 )
             }
-        } else if (collageLook != null) {
+        } else if (collageLook != null && collageLook != CollageMotionKit.Look.DIORAMA) {
             CollageMotionKit.drawBackground(target, width, height, theme, scene, sceneIndex, collageLook, progress, posterStep, elapsed, unit)
         } else {
-            PaperCollageSceneryRenderer.drawPaperCollageWorld(
+            // v14.1.2 Clean Paper Desk backdrop (no forced cartoon snow mountains or pine trees unless user picks a Diorama preset!)
+            MotionGraphicsFxEngine.drawCleanPaperDesk(
                 canvas = target,
                 width = width,
                 height = height,
                 theme = theme,
-                scene = scene,
-                sceneIndex = sceneIndex,
-                progress = progress,
-                posterStep = posterStep,
-                unit = unit
+                elapsedMs = effElapsed,
+                stopMotionFps = smFps,
+                unit = unit,
+                seed = scene.id + sceneIndex * 13
             )
-            ProPaperMotionKit.drawDepthPaperLayers(target, width, height, theme, progress, unit)
         }
         }
         if ((scene.style.rackFocusDof && (bgBitmap != null || !isAeMode)) || (retentionMotion && !isAeMode && collageLook == CollageMotionKit.Look.DIORAMA)) {
@@ -381,7 +380,7 @@ class VoxFramePainter(
                 unit = unit
             )
         }
-        if (!pureCutout && scene.style.paperDioramaPreset != "NONE") {
+        if (bgBitmap == null && !pureCutout && scene.style.paperDioramaPreset != "NONE") {
             MotionGraphicsFxEngine.drawPaperDioramaLayers(
                 canvas = canvas,
                 width = width,

@@ -932,6 +932,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 return@mapIndexed sc
             }
             val hasCleanCutout = sc.assets.any { it.role != AssetRole.BACKGROUND && it.cutoutEdgeStyle == "CLEAN_ALPHA" }
+            val hasCustomBg = sc.assets.any { it.role == AssetRole.BACKGROUND && it.importedUri != null && !it.skipped }
             val inferredStyle = inferPaperStyleForScript(
                 line = sc.line,
                 headline = sc.headline,
@@ -976,6 +977,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 offlineSymbolId = sc.style.offlineSymbolId,
                 foleySfxGain = sc.style.foleySfxGain,
                 hideAutoProp = sc.style.hideAutoProp,
+                paperDioramaPreset = if (hasCustomBg) "NONE" else inferredStyle.paperDioramaPreset,
                 pureCutoutMode = if (hasCleanCutout || sc.style.cinematicAeMode) true else inferredStyle.pureCutoutMode,
                 polaroidPinboardString = if (hasCleanCutout || sc.style.cinematicAeMode) false else inferredStyle.polaroidPinboardString,
                 stopMotionFps = if (sc.style.cinematicAeMode) 0 else inferredStyle.stopMotionFps,
@@ -1125,6 +1127,7 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
         if (f.contains("waveform") || f.contains("voice wave")) st = st.copy(voiceWaveformOverlay = true)
         if (f.contains("loupe") || f.contains("magnifying")) st = st.copy(magnifyingGlassLoupe = true)
         if (f.contains("pure cutout") || f.contains("no card")) st = st.copy(pureCutoutMode = true)
+        if (f.contains("no mountain") || f.contains("remove mountain") || f.contains("no diorama") || f.contains("no tree") || f.contains("clean desk")) st = st.copy(paperDioramaPreset = "NONE", pureCutoutMode = true)
         if (f.contains("quiet") || f.contains("calm") || f.contains("macro pause")) st = st.copy(quietMacroPause = true, paperDioramaPreset = "NONE")
         if (f.contains("mountain") || f.contains("forest")) st = st.copy(paperDioramaPreset = "MOUNTAINS_FOREST")
         if (f.contains("city") || f.contains("skyline")) st = st.copy(paperDioramaPreset = "CITY_SKYLINE")
