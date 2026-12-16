@@ -1629,9 +1629,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         )
     }
 
-    if (ui.showPostRenderStudio && ui.exportedVideoUri != null) {
+    val studioVideoUri = ui.exportedVideoUri
+    if (ui.showPostRenderStudio && studioVideoUri != null) {
         PostRenderStudioDialog(
-            videoUri = ui.exportedVideoUri,
+            videoUri = studioVideoUri,
             projectTitle = ui.projectTitle,
             channelName = ui.channelWatermark,
             scriptText = ui.scriptText,
