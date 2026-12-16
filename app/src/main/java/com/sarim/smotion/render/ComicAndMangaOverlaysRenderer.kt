@@ -567,7 +567,30 @@ object ComicAndMangaOverlaysRenderer {
         canvas.restore()
     }
 
-    fun drawComicSpeechBubble(canvas: Canvas, bounds: RectF, scene: SceneBeat, progress: Float, unit: Float) {
+    /** v14.8.0 Resolves per-panel bubble text when separated by '|' (returns empty if current panel is skipped with '-' or blank). */
+    fun resolveBubbleTextForPanel(scene: SceneBeat, activePanelIndex: Int): String {
+        val raw = scene.style.comicBubbleText.trim()
+        if (raw.contains("|")) {
+            val parts = raw.split("|")
+            val slot = parts.getOrNull(activePanelIndex)?.trim().orEmpty()
+            return if (slot.isBlank() || slot == "-") "" else slot
+        }
+        return raw
+            .ifBlank { extractQuotedDialogue(scene.line) }
+            .ifBlank { scene.graphicCalloutText.trim() }
+            .ifBlank { scene.line }
+    }
+
+    fun drawComicSpeechBubble(
+        canvas: Canvas,
+        bounds: RectF,
+        scene: SceneBeat,
+        progress: Float,
+        unit: Float,
+        activePanelIndex: Int = 0
+    ) {
+        val resolvedQuote = resolveBubbleTextForPanel(scene, activePanelIndex)
+        if (resolvedQuote.isBlank()) return
         val pop = (progress * 4.2f).coerceIn(0.25f, 1f)
         canvas.save()
         canvas.scale(pop, pop, bounds.centerX(), bounds.centerY())
@@ -630,12 +653,8 @@ object ComicAndMangaOverlaysRenderer {
             canvas.drawPath(tail, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = (4f * unit).coerceAtLeast(2.5f) })
         }
 
-        // Editable multi-line wrapped bubble text
-        val quote = scene.style.comicBubbleText.trim()
-            .ifBlank { extractQuotedDialogue(scene.line) }
-            .ifBlank { scene.graphicCalloutText.trim() }
-            .ifBlank { scene.line }
-            .uppercase()
+        // Editable multi-line wrapped bubble text (supports per-panel '|' dialogue)
+        val quote = resolvedQuote.uppercase()
 
         val txtP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(14, 14, 18)

@@ -6835,6 +6835,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         rotDeltaDeg: Float
     ) {
         when {
+            targetKey == "COMIC_BUBBLE" -> {
+                updateActiveSceneStyle(applyToAll = false) { st ->
+                    st.copy(
+                        comicBubbleOffsetX = (st.comicBubbleOffsetX + dxFrac * 0.65f).coerceIn(-0.42f, 0.42f),
+                        comicBubbleOffsetY = (st.comicBubbleOffsetY + dyFrac * 0.65f).coerceIn(-0.14f, 0.68f),
+                        comicBubbleScale = (st.comicBubbleScale * scaleFactor).coerceIn(0.55f, 1.65f)
+                    )
+                }
+            }
             targetKey == "SUBJECT" -> nudgeActiveSceneCanvas(dxFrac, dyFrac, scaleFactor, rotDeltaDeg)
             targetKey.startsWith("ASSET:") -> {
                 val aid = targetKey.removePrefix("ASSET:")
@@ -7066,6 +7075,43 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         0L
                     } else {
                         elapsedWall
+                    }
+                    // v14.8.0 Real-Time SFX Preview during Direct playback (fires per-panel comic snap/punch or paper pop live!)
+                    if (curState.enableAutoSfx && curScene.style.foleySfxGain > 0.01f && tMs >= prevTMs) {
+                        val gain = (0.55f * curScene.style.foleySfxGain).coerceIn(0.1f, 1.0f)
+                        if (curScene.guidedComicPanelPan && curScene.style.comicPanelSwitchSfx) {
+                            val pCount = curScene.style.comicPanelOrderCsv.trim()
+                                .takeIf { it.isNotBlank() }
+                                ?.split(",", " ", "-", ">")
+                                ?.count { it.trim().toIntOrNull() != null }
+                                ?.coerceIn(2, 6) ?: 3
+                            val bounds = com.sarim.smotion.render.ComicPanelDetector.computeVoiceSyncedBoundaries(
+                                scene = curScene,
+                                count = pCount,
+                                sceneStart = curScene.startMs,
+                                sceneEnd = curScene.endMs.coerceAtLeast(curScene.startMs + 600L)
+                            )
+                            val lowerL = curScene.line.lowercase()
+                            val isAction = lowerL.contains("punch") || lowerL.contains("uppercut") ||
+                                lowerL.contains("smash") || lowerL.contains("crash") || lowerL.contains("blast") ||
+                                lowerL.contains("slam") || lowerL.contains("explode")
+                            for (k in 1 until pCount) {
+                                val relB = (bounds[k] - curScene.startMs).coerceAtLeast(0L)
+                                if (prevTMs < relB && tMs >= relB) {
+                                    val cue = if (isAction && k == pCount - 1) {
+                                        com.sarim.smotion.audio.LiveSfxPreviewPlayer.CueKind.COMIC_PUNCH
+                                    } else {
+                                        com.sarim.smotion.audio.LiveSfxPreviewPlayer.CueKind.COMIC_SNAP
+                                    }
+                                    com.sarim.smotion.audio.LiveSfxPreviewPlayer.play(cue, gain)
+                                }
+                            }
+                        } else if (prevTMs < 120L && tMs >= 120L) {
+                            com.sarim.smotion.audio.LiveSfxPreviewPlayer.play(
+                                com.sarim.smotion.audio.LiveSfxPreviewPlayer.CueKind.PAPER_POP,
+                                gain * 0.7f
+                            )
+                        }
                     }
                     prevTMs = tMs
 

@@ -2986,6 +2986,15 @@ private fun SceneDirectorStage(
                                     label = { Text("$icon #${aIdx + 1}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                                 )
                             }
+                            if (scene.style.comicBubbleText.isNotBlank() || scene.graphicOverlay == VoxGraphicOverlay.COMIC_SPEECH_BUBBLE || (scene.guidedComicPanelPan && scene.style.comicAutoQuoteBubble)) {
+                                item {
+                                    FilterChip(
+                                        selected = touchTarget == "COMIC_BUBBLE",
+                                        onClick = { touchTarget = "COMIC_BUBBLE" },
+                                        label = { Text("💬 Bubble", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                            }
                         }
                     }
                     val selectedAsset = when {
@@ -5981,8 +5990,8 @@ private fun SceneDirectorStage(
                     bubbleTextDraft = v
                     onUpdateSceneStyle(false) { st -> st.copy(comicBubbleText = v) }
                 },
-                label = { Text("Speech Bubble Text (live preview)", style = MaterialTheme.typography.labelSmall) },
-                placeholder = { Text("Type dialogue or leave blank for auto-quotes") },
+                label = { Text("Speech Bubble Text (use | for Panel 1 | Panel 2 | Panel 3)", style = MaterialTheme.typography.labelSmall) },
+                placeholder = { Text("e.g. WHERE IS HE? | RIGHT BEHIND YOU. | NOT TODAY!") },
                 modifier = Modifier.fillMaxWidth(),
                 maxLines = 3
             )
@@ -6009,6 +6018,14 @@ private fun SceneDirectorStage(
                         selected = scene.style.comicAutoQuoteBubble,
                         onClick = { onUpdateSceneStyle(false) { st -> st.copy(comicAutoQuoteBubble = !st.comicAutoQuoteBubble) } },
                         label = { Text("Auto Quotes", maxLines = 1) }
+                    )
+                }
+                item {
+                    ElevatedAssistChip(
+                        onClick = {
+                            onUpdateSceneStyle(false) { st -> st.copy(comicBubbleOffsetX = 0f, comicBubbleOffsetY = 0f, comicBubbleScale = 1f) }
+                        },
+                        label = { Text("Reset Pos", maxLines = 1) }
                     )
                 }
                 item {
@@ -7542,6 +7559,12 @@ private fun computePreviewLayerBox(
     val primaryMain = imported.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
 
     return when {
+        targetKey == "COMIC_BUBBLE" -> {
+            val s = scene.style.comicBubbleScale.coerceIn(0.55f, 1.65f)
+            val cx = (0.5f + scene.style.comicBubbleOffsetX.coerceIn(-0.42f, 0.42f))
+            val cy = (0.21f + scene.style.comicBubbleOffsetY.coerceIn(-0.14f, 0.68f))
+            boxAround(cx, cy, 0.80f * s, 0.16f * s)
+        }
         targetKey == "HEADLINE" -> {
             val cy = (0.14f + scene.style.headlineOffsetY * 0.35f).coerceIn(0.08f, 0.45f)
             val s = scene.style.headlineScale.coerceIn(0.6f, 1.5f)

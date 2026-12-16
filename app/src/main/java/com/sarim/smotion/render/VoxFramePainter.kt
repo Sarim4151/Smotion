@@ -1710,16 +1710,20 @@ class VoxFramePainter(
                     (scene.style.comicAutoQuoteBubble && ComicAndMangaOverlaysRenderer.extractQuotedDialogue(scene.line).isNotBlank())
                 )
             if (wantsBubble) {
-                val bubW = (width * 0.84f).coerceAtMost(width - 28f * unit)
-                val bubH = (height * 0.165f).coerceIn(112f * unit, 220f * unit)
-                val bubLeft = (width - bubW) * 0.5f
-                val bubTop = height * 0.13f
+                val bScale = scene.style.comicBubbleScale.coerceIn(0.55f, 1.65f)
+                val bubW = (width * 0.80f * bScale).coerceIn(width * 0.36f, width - 20f * unit)
+                val bubH = (height * 0.16f * bScale).coerceIn(88f * unit, height * 0.34f)
+                val cx = width * (0.5f + scene.style.comicBubbleOffsetX.coerceIn(-0.42f, 0.42f))
+                val cy = height * (0.21f + scene.style.comicBubbleOffsetY.coerceIn(-0.14f, 0.68f))
+                val bubLeft = (cx - bubW * 0.5f).coerceIn(10f * unit, (width - bubW - 10f * unit).coerceAtLeast(10f * unit))
+                val bubTop = (cy - bubH * 0.5f).coerceIn(10f * unit, (height - bubH - 10f * unit).coerceAtLeast(10f * unit))
                 ComicAndMangaOverlaysRenderer.drawComicSpeechBubble(
                     canvas = canvas,
                     bounds = RectF(bubLeft, bubTop, bubLeft + bubW, bubTop + bubH),
                     scene = scene,
-                    progress = progress,
-                    unit = unit
+                    progress = guidedPanelState?.localProgress ?: progress,
+                    unit = unit,
+                    activePanelIndex = guidedPanelState?.activeIndex ?: 0
                 )
             }
             ComicAndMangaOverlaysRenderer.drawComicNarratorBoxAndActionSfx(

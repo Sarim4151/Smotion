@@ -684,7 +684,11 @@ data class SceneStyleConfig(
     val comicBubbleNarratorLabel: String = "",
     val comicBubbleTailSide: String = "LEFT",
     val shortsSeamlessLoop: Boolean = false,
-    val shortsClimaxTeaserHook: Boolean = false
+    val shortsClimaxTeaserHook: Boolean = false,
+    /** v14.8.0 Touch-draggable & pinch-resizable comic speech bubble placement */
+    val comicBubbleOffsetX: Float = 0.0f,
+    val comicBubbleOffsetY: Float = 0.0f,
+    val comicBubbleScale: Float = 1.0f
 )
 
 @Serializable
