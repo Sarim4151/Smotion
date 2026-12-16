@@ -3065,6 +3065,18 @@ private fun SceneDirectorStage(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            if (scene.graphicOverlay != VoxGraphicOverlay.NONE || scene.boardSurface != BoardSurface.NONE || scene.scienceDiagram != ScienceDiagramType.NONE) {
+                                item {
+                                    ElevatedAssistChip(
+                                        onClick = {
+                                            onManualEdit(null, null, null, VoxGraphicOverlay.NONE, null, null, null, null, null)
+                                            onEditBoardAndDiagram(BoardSurface.NONE, null, ScienceDiagramType.NONE, null, null)
+                                            onUpdateSceneStyle(false) { st -> st.copy(hideAutoProp = true) }
+                                        },
+                                        label = { Text("✕ Clear Graphic", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                            }
                             item {
                                 ElevatedAssistChip(
                                     onClick = { onRemoveBgForAsset(selectedAsset.assetId) },
@@ -3113,15 +3125,13 @@ private fun SceneDirectorStage(
                                     )
                                 }
                             }
-                            if (!scene.style.hideAutoProp || scene.graphicOverlay != VoxGraphicOverlay.NONE || scene.boardSurface != BoardSurface.NONE || scene.scienceDiagram != ScienceDiagramType.NONE) {
+                            if (!scene.style.hideAutoProp && scene.graphicOverlay == VoxGraphicOverlay.NONE && scene.boardSurface == BoardSurface.NONE && scene.scienceDiagram == ScienceDiagramType.NONE) {
                                 item {
                                     ElevatedAssistChip(
                                         onClick = {
-                                            onManualEdit(null, null, null, VoxGraphicOverlay.NONE, null, null, null, null, null)
-                                            onEditBoardAndDiagram(BoardSurface.NONE, null, ScienceDiagramType.NONE, null, null)
                                             onUpdateSceneStyle(false) { st -> st.copy(hideAutoProp = true) }
                                         },
-                                        label = { Text("✕ Clear Graphic", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                        label = { Text("✕ Hide Auto-Prop", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                                     )
                                 }
                             }

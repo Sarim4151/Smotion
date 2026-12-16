@@ -311,7 +311,7 @@ class VoxFramePainter(
             } else {
                 drawCoverParallax(target, bgBitmap, width, height, progress)
             }
-            if (isAeMode) {
+            if (isAeMode && !isComicStoryMode) {
                 CinematicEditorialAeEngine.drawBackdropColorWash(target, width, height, sceneIndex)
             } else if (scene.style.backgroundDim > 0.01f) {
                 dimPaint.alpha = (scene.style.backgroundDim.coerceIn(0f, 0.85f) * 255).toInt()
@@ -475,7 +475,7 @@ class VoxFramePainter(
         )
 
         // v10.36 Stop-Motion Paper Grain Boil (~7 fps) & Ambient Desk Dust Motes (skipped in smooth AE mode)
-        if (!isAeMode) TornPaperMotionRenderer.drawStopMotionPaperGrainAndDust(
+        if (!isAeMode && !isComicStoryMode) TornPaperMotionRenderer.drawStopMotionPaperGrainAndDust(
             canvas = canvas,
             width = width,
             height = height,
@@ -531,7 +531,8 @@ class VoxFramePainter(
         // Auto paper-map zoom when the line names a place and nothing else claims the overlay slot.
         val autoMapPlace = if (retentionMotion) RetentionMotionKit.autoMapPlace(scene) else null
         val hasOverlay = effectiveOverlay != VoxGraphicOverlay.NONE || autoMapPlace != null
-        val showProceduralProp = mainBmp == null && !hasBoard && !hasDiagram && !scene.style.hideAutoProp
+        // v14.5.2 Never stamp procedural paper-cutout icons (e.g. vintage camera) over real backgrounds or Comic Story Mode
+        val showProceduralProp = mainBmp == null && bgBitmap == null && !hasBoard && !hasDiagram && !scene.style.hideAutoProp && !isComicStoryMode
         val hasHero = mainBmp != null || showProceduralProp
 
         // v10.19: Alternate left/right editorial composition on odd scenes in landscape so scenes feel dynamic
