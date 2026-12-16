@@ -25,7 +25,7 @@ import kotlin.math.sin
  */
 object ComicAndMangaOverlaysRenderer {
 
-    private val QUOTE_REGEX = Regex("["“]([^"”]{3,90})["”]")
+    private val QUOTE_REGEX = Regex("""["“]([^"”]{3,90})["”]""")
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val BOLD_SANS: Typeface by lazy { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
 

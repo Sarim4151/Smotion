@@ -242,7 +242,7 @@ object EpisodePackImporter {
                             emphasizedWords = com.sarim.smotion.ai.VoxDirectorPlaybook.inferEmphasizedWords(line, headline)
                         )
                     } else com.sarim.smotion.model.SceneStyleConfig(
-                        hideAutoProp = assets.any { it.pickedUri != null },
+                        hideAutoProp = assets.any { it.importedUri != null },
                         emphasizedWords = com.sarim.smotion.ai.VoxDirectorPlaybook.inferEmphasizedWords(line, headline)
                     ),
                     particlePreset = SceneParticlePreset.fromKey(s.optString("particlePreset", "auto")),

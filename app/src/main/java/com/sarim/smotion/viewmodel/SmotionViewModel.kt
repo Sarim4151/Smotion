@@ -3063,7 +3063,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     guidedComicPanelPan = preset.isComic,
                     style = sc.style.copy(
                         pureCutoutMode = !preset.isComic && !preset.isAe,
-                        hideAutoProp = preset.isComic || sc.assets.any { it.pickedUri != null },
+                        hideAutoProp = preset.isComic || sc.assets.any { it.importedUri != null },
                         stopMotionFps = if (preset.isComic || preset.isAe) 0 else 12,
                         paperDioramaPreset = if (preset.isComic) "NONE" else sc.style.paperDioramaPreset,
                         cinematicAeMode = preset.isAe,
@@ -6853,7 +6853,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     ) {
         when {
             targetKey == "COMIC_BUBBLE" -> {
-                updateActiveSceneStyle(applyToAll = false) { st ->
+                updateActiveSceneStyle(false) { st ->
                     st.copy(
                         comicBubbleOffsetX = (st.comicBubbleOffsetX + dxFrac * 0.65f).coerceIn(-0.42f, 0.42f),
                         comicBubbleOffsetY = (st.comicBubbleOffsetY + dyFrac * 0.65f).coerceIn(-0.14f, 0.68f),
@@ -7480,7 +7480,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             append(state.hostPersona.name).append('|')
             append(state.speechEnvelope.size).append('|')
             append(state.envelopeBinMs).append('|')
-            append(cachedIntroEnvelope.size).append('|')
+            append(cachedIntroEnvelope?.size ?: 0).append('|')
             append(state.showRetentionBar).append('|')
             append(state.enablePaperTearHook).append('|')
             append(state.showSubscribeStamp).append('|')
@@ -7494,7 +7494,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             append(state.enableBoardPaperTear).append('|')
             append(state.collageKitEnabled).append('|')
             append(state.retentionMotionEnabled).append('|')
-            append(state.beatGrid?.beatsMs?.size ?: 0).append('|')
+            append(state.beatGrid?.hashCode() ?: 0).append('|')
             append((state.motionEnergy.scale * 100f).toInt())
         }
         val cached = cachedPreviewPainter
