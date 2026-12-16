@@ -1010,18 +1010,41 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                     rgbChromaticSplit = takeFx(st.rgbChromaticSplit)
                 )
             }
-            val animKey = pickBestAnimationForLine(
-                line = "${sc.headline} ${sc.line}",
-                index = idx,
-                scriptDomain = profile.domain,
-                lastAnimation = lastAnim
-            )
-            val trKey = inferTransitionType(
-                line = "${sc.headline} ${sc.line}",
-                boardSurface = sc.boardSurface.key,
-                index = idx,
-                lastTransition = lastTr
-            )
+            val isComicDomain = profile.domain == ScriptSemanticDirector.ScriptDomain.COMIC_SUPERHERO
+            val animKey = if (isComicDomain) {
+                // v14.3.0 Comicz-Style Motion-Comic motion: crisp panel zooms, pops & action hits (zero paper-fold/envelope presets!)
+                val comicAnims = listOf(
+                    MotionPreset.KEN_BURNS.key,
+                    MotionPreset.POP_IN.key,
+                    MotionPreset.COLLAGE_BURST.key,
+                    MotionPreset.KEN_BURNS.key
+                )
+                comicAnims[idx % comicAnims.size]
+            } else {
+                pickBestAnimationForLine(
+                    line = "${sc.headline} ${sc.line}",
+                    index = idx,
+                    scriptDomain = profile.domain,
+                    lastAnimation = lastAnim
+                )
+            }
+            val trKey = if (isComicDomain) {
+                // v14.3.0 Comicz-Style panel cuts: crisp hard cuts, whip pans & impact flash (never torn paper!)
+                val comicTrs = listOf(
+                    SceneTransitionType.HARD_CUT.key,
+                    SceneTransitionType.WHIP_PAN.key,
+                    SceneTransitionType.HARD_CUT.key,
+                    SceneTransitionType.FLASH_WHITE.key
+                )
+                comicTrs[idx % comicTrs.size]
+            } else {
+                inferTransitionType(
+                    line = "${sc.headline} ${sc.line}",
+                    boardSurface = sc.boardSurface.key,
+                    index = idx,
+                    lastTransition = lastTr
+                )
+            }
             val camKey = inferCameraMotion(
                 line = sc.line,
                 index = idx,
@@ -1042,16 +1065,34 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
             val isMidRehook = scenes.size >= 4 && idx == scenes.size / 2
             val isFinalPayoff = scenes.size > 1 && idx == scenes.size - 1
             val finalTrKey = when {
+                isComicDomain -> trKey
                 isMidRehook && trKey == lastTr -> SceneTransitionType.TORN_PAPER_CENTER_RIP.key
                 isMidRehook && trKey == SceneTransitionType.PAPER_WIPE.key -> SceneTransitionType.PAPER_PORTAL_ZOOM.key
                 else -> trKey
             }
             val finalTransition = if (sc.style.cinematicAeMode) aeTransitions[idx % aeTransitions.size] else SceneTransitionType.fromKey(finalTrKey)
             val autoEmph = sc.style.emphasizedWords.ifBlank { inferEmphasizedWords(sc.line, sc.headline) }
-            val retentionStyle = mergedStyle.copy(
-                emphasizedWords = autoEmph,
-                highlightSweep = mergedStyle.highlightSweep || isMidRehook || isFinalPayoff
-            )
+            val retentionStyle = if (isComicDomain) {
+                mergedStyle.copy(
+                    emphasizedWords = autoEmph,
+                    pureCutoutMode = false,
+                    paperDioramaPreset = "NONE",
+                    polaroidPinboardString = false,
+                    waxSealStamp = false,
+                    newspaperClippingPull = false,
+                    redactedTapeReveal = false,
+                    paperPlaneFlight = false,
+                    isometricPaperStack = false,
+                    paperShadowboxTunnel = false,
+                    stopMotionFps = 0,
+                    highlightSweep = false
+                )
+            } else {
+                mergedStyle.copy(
+                    emphasizedWords = autoEmph,
+                    highlightSweep = mergedStyle.highlightSweep || isMidRehook || isFinalPayoff
+                )
+            }
 
             // v13.9.0 Auto-choreograph per-asset animations & rhythmic staggered entrances (respecting manual overrides)
             val usedAssetAnims = mutableSetOf<String>()
@@ -1062,16 +1103,21 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                     asset
                 } else {
                     val chosenAnim = if (asset.assetAnimation.isBlank() || asset.assetAnimation.equals("AUTO", ignoreCase = true)) {
-                        inferAssetAnimation(
-                            role = asset.role,
-                            mediaKindName = asset.mediaKind.name,
-                            promptHint = "${asset.promptToUser} ${asset.mediaHint}",
-                            line = sc.line,
-                            sceneIndex = idx,
-                            totalScenes = scenes.size,
-                            assetIndex = aIdx,
-                            usedInScene = usedAssetAnims
-                        )
+                        if (isComicDomain) {
+                            val comicPool = listOf("STAMP_SLAM", "ZOOM_WHIP", "BOUNCE_POP", "IMPACT_SHAKE", "GLIDE_IN_LEFT", "GLIDE_IN_RIGHT")
+                            comicPool.firstOrNull { it !in usedAssetAnims } ?: comicPool[(idx + aIdx) % comicPool.size]
+                        } else {
+                            inferAssetAnimation(
+                                role = asset.role,
+                                mediaKindName = asset.mediaKind.name,
+                                promptHint = "${asset.promptToUser} ${asset.mediaHint}",
+                                line = sc.line,
+                                sceneIndex = idx,
+                                totalScenes = scenes.size,
+                                assetIndex = aIdx,
+                                usedInScene = usedAssetAnims
+                            )
+                        }
                     } else asset.assetAnimation
                     usedAssetAnims.add(chosenAnim)
                     val staggeredDelay = if (asset.enterDelayMs >= 0L) {
@@ -1105,9 +1151,14 @@ GOLDEN EXAMPLE (follow this exact JSON schema and craft standard):
                 transitionType = finalTransition,
                 cameraMotion = CameraMotionPreset.fromKey(camKey),
                 sfxCue = finalSfx,
+                guidedComicPanelPan = if (isComicDomain) true else sc.guidedComicPanelPan,
                 assets = choreographedAssets,
                 style = retentionStyle,
-                techniqueNote = "Pro Shorts AI (${profile.domain.label}): ${animKey.replace('_', ' ')} + ${finalTrKey.replace('_', ' ')} + ${usedAssetAnims.size} animated asset(s)"
+                techniqueNote = if (isComicDomain) {
+                    "Comic Storyteller Mode: ${animKey.replace('_', ' ')} + ${finalTrKey.replace('_', ' ')} + guided panel pan"
+                } else {
+                    "Pro Shorts AI (${profile.domain.label}): ${animKey.replace('_', ' ')} + ${finalTrKey.replace('_', ' ')} + ${usedAssetAnims.size} animated asset(s)"
+                }
             )
         }
     }

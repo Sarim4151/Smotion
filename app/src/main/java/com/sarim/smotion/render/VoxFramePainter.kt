@@ -268,13 +268,43 @@ class VoxFramePainter(
         // 1. Tactile Paper-Cutout Collage World OR imported background photo/video/GIF
         val bgLayer = layers.firstOrNull { it.role == AssetRole.BACKGROUND }
         val bgBitmap = bgLayer?.frameAt(elapsed)
-        val pureCutout = scene.style.pureCutoutMode || isAeMode
-        val smFps = if (isAeMode) 0 else scene.style.stopMotionFps
+        val isComicStoryMode = theme == VoxTheme.COMIC_POP ||
+            scene.guidedComicPanelPan ||
+            scene.graphicOverlay == VoxGraphicOverlay.COMIC_SFX_ONOMATOPOEIA ||
+            scene.graphicOverlay == VoxGraphicOverlay.COMIC_PANEL_PAN ||
+            scene.graphicOverlay == VoxGraphicOverlay.COMIC_SPEECH_BUBBLE
+        val pureCutout = !isComicStoryMode && (scene.style.pureCutoutMode || isAeMode)
+        val smFps = if (isAeMode || isComicStoryMode) 0 else scene.style.stopMotionFps
         val effElapsed = MotionGraphicsFxEngine.posterizeTimeMs(elapsed, smFps)
         fun drawBackgroundTo(target: Canvas) {
         if (bgBitmap != null) {
             target.drawColor(theme.bgHex)
-            drawCoverParallax(target, bgBitmap, width, height, progress)
+            val bmpRatio = bgBitmap.width.toFloat() / bgBitmap.height.coerceAtLeast(1).toFloat()
+            val canvasRatio = width.toFloat() / height.coerceAtLeast(1).toFloat()
+            if (isComicStoryMode && bmpRatio > canvasRatio * 1.15f) {
+                // v14.3.0 Comicz-Style 9:16 Panel Framing: soft darkened zoomed comic backdrop + crisp ink-bordered panel center!
+                drawCoverParallax(target, bgBitmap, width, height, progress)
+                val blurVeil = Paint().apply { color = Color.argb(150, 12, 14, 20) }
+                target.drawRect(0f, 0f, width.toFloat(), height.toFloat(), blurVeil)
+                val panelW = width * 0.94f
+                val panelH = (panelW / bmpRatio).coerceIn(height * 0.28f, height * 0.72f)
+                val left = (width - panelW) * 0.5f
+                val top = (height - panelH) * 0.44f
+                val panelRect = RectF(left, top, left + panelW, top + panelH)
+                val shadowP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(175, 0, 0, 0)
+                }
+                target.drawRect(RectF(left + 8f * unit, top + 10f * unit, panelRect.right + 8f * unit, panelRect.bottom + 10f * unit), shadowP)
+                target.drawBitmap(bgBitmap, null, panelRect, bitmapPaint)
+                val gutterBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.BLACK
+                    style = Paint.Style.STROKE
+                    strokeWidth = (6f * unit).coerceAtLeast(3.5f)
+                }
+                target.drawRect(panelRect, gutterBorder)
+            } else {
+                drawCoverParallax(target, bgBitmap, width, height, progress)
+            }
             if (isAeMode) {
                 CinematicEditorialAeEngine.drawBackdropColorWash(target, width, height, sceneIndex)
             } else if (scene.style.backgroundDim > 0.01f) {
@@ -968,7 +998,7 @@ class VoxFramePainter(
                     seed = scene.id + sceneIndex * 11
                 )
                 if (primaryAssetPose != null) {
-                    AssetAnimationEngine.drawAssetHardwareAccent(
+                    if (!isComicStoryMode) AssetAnimationEngine.drawAssetHardwareAccent(
                         canvas = canvas,
                         effectiveStyle = primaryAssetPose.effectiveStyle,
                         halfW = mainBmp.width * 0.5f,
@@ -1087,7 +1117,7 @@ class VoxFramePainter(
                     }
                     canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, drawPaint)
                 }
-                AssetAnimationEngine.drawAssetHardwareAccent(
+                if (!isComicStoryMode) AssetAnimationEngine.drawAssetHardwareAccent(
                     canvas = canvas,
                     effectiveStyle = pose.effectiveStyle,
                     halfW = bmp.width * 0.5f,
@@ -1191,7 +1221,7 @@ class VoxFramePainter(
             } else {
                 canvas.drawBitmap(propBmp, -propBmp.width / 2f, -propBmp.height / 2f, propPaint)
             }
-            AssetAnimationEngine.drawAssetHardwareAccent(
+            if (!isComicStoryMode) AssetAnimationEngine.drawAssetHardwareAccent(
                 canvas = canvas,
                 effectiveStyle = propPose.effectiveStyle,
                 halfW = propBmp.width * 0.5f,

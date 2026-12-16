@@ -1210,4 +1210,35 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertEquals(5_000L, fittedWithIntro[0].endMs)
         assertEquals(25_000L, fittedWithIntro.last().endMs)
     }
+
+    @Test
+    fun v143ComicStoryModeUsesComicStyleWithoutPaperClutter() {
+        val comicScript = "After Spider-Man decides to take a day off at the museum, Doctor Doom attacks with Doombots in this Marvel comic story."
+        val rawScenes = listOf(
+            SceneBeat(
+                id = 1,
+                line = "After Spider-Man decides to take a day off at the museum, Doctor Doom attacks with Doombots.",
+                headline = "SPIDER-MAN DAY OFF",
+                startMs = 0L,
+                endMs = 5000L,
+                assets = listOf(
+                    com.sarim.smotion.model.AssetRequirement(
+                        assetId = "c1",
+                        sceneId = 1,
+                        role = AssetRole.MAIN_SUBJECT,
+                        promptToUser = "Spider-Man comic panel"
+                    )
+                )
+            )
+        )
+        val directed = com.sarim.smotion.ai.VoxDirectorPlaybook.autoDirectAllScenes(rawScenes, comicScript)
+        assertEquals(1, directed.size)
+        val s1 = directed[0]
+        assertTrue("Expected guidedComicPanelPan enabled for comic story", s1.guidedComicPanelPan)
+        assertFalse("Expected pureCutoutMode OFF for comic story", s1.style.pureCutoutMode)
+        assertEquals("NONE", s1.style.paperDioramaPreset)
+        assertEquals(0, s1.style.stopMotionFps)
+        assertFalse("Expected non-torn transition for comic story", s1.transitionType.key.contains("torn"))
+        assertFalse("Expected comic asset animation without tape/paper", s1.assets[0].assetAnimation in setOf("PEEL_SLIDE", "TAPE_PEEL_CORNER", "TORN_UNROLL", "PENDULUM_SWING"))
+    }
 }
