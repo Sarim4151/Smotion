@@ -2595,15 +2595,7 @@ private fun SceneDirectorStage(
     onPickPdfPaper: () -> Unit,
     onImportPdfPage: (Int) -> Unit,
     onUpdateDocExtras: (String, String) -> Unit,
-    onSelectPantheon: (MythologyArchiveAndLoreLibrary.Pantheon) -> Unit,
-    onApplyMythOverlay: (VoxGraphicOverlay) -> Unit,
-    onLoadMythScript: () -> Unit,
-    onSearchMuseumArt: (String) -> Unit,
-    onGenerateComicPage: () -> Unit,
-    onToggleGuidedComicPan: (Boolean) -> Unit,
-    onApplyChannelPreset: (com.sarim.smotion.model.ChannelProfilePreset) -> Unit,
-    onApplyComicOverlay: (VoxGraphicOverlay) -> Unit,
-    onLoadComicTemplate: (ComicAndMangaOverlaysRenderer.ComicScriptTemplate) -> Unit,
+    comicMythVm: SmotionViewModel,
     onSelectDirectorTab: (DirectorStudioTab) -> Unit,
     onSelectColorGrade: (CinemaColorGrade) -> Unit,
     onSelectCaptionStyle: (CaptionStylePreset) -> Unit,
@@ -5828,7 +5820,7 @@ private fun SceneDirectorStage(
                 items(MythologyArchiveAndLoreLibrary.Pantheon.entries) { p ->
                     FilterChip(
                         selected = ui.selectedPantheon == p,
-                        onClick = { onSelectPantheon(p) },
+                        onClick = { comicMythVm.selectPantheon(p) },
                         label = { Text(p.label, maxLines = 1) }
                     )
                 }
@@ -5850,7 +5842,7 @@ private fun SceneDirectorStage(
                 items(mythOverlays) { ov ->
                     FilterChip(
                         selected = scene.graphicOverlay == ov,
-                        onClick = { onApplyMythOverlay(ov) },
+                        onClick = { comicMythVm.applyMythOverlayPresetToActiveScene(ov) },
                         label = { Text(ov.label, maxLines = 1) }
                     )
                 }
@@ -5865,12 +5857,12 @@ private fun SceneDirectorStage(
                     modifier = Modifier.weight(1f)
                 )
                 Button(
-                    onClick = { onSearchMuseumArt(mythArtQuery) },
+                    onClick = { comicMythVm.searchMuseumMythArtForActiveScene(mythArtQuery) },
                     enabled = !ui.isSearchingFreeMedia
                 ) { Text("CC0 Art") }
             }
 
-            OutlinedButton(onClick = onLoadMythScript, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { comicMythVm.loadMythVsScienceScriptTemplate() }, modifier = Modifier.fillMaxWidth()) {
                 Text("Load ${ui.selectedPantheon.label} Myth vs. Science 3-Act Script")
             }
         }
@@ -5891,7 +5883,7 @@ private fun SceneDirectorStage(
             }
 
             Button(
-                onClick = onGenerateComicPage,
+                onClick = { comicMythVm.generateFullComicPageForActiveScene() },
                 enabled = !ui.isGeneratingComicPage,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -5903,7 +5895,7 @@ private fun SceneDirectorStage(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(com.sarim.smotion.model.ChannelProfilePreset.entries) { cp ->
                     ElevatedAssistChip(
-                        onClick = { onApplyChannelPreset(cp) },
+                        onClick = { comicMythVm.applyChannelProfilePreset(cp) },
                         label = { Text(cp.label, maxLines = 1) }
                     )
                 }
@@ -5920,7 +5912,7 @@ private fun SceneDirectorStage(
                 }
                 Switch(
                     checked = scene.guidedComicPanelPan,
-                    onCheckedChange = onToggleGuidedComicPan
+                    onCheckedChange = { comicMythVm.toggleGuidedComicPanelPan(it) }
                 )
             }
 
@@ -6075,7 +6067,7 @@ private fun SceneDirectorStage(
                 items(comicOverlays) { ov ->
                     FilterChip(
                         selected = scene.graphicOverlay == ov,
-                        onClick = { onApplyComicOverlay(ov) },
+                        onClick = { comicMythVm.applyComicOverlayToActiveScene(ov) },
                         label = { Text(ov.label, maxLines = 1) }
                     )
                 }
@@ -6086,7 +6078,7 @@ private fun SceneDirectorStage(
                 items(ComicAndMangaOverlaysRenderer.ComicScriptTemplate.entries) { tmpl ->
                     FilterChip(
                         selected = false,
-                        onClick = { onLoadComicTemplate(tmpl) },
+                        onClick = { comicMythVm.loadComicScriptTemplate(tmpl) },
                         label = { Text(tmpl.label, maxLines = 1) }
                     )
                 }
@@ -7407,15 +7399,7 @@ private fun SceneDirectorStageHost(
                     onPickPdfPaper = onPickPdfPaper,
                     onImportPdfPage = viewModel::importSelectedPdfPage,
                     onUpdateDocExtras = viewModel::updateActiveSceneDocExtras,
-                    onSelectPantheon = viewModel::selectPantheon,
-                    onApplyMythOverlay = viewModel::applyMythOverlayPresetToActiveScene,
-                    onLoadMythScript = viewModel::loadMythVsScienceScriptTemplate,
-                    onSearchMuseumArt = viewModel::searchMuseumMythArtForActiveScene,
-                    onGenerateComicPage = viewModel::generateFullComicPageForActiveScene,
-                    onToggleGuidedComicPan = viewModel::toggleGuidedComicPanelPan,
-                    onApplyChannelPreset = viewModel::applyChannelProfilePreset,
-                    onApplyComicOverlay = viewModel::applyComicOverlayToActiveScene,
-                    onLoadComicTemplate = viewModel::loadComicScriptTemplate,
+                    comicMythVm = viewModel,
                     onSelectDirectorTab = viewModel::setDirectorTab,
                     onSelectColorGrade = viewModel::setColorGrade,
                     onSelectCaptionStyle = viewModel::setCaptionStyle,
