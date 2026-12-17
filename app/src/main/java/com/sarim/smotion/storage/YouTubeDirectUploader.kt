@@ -374,7 +374,7 @@ object YouTubeDirectUploader {
 
             val cleanTitle = title.trim().ifBlank { "Smotion Video" }.take(100)
             val cleanDesc = description.trim().take(5000)
-            val tagList = buildList {
+            val tagList = buildList<String> {
                 var totalTagChars = 0
                 for (raw in tagsCsv.split(",")) {
                     val clean = raw.trim()
