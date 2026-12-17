@@ -1240,7 +1240,6 @@ class VoxFramePainter(
         val propAssets = scene.assets.filter { it.role == AssetRole.PROP_OVERLAY }
         val propContainer = heroRect ?: layout.stageRect
         propLayers.forEachIndexed { idx, propLayer ->
-            val propBmp = propLayer.frameAt(elapsed) ?: return@forEachIndexed
             val propCfg = scene.assets.firstOrNull { it.assetId == propLayer.assetId } ?: propAssets.getOrNull(idx)
             val propDelay = if (propCfg != null && propCfg.enterDelayMs >= 0L) propCfg.enterDelayMs else 0L
             val propExitAt = propCfg?.exitAtMs ?: -1L
@@ -1251,6 +1250,7 @@ class VoxFramePainter(
             } else 1f
             if (propExitFactor <= 0.01f) return@forEachIndexed
             val propElapsed = (elapsed - propDelay).coerceAtLeast(0L)
+            val propBmp = propLayer.frameAt(propElapsed) ?: return@forEachIndexed
             val propSpeech = sampleSpeechEnergy(timeMs)
             val propBeat = RetentionMotionKit.beatPulse(timeMs, beatGrid)
             val targetProp = min(propContainer.width(), propContainer.height()) *

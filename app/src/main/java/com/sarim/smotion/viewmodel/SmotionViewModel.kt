@@ -290,6 +290,9 @@ data class SmotionUiState(
     val savedPlaybookProfiles: List<SavedPlaybookProfile> = emptyList(),
     val renderCleanForPostCaptions: Boolean = false,
     val lastExportCleanVoiceoverUri: Uri? = null,
+    val lastExportVoiceoverOffsetMs: Long = 0L,
+    val lastExportedScenes: List<SceneBeat>? = null,
+    val lastExportAspectFormat: AspectFormat? = null,
     val customStylePresets: List<CustomStylePreset> = emptyList(),
     val errorMessage: String? = null
 )
@@ -2396,6 +2399,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 exportedVideoNote = null,
                 showPostRenderStudio = false,
                 lastExportCleanVoiceoverUri = null,
+                    lastExportVoiceoverOffsetMs = 0L,
+                    lastExportedScenes = null,
+                    lastExportAspectFormat = null,
                 savedProjects = updated,
                 projectAssets = emptyList(),
                 projectAssetCounts = counts,
@@ -7564,6 +7570,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     exportedVideoNote = null,
                     showPostRenderStudio = false,
                     lastExportCleanVoiceoverUri = null,
+                    lastExportVoiceoverOffsetMs = 0L,
+                    lastExportedScenes = null,
+                    lastExportAspectFormat = null,
                     errorMessage = null
                 )
             }
@@ -7648,7 +7657,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         exportedVideoUri = res.savedUri,
                         exportedVideoNote = res.note,
                         showPostRenderStudio = res.savedUri != null,
-                        lastExportCleanVoiceoverUri = if (state.customIntroVideoUri == null) state.voiceoverUri else null
+                        lastExportCleanVoiceoverUri = if (state.customIntroVideoUri == null) state.voiceoverUri else null,
+                        lastExportVoiceoverOffsetMs = 0L,
+                        lastExportedScenes = auditedScenes,
+                        lastExportAspectFormat = state.aspectFormat
                     )
                 }
             } catch (t: Throwable) {
@@ -7678,11 +7690,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     isRendering = true,
                     renderProgress = 0.01f,
-                    renderStatus = "Rendering 9:16 Short (Scenes ${sIdx + 1}–${eIdx + 1}, ${String.format("%.1f", slice.durationMs / 1000.0)}s)...",
+                    renderStatus = "Rendering 9:16 Short (Scenes ${sIdx + 1}–${eIdx + 1}, ${String.format(java.util.Locale.US, "%.1f", slice.durationMs / 1000.0)}s)...",
                     exportedVideoUri = null,
                     exportedVideoNote = null,
                     showPostRenderStudio = false,
                     lastExportCleanVoiceoverUri = null,
+                    lastExportVoiceoverOffsetMs = 0L,
+                    lastExportedScenes = null,
+                    lastExportAspectFormat = null,
                     errorMessage = null
                 )
             }
@@ -7759,7 +7774,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         renderStatus = "9:16 Short exported to Movies/Smotion!",
                         exportedVideoUri = res.savedUri,
                         exportedVideoNote = "9:16 Short (Scenes ${sIdx + 1}–${eIdx + 1}) • ${res.note}",
-                        showPostRenderStudio = res.savedUri != null
+                        showPostRenderStudio = res.savedUri != null,
+                        lastExportCleanVoiceoverUri = state.voiceoverUri,
+                        lastExportVoiceoverOffsetMs = slice.audioOffsetMs,
+                        lastExportedScenes = auditedShort,
+                        lastExportAspectFormat = AspectFormat.VERTICAL_9_16
                     )
                 }
             } catch (t: Throwable) {

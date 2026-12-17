@@ -97,7 +97,7 @@ object OfflineGeoMapRenderer {
             49.2f to -12.2f, 50.3f to -16.0f, 47.2f to -25.1f, 44.0f to -24.8f, 44.4f to -19.0f, 47.8f to -14.8f, 49.2f to -12.2f
         )),
         // Russia & Northern Eurasia
-        GeoPoly("Russia", listOf("russia", "moscow", "siberia", "eurasia"), listOf(
+        GeoPoly("Russia", listOf("russia", "moscow", "siberia", "eurasia", "soviet", "ussr", "kremlin"), listOf(
             30.2f to 60.0f, 33.0f to 69.0f, 44.0f to 67.5f, 60.0f to 70.0f, 74.0f to 72.5f,
             104.0f to 77.2f, 128.0f to 73.0f, 155.0f to 71.0f, 178.0f to 66.5f, 168.0f to 60.0f,
             160.0f to 51.5f, 141.0f to 53.5f, 136.0f to 43.0f, 131.0f to 43.0f, 127.0f to 50.0f,
@@ -124,7 +124,7 @@ object OfflineGeoMapRenderer {
             136.6f to 36.8f, 131.5f to 34.2f, 130.2f to 31.4f
         )),
         // USA
-        GeoPoly("USA", listOf("usa", "america", "united states", "new york", "washington", "americas", "roanoke", "virginia", "silicon valley", "california", "wall street"), listOf(
+        GeoPoly("USA", listOf("usa", "america", "american", "united states", "new york", "washington", "pentagon", "americas", "roanoke", "virginia", "silicon valley", "california", "wall street"), listOf(
             -124.6f to 48.3f, -110.0f to 49.0f, -95.0f to 49.0f, -89.5f to 48.0f, -84.0f to 46.2f,
             -82.5f to 42.8f, -76.0f to 44.2f, -71.0f to 45.2f, -67.0f to 45.0f, -70.0f to 41.8f,
             -74.0f to 40.5f, -75.5f to 35.5f, -80.2f to 32.0f, -80.1f to 25.8f, -81.8f to 25.2f,
@@ -198,7 +198,7 @@ object OfflineGeoMapRenderer {
         GeoCity("USA", listOf("usa", "america", "united states", "washington", "americas"), -96.5f, 39.2f),
         GeoCity("China", listOf("china", "beijing", "shanghai"), 113.5f, 34.8f),
         GeoCity("Japan", listOf("japan", "tokyo", "kyoto"), 139.7f, 35.7f),
-        GeoCity("Russia", listOf("russia", "moscow"), 52.0f, 57.0f),
+        GeoCity("Russia", listOf("russia", "moscow", "soviet", "ussr", "kremlin"), 52.0f, 57.0f),
         GeoCity("Africa", listOf("africa", "sahara", "kenya"), 21.0f, 5.0f),
         GeoCity("Brazil", listOf("brazil", "south america", "amazon"), -51.5f, -13.5f),
         GeoCity("Australia", listOf("australia", "sydney", "oceania"), 134.5f, -25.2f),
@@ -364,11 +364,22 @@ object OfflineGeoMapRenderer {
         return bmp
     }
 
+    fun clearTextureCache() = synchronized(this) {
+        parchmentBitmapCache?.let { if (!it.isRecycled) it.recycle() }
+        kraftLandBitmapCache?.let { if (!it.isRecycled) it.recycle() }
+        kraftHighlightBitmapCache?.let { if (!it.isRecycled) it.recycle() }
+        parchmentBitmapCache = null
+        kraftLandBitmapCache = null
+        kraftHighlightBitmapCache = null
+    }
+
     private fun getParchmentShader(bounds: RectF): BitmapShader {
-        val bmp = parchmentBitmapCache ?: buildCrumpledPaperBitmap(
-            size = 320, baseR = 232, baseG = 207, baseB = 178,
-            creaseStrength = 0.095f, fiberStrength = 0.055f, seed = 17
-        ).also { parchmentBitmapCache = it }
+        val bmp = synchronized(this) {
+            parchmentBitmapCache?.takeUnless { it.isRecycled } ?: buildCrumpledPaperBitmap(
+                size = 320, baseR = 232, baseG = 207, baseB = 178,
+                creaseStrength = 0.095f, fiberStrength = 0.055f, seed = 17
+            ).also { parchmentBitmapCache = it }
+        }
         return BitmapShader(bmp, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
             val m = Matrix()
             val sc = max(bounds.width(), bounds.height()) / 320f
@@ -379,10 +390,12 @@ object OfflineGeoMapRenderer {
     }
 
     private fun getKraftLandShader(bounds: RectF): BitmapShader {
-        val bmp = kraftLandBitmapCache ?: buildCrumpledPaperBitmap(
-            size = 320, baseR = 212, baseG = 171, baseB = 124,
-            creaseStrength = 0.145f, fiberStrength = 0.085f, seed = 43
-        ).also { kraftLandBitmapCache = it }
+        val bmp = synchronized(this) {
+            kraftLandBitmapCache?.takeUnless { it.isRecycled } ?: buildCrumpledPaperBitmap(
+                size = 320, baseR = 212, baseG = 171, baseB = 124,
+                creaseStrength = 0.145f, fiberStrength = 0.085f, seed = 43
+            ).also { kraftLandBitmapCache = it }
+        }
         return BitmapShader(bmp, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
             val m = Matrix()
             val sc = max(bounds.width(), bounds.height()) / 320f
@@ -393,10 +406,12 @@ object OfflineGeoMapRenderer {
     }
 
     private fun getHighlightKraftShader(bounds: RectF): BitmapShader {
-        val bmp = kraftHighlightBitmapCache ?: buildCrumpledPaperBitmap(
-            size = 320, baseR = 198, baseG = 104, baseB = 68,
-            creaseStrength = 0.15f, fiberStrength = 0.085f, seed = 79
-        ).also { kraftHighlightBitmapCache = it }
+        val bmp = synchronized(this) {
+            kraftHighlightBitmapCache?.takeUnless { it.isRecycled } ?: buildCrumpledPaperBitmap(
+                size = 320, baseR = 198, baseG = 104, baseB = 68,
+                creaseStrength = 0.15f, fiberStrength = 0.085f, seed = 79
+            ).also { kraftHighlightBitmapCache = it }
+        }
         return BitmapShader(bmp, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
             val m = Matrix()
             val sc = max(bounds.width(), bounds.height()) / 320f

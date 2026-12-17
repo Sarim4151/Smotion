@@ -368,7 +368,7 @@ object Media3GpuExportPipeline {
                 savedUri = savedUri,
                 outputFile = null,
                 elapsedMs = elapsed,
-                note = "Burned ${sortedCues.size} $modeLabel on GPU (${String.format("%.1f", elapsed / 1000.0)}s) -> Movies/Smotion"
+                note = "Burned ${sortedCues.size} $modeLabel on GPU (${String.format(java.util.Locale.US, "%.1f", elapsed / 1000.0)}s) -> Movies/Smotion"
             )
         } else {
             CaptionBurnResult(

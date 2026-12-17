@@ -8,13 +8,16 @@ plugins {
 android {
     namespace = "com.sarim.smotion"
     compileSdk = 35
+    System.getenv("SMOTION_NDK_VERSION")?.takeIf { it.isNotBlank() }?.let {
+        ndkVersion = it
+    }
 
     defaultConfig {
         applicationId = "com.sarim.smotion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 212
-        versionName = "15.7.3"
+        versionCode = 213
+        versionName = "15.8.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")

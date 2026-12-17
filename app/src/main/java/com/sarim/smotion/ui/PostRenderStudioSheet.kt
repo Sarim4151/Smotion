@@ -160,11 +160,35 @@ fun PostRenderStudioDialog(
     var cues by remember {
         mutableStateOf(PostRenderAutoCaptionEngine.buildInitialCuesFromScenes(scenes))
     }
-    var selectedStyle by remember { mutableStateOf(PostCaptionStyle.SHORTS_YELLOW) }
-    var verticalPosition by remember { mutableFloatStateOf(0.78f) }
-    var captionSizeScale by remember { mutableFloatStateOf(1.0f) }
-    var highlightActiveWord by remember { mutableStateOf(true) }
-    var wordsPerCue by remember { mutableIntStateOf(4) }
+    val captionPrefs = remember(context) {
+        context.getSharedPreferences("smotion_post_caption_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var selectedStyle by remember {
+        val savedName = captionPrefs.getString("style", PostCaptionStyle.SHORTS_YELLOW.name)
+        val parsed = PostCaptionStyle.entries.firstOrNull { it.name == savedName } ?: PostCaptionStyle.SHORTS_YELLOW
+        mutableStateOf(parsed)
+    }
+    var verticalPosition by remember {
+        mutableFloatStateOf(captionPrefs.getFloat("vertical_pos", 0.78f).coerceIn(0.18f, 0.86f))
+    }
+    var captionSizeScale by remember {
+        mutableFloatStateOf(captionPrefs.getFloat("size_scale", 1.0f).coerceIn(0.55f, 1.60f))
+    }
+    var highlightActiveWord by remember {
+        mutableStateOf(captionPrefs.getBoolean("highlight_word", true))
+    }
+    var wordsPerCue by remember {
+        mutableIntStateOf(captionPrefs.getInt("words_per_cue", 4).coerceIn(3, 5))
+    }
+    LaunchedEffect(selectedStyle, verticalPosition, captionSizeScale, highlightActiveWord, wordsPerCue) {
+        captionPrefs.edit()
+            .putString("style", selectedStyle.name)
+            .putFloat("vertical_pos", verticalPosition)
+            .putFloat("size_scale", captionSizeScale)
+            .putBoolean("highlight_word", highlightActiveWord)
+            .putInt("words_per_cue", wordsPerCue)
+            .apply()
+    }
     var isTranscribing by remember { mutableStateOf(false) }
     var isBurning by remember { mutableStateOf(false) }
     var captionProgress by remember { mutableFloatStateOf(0f) }
@@ -832,8 +856,9 @@ private fun AutoCaptionStudioTab(
 
                         // Hide draft Compose overlay when previewing the real GPU-burned MP4!
                         if (!showingBurnedMp4 && activeCue != null && activeCue.text.isNotBlank()) {
-                            val topOffset = (boxHeight * verticalPosition - 22.dp)
-                                .coerceIn(6.dp, (boxHeight - 40.dp).coerceAtLeast(6.dp))
+                            val estChipHeight = 36.dp * captionSizeScale.coerceIn(0.8f, 1.45f)
+                            val topOffset = (boxHeight * verticalPosition - estChipHeight * 0.55f)
+                                .coerceIn(6.dp, (boxHeight - estChipHeight - 6.dp).coerceAtLeast(6.dp))
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()

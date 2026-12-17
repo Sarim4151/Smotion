@@ -64,6 +64,7 @@ jobs:
             exit 1
           fi
           echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          echo "SMOTION_NDK_VERSION=$(basename "$ANDROID_NDK_HOME")" >> "$GITHUB_ENV"
 
           mkdir -p /tmp/xn-ptts-target
           rm -rf /tmp/xn-ptts

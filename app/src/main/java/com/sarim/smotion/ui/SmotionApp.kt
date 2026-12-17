@@ -296,7 +296,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    text = "v15.7.3",
+                                    text = "v15.8.0",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -1645,15 +1645,18 @@ fun SmotionApp(viewModel: SmotionViewModel) {
 
     val studioVideoUri = ui.exportedVideoUri
     if (ui.showPostRenderStudio && studioVideoUri != null) {
+        val exportedScenesForStudio = ui.lastExportedScenes ?: ui.scenes
+        val exportedFormatForStudio = ui.lastExportAspectFormat ?: ui.aspectFormat
         PostRenderStudioDialog(
             videoUri = studioVideoUri,
             cleanVoiceoverUri = ui.lastExportCleanVoiceoverUri,
+            voiceoverOffsetMs = ui.lastExportVoiceoverOffsetMs,
             projectTitle = ui.projectTitle,
             channelName = ui.channelWatermark,
             scriptText = ui.scriptText,
-            scenes = ui.scenes,
-            aspectFormat = ui.aspectFormat,
-            inRenderCaptionsWereBaked = ui.scenes.any { it.style.showCaptions } && !ui.renderCleanForPostCaptions,
+            scenes = exportedScenesForStudio,
+            aspectFormat = exportedFormatForStudio,
+            inRenderCaptionsWereBaked = exportedScenesForStudio.any { it.style.showCaptions } && !ui.renderCleanForPostCaptions,
             onVideoUpdated = { newUri, note -> viewModel.updateExportedVideoFromStudio(newUri, note) },
             onDismiss = viewModel::closePostRenderStudio
         )

@@ -66,7 +66,12 @@ object MediaLayerDecoder {
     ): DecodedMediaLayer? {
         val uri = req.importedUri ?: return null
         if (req.skipped) return null
-        val kind = detectMediaKind(context, uri)
+        val detectedKind = detectMediaKind(context, uri)
+        val kind = if (detectedKind == MediaKind.IMAGE && req.mediaKind != MediaKind.IMAGE) {
+            req.mediaKind
+        } else {
+            detectedKind
+        }
 
         val rawFrames: Pair<List<Bitmap>, Long> = when (kind) {
             MediaKind.GIF -> decodeGifFrames(context, uri, maxDim, maxFrames)
@@ -88,6 +93,7 @@ object MediaLayerDecoder {
         if (rawFrames.first.isEmpty()) return null
 
         val isVideoOrGif = kind == MediaKind.VIDEO_CLIP || kind == MediaKind.GIF
+        val gifHasTransparentAlpha = kind == MediaKind.GIF && rawFrames.first.firstOrNull()?.let { hasTransparentCorners(it) } == true
         val stylized = rawFrames.first.mapIndexed { frameIdx, frame ->
             // v13.3.2: Only apply archival film grain + vignette border to opaque BACKGROUND layers;
             // running it on transparent cutouts painted a black rectangular frame onto the transparent alpha box.
@@ -99,7 +105,7 @@ object MediaLayerDecoder {
 
             val edgeMode = req.cutoutEdgeStyle
             val needsTornPaper = if (isVideoOrGif) {
-                applyTornPaperToVideoGif && (edgeMode != "CLEAN_ALPHA" && edgeMode != "NONE")
+                applyTornPaperToVideoGif && !gifHasTransparentAlpha && (edgeMode != "CLEAN_ALPHA" && edgeMode != "NONE")
             } else {
                 req.useStickerCutout && req.role != AssetRole.BACKGROUND && (edgeMode != "CLEAN_ALPHA" && edgeMode != "NONE")
             }
@@ -148,6 +154,21 @@ object MediaLayerDecoder {
             assetId = req.assetId,
             isCutout = req.useStickerCutout
         )
+    }
+
+    private fun hasTransparentCorners(bmp: Bitmap): Boolean {
+        if (!bmp.hasAlpha() || bmp.width < 4 || bmp.height < 4) return false
+        val w = bmp.width
+        val h = bmp.height
+        val samples = listOf(
+            bmp.getPixel(1, 1),
+            bmp.getPixel(w - 2, 1),
+            bmp.getPixel(1, h - 2),
+            bmp.getPixel(w - 2, h - 2),
+            bmp.getPixel(w / 2, 1),
+            bmp.getPixel(w / 2, h - 2)
+        )
+        return samples.count { Color.alpha(it) < 200 } >= 3
     }
 
     @Suppress("DEPRECATION")
