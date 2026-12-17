@@ -431,14 +431,14 @@ object PostRenderAutoCaptionEngine {
             )
             recognizer = OfflineRecognizer(assetManager = null, config = config)
 
-            val chunkSize = CHUNK_SECONDS * ASR_SAMPLE_RATE
-            val totalChunks = ((pcm16k.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
+            val chunkRanges = buildSilenceAwareChunkRanges(pcm16k, CHUNK_SECONDS * ASR_SAMPLE_RATE)
+            val totalChunks = chunkRanges.size.coerceAtLeast(1)
             val allWords = mutableListOf<TimedWord>()
             val transcriptParts = mutableListOf<String>()
 
-            for (chunkIdx in 0 until totalChunks) {
-                val startSample = chunkIdx * chunkSize
-                val endSample = (startSample + chunkSize).coerceAtMost(pcm16k.size)
+            for ((chunkIdx, range) in chunkRanges.withIndex()) {
+                val startSample = range.first
+                val endSample = range.second
                 if (endSample - startSample < 800) continue
 
                 val pct = 0.65f + 0.32f * (chunkIdx.toFloat() / totalChunks.toFloat())
@@ -554,9 +554,12 @@ object PostRenderAutoCaptionEngine {
             val rawTok = tokens[i]
             if (rawTok.isEmpty()) continue
             val tsMs = chunkOffsetMs + (timestampsSec[i] * 1000f).toLong().coerceAtLeast(0L)
-            val startsNewWord = rawTok.startsWith(" ") || rawTok.startsWith("\u2581")
+            val rawStartsNewWord = rawTok.startsWith(" ") || rawTok.startsWith("\u2581")
             val piece = rawTok.replace("\u2581", "").trim()
             if (piece.isEmpty()) continue
+            val isAttachedSuffix = piece.startsWith("'") || piece.startsWith("\u2019") || piece.startsWith("-") ||
+                piece == "," || piece == "." || piece == "?" || piece == "!"
+            val startsNewWord = rawStartsNewWord && !isAttachedSuffix
 
             if (startsNewWord && curText.isNotEmpty()) {
                 flushWord(tsMs)
@@ -650,6 +653,51 @@ object PostRenderAutoCaptionEngine {
             }
         }
         return raw
+    }
+
+    /**
+     * Splits 16 kHz mono PCM into ~targetChunkSamples slices, snapping each internal cut point to the
+     * quietest 80 ms energy valley within ±2.5 s so spoken words are never sliced in half across chunks.
+     */
+    private fun buildSilenceAwareChunkRanges(pcm: FloatArray, targetChunkSamples: Int): List<Pair<Int, Int>> {
+        if (pcm.isEmpty()) return emptyList()
+        if (pcm.size <= targetChunkSamples + ASR_SAMPLE_RATE * 3) {
+            return listOf(0 to pcm.size)
+        }
+        val ranges = mutableListOf<Pair<Int, Int>>()
+        var cursor = 0
+        val searchRadius = (ASR_SAMPLE_RATE * 2.5f).toInt()
+        val windowSamples = (ASR_SAMPLE_RATE * 0.08f).toInt().coerceAtLeast(320)
+        val stepSamples = (ASR_SAMPLE_RATE * 0.04f).toInt().coerceAtLeast(160)
+
+        while (cursor < pcm.size) {
+            val remaining = pcm.size - cursor
+            if (remaining <= targetChunkSamples + ASR_SAMPLE_RATE * 3) {
+                ranges += cursor to pcm.size
+                break
+            }
+            val idealCut = cursor + targetChunkSamples
+            val minCut = (idealCut - searchRadius).coerceAtLeast(cursor + ASR_SAMPLE_RATE * 6)
+            val maxCut = (idealCut + searchRadius).coerceAtMost(pcm.size - ASR_SAMPLE_RATE * 2)
+            var bestCut = idealCut.coerceIn(minCut, maxCut)
+            var bestEnergy = Double.MAX_VALUE
+            var pos = minCut
+            while (pos + windowSamples <= maxCut) {
+                var sumSq = 0.0
+                for (k in pos until pos + windowSamples) {
+                    val v = pcm[k].toDouble()
+                    sumSq += v * v
+                }
+                if (sumSq < bestEnergy) {
+                    bestEnergy = sumSq
+                    bestCut = pos + windowSamples / 2
+                }
+                pos += stepSamples
+            }
+            ranges += cursor to bestCut
+            cursor = bestCut
+        }
+        return ranges
     }
 
     private fun resample44100To16000(input: FloatArray): FloatArray {

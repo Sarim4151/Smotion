@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -92,6 +95,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -158,6 +162,7 @@ fun PostRenderStudioDialog(
     }
     var selectedStyle by remember { mutableStateOf(PostCaptionStyle.SHORTS_YELLOW) }
     var verticalPosition by remember { mutableFloatStateOf(0.78f) }
+    var captionSizeScale by remember { mutableFloatStateOf(1.0f) }
     var highlightActiveWord by remember { mutableStateOf(true) }
     var wordsPerCue by remember { mutableIntStateOf(4) }
     var isTranscribing by remember { mutableStateOf(false) }
@@ -292,6 +297,7 @@ fun PostRenderStudioDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
             dismissOnBackPress = !isBusy,
             dismissOnClickOutside = false
         )
@@ -301,6 +307,11 @@ fun PostRenderStudioDialog(
             color = MaterialTheme.colorScheme.background
         ) {
             Scaffold(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .imePadding(),
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
                     Column(
                         modifier = Modifier
@@ -395,6 +406,7 @@ fun PostRenderStudioDialog(
                                                 cues = cues,
                                                 style = selectedStyle,
                                                 verticalPosition = verticalPosition,
+                                                captionSizeScale = captionSizeScale,
                                                 highlightActiveWord = highlightActiveWord,
                                                 onProgress = { p -> captionProgress = p }
                                             )
@@ -416,7 +428,9 @@ fun PostRenderStudioDialog(
                                 ) {
                                     Text(
                                         if (isBurning) "Burning on GPU..." else "Burn Captions onto Video",
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 OutlinedButton(
@@ -447,6 +461,7 @@ fun PostRenderStudioDialog(
                         cues = cues,
                         selectedStyle = selectedStyle,
                         verticalPosition = verticalPosition,
+                        captionSizeScale = captionSizeScale,
                         highlightActiveWord = highlightActiveWord,
                         wordsPerCue = wordsPerCue,
                         inRenderCaptionsWereBaked = inRenderCaptionsWereBaked,
@@ -499,6 +514,7 @@ fun PostRenderStudioDialog(
                         onWordsPerCueChange = { wordsPerCue = it },
                         onStyleChange = { selectedStyle = it },
                         onVerticalPosChange = { verticalPosition = it },
+                        onCaptionSizeScaleChange = { captionSizeScale = it },
                         onHighlightWordChange = { highlightActiveWord = it },
                         onRunAsr = {
                             runCatching { videoViewRef?.pause() }
@@ -719,6 +735,7 @@ private fun AutoCaptionStudioTab(
     cues: List<EditableCaptionCue>,
     selectedStyle: PostCaptionStyle,
     verticalPosition: Float,
+    captionSizeScale: Float,
     highlightActiveWord: Boolean,
     wordsPerCue: Int,
     inRenderCaptionsWereBaked: Boolean,
@@ -740,6 +757,7 @@ private fun AutoCaptionStudioTab(
     onWordsPerCueChange: (Int) -> Unit,
     onStyleChange: (PostCaptionStyle) -> Unit,
     onVerticalPosChange: (Float) -> Unit,
+    onCaptionSizeScaleChange: (Float) -> Unit,
     onHighlightWordChange: (Boolean) -> Unit,
     onRunAsr: () -> Unit,
     onSaveSrt: () -> Unit,
@@ -790,6 +808,7 @@ private fun AutoCaptionStudioTab(
                             .background(Color.Black)
                             .clickable(enabled = !isBusy) { onTogglePlay() }
                     ) {
+                        val boxWidth = maxWidth
                         val boxHeight = maxHeight
                         key(previewUri) {
                             AndroidView(
@@ -818,14 +837,16 @@ private fun AutoCaptionStudioTab(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = topOffset, start = 10.dp, end = 10.dp),
+                                    .padding(top = topOffset, start = 6.dp, end = 6.dp),
                                 contentAlignment = Alignment.TopCenter
                             ) {
                                 LiveCaptionPreviewChip(
                                     cue = activeCue,
                                     activeWordIdx = activeWordIdx,
                                     style = selectedStyle,
-                                    highlightActiveWord = highlightActiveWord
+                                    highlightActiveWord = highlightActiveWord,
+                                    captionSizeScale = captionSizeScale,
+                                    maxBoxWidth = boxWidth
                                 )
                             }
                         }
@@ -1038,6 +1059,23 @@ private fun AutoCaptionStudioTab(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Caption Size: ${(captionSizeScale * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.width(116.dp)
+                        )
+                        Slider(
+                            value = captionSizeScale,
+                            onValueChange = onCaptionSizeScaleChange,
+                            valueRange = 0.55f..1.60f,
+                            enabled = !isBusy,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -1123,10 +1161,14 @@ private fun LiveCaptionPreviewChip(
     cue: EditableCaptionCue,
     activeWordIdx: Int,
     style: PostCaptionStyle,
-    highlightActiveWord: Boolean
+    highlightActiveWord: Boolean,
+    captionSizeScale: Float,
+    maxBoxWidth: Dp
 ) {
     val words = cue.text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (words.isEmpty()) return
     val upper = style == PostCaptionStyle.SHORTS_YELLOW || style == PostCaptionStyle.COMIC_BOLD
+    val displayWords = words.map { if (upper) it.uppercase() else it }
     val baseColor = when {
         highlightActiveWord && style == PostCaptionStyle.SHORTS_YELLOW -> Color.White
         style == PostCaptionStyle.SHORTS_YELLOW -> Color(0xFFFFE600)
@@ -1139,43 +1181,90 @@ private fun LiveCaptionPreviewChip(
         PostCaptionStyle.MINIMAL_WHITE -> Color(0xFFFFE600)
     }
 
-    val annotated = buildAnnotatedString {
-        words.forEachIndexed { idx, w ->
-            val txt = if (upper) w.uppercase() else w
-            val isAct = highlightActiveWord && idx == activeWordIdx
-            withStyle(
-                SpanStyle(
-                    color = if (isAct) activeColor else baseColor,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = if (isAct) 16.sp else 14.sp
-                )
-            ) {
-                append(txt)
+    // Wrap strictly on word boundaries (max 2 balanced lines) so a single word is NEVER split mid-word.
+    val availWidthDp = (maxBoxWidth.value - 22f).coerceAtLeast(64f)
+    val styleRatio = when (style) {
+        PostCaptionStyle.SHORTS_YELLOW -> 0.088f
+        PostCaptionStyle.COMIC_BOLD -> 0.080f
+        PostCaptionStyle.DARK_PILL -> 0.074f
+        PostCaptionStyle.MINIMAL_WHITE -> 0.078f
+    }
+    val desiredSp = (maxBoxWidth.value * styleRatio * captionSizeScale.coerceIn(0.55f, 1.60f)).coerceIn(6.5f, 22f)
+    val charWidthFactor = if (upper) 0.68f else 0.58f
+
+    val wrappedLines: List<List<Int>> = remember(displayWords, availWidthDp, desiredSp) {
+        val allIndices = displayWords.indices.toList()
+        val totalChars = displayWords.sumOf { it.length } + (displayWords.size - 1).coerceAtLeast(0)
+        if (displayWords.size <= 1 || totalChars * desiredSp * charWidthFactor <= availWidthDp * 0.94f) {
+            listOf(allIndices)
+        } else {
+            var bestSplit = 1
+            var bestMaxLen = Int.MAX_VALUE
+            for (split in 1 until displayWords.size) {
+                val leftLen = (0 until split).sumOf { displayWords[it].length } + (split - 1).coerceAtLeast(0)
+                val rightLen = (split until displayWords.size).sumOf { displayWords[it].length } +
+                    (displayWords.size - split - 1).coerceAtLeast(0)
+                val maxLen = maxOf(leftLen, rightLen)
+                if (maxLen < bestMaxLen) {
+                    bestMaxLen = maxLen
+                    bestSplit = split
+                }
             }
-            if (idx < words.lastIndex) append(" ")
+            listOf((0 until bestSplit).toList(), (bestSplit until displayWords.size).toList())
         }
     }
+
+    val widestLineChars = wrappedLines.maxOfOrNull { line ->
+        line.sumOf { displayWords[it].length } + (line.size - 1).coerceAtLeast(0)
+    }?.coerceAtLeast(1) ?: 1
+    val longestWordChars = displayWords.maxOf { it.length }.coerceAtLeast(1)
+    val maxAllowedSpForLine = (availWidthDp * 0.94f) / (widestLineChars * charWidthFactor)
+    val maxAllowedSpForWord = (availWidthDp * 0.92f) / (longestWordChars * charWidthFactor * 1.10f)
+    val baseSp = minOf(desiredSp, maxAllowedSpForLine, maxAllowedSpForWord).coerceIn(6.0f, 22f)
+    val activeSp = (baseSp * 1.10f).coerceAtMost(24f)
 
     val boxModifier = when (style) {
         PostCaptionStyle.COMIC_BOLD -> Modifier
             .background(Color(0xE810121C), RoundedCornerShape(6.dp))
             .border(1.5.dp, Color(0xFFFFD600), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 6.dp, vertical = 3.dp)
         PostCaptionStyle.DARK_PILL -> Modifier
-            .background(Color(0xC60C0E16), RoundedCornerShape(14.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-        else -> Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            .background(Color(0xC60C0E16), RoundedCornerShape(12.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+        else -> Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
     }
 
     Box(modifier = boxModifier) {
-        Text(
-            text = annotated,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            style = TextStyle(
-                shadow = Shadow(color = Color.Black, offset = Offset(1.5f, 1.5f), blurRadius = 4f)
-            )
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            wrappedLines.forEach { lineIndices ->
+                val lineAnnotated = buildAnnotatedString {
+                    lineIndices.forEachIndexed { pos, wordIdx ->
+                        val isAct = highlightActiveWord && wordIdx == activeWordIdx
+                        withStyle(
+                            SpanStyle(
+                                color = if (isAct) activeColor else baseColor,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = if (isAct) activeSp.sp else baseSp.sp
+                            )
+                        ) {
+                            append(displayWords[wordIdx])
+                        }
+                        if (pos < lineIndices.lastIndex) append(" ")
+                    }
+                }
+                Text(
+                    text = lineAnnotated,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    style = TextStyle(
+                        lineHeight = (activeSp * 1.15f).sp,
+                        shadow = Shadow(color = Color.Black, offset = Offset(1.5f, 1.5f), blurRadius = 4f)
+                    )
+                )
+            }
+        }
     }
 }
 

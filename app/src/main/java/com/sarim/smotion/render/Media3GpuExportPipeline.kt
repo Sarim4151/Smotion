@@ -225,6 +225,7 @@ object Media3GpuExportPipeline {
         cues: List<EditableCaptionCue>,
         style: PostCaptionStyle = PostCaptionStyle.SHORTS_YELLOW,
         verticalPosition: Float = 0.78f,
+        captionSizeScale: Float = 1.0f,
         highlightActiveWord: Boolean = true,
         onProgress: (Float) -> Unit = {}
     ): CaptionBurnResult {
@@ -248,6 +249,7 @@ object Media3GpuExportPipeline {
             cues = sortedCues,
             style = style,
             verticalPosition = verticalPosition.coerceIn(0.15f, 0.88f),
+            captionSizeScale = captionSizeScale.coerceIn(0.55f, 1.60f),
             highlightActiveWord = highlightActiveWord
         )
 
@@ -386,6 +388,7 @@ object Media3GpuExportPipeline {
         private val cues: List<EditableCaptionCue>,
         private val style: PostCaptionStyle,
         private val verticalPosition: Float,
+        private val captionSizeScale: Float = 1.0f,
         private val highlightActiveWord: Boolean
     ) : BitmapOverlay() {
 
@@ -470,22 +473,40 @@ object Media3GpuExportPipeline {
         private fun drawCueOnCanvas(canvas: Canvas, cue: EditableCaptionCue, activeWordIdx: Int) {
             val isPortrait = height >= width
             val baseDim = minOf(width, height).toFloat()
-            val textSizePx = when (style) {
+            val baseTextSizePx = when (style) {
                 PostCaptionStyle.SHORTS_YELLOW -> baseDim * (if (isPortrait) 0.068f else 0.062f)
                 PostCaptionStyle.COMIC_BOLD -> baseDim * (if (isPortrait) 0.062f else 0.056f)
                 PostCaptionStyle.DARK_PILL -> baseDim * (if (isPortrait) 0.054f else 0.050f)
                 PostCaptionStyle.MINIMAL_WHITE -> baseDim * (if (isPortrait) 0.058f else 0.054f)
             }
-            textPaint.textSize = textSizePx
-            strokePaint.textSize = textSizePx
-
             val rawWords = cue.text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             if (rawWords.isEmpty()) return
             val upper = style == PostCaptionStyle.SHORTS_YELLOW || style == PostCaptionStyle.COMIC_BOLD
             val displayWords = rawWords.map { if (upper) it.uppercase() else it }
 
-            val maxTextWidth = width * 0.86f
-            val wrappedLines = wrapWordIndices(displayWords, textPaint, maxTextWidth, maxLines = 2)
+            val maxTextWidth = width * 0.88f
+            val minTextSizePx = baseDim * 0.026f
+            var textSizePx = (baseTextSizePx * captionSizeScale.coerceIn(0.55f, 1.60f)).coerceAtLeast(minTextSizePx)
+            var wrappedLines: List<List<Int>> = emptyList()
+
+            // Auto-fit textSizePx so no single word or line ever splits mid-word or clips off-screen.
+            for (attempt in 0 until 18) {
+                textPaint.textSize = textSizePx
+                strokePaint.textSize = textSizePx
+                val spaceMeasure = textPaint.measureText(" ")
+                val longestWordW = displayWords.maxOf { textPaint.measureText(it) } * 1.10f
+                wrappedLines = wrapWordIndices(displayWords, textPaint, maxTextWidth, maxLines = 2)
+                val widestLineW = wrappedLines.maxOfOrNull { indices ->
+                    indices.sumOf { textPaint.measureText(displayWords[it]).toDouble() }.toFloat() +
+                        spaceMeasure * (indices.size - 1).coerceAtLeast(0)
+                } ?: 0f
+                if ((longestWordW <= maxTextWidth && widestLineW * 1.05f <= maxTextWidth) || textSizePx <= minTextSizePx) {
+                    break
+                }
+                textSizePx = (textSizePx * 0.93f).coerceAtLeast(minTextSizePx)
+            }
+            textPaint.textSize = textSizePx
+            strokePaint.textSize = textSizePx
             if (wrappedLines.isEmpty()) return
 
             val fm = textPaint.fontMetrics
@@ -594,13 +615,40 @@ object Media3GpuExportPipeline {
             maxLines: Int
         ): List<List<Int>> {
             if (words.isEmpty()) return emptyList()
+            val spaceW = paint.measureText(" ")
+            val widths = FloatArray(words.size) { paint.measureText(words[it]) }
+            val singleLineW = widths.sum() + spaceW * (words.size - 1).coerceAtLeast(0)
+            if (words.size == 1 || maxLines <= 1 || singleLineW <= maxWidth) {
+                return listOf(words.indices.toList())
+            }
+            // Choose the most balanced word-boundary split for 2 lines so no word is ever split or orphaned awkwardly.
+            if (maxLines == 2) {
+                var bestSplit = 1
+                var bestWidest = Float.MAX_VALUE
+                for (split in 1 until words.size) {
+                    var leftW = 0f
+                    for (i in 0 until split) {
+                        leftW += widths[i]
+                        if (i > 0) leftW += spaceW
+                    }
+                    var rightW = 0f
+                    for (i in split until words.size) {
+                        rightW += widths[i]
+                        if (i > split) rightW += spaceW
+                    }
+                    val widest = maxOf(leftW, rightW)
+                    if (widest < bestWidest) {
+                        bestWidest = widest
+                        bestSplit = split
+                    }
+                }
+                return listOf((0 until bestSplit).toList(), (bestSplit until words.size).toList())
+            }
             val lines = mutableListOf<MutableList<Int>>()
             var current = mutableListOf<Int>()
             var currentWidth = 0f
-            val spaceW = paint.measureText(" ")
-
             for (idx in words.indices) {
-                val w = paint.measureText(words[idx])
+                val w = widths[idx]
                 val addedW = if (current.isEmpty()) w else spaceW + w
                 if (currentWidth + addedW <= maxWidth || current.isEmpty()) {
                     current += idx
@@ -608,8 +656,7 @@ object Media3GpuExportPipeline {
                 } else {
                     lines += current
                     if (lines.size >= maxLines - 1) {
-                        val rest = (idx until words.size).toMutableList()
-                        lines += rest
+                        lines += (idx until words.size).toMutableList()
                         return lines
                     }
                     current = mutableListOf(idx)
