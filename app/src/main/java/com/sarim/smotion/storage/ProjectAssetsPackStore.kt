@@ -340,7 +340,7 @@ object ProjectAssetsPackStore {
         if (candidates.isEmpty()) return null
 
         val sceneTag = "s$sceneNumber"
-        val narrationText = "${scene.line} ${scene.headline} ${scene.subline}".lowercase()
+        val narrationText = "${scene.line} ${scene.headline} ${scene.graphicCalloutText}".lowercase()
         val narrationRaw = narrationText
             .replace(Regex("[^a-z0-9\\s]"), " ")
             .split(Regex("\\s+"))
