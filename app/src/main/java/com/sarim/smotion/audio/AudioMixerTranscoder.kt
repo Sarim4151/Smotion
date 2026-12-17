@@ -9,6 +9,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import com.sarim.smotion.R
+import com.sarim.smotion.model.FoleySoundProfile
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneTransitionType
 import com.sarim.smotion.model.SceneBeat

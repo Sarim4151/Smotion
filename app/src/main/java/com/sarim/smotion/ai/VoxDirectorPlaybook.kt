@@ -1868,7 +1868,7 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
         val cleanBase = projectTitle.trim()
             .ifBlank { scenes.firstOrNull()?.headline?.trim().orEmpty() }
             .ifBlank { profile.globalEntities.firstOrNull() ?: "This Incredible Story" }
-            .replace(Regex("\s+"), " ")
+            .replace(Regex("\\s+"), " ")
             .take(64)
         val leadEntity = profile.globalEntities.firstOrNull()?.take(24) ?: cleanBase.split(" ").take(3).joinToString(" ")
         val shortsSuffix = if (isVerticalShorts) " #shorts" else ""
@@ -1937,22 +1937,15 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
         val hashLine = allTags.distinct().take(6).joinToString(" ") { "#$it" }
 
         val chapters = if (scenes.size >= 2) {
-            "
-
-Chapters:
-" + com.sarim.smotion.storage.YouTubeExportHelper.buildYouTubeChaptersOnly(scenes)
+            "\n\nChapters:\n" + com.sarim.smotion.storage.YouTubeExportHelper.buildYouTubeChaptersOnly(scenes)
         } else ""
         val hookLine = scenes.firstOrNull()?.line?.trim().orEmpty().take(180)
-        val channelFooter = if (channelName.isNotBlank()) "
-
-Subscribe to $channelName for more ${profile.domain.label}!" else ""
+        val channelFooter = if (channelName.isNotBlank()) "\n\nSubscribe to $channelName for more ${profile.domain.label}!" else ""
         val description = buildString {
             append(if (hookLine.isNotBlank()) hookLine else cleanBase)
             append(chapters)
             append(channelFooter)
-            append("
-
-")
+            append("\n\n")
             append(hashLine)
         }.trim()
 

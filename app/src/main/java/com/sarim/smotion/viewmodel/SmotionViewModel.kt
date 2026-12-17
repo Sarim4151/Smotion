@@ -56,6 +56,8 @@ import kotlinx.serialization.encodeToString
 import com.sarim.smotion.model.SceneStyleConfig
 import com.sarim.smotion.render.MlKitSubjectCutoutEngine
 import com.sarim.smotion.model.CustomStylePreset
+import com.sarim.smotion.model.FoleySoundProfile
+import com.sarim.smotion.model.SavedPlaybookProfile
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneParticlePreset
 import com.sarim.smotion.model.SceneVfxPreset
@@ -6448,7 +6450,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             _ui.update { it.copy(plannerStatus = "Story & visual continuity already looks clean!") }
             return
         }
-        pushUndoSnapshot()
+        pushUndoSnapshot(st.scenes)
         val locked = com.sarim.smotion.ai.VoxDirectorPlaybook.applyContinuityLocksToScenes(st.scenes, warnings)
         _ui.update {
             it.copy(
@@ -6473,7 +6475,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
         for (sc in st.scenes) {
             val dur = sc.endMs - sc.startMs
-            val tokens = sc.line.trim().split(Regex("\s+")).filter { it.isNotBlank() }
+            val tokens = sc.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO || dur <= maxDurationMs || tokens.size < 6) {
                 splitResult += sc
                 continue
@@ -6534,7 +6536,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             _ui.update { it.copy(plannerStatus = "All scenes are already under ${maxDurationMs / 1000L}s — pacing is tight!") }
             return
         }
-        pushUndoSnapshot()
+        pushUndoSnapshot(st.scenes)
         val reindexed = reindexTimeline(splitResult)
         val report = AutoVfxDirector.auditRetentionPacing(reindexed)
         _ui.update {
