@@ -1,7 +1,11 @@
 package com.sarim.smotion.render
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -273,249 +277,276 @@ object OfflineGeoMapRenderer {
      * Renders a multi-layered antique torn-parchment sheet with cast shadow, tea-stain aging,
      * subtle paper fibers, quad-fold creases, cartographic border frame, and taped corners.
      */
+    // =========================================================================
+    // v15.7.0 Studio-Lit 3D Crumpled Kraft-Paper Texture Cache (Zero Network)
+    // Generates seamless tactile crumpled parchment & raised kraft-cardboard
+    // BitmapShaders with directional top-left studio lighting and paper fibers.
+    // =========================================================================
+    @Volatile private var parchmentBitmapCache: Bitmap? = null
+    @Volatile private var kraftLandBitmapCache: Bitmap? = null
+    @Volatile private var kraftHighlightBitmapCache: Bitmap? = null
+
+    private fun buildCrumpledPaperBitmap(
+        size: Int,
+        baseR: Int,
+        baseG: Int,
+        baseB: Int,
+        creaseStrength: Float,
+        fiberStrength: Float,
+        seed: Int
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        // Generate deterministic Voronoi-like paper crumple facet centers (seamless wrap)
+        val numCells = 26
+        val cx = FloatArray(numCells)
+        val cy = FloatArray(numCells)
+        val cSlopeX = FloatArray(numCells)
+        val cSlopeY = FloatArray(numCells)
+        var rng = seed * 7919 + 1337
+        fun nextF(): Float {
+            rng = (rng * 1664525 + 1013904223)
+            return ((rng ushr 8) and 0xFFFFFF) / 16777216f
+        }
+        for (i in 0 until numCells) {
+            cx[i] = nextF() * size
+            cy[i] = nextF() * size
+            cSlopeX[i] = (nextF() - 0.5f) * 2f
+            cSlopeY[i] = (nextF() - 0.5f) * 2f
+        }
+
+        // Studio light direction from top-left (-0.65, -0.75)
+        val lx = -0.65f
+        val ly = -0.76f
+
+        for (y in 0 until size) {
+            val rowOff = y * size
+            for (x in 0 until size) {
+                var bestD1 = Float.MAX_VALUE
+                var bestD2 = Float.MAX_VALUE
+                var bestIdx = 0
+                for (i in 0 until numCells) {
+                    var dx = x - cx[i]
+                    var dy = y - cy[i]
+                    // Wrap for seamless mirroring/tiling
+                    if (dx > size * 0.5f) dx -= size else if (dx < -size * 0.5f) dx += size
+                    if (dy > size * 0.5f) dy -= size else if (dy < -size * 0.5f) dy += size
+                    val d2 = dx * dx + dy * dy
+                    if (d2 < bestD1) {
+                        bestD2 = bestD1
+                        bestD1 = d2
+                        bestIdx = i
+                    } else if (d2 < bestD2) {
+                        bestD2 = d2
+                    }
+                }
+                val d1 = kotlin.math.sqrt(bestD1)
+                val d2 = kotlin.math.sqrt(bestD2)
+                val edgeDist = (d2 - d1).coerceAtLeast(0f)
+                // Crisp crumpled paper ridge along Voronoi cell boundaries
+                val ridge = (1f - (edgeDist / (size * 0.045f)).coerceIn(0f, 1f))
+                val facetLight = (cSlopeX[bestIdx] * lx + cSlopeY[bestIdx] * ly) * creaseStrength
+                // Secondary diagonal paper fold wave
+                val wave = sin((x * 0.032f + y * 0.021f + seed)) * cos((x * 0.017f - y * 0.029f)) * (creaseStrength * 0.42f)
+                // Fine organic kraft fiber micro-grain
+                val h = ((x * 374761393 + y * 668265263 + seed * 1442695041) xor ((x * 127) shl 13))
+                val grain = ((((h ushr 12) and 0xFF) / 255f) - 0.5f) * fiberStrength
+                val microSpeck = if ((h and 0x3F) == 0) -0.055f * fiberStrength else 0f
+
+                val shade = 1f + facetLight + wave + ridge * creaseStrength * 0.34f + grain + microSpeck
+                val r = (baseR * shade).toInt().coerceIn(0, 255)
+                val g = (baseG * shade).toInt().coerceIn(0, 255)
+                val b = (baseB * shade).toInt().coerceIn(0, 255)
+                pixels[rowOff + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        return bmp
+    }
+
+    private fun getParchmentShader(bounds: RectF): BitmapShader {
+        val bmp = parchmentBitmapCache ?: buildCrumpledPaperBitmap(
+            size = 320, baseR = 232, baseG = 207, baseB = 178,
+            creaseStrength = 0.095f, fiberStrength = 0.055f, seed = 17
+        ).also { parchmentBitmapCache = it }
+        return BitmapShader(bmp, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
+            val m = Matrix()
+            val sc = max(bounds.width(), bounds.height()) / 320f
+            m.setScale(sc * 0.92f, sc * 0.92f)
+            m.postTranslate(bounds.left, bounds.top)
+            setLocalMatrix(m)
+        }
+    }
+
+    private fun getKraftLandShader(bounds: RectF): BitmapShader {
+        val bmp = kraftLandBitmapCache ?: buildCrumpledPaperBitmap(
+            size = 320, baseR = 212, baseG = 171, baseB = 124,
+            creaseStrength = 0.145f, fiberStrength = 0.085f, seed = 43
+        ).also { kraftLandBitmapCache = it }
+        return BitmapShader(bmp, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
+            val m = Matrix()
+            val sc = max(bounds.width(), bounds.height()) / 320f
+            m.setScale(sc * 0.68f, sc * 0.68f)
+            m.postTranslate(bounds.left + 37f, bounds.top + 23f)
+            setLocalMatrix(m)
+        }
+    }
+
+    private fun getHighlightKraftShader(bounds: RectF): BitmapShader {
+        val bmp = kraftHighlightBitmapCache ?: buildCrumpledPaperBitmap(
+            size = 320, baseR = 198, baseG = 104, baseB = 68,
+            creaseStrength = 0.15f, fiberStrength = 0.085f, seed = 79
+        ).also { kraftHighlightBitmapCache = it }
+        return BitmapShader(bmp, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
+            val m = Matrix()
+            val sc = max(bounds.width(), bounds.height()) / 320f
+            m.setScale(sc * 0.68f, sc * 0.68f)
+            m.postTranslate(bounds.left + 19f, bounds.top + 41f)
+            setLocalMatrix(m)
+        }
+    }
+
+    /**
+     * Draws a studio-lit crumpled parchment base sheet with organic torn deckle edges
+     * resting over a clean matte off-white tabletop surface.
+     */
     private fun drawVintageParchmentSheet(canvas: Canvas, card: RectF, u: Float): Path {
+        // 0. Clean matte studio tabletop behind the torn parchment sheet
+        val tableBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                card.left, card.top, card.right, card.bottom,
+                intArrayOf(0xFFF0EEEA.toInt(), 0xFFE5E2DC.toInt()),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(
+            card.left - 12f * u,
+            card.top - 12f * u,
+            card.right + 12f * u,
+            card.bottom + 12f * u,
+            tableBg
+        )
+
         val tornPath = buildTornParchmentPath(card, u)
 
-        // 1. Multi-layered soft cast shadow for physical paper lift
-        canvas.save()
-        canvas.translate(8f * u, 13f * u)
-        canvas.drawPath(tornPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x30000000 })
-        canvas.restore()
-        canvas.save()
-        canvas.translate(4f * u, 7f * u)
-        canvas.drawPath(tornPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x45000000 })
-        canvas.restore()
-
-        // 2. Warm archival parchment ocean base gradient
-        val paperBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                card.centerX(), card.centerY(), max(card.width(), card.height()) * 0.72f,
-                intArrayOf(0xFFF6ECD6.toInt(), 0xFFECD8B2.toInt(), 0xFFD9BC8A.toInt(), 0xFFC5A068.toInt()),
-                floatArrayOf(0f, 0.52f, 0.84f, 1f),
-                Shader.TileMode.CLAMP
-            )
+        // 1. Soft directional studio drop shadow underneath the torn parchment sheet
+        for (layer in 3 downTo 1) {
+            val off = layer * 2.4f * u
+            canvas.save()
+            canvas.translate(off * 0.65f, off * 1.15f)
+            canvas.drawPath(tornPath, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = when (layer) {
+                    3 -> 0x10281A0E
+                    2 -> 0x1A281A0E
+                    else -> 0x26281A0E
+                }
+            })
+            canvas.restore()
         }
-        canvas.drawPath(tornPath, paperBg)
 
-        // 3. Inside-sheet tactile details (tea stains, paper fibers, quad-fold creases)
+        // 2. Real crumpled parchment paper fill (BitmapShader + warm top-left studio light falloff)
+        val sheetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = getParchmentShader(card)
+        }
+        canvas.drawPath(tornPath, sheetPaint)
+
         canvas.save()
         canvas.clipPath(tornPath)
-
-        // Subtle antique tea/water stains in corners
-        val stainPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val stains = listOf(
-            Triple(card.left + card.width() * 0.16f, card.top + card.height() * 0.22f, card.width() * 0.22f),
-            Triple(card.right - card.width() * 0.18f, card.bottom - card.height() * 0.20f, card.width() * 0.26f),
-            Triple(card.left + card.width() * 0.72f, card.top + card.height() * 0.15f, card.width() * 0.14f)
-        )
-        for ((sx, sy, sr) in stains) {
-            stainPaint.shader = RadialGradient(
-                sx, sy, max(1f, sr),
-                intArrayOf(0x168A5A22, 0x0C8A5A22, 0x008A5A22),
-                floatArrayOf(0f, 0.65f, 1f),
+        val studioLight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                card.left, card.top, card.right, card.bottom,
+                intArrayOf(0x28FFFDF8, 0x00FFFDF8, 0x268C6239),
+                floatArrayOf(0f, 0.52f, 1f),
                 Shader.TileMode.CLAMP
             )
-            canvas.drawCircle(sx, sy, sr, stainPaint)
         }
-
-        // Deterministic organic paper fibers & archival speckles
-        val fiberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.0f * u; strokeCap = Paint.Cap.ROUND }
-        for (i in 0 until 130) {
-            val fx = card.left + (((i * 97 + 31) % 100) / 100f) * card.width()
-            val fy = card.top + (((i * 53 + 17) % 100) / 100f) * card.height()
-            val ang = (i * 1.37f)
-            val flen = (3f + (i % 5) * 1.4f) * u
-            fiberPaint.color = if (i % 3 == 0) 0x2268441C else if (i % 3 == 1) 0x24FFFDF6 else 0x18523310
-            canvas.drawLine(fx, fy, fx + cos(ang) * flen, fy + sin(ang) * flen, fiberPaint)
-        }
-
-        // Authentic folded-map creases (vertical + horizontal with highlight ridge)
-        val creaseDark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x245C3D18; strokeWidth = 2.4f * u }
-        val creaseLight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x44FFFDF5; strokeWidth = 1.6f * u }
-        val foldX1 = card.left + card.width() * 0.33f
-        val foldX2 = card.left + card.width() * 0.67f
-        val foldY = card.top + card.height() * 0.50f
-        canvas.drawLine(foldX1, card.top, foldX1 - 3f * u, card.bottom, creaseDark)
-        canvas.drawLine(foldX1 + 2.2f * u, card.top, foldX1 - 0.8f * u, card.bottom, creaseLight)
-        canvas.drawLine(foldX2, card.top, foldX2 + 2f * u, card.bottom, creaseDark)
-        canvas.drawLine(foldX2 + 2.2f * u, card.top, foldX2 + 4.2f * u, card.bottom, creaseLight)
-        canvas.drawLine(card.left, foldY, card.right, foldY + 2f * u, creaseDark)
-        canvas.drawLine(card.left, foldY + 2.2f * u, card.right, foldY + 4.2f * u, creaseLight)
+        canvas.drawRect(card, studioLight)
         canvas.restore()
 
-        // 4. Inner cream deckle fiber rim + outer burnt-parchment edge
+        // 3. Soft torn-paper white cotton deckle edge highlight
         canvas.drawPath(tornPath, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xAAFFF8E8.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 4.2f * u
-            strokeJoin = Paint.Join.ROUND
-        })
-        canvas.drawPath(tornPath, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF8C6434.toInt()
+            color = 0x88FFF8EE.toInt()
             style = Paint.Style.STROKE
             strokeWidth = 2.0f * u
             strokeJoin = Paint.Join.ROUND
         })
 
-        // 5. Semi-translucent masking tape strips holding top-left and top-right corners
-        drawMaskingTapeStrip(canvas, card.left + 26f * u, card.top + 14f * u, 66f * u, 18f * u, -34f, u)
-        drawMaskingTapeStrip(canvas, card.right - 26f * u, card.top + 14f * u, 66f * u, 18f * u, 34f, u)
-
         return tornPath
     }
 
-    private fun drawMaskingTapeStrip(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        w: Float,
-        h: Float,
-        rotDeg: Float,
-        u: Float
-    ) {
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.rotate(rotDeg)
-        val r = RectF(-w / 2f, -h / 2f, w / 2f, h / 2f)
-        val tapeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB8F0E2BE.toInt() }
-        val tapeBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x55A68B5B
-            style = Paint.Style.STROKE
-            strokeWidth = 1.1f * u
-        }
-        canvas.drawRect(r, tapeFill)
-        canvas.drawRect(r, tapeBorder)
-        canvas.restore()
-    }
-
     /**
-     * Draws an ornate 8-point vintage cartographic compass rose with rhumb-line rays.
-     */
-    private fun drawAntiqueCompassRose(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        radius: Float,
-        rotDeg: Float,
-        u: Float
-    ) {
-        // Delicate rhumb lines radiating outward across the parchment ocean
-        val rhumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x185C3A16
-            strokeWidth = 0.9f * u
-        }
-        for (i in 0 until 16) {
-            val a = i * (PI / 8.0)
-            canvas.drawLine(
-                cx + (cos(a) * radius * 0.4f).toFloat(),
-                cy + (sin(a) * radius * 0.4f).toFloat(),
-                cx + (cos(a) * radius * 9.5f).toFloat(),
-                cy + (sin(a) * radius * 9.5f).toFloat(),
-                rhumbPaint
-            )
-        }
-
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.rotate(rotDeg)
-
-        val outerRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x995B3A18.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 1.8f * u
-        }
-        canvas.drawCircle(0f, 0f, radius, outerRing)
-        canvas.drawCircle(0f, 0f, radius * 0.84f, Paint(outerRing).apply { strokeWidth = 1.0f * u })
-
-        val darkHalf = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC4A2A0E.toInt() }
-        val lightHalf = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xDDF4E2BA.toInt() }
-        val crimsonNorth = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD9A8201A.toInt() }
-
-        for (i in 0 until 8) {
-            val isMain = i % 2 == 0
-            val tip = if (isMain) radius * 0.96f else radius * 0.62f
-            val base = radius * 0.19f
-            canvas.save()
-            canvas.rotate(i * 45f)
-            val leftP = Path().apply { moveTo(0f, -tip); lineTo(-base, 0f); lineTo(0f, 0f); close() }
-            val rightP = Path().apply { moveTo(0f, -tip); lineTo(base, 0f); lineTo(0f, 0f); close() }
-            canvas.drawPath(leftP, if (i == 0) crimsonNorth else darkHalf)
-            canvas.drawPath(rightP, lightHalf)
-            canvas.drawPath(leftP, Paint(outerRing).apply { strokeWidth = 0.8f * u })
-            canvas.drawPath(rightP, Paint(outerRing).apply { strokeWidth = 0.8f * u })
-            canvas.restore()
-        }
-        canvas.drawCircle(0f, 0f, radius * 0.14f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD9A441.toInt() })
-        canvas.drawCircle(0f, 0f, radius * 0.06f, darkHalf)
-        canvas.restore()
-
-        val nPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xCC5A2414.toInt()
-            textSize = max(9f * u, radius * 0.34f)
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("N", cx, cy - radius - 4f * u, nPaint)
-    }
-
-    /**
-     * Draws a continent as a physical layered torn-paper cutout with coastal sea ripples,
-     * soft cast shadow, cream deckle paper border, and warm watercolor-sepia fill.
+     * Draws a continent as a thick, 3D-raised crumpled kraft-cardboard cutout with
+     * soft directional top-left studio cast shadows, stacked cardboard bevel thickness,
+     * and warm sunlit top-left rim light (no harsh dark ink outlines).
      */
     private fun drawPaperCutoutContinent(
         canvas: Canvas,
         path: Path,
         isMentioned: Boolean,
-        sepiaFill: Paint,
-        sepiaHighlight: Paint,
-        u: Float
+        kraftFill: Paint,
+        kraftHighlight: Paint,
+        u: Float,
+        liftScale: Float = 1f
     ) {
-        // 1. Antique nautical bathymetry double-contour sea ripples around coastline
-        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x1A4A6B78
-            style = Paint.Style.STROKE
-            strokeWidth = 9.5f * u
-            strokeJoin = Paint.Join.ROUND
-        })
-        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x2658747E
-            style = Paint.Style.STROKE
-            strokeWidth = 4.6f * u
-            strokeJoin = Paint.Join.ROUND
-        })
+        val baseLift = (if (isMentioned) 6.2f else 3.8f) * u * liftScale.coerceIn(0.25f, 1.35f)
 
-        // 2. Physical paper-cutout cast shadow
-        val lift = if (isMentioned) 4.8f * u else 2.6f * u
+        // 1. Multi-layer soft directional cast shadow on parchment (studio lamp from top-left)
+        val shadowPasses = if (isMentioned) 4 else 3
+        for (k in shadowPasses downTo 1) {
+            val frac = k.toFloat() / shadowPasses.toFloat()
+            val sx = baseLift * (0.55f + frac * 0.95f)
+            val sy = baseLift * (0.70f + frac * 1.15f)
+            canvas.save()
+            canvas.translate(sx, sy)
+            canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = when (k) {
+                    4 -> 0x10221408
+                    3 -> 0x18221408
+                    2 -> 0x26221408
+                    else -> 0x3B221408
+                }
+                if (k == shadowPasses) {
+                    maskFilter = BlurMaskFilter(max(1f, 3.2f * u), BlurMaskFilter.Blur.NORMAL)
+                }
+            })
+            canvas.restore()
+        }
+
+        // 2. Physical 3D cut-cardboard thickness extrusion along bottom-right edge
+        val thicknessSteps = if (isMentioned) 4 else 3
+        val edgeColors = if (isMentioned) {
+            intArrayOf(0xFF5A2514.toInt(), 0xFF72321C.toInt(), 0xFF8C4126.toInt(), 0xFFA65232.toInt())
+        } else {
+            intArrayOf(0xFF6B4B2A.toInt(), 0xFF825E37.toInt(), 0xFF9B7348.toInt(), 0xFFB08657.toInt())
+        }
+        for (step in thicknessSteps downTo 1) {
+            val d = step * (0.85f * u) * liftScale.coerceIn(0.4f, 1.3f)
+            canvas.save()
+            canvas.translate(d * 0.72f, d * 0.95f)
+            canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = edgeColors[(thicknessSteps - step).coerceIn(0, edgeColors.lastIndex)]
+                style = Paint.Style.FILL
+            })
+            canvas.restore()
+        }
+
+        // 3. Crumpled kraft-paper cutout top surface
+        canvas.drawPath(path, if (isMentioned) kraftHighlight else kraftFill)
+
+        // 4. Subtle sunlit top-left cardboard bevel rim highlight
         canvas.save()
-        canvas.translate(lift * 0.7f, lift)
+        canvas.clipPath(path)
+        canvas.translate(-0.75f * u, -0.75f * u)
         canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isMentioned) 0x52000000 else 0x33000000
+            color = if (isMentioned) 0x66FFE8D6 else 0x77FFF6E6
+            style = Paint.Style.STROKE
+            strokeWidth = 1.6f * u
+            strokeJoin = Paint.Join.ROUND
         })
         canvas.restore()
-
-        // 3. Cream torn-paper deckle border rim (signature paper-collage look!)
-        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isMentioned) 0xFFFBF3DF.toInt() else 0xCCF4E6C6.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = if (isMentioned) 4.4f * u else 2.8f * u
-            strokeJoin = Paint.Join.ROUND
-        })
-
-        // 4. Watercolor sepia / burnt-umber paper fill
-        canvas.drawPath(path, if (isMentioned) sepiaHighlight else sepiaFill)
-
-        // 5. Crisp archival ink coastline outline
-        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF42230B.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = if (isMentioned) 2.1f * u else 1.4f * u
-            strokeJoin = Paint.Join.ROUND
-        })
     }
 
-    /**
-     * Draws a glossy 3D crimson wax push-pin with drop shadow and specular highlight.
-     */
     private fun drawWaxPushPin(canvas: Canvas, cx: Float, cy: Float, radius: Float, u: Float) {
         // Cast shadow
         canvas.drawCircle(cx + 2.5f * u, cy + 3.5f * u, radius * 1.05f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -603,48 +634,23 @@ object OfflineGeoMapRenderer {
         canvas.clipPath(tornPath)
         canvas.clipRect(mapRect)
 
-        // Antique cartographic lat/lon hairline grid
-        val gridP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1D5E3F1C; strokeWidth = 1f * u }
-        var glon = -150f
-        while (glon <= 180f) { canvas.drawLine(projX(glon), mapRect.top, projX(glon), mapRect.bottom, gridP); glon += 30f }
-        var glat = -60f
-        while (glat <= 75f) { canvas.drawLine(mapRect.left, projY(glat), mapRect.right, projY(glat), gridP); glat += 25f }
-
-        // Compass rose & rhumb lines nestled in bottom-right ocean corner
-        drawAntiqueCompassRose(
-            canvas = canvas,
-            cx = mapRect.right - 46f * u,
-            cy = mapRect.bottom - 42f * u,
-            radius = 28f * u,
-            rotDeg = (elapsedMs / 1000f) * 4.5f,
-            u = u
-        )
-
-        // Watercolor-sepia landmass gradients
-        val sepiaFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                mapRect.left, mapRect.top, mapRect.right, mapRect.bottom,
-                intArrayOf(0xFFB38047.toInt(), 0xFF946130.toInt(), 0xFF774920.toInt()),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
+        // Studio-lit crumpled kraft-cardboard landmass shaders
+        val kraftFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = getKraftLandShader(mapRect)
             style = Paint.Style.FILL
         }
-        val sepiaHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                mapRect.left, mapRect.top, mapRect.right, mapRect.bottom,
-                intArrayOf(0xFF8C4A1D.toInt(), 0xFF6B3210.toInt()),
-                null,
-                Shader.TileMode.CLAMP
-            )
+        val kraftHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = getHighlightKraftShader(mapRect)
             style = Paint.Style.FILL
         }
 
+        // Smooth 3D pop-up lift animation as the map enters
+        val popLift = 0.55f + 0.45f * easeZoom
         val lowerCallout = calloutText.lowercase()
         for (poly in polygons) {
             val path = buildSmoothGeoPath(poly.coords, ::projX, ::projY)
             val isMentioned = poly.aliases.any { lowerCallout.contains(it) }
-            drawPaperCutoutContinent(canvas, path, isMentioned, sepiaFill, sepiaHighlight, u)
+            drawPaperCutoutContinent(canvas, path, isMentioned, kraftFill, kraftHighlight, u, liftScale = popLift)
         }
 
         // Animated hand-inked multi-stop crimson route arcs with cast shadow & gliding paper medallion
@@ -829,21 +835,28 @@ object OfflineGeoMapRenderer {
         val projX = { lon: Float -> mapRect.left + ((lon - (cLon - lonSpan / 2f)) / lonSpan) * mapRect.width() }
         val projY = { lat: Float -> mapRect.top + (((cLat + latSpan / 2f) - lat) / latSpan) * mapRect.height() }
 
-        val sepiaLand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFA36E38.toInt() }
-        val sepiaFocus = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF6B3412.toInt() }
+        val kraftLand = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = getKraftLandShader(mapRect)
+            style = Paint.Style.FILL
+        }
+        val kraftFocus = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = getHighlightKraftShader(mapRect)
+            style = Paint.Style.FILL
+        }
 
+        val basePop = 0.60f + 0.40f * easeR
         for (poly in polygons) {
             if (poly === targetPoly) continue
             val path = buildSmoothGeoPath(poly.coords, projX, projY)
-            drawPaperCutoutContinent(canvas, path, false, sepiaLand, sepiaFocus, u)
+            drawPaperCutoutContinent(canvas, path, false, kraftLand, kraftFocus, u, liftScale = basePop)
         }
 
-        // Lifted focus region cutout
-        val lift = (5f * u) * z
+        // 3D lifted focus region cutout rising toward camera
+        val lift = (6.5f * u) * z
         val tPath = buildSmoothGeoPath(targetPoly.coords, projX, projY)
         canvas.save()
-        canvas.translate(-lift * 0.2f, -lift * 0.35f)
-        drawPaperCutoutContinent(canvas, tPath, true, sepiaLand, sepiaFocus, u)
+        canvas.translate(-lift * 0.28f, -lift * 0.42f)
+        drawPaperCutoutContinent(canvas, tPath, true, kraftLand, kraftFocus, u, liftScale = 0.85f + 0.45f * z)
         canvas.restore()
 
         val pinT = ((progress - 0.44f) / 0.16f).coerceIn(0f, 1f)
