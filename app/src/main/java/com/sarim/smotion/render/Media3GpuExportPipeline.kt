@@ -251,7 +251,8 @@ object Media3GpuExportPipeline {
             highlightActiveWord = highlightActiveWord
         )
 
-        val transformOk = suspendCancellableCoroutine<Pair<Boolean, String>> { cont ->
+        val transformOk = try {
+            suspendCancellableCoroutine<Pair<Boolean, String>> { cont ->
             val mainHandler = Handler(Looper.getMainLooper())
             mainHandler.post {
                 try {
@@ -335,6 +336,9 @@ object Media3GpuExportPipeline {
                 }
             }
         }
+        } finally {
+            overlay.recycleBitmaps()
+        }
 
         val elapsed = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
         if (!transformOk.first) {
@@ -394,6 +398,12 @@ object Media3GpuExportPipeline {
         private var useSlotA = true
         private var lastStateKey = Int.MIN_VALUE
         private var lastReturnedBitmap: Bitmap = emptyBitmap
+
+        fun recycleBitmaps() {
+            runCatching { if (!emptyBitmap.isRecycled) emptyBitmap.recycle() }
+            runCatching { if (!slotA.isRecycled) slotA.recycle() }
+            runCatching { if (!slotB.isRecycled) slotB.recycle() }
+        }
 
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.LEFT

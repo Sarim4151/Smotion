@@ -12,6 +12,8 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.sarim.smotion.model.SceneBeat
+import com.sarim.smotion.model.VoxGraphicOverlay
+import java.util.Locale
 import com.sarim.smotion.storage.SmotionLogStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -297,7 +299,7 @@ object PostRenderAutoCaptionEngine {
                             val pct = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0.02f, 0.78f)
                             val mb = downloaded / (1024.0 * 1024.0)
                             val totMb = totalBytes / (1024.0 * 1024.0)
-                            onProgress(pct, String.format("Downloading Sherpa-ONNX ASR: %.1f / %.1f MB", mb, totMb))
+                            onProgress(pct, String.format(Locale.US, "Downloading Sherpa-ONNX ASR: %.1f / %.1f MB", mb, totMb))
                         }
                         read = rawIn.read(buf)
                     }
@@ -355,6 +357,8 @@ object PostRenderAutoCaptionEngine {
         context: Context,
         videoUri: Uri,
         cleanVoiceoverUri: Uri? = null,
+        scenes: List<SceneBeat> = emptyList(),
+        voiceoverOffsetMs: Long = 0L,
         wordsPerCue: Int = 4,
         onProgress: (Float, String) -> Unit = { _, _ -> }
     ): AutoCaptionResult = withContext(Dispatchers.Default) {
@@ -384,7 +388,7 @@ object PostRenderAutoCaptionEngine {
                 context = context,
                 uri = cleanVoiceoverUri,
                 maxOutSamples = maxSamples44k,
-                startOffsetMs = 0L
+                startOffsetMs = voiceoverOffsetMs.coerceAtLeast(0L)
             )?.also { usedIsolatedVoice = true }
         } else null) ?: AudioMixerTranscoder.decodeAudioToMono44100(
             context = context,
@@ -465,7 +469,21 @@ object PostRenderAutoCaptionEngine {
                 }
             }
 
-            val cues = groupWordsIntoCues(allWords, wordsPerCue.coerceIn(2, 7))
+            val introScene = if (usedIsolatedVoice) {
+                scenes.firstOrNull { it.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO }
+            } else null
+            val introStartMs = introScene?.startMs?.coerceAtLeast(0L) ?: 0L
+            val introDurMs = if (introScene != null) (introScene.endMs - introScene.startMs).coerceAtLeast(1000L) else 0L
+            val timelineWords = if (usedIsolatedVoice && introDurMs > 0L) {
+                allWords.map { w ->
+                    val s = if (w.startMs >= introStartMs) w.startMs + introDurMs else w.startMs
+                    val e = if (w.endMs >= introStartMs) w.endMs + introDurMs else w.endMs
+                    w.copy(startMs = s, endMs = e.coerceAtLeast(s + 100L))
+                }
+            } else {
+                allWords
+            }
+            val cues = groupWordsIntoCues(timelineWords, wordsPerCue.coerceIn(2, 7))
             val fullTranscript = transcriptParts.joinToString(" ").replace(Regex("\\s+"), " ").trim()
             SmotionLogStore.i(TAG, "Sherpa-ONNX transcribed ${allWords.size} words -> ${cues.size} caption cues")
             onProgress(1f, "Auto-caption complete (${cues.size} cues)")
@@ -610,12 +628,23 @@ object PostRenderAutoCaptionEngine {
         return cues
     }
 
+    private val PRESERVED_ACRONYMS = setOf(
+        "AI", "USA", "UK", "US", "UN", "EU", "NASA", "FBI", "CIA", "NSA",
+        "CEO", "CTO", "CFO", "GPU", "CPU", "DNA", "RNA", "UFO", "DC", "MCU",
+        "TV", "VR", "AR", "XR", "IQ", "GTA", "FPS", "OK", "NYC", "LA",
+        "WW1", "WW2", "USSR", "NATO", "FIFA", "NBA", "NFL", "UFC", "WWE", "API"
+    )
+
     private fun formatWordCasing(raw: String): String {
-        val lettersOnly = raw.filter { it.isLetter() }
-        if (lettersOnly.length >= 2 && lettersOnly.all { it.isUpperCase() }) {
-            val lower = raw.lowercase()
+        val lettersOnly = raw.filter { it.isLetterOrDigit() }
+        if (lettersOnly.uppercase(Locale.US) in PRESERVED_ACRONYMS) {
+            return raw.uppercase(Locale.US)
+        }
+        val alphaOnly = raw.filter { it.isLetter() }
+        if (alphaOnly.length >= 2 && alphaOnly.all { it.isUpperCase() }) {
+            val lower = raw.lowercase(Locale.US)
             return if (lower == "i" || lower.startsWith("i'")) {
-                lower.replaceFirstChar { it.uppercase() }
+                lower.replaceFirstChar { it.uppercase(Locale.US) }
             } else {
                 lower
             }
@@ -732,7 +761,7 @@ object PostRenderAutoCaptionEngine {
         val tenths = (clamped % 1000L) / 100L
         val mins = secs / 60L
         val remSecs = secs % 60L
-        return String.format("%d:%02d.%d", mins, remSecs, tenths)
+        return String.format(Locale.US, "%d:%02d.%d", mins, remSecs, tenths)
     }
 
     private fun formatSrtTime(ms: Long): String {
@@ -741,6 +770,6 @@ object PostRenderAutoCaptionEngine {
         val mins = (clamped % 3_600_000L) / 60_000L
         val secs = (clamped % 60_000L) / 1_000L
         val millis = clamped % 1_000L
-        return String.format("%02d:%02d:%02d,%03d", hours, mins, secs, millis)
+        return String.format(Locale.US, "%02d:%02d:%02d,%03d", hours, mins, secs, millis)
     }
 }

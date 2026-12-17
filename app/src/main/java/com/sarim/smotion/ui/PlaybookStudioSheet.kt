@@ -230,7 +230,7 @@ fun PlaybookStudioDialog(
                                     fontWeight = FontWeight.Black
                                 )
                                 Text(
-                                    "v15.5.0 • ${auditReport.detectedDomain.label} • Score ${auditReport.totalScore}/100 (${auditReport.grade})",
+                                    "v15.6.0 • ${auditReport.detectedDomain.label} • Score ${auditReport.totalScore}/100 (${auditReport.grade})",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

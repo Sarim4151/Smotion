@@ -266,6 +266,9 @@ object AudioMixerTranscoder {
         onStatus("Audio 3/4: Adding synced Vox & paper-foley SFX...")
         if (enableAutoSfx && sfxGainMultiplier > 0.02f) {
             val sfxMult = sfxGainMultiplier.coerceIn(0f, 2f)
+            val allowPopSounds = foleySoundProfile == FoleySoundProfile.FULL_PAPER_FOLEY
+            val allowPaperTactile = foleySoundProfile == FoleySoundProfile.FULL_PAPER_FOLEY ||
+                foleySoundProfile == FoleySoundProfile.NO_POP_SOUNDS
             val smartPlan = if (smartPaperFoleyEnabled) PaperFoleySfxEngine.planSmartAutoFoley(scenes, foleySoundProfile) else emptyMap()
             var lastAutoTransitionSfxMs = -999_999L
 
@@ -273,7 +276,7 @@ object AudioMixerTranscoder {
                 // v12.2.0 Auto-synced foley for word-timed cutouts, highlighter/scribble, & 3D paper unfold
                 val sceneFoleyGain = scene.style.foleySfxGain.coerceIn(0f, 1.8f) * sfxMult
                 if (sceneFoleyGain > 0.02f) {
-                    if (foleySoundProfile == FoleySoundProfile.FULL_PAPER_FOLEY) {
+                    if (allowPopSounds) {
                         scene.assets.forEach { asset ->
                             if (asset.importedUri != null && asset.enterDelayMs >= 0L) {
                                 val cutSample = (((scene.startMs + asset.enterDelayMs) * SAMPLE_RATE) / 1000L).toInt()
@@ -281,7 +284,7 @@ object AudioMixerTranscoder {
                             }
                         }
                     }
-                    if (scene.style.highlightSweep || scene.style.scribbleCallout) {
+                    if (allowPaperTactile && (scene.style.highlightSweep || scene.style.scribbleCallout)) {
                         val markSample = (((scene.startMs + 140L) * SAMPLE_RATE) / 1000L).toInt()
                         OfflineDocumentarySfxPack.addPenScratch(mix, markSample, gain = 0.16f * sceneFoleyGain, seed = scene.id * 43 + idx)
                     }
@@ -289,21 +292,19 @@ object AudioMixerTranscoder {
                         MotionPreset.PAPER_UNFOLD_3D,
                         MotionPreset.KRAFT_ENVELOPE_REVEAL,
                         MotionPreset.POPUP_BOOK_FOLD,
-                        MotionPreset.PULL_TAB_REVEAL -> {
+                        MotionPreset.PULL_TAB_REVEAL -> if (allowPaperTactile) {
                             val foldSample = (((scene.startMs + 30L) * SAMPLE_RATE) / 1000L).toInt()
                             addPaperRipWhoosh(mix, foldSample, gain = 0.20f * sceneFoleyGain)
                         }
-                        MotionPreset.CRUMPLED_PAPER_UNFOLD -> {
+                        MotionPreset.CRUMPLED_PAPER_UNFOLD -> if (allowPaperTactile) {
                             val crumpSample = (((scene.startMs + 20L) * SAMPLE_RATE) / 1000L).toInt()
                             PaperFoleySfxEngine.addPaperCrumpleSnap(mix, crumpSample, gain = 0.22f * sceneFoleyGain, seed = scene.id * 19 + idx)
                         }
-                        MotionPreset.ORIGAMI_DIAMOND_FOLD -> {
-                            if (foleySoundProfile == FoleySoundProfile.FULL_PAPER_FOLEY) {
-                                val oriSample = (((scene.startMs + 40L) * SAMPLE_RATE) / 1000L).toInt()
-                                addStickerPop(mix, oriSample, gain = 0.16f * sceneFoleyGain)
-                            }
+                        MotionPreset.ORIGAMI_DIAMOND_FOLD -> if (allowPopSounds) {
+                            val oriSample = (((scene.startMs + 40L) * SAMPLE_RATE) / 1000L).toInt()
+                            addStickerPop(mix, oriSample, gain = 0.16f * sceneFoleyGain)
                         }
-                        MotionPreset.INK_BLEED_REVEAL -> {
+                        MotionPreset.INK_BLEED_REVEAL -> if (allowPaperTactile) {
                             val inkSample = (((scene.startMs + 30L) * SAMPLE_RATE) / 1000L).toInt()
                             PaperFoleySfxEngine.addPaperSlideCard(mix, inkSample, gain = 0.18f * sceneFoleyGain, seed = scene.id * 31 + idx)
                         }
@@ -314,14 +315,14 @@ object AudioMixerTranscoder {
                         else -> Unit
                     }
                     when (scene.transitionType) {
-                        SceneTransitionType.SPIRAL_NOTEBOOK_CURL -> {
+                        SceneTransitionType.SPIRAL_NOTEBOOK_CURL -> if (allowPaperTactile) {
                             val pSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
                             PaperFoleySfxEngine.addPaperSlideCard(mix, pSample, gain = 0.22f * sceneFoleyGain, seed = scene.id * 23 + idx)
                         }
                         SceneTransitionType.TORN_WINDOW_PEEK,
                         SceneTransitionType.PAPER_PORTAL_ZOOM,
                         SceneTransitionType.BURNING_PAPER_EMBER,
-                        SceneTransitionType.LIQUID_INK_SPLASH -> {
+                        SceneTransitionType.LIQUID_INK_SPLASH -> if (allowPaperTactile) {
                             val wSample = ((scene.startMs * SAMPLE_RATE) / 1000L).toInt()
                             addPaperRipWhoosh(mix, wSample, gain = 0.20f * sceneFoleyGain)
                         }
@@ -334,7 +335,7 @@ object AudioMixerTranscoder {
                         }
                         else -> Unit
                     }
-                    if (scene.style.paperUiCursorCard) {
+                    if (allowPopSounds && scene.style.paperUiCursorCard) {
                         val clickSample = (((scene.startMs + 620L) * SAMPLE_RATE) / 1000L).toInt()
                         addStickerPop(mix, clickSample, gain = 0.15f * sceneFoleyGain)
                     }
@@ -342,35 +343,39 @@ object AudioMixerTranscoder {
                         val stampSample = (((scene.startMs + 280L) * SAMPLE_RATE) / 1000L).toInt()
                         addDramaticBoom(mix, stampSample, gain = 0.20f * sceneFoleyGain)
                     }
-                    if (scene.style.redactedTapeReveal) {
+                    if (allowPaperTactile && scene.style.redactedTapeReveal) {
                         val tapeSample = (((scene.startMs + 420L) * SAMPLE_RATE) / 1000L).toInt()
                         addPaperRipWhoosh(mix, tapeSample, gain = 0.18f * sceneFoleyGain)
                     }
-                    if (scene.style.newspaperClippingPull) {
+                    if (allowPaperTactile && scene.style.newspaperClippingPull) {
                         val newsSample = (((scene.startMs + 180L) * SAMPLE_RATE) / 1000L).toInt()
                         PaperFoleySfxEngine.addPaperSlideCard(mix, newsSample, gain = 0.18f * sceneFoleyGain, seed = scene.id * 37 + idx)
                     }
-                    if (scene.style.polaroidPinboardString) {
+                    if (allowPopSounds && scene.style.polaroidPinboardString) {
                         val pinSample = (((scene.startMs + 320L) * SAMPLE_RATE) / 1000L).toInt()
                         PaperFoleySfxEngine.addPaperPopSticker(mix, pinSample, gain = 0.16f * sceneFoleyGain, seed = scene.id * 43 + idx)
                     }
-                    if (scene.style.paperPlaneFlight) {
+                    if (allowPaperTactile && scene.style.paperPlaneFlight) {
                         val planeSample = (((scene.startMs + 220L) * SAMPLE_RATE) / 1000L).toInt()
                         addPaperRipWhoosh(mix, planeSample, gain = 0.14f * sceneFoleyGain)
                     }
                 }
 
                 // v10.22 Synced micro-foley for user-added text labels, hand-drawn annotations & emphasized words
-                scene.customTextOverlays.forEachIndexed { tIdx, ov ->
-                    val dMs = if (ov.appearDelayMs > 0L) ov.appearDelayMs else tIdx * 120L
-                    val popSample = (((scene.startMs + dMs) * SAMPLE_RATE) / 1000L).toInt()
-                    addStickerPop(mix, popSample, gain = 0.14f * sfxMult)
+                if (allowPopSounds) {
+                    scene.customTextOverlays.forEachIndexed { tIdx, ov ->
+                        val dMs = if (ov.appearDelayMs > 0L) ov.appearDelayMs else tIdx * 120L
+                        val popSample = (((scene.startMs + dMs) * SAMPLE_RATE) / 1000L).toInt()
+                        addStickerPop(mix, popSample, gain = 0.14f * sfxMult)
+                    }
                 }
-                scene.customAnnotations.forEachIndexed { aIdx, ann ->
-                    val annSample = (((scene.startMs + ann.delayMs) * SAMPLE_RATE) / 1000L).toInt()
-                    OfflineDocumentarySfxPack.addPenScratch(mix, annSample, gain = 0.15f * sfxMult, seed = scene.id * 31 + aIdx)
+                if (allowPaperTactile) {
+                    scene.customAnnotations.forEachIndexed { aIdx, ann ->
+                        val annSample = (((scene.startMs + ann.delayMs) * SAMPLE_RATE) / 1000L).toInt()
+                        OfflineDocumentarySfxPack.addPenScratch(mix, annSample, gain = 0.15f * sfxMult, seed = scene.id * 31 + aIdx)
+                    }
                 }
-                if (scene.style.emphasizedWords.isNotBlank()) {
+                if (allowPopSounds && scene.style.emphasizedWords.isNotBlank()) {
                     val emphSet = scene.style.emphasizedWords
                         .split(",")
                         .map { it.trim().lowercase().replace(Regex("[^a-z0-9]"), "") }
@@ -444,8 +449,8 @@ object AudioMixerTranscoder {
                 when (cue) {
                     SceneSfxCue.NONE -> Unit
                     SceneSfxCue.PAPER_RIP -> {
-                        if (idx > 0) addPaperRipWhoosh(mix, cueStartSample, gain = 0.24f * sfxMult)
-                        addStickerPop(mix, cueStartSample + (SAMPLE_RATE * 0.09f).toInt(), gain = 0.22f * sfxMult)
+                        if (allowPaperTactile && idx > 0) addPaperRipWhoosh(mix, cueStartSample, gain = 0.24f * sfxMult)
+                        if (allowPopSounds) addStickerPop(mix, cueStartSample + (SAMPLE_RATE * 0.09f).toInt(), gain = 0.22f * sfxMult)
                     }
                     SceneSfxCue.PAPER_TEAR_BOARD -> {
                         PaperFoleySfxEngine.addBoardPaperTear(mix, cueStartSample, gain = 0.30f * sfxMult, seed = seed)
@@ -558,12 +563,12 @@ object AudioMixerTranscoder {
                         val at = ((ms * SAMPLE_RATE) / 1000L).toInt()
                         when (kind) {
                             RetentionMotionKit.Sfx.THUMP -> addSoftThump(mix, at, gain = 0.20f * sfxMult)
-                            RetentionMotionKit.Sfx.POP -> addStickerPop(mix, at, gain = 0.22f * sfxMult)
-                            RetentionMotionKit.Sfx.MARKER -> addMarkerSqueak(mix, at, gain = 0.16f * sfxMult)
+                            RetentionMotionKit.Sfx.POP -> if (allowPopSounds) addStickerPop(mix, at, gain = 0.22f * sfxMult)
+                            RetentionMotionKit.Sfx.MARKER -> if (allowPaperTactile) addMarkerSqueak(mix, at, gain = 0.16f * sfxMult)
                             RetentionMotionKit.Sfx.WHOOSH -> addFastWhoosh(mix, at, gain = 0.18f * sfxMult)
-                            RetentionMotionKit.Sfx.UNFOLD -> PaperFoleySfxEngine.addPaperUnfoldMap(mix, at, gain = 0.20f * sfxMult, seed = scene.id * 41 + 7)
-                            RetentionMotionKit.Sfx.KEY -> addTypeKeyClick(mix, at, gain = 0.10f * sfxMult, seed = at)
-                            RetentionMotionKit.Sfx.BELL -> addTypewriterDing(mix, at, gain = 0.16f * sfxMult)
+                            RetentionMotionKit.Sfx.UNFOLD -> if (allowPaperTactile) PaperFoleySfxEngine.addPaperUnfoldMap(mix, at, gain = 0.20f * sfxMult, seed = scene.id * 41 + 7)
+                            RetentionMotionKit.Sfx.KEY -> if (allowPaperTactile) addTypeKeyClick(mix, at, gain = 0.10f * sfxMult, seed = at)
+                            RetentionMotionKit.Sfx.BELL -> if (allowPaperTactile) addTypewriterDing(mix, at, gain = 0.16f * sfxMult)
                         }
                     }
                 }

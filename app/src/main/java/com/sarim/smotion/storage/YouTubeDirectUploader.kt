@@ -374,11 +374,23 @@ object YouTubeDirectUploader {
 
             val cleanTitle = title.trim().ifBlank { "Smotion Video" }.take(100)
             val cleanDesc = description.trim().take(5000)
-            val tagList = tagsCsv.split(",")
-                .map { it.trim().removePrefix("#") }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .take(25)
+            val tagList = buildList {
+                var totalTagChars = 0
+                for (raw in tagsCsv.split(",")) {
+                    val clean = raw.trim()
+                        .removePrefix("#")
+                        .replace("<", "")
+                        .replace(">", "")
+                        .trim()
+                        .take(60)
+                    if (clean.isBlank() || any { it.equals(clean, ignoreCase = true) }) continue
+                    // YouTube Data API v3 enforces a strict 500-char combined tags limit
+                    val addedCost = clean.length + (if (clean.contains(" ")) 2 else 0) + (if (isNotEmpty()) 1 else 0)
+                    if (totalTagChars + addedCost > 480 || size >= 25) break
+                    add(clean)
+                    totalTagChars += addedCost
+                }
+            }
 
             // YouTube requires privacyStatus="private" whenever publishAt is specified
             val effectivePrivacy = if (!publishAtIso.isNullOrBlank()) "private" else privacy.apiValue
@@ -444,23 +456,47 @@ object YouTubeDirectUploader {
                     if (filled <= 0) break
 
                     val rangeEnd = offset + filled - 1L
-                    val conn = (URL(uploadUrl).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "PUT"
-                        doOutput = true
-                        connectTimeout = 30_000
-                        readTimeout = 90_000
-                        setFixedLengthStreamingMode(filled)
-                        setRequestProperty("Authorization", "Bearer $token")
-                        setRequestProperty("Content-Type", "video/mp4")
-                        setRequestProperty("Content-Range", "bytes $offset-$rangeEnd/$totalBytes")
+                    var code = -1
+                    var body = ""
+                    var chunkErr: Throwable? = null
+                    for (attempt in 1..3) {
+                        try {
+                            val conn = (URL(uploadUrl).openConnection() as HttpURLConnection).apply {
+                                requestMethod = "PUT"
+                                doOutput = true
+                                connectTimeout = 30_000
+                                readTimeout = 90_000
+                                setFixedLengthStreamingMode(filled)
+                                setRequestProperty("Authorization", "Bearer $token")
+                                setRequestProperty("Content-Type", "video/mp4")
+                                setRequestProperty("Content-Range", "bytes $offset-$rangeEnd/$totalBytes")
+                            }
+                            conn.outputStream.use { os ->
+                                os.write(buffer, 0, filled)
+                                os.flush()
+                            }
+                            code = conn.responseCode
+                            body = readResponseBody(conn)
+                            conn.disconnect()
+                            chunkErr = null
+                            if (code == 308 || code in 200..299) break
+                            if (code !in listOf(429, 500, 502, 503, 504) || attempt == 3) break
+                        } catch (t: Throwable) {
+                            chunkErr = t
+                            if (attempt == 3) break
+                        }
+                        onProgress(
+                            (0.10f + 0.80f * (offset.toFloat() / totalBytes.toFloat())).coerceIn(0.10f, 0.90f),
+                            "Network hiccup — retrying chunk (attempt ${attempt + 1}/3)..."
+                        )
+                        kotlinx.coroutines.delay(attempt * 1500L)
                     }
-                    conn.outputStream.use { os ->
-                        os.write(buffer, 0, filled)
-                        os.flush()
+                    if (chunkErr != null) {
+                        return@withContext YouTubeUploadResult(
+                            success = false,
+                            message = "Upload interrupted after 3 retries: ${chunkErr.message}"
+                        )
                     }
-                    val code = conn.responseCode
-                    val body = readResponseBody(conn)
-                    conn.disconnect()
 
                     offset += filled
                     val frac = 0.10f + 0.80f * (offset.toFloat() / totalBytes.toFloat())
@@ -468,7 +504,7 @@ object YouTubeDirectUploader {
                     val mbTotal = totalBytes / (1024.0 * 1024.0)
                     onProgress(
                         frac.coerceIn(0.10f, 0.90f),
-                        String.format("Uploading to YouTube: %.1f / %.1f MB", mbDone, mbTotal)
+                        String.format(java.util.Locale.US, "Uploading to YouTube: %.1f / %.1f MB", mbDone, mbTotal)
                     )
 
                     if (code == 308) {
@@ -485,6 +521,12 @@ object YouTubeDirectUploader {
                 }
             }
 
+            if (finalResponseBody.isBlank()) {
+                return@withContext YouTubeUploadResult(
+                    success = false,
+                    message = "Upload stream ended before YouTube confirmed completion. Please retry."
+                )
+            }
             val videoId = runCatching { JSONObject(finalResponseBody).optString("id") }.getOrNull()
                 ?.takeIf { it.isNotBlank() }
             val watchUrl = videoId?.let { "https://youtube.com/watch?v=$it" }

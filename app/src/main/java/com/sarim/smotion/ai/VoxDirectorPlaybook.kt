@@ -1789,7 +1789,8 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
             val l = sc.line.lowercase()
             val promptBlob = (sc.surroundings + " " + sc.assets.joinToString(" ") { it.promptToUser }).lowercase()
             if ((l.contains("midnight") || l.contains("dark alley") || l.contains("pouring rain") || l.contains("at night")) &&
-                (promptBlob.contains("sunny") || promptBlob.contains("bright daylight"))
+                (promptBlob.contains("sunny") || promptBlob.contains("bright daylight")) &&
+                !promptBlob.contains("moody night lighting")
             ) {
                 warnings += ContinuityWarning(
                     sceneIndex = idx,
@@ -1834,16 +1835,24 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
         val locksByScene = warnings.groupBy { it.sceneIndex }
         return scenes.mapIndexed { idx, sc ->
             val locks = locksByScene[idx] ?: return@mapIndexed sc
-            val combinedLock = locks.map { it.promptLock }.distinct().joinToString(" ")
-            val updatedSurroundings = if (sc.surroundings.contains("CONTINUITY LOCK:", ignoreCase = true)) {
+            val missingSurroundLocks = locks.map { it.promptLock }.distinct()
+                .filterNot { sc.surroundings.contains(it, ignoreCase = true) }
+            val updatedSurroundings = if (missingSurroundLocks.isEmpty()) {
                 sc.surroundings
             } else {
-                "${sc.surroundings.trim()} | $combinedLock".trimStart(' ', '|')
+                "${sc.surroundings.trim()} | ${missingSurroundLocks.joinToString(" ")}".trimStart(' ', '|')
             }
-            val updatedAssets = sc.assets.map { a ->
-                if (a.role == AssetRole.MAIN_SUBJECT && !a.promptToUser.contains("CONTINUITY LOCK:", ignoreCase = true)) {
-                    a.copy(promptToUser = "${a.promptToUser.trim()} — $combinedLock")
-                } else a
+            val hasMainSubject = sc.assets.any { it.role == AssetRole.MAIN_SUBJECT }
+            val updatedAssets = sc.assets.mapIndexed { aIdx, a ->
+                val isTarget = if (hasMainSubject) a.role == AssetRole.MAIN_SUBJECT else aIdx == 0
+                if (!isTarget) {
+                    a
+                } else {
+                    val missingAssetLocks = locks.map { it.promptLock }.distinct()
+                        .filterNot { a.promptToUser.contains(it, ignoreCase = true) }
+                    if (missingAssetLocks.isEmpty()) a
+                    else a.copy(promptToUser = "${a.promptToUser.trim()} — ${missingAssetLocks.joinToString(" ")}")
+                }
             }
             sc.copy(
                 surroundings = updatedSurroundings,

@@ -3939,10 +3939,19 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             val end = cursor + dur
             cursor = end
             val newId = i + 1
+            val deltaMs = start - s.startMs
+            val shiftedWords = if (deltaMs != 0L && s.words.isNotEmpty()) {
+                s.words.map { w ->
+                    val ws = (w.startMs + deltaMs).coerceIn(start, end)
+                    val we = (w.endMs + deltaMs).coerceIn(ws, end)
+                    w.copy(startMs = ws, endMs = we)
+                }
+            } else s.words
             s.copy(
                 id = newId,
                 startMs = start,
                 endMs = end,
+                words = shiftedWords,
                 assets = s.assets.mapIndexed { aIdx, a ->
                     a.copy(assetId = "s${newId}_a${aIdx + 1}", sceneId = newId)
                 }
@@ -6305,6 +6314,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setPlaybookDirectorMode(mode: com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode) {
+        runCatching { playbookPrefs().edit().putString("director_mode", mode.key).apply() }
         _ui.update {
             it.copy(
                 playbookDirectorMode = mode,
@@ -6314,11 +6324,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun applyPlaybookModeToTimeline(mode: com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode) {
+        runCatching { playbookPrefs().edit().putString("director_mode", mode.key).apply() }
         _ui.update { it.copy(playbookDirectorMode = mode) }
         autoDirectAllScenesWithPaperAi()
     }
 
     fun auditAndUpgradeTimelineWithPlaybook(mode: com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode) {
+        runCatching { playbookPrefs().edit().putString("director_mode", mode.key).apply() }
         _ui.update { it.copy(playbookDirectorMode = mode) }
         autoDirectAllScenesWithPaperAi()
         val afterDirect = _ui.value
@@ -6330,7 +6342,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 scenes = auditedScenes,
                 retentionAuditReport = report,
-                plannerStatus = "Playbook v15.4 (${mode.badge}) upgraded ${auditedScenes.size} scenes • Score ${pbAudit.totalScore}/100 (${pbAudit.grade})" +
+                plannerStatus = "Playbook v15.6 (${mode.badge}) upgraded ${auditedScenes.size} scenes • Score ${pbAudit.totalScore}/100 (${pbAudit.grade})" +
                     if (fixes.isNotEmpty()) " • ${fixes.size} shot fix(es)" else ""
             )
         }
@@ -6352,6 +6364,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private fun loadPlaybookPrefs() {
         runCatching {
             val sp = playbookPrefs()
+            val mode = com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode.fromKey(
+                sp.getString("director_mode", com.sarim.smotion.ai.VoxDirectorPlaybook.PlaybookDirectorMode.AUTO_SMART.key)
+            )
             val foley = FoleySoundProfile.fromKey(sp.getString("foley_profile", FoleySoundProfile.NO_POP_SOUNDS.key))
             val rawProfiles = sp.getString("saved_profiles_json", null)
             val parsedProfiles = if (!rawProfiles.isNullOrBlank()) {
@@ -6360,6 +6375,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             } else emptyList()
             _ui.update {
                 it.copy(
+                    playbookDirectorMode = mode,
                     foleySoundProfile = foley,
                     savedPlaybookProfiles = parsedProfiles
                 )
@@ -6414,7 +6430,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val foley = FoleySoundProfile.fromKey(profile.foleyProfileKey)
         val capStyle = CaptionStylePreset.entries.firstOrNull { it.key == profile.captionStyleKey } ?: st.captionStyle
         val fmt = AspectFormat.entries.firstOrNull { it.name == profile.aspectFormatName } ?: st.aspectFormat
-        runCatching { playbookPrefs().edit().putString("foley_profile", foley.key).apply() }
+        runCatching {
+            playbookPrefs().edit()
+                .putString("director_mode", mode.key)
+                .putString("foley_profile", foley.key)
+                .apply()
+        }
         _ui.update {
             it.copy(
                 playbookDirectorMode = mode,
@@ -6470,67 +6491,87 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun autoSplitLongScenes(maxDurationMs: Long = 5000L) {
         val st = _ui.value
         if (st.scenes.isEmpty()) return
-        val splitResult = mutableListOf<SceneBeat>()
+        val breakConjunctions = setOf("and", "but", "because", "so", "while", "when", "until", "then", "which")
+        var current = st.scenes
         var splitsDone = 0
 
-        for (sc in st.scenes) {
-            val dur = sc.endMs - sc.startMs
-            val tokens = sc.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-            if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO || dur <= maxDurationMs || tokens.size < 6) {
-                splitResult += sc
-                continue
-            }
-            // Find natural split index near midpoint (prefer punctuation or conjunction)
-            val mid = tokens.size / 2
-            val searchRange = (mid - 3).coerceAtLeast(2)..(mid + 3).coerceAtMost(tokens.size - 2)
-            val breakConjunctions = setOf("and", "but", "because", "so", "while", "when", "until", "then", "which")
-            var splitAt = mid
-            for (i in searchRange) {
-                val prev = tokens[i - 1]
-                val cur = tokens[i].lowercase()
-                if (prev.endsWith(",") || prev.endsWith(";") || prev.endsWith("—") || prev.endsWith(".") || cur in breakConjunctions) {
-                    splitAt = i
-                    break
+        // Multi-pass (up to 4 passes) so even 12-16s scenes split cleanly into <= 5s beats
+        repeat(4) {
+            var passSplits = 0
+            val nextPass = mutableListOf<SceneBeat>()
+            for (sc in current) {
+                val dur = sc.endMs - sc.startMs
+                val tokens = sc.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO || dur <= maxDurationMs || tokens.size < 6) {
+                    nextPass += sc
+                    continue
                 }
-            }
-            val leftLine = tokens.subList(0, splitAt).joinToString(" ").trim()
-            val rightLine = tokens.subList(splitAt, tokens.size).joinToString(" ").trim()
-            if (leftLine.isBlank() || rightLine.isBlank()) {
-                splitResult += sc
-                continue
-            }
+                val mid = tokens.size / 2
+                val searchRange = (mid - 3).coerceAtLeast(2)..(mid + 3).coerceAtMost(tokens.size - 2)
+                var splitAt = mid
+                for (i in searchRange) {
+                    val prev = tokens[i - 1]
+                    val cur = tokens[i].lowercase()
+                    if (prev.endsWith(",") || prev.endsWith(";") || prev.endsWith("—") || prev.endsWith(".") || cur in breakConjunctions) {
+                        splitAt = i
+                        break
+                    }
+                }
+                val leftLine = tokens.subList(0, splitAt).joinToString(" ").trim()
+                val rightLine = tokens.subList(splitAt, tokens.size).joinToString(" ").trim()
+                if (leftLine.isBlank() || rightLine.isBlank()) {
+                    nextPass += sc
+                    continue
+                }
 
-            val ratio = (splitAt.toFloat() / tokens.size.toFloat()).coerceIn(0.32f, 0.68f)
-            val midMs = (sc.startMs + (dur * ratio).toLong()).coerceIn(sc.startMs + 950L, sc.endMs - 950L)
-            val leftWords = if (sc.words.isNotEmpty()) {
-                sc.words.filter { it.startMs < midMs }.ifEmpty { sc.words.take(splitAt) }
-            } else emptyList()
-            val rightWords = if (sc.words.isNotEmpty()) {
-                sc.words.filter { it.startMs >= midMs }.ifEmpty { sc.words.drop(leftWords.size) }
-            } else emptyList()
+                // Prefer exact voice-synced word timestamp when available so we never cut mid-word
+                val wordAnchorMs = if (sc.words.size >= tokens.size && splitAt in sc.words.indices) {
+                    sc.words[splitAt].startMs
+                } else if (sc.words.size >= 4) {
+                    val wIdx = ((splitAt.toFloat() / tokens.size.toFloat()) * sc.words.size).toInt().coerceIn(1, sc.words.lastIndex)
+                    sc.words[wIdx].startMs
+                } else null
+                val ratio = (splitAt.toFloat() / tokens.size.toFloat()).coerceIn(0.32f, 0.68f)
+                val rawMidMs = wordAnchorMs ?: (sc.startMs + (dur * ratio).toLong())
+                val midMs = rawMidMs.coerceIn(sc.startMs + 950L, sc.endMs - 950L)
 
-            val leftHeadline = sc.headline.ifBlank { leftLine.split(" ").take(4).joinToString(" ").uppercase() }
-            val rightHeadline = rightLine.split(" ").take(4).joinToString(" ").trimEnd('.', ',', ';', ':').uppercase()
+                val leftWords = if (sc.words.isNotEmpty()) {
+                    sc.words.filter { it.startMs < midMs }.ifEmpty { sc.words.take(splitAt) }
+                } else emptyList()
+                val rightWords = if (sc.words.isNotEmpty()) {
+                    sc.words.filter { it.startMs >= midMs }.ifEmpty { sc.words.drop(leftWords.size) }
+                } else emptyList()
 
-            val leftScene = sc.copy(
-                line = leftLine,
-                headline = leftHeadline,
-                endMs = midMs,
-                words = leftWords
-            )
-            val rightScene = sc.copy(
-                line = rightLine,
-                headline = rightHeadline,
-                startMs = midMs,
-                words = rightWords,
-                style = sc.style.copy(
-                    emphasizedWords = com.sarim.smotion.ai.VoxDirectorPlaybook.inferEmphasizedWords(rightLine, rightHeadline)
+                val leftHeadline = sc.headline.ifBlank { leftLine.split(" ").take(4).joinToString(" ").uppercase() }
+                val rightHeadline = rightLine.split(" ").take(4).joinToString(" ").trimEnd('.', ',', ';', ':').uppercase()
+
+                val leftScene = sc.copy(
+                    line = leftLine,
+                    headline = leftHeadline,
+                    endMs = midMs,
+                    words = leftWords,
+                    style = sc.style.copy(
+                        emphasizedWords = com.sarim.smotion.ai.VoxDirectorPlaybook.inferEmphasizedWords(leftLine, leftHeadline)
+                    )
                 )
-            )
-            splitResult += leftScene
-            splitResult += rightScene
-            splitsDone++
+                val rightScene = sc.copy(
+                    line = rightLine,
+                    headline = rightHeadline,
+                    startMs = midMs,
+                    words = rightWords,
+                    style = sc.style.copy(
+                        emphasizedWords = com.sarim.smotion.ai.VoxDirectorPlaybook.inferEmphasizedWords(rightLine, rightHeadline)
+                    )
+                )
+                nextPass += leftScene
+                nextPass += rightScene
+                passSplits++
+                splitsDone++
+            }
+            current = nextPass
+            if (passSplits == 0) return@repeat
         }
+        val splitResult = current
 
         if (splitsDone == 0) {
             _ui.update { it.copy(plannerStatus = "All scenes are already under ${maxDurationMs / 1000L}s — pacing is tight!") }

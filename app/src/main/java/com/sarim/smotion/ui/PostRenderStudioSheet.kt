@@ -129,6 +129,7 @@ import java.util.Locale
 fun PostRenderStudioDialog(
     videoUri: Uri,
     cleanVoiceoverUri: Uri? = null,
+    voiceoverOffsetMs: Long = 0L,
     projectTitle: String,
     channelName: String,
     scriptText: String,
@@ -141,13 +142,18 @@ fun PostRenderStudioDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    // Pin the original clean rendered MP4 for this studio session so burning captions
+    // (which updates exportedVideoUri via onVideoUpdated) never wipes edited cues or
+    // causes double-captions if the user tweaks cues and burns again.
+    val sourceVideoUri = remember { videoUri }
+
     var selectedTab by remember { mutableIntStateOf(0) }
-    var activeVideoUri by remember(videoUri) { mutableStateOf(videoUri) }
-    var captionsBurned by remember(videoUri) { mutableStateOf(false) }
-    var previewBurnedResult by remember(videoUri) { mutableStateOf(false) }
+    var activeVideoUri by remember { mutableStateOf(videoUri) }
+    var captionsBurned by remember { mutableStateOf(false) }
+    var previewBurnedResult by remember { mutableStateOf(false) }
 
     // --- Auto-Caption State ---
-    var cues by remember(videoUri) {
+    var cues by remember {
         mutableStateOf(PostRenderAutoCaptionEngine.buildInitialCuesFromScenes(scenes))
     }
     var selectedStyle by remember { mutableStateOf(PostCaptionStyle.SHORTS_YELLOW) }
@@ -384,7 +390,7 @@ fun PostRenderStudioDialog(
                                         scope.launch {
                                             val res = Media3GpuExportPipeline.burnCaptionsWithMedia3Gpu(
                                                 context = context,
-                                                inputUri = videoUri,
+                                                inputUri = sourceVideoUri,
                                                 projectTitle = projectTitle,
                                                 cues = cues,
                                                 style = selectedStyle,
@@ -429,7 +435,7 @@ fun PostRenderStudioDialog(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding),
-                        previewUri = if (previewBurnedResult && captionsBurned) activeVideoUri else videoUri,
+                        previewUri = if (previewBurnedResult && captionsBurned) activeVideoUri else sourceVideoUri,
                         showingBurnedMp4 = previewBurnedResult && captionsBurned,
                         onTogglePreviewSource = {
                             runCatching { videoViewRef?.pause() }
@@ -503,8 +509,10 @@ fun PostRenderStudioDialog(
                             scope.launch {
                                 val res = PostRenderAutoCaptionEngine.transcribeRenderedVideo(
                                     context = context,
-                                    videoUri = videoUri,
+                                    videoUri = sourceVideoUri,
                                     cleanVoiceoverUri = cleanVoiceoverUri,
+                                    scenes = scenes,
+                                    voiceoverOffsetMs = voiceoverOffsetMs,
                                     wordsPerCue = wordsPerCue,
                                     onProgress = { p, msg ->
                                         captionProgress = p
