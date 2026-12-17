@@ -119,16 +119,25 @@ object ProjectAssetsPackStore {
         if (rawTokens.isEmpty()) return null
 
         val firstTok = rawTokens.first()
+        val parentDirLower = entryName.replace('\\', '/').substringBeforeLast('/', "").lowercase()
+        val folderRole = when {
+            parentDirLower.contains("prop") || parentDirLower.contains("gif") || parentDirLower.contains("overlay") || parentDirLower.contains("sticker") -> AssetRole.PROP_OVERLAY
+            parentDirLower.contains("background") || parentDirLower.contains("backdrop") || parentDirLower.contains("01_bg") -> AssetRole.BACKGROUND
+            parentDirLower.contains("main_subject") || parentDirLower.contains("hero") || parentDirLower.contains("02_main") -> AssetRole.MAIN_SUBJECT
+            else -> null
+        }
+
         val explicitRole = when (firstTok) {
             "bg", "background", "backdrop" -> AssetRole.BACKGROUND
-            "prop", "overlay", "icon", "badge" -> AssetRole.PROP_OVERLAY
+            "prop", "overlay", "icon", "badge", "gif", "fx", "vfx" -> AssetRole.PROP_OVERLAY
             "hero", "subject", "main", "char", "character" -> AssetRole.MAIN_SUBJECT
             else -> null
         }
 
         val cleanTokens = if (explicitRole != null && rawTokens.size > 1) rawTokens.drop(1) else rawTokens
 
-        val inferredRole = explicitRole ?: when {
+        val inferredRole = explicitRole ?: folderRole ?: when {
+            mediaKind == MediaKind.GIF -> AssetRole.PROP_OVERLAY
             cleanTokens.any { it in backgroundHints } -> AssetRole.BACKGROUND
             cleanTokens.any { it in propHints } -> AssetRole.PROP_OVERLAY
             else -> AssetRole.MAIN_SUBJECT
@@ -177,7 +186,16 @@ object ProjectAssetsPackStore {
         setOf("solar", "flare", "sun", "carrington", "storm", "satellite", "satellites", "orbit", "orbiting", "magnetic", "radiation"),
         setOf("server", "servers", "rack", "dns", "gear", "gears", "switch", "reboot", "rebooting", "reconnect", "engineer", "engineers"),
         setOf("globe", "earth", "world", "planet", "fragile", "stopwatch", "clock", "week", "days", "day", "hour", "minute", "second", "seconds"),
-        setOf("mars", "spacesuit", "astronaut", "rocket", "capsule", "oxygen", "co2", "carbon", "dioxide", "thermometer", "freezing", "dust", "dome", "lava", "tunnel", "ice", "water", "potato", "potatoes", "led", "gravity", "bone", "bones", "shrink")
+        setOf("mars", "spacesuit", "astronaut", "rocket", "capsule", "oxygen", "co2", "carbon", "dioxide", "thermometer", "freezing", "dust", "dome", "lava", "tunnel", "ice", "water", "potato", "potatoes", "led", "gravity", "bone", "bones", "shrink"),
+        setOf("alarm", "siren", "sirens", "alert", "warning", "blink", "flashing", "crimson", "red", "emergency", "danger", "panic", "terror"),
+        setOf("missile", "missiles", "warhead", "warheads", "nuclear", "launch", "retaliation", "retaliate", "strike", "war", "attack", "target", "reticle", "lock", "bomb", "explosion", "blast"),
+        setOf("countdown", "timer", "minute", "minutes", "five", "second", "seconds", "ticking", "stopwatch", "clock", "midnight", "time", "deadline"),
+        setOf("hotline", "telephone", "phone", "call", "called", "ring", "ringing", "command", "headquarters", "orders", "bunker", "soviet", "moscow", "officer"),
+        setOf("false", "glitch", "error", "bug", "stamp", "protocol", "secret", "classified", "file", "dossier", "reprimand", "medal", "silenced"),
+        setOf("sunlight", "sunbeam", "glint", "sun", "cloud", "clouds", "reflect", "reflecting", "altitude", "dawn", "light", "beam", "spark"),
+        setOf("gut", "instinct", "compass", "think", "thought", "logic", "mind", "brain", "hundred", "hundreds", "compare", "scale", "balance", "choice", "decide"),
+        setOf("saved", "billion", "billions", "humanity", "peace", "alive", "hero", "legacy", "seal", "halo", "glow"),
+        setOf("comic", "superhero", "spider", "punch", "smash", "fight", "battle", "lightning", "fire", "flame", "energy", "power", "villain", "mask", "cape")
     )
 
     private fun stemToken(raw: String): String {
@@ -231,11 +249,14 @@ object ProjectAssetsPackStore {
         val available = if (excludeUris.isEmpty()) projectAssets else projectAssets.filterNot { it.uriString in excludeUris }
         if (available.isEmpty()) return null
 
-        // v13.3.0: For BACKGROUND strictly prefer BACKGROUND; for MAIN_SUBJECT & PROP_OVERLAY
-        // search ALL non-background assets so filename matches like "cash_wallet.png" are never hidden by role walls.
+        // v15.7.1: For BACKGROUND strictly use BACKGROUND; for PROP_OVERLAY prefer PROP_OVERLAY/GIFs
+        // first so animated GIFs aren't stolen by hero PNGs; for MAIN_SUBJECT exclude GIFs if static heroes exist.
         val pool = when (role) {
             AssetRole.BACKGROUND -> available.filter { it.role == AssetRole.BACKGROUND }
-            AssetRole.MAIN_SUBJECT, AssetRole.PROP_OVERLAY -> available.filter { it.role != AssetRole.BACKGROUND }
+            AssetRole.PROP_OVERLAY -> available.filter { it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF }
+                .ifEmpty { available.filter { it.role != AssetRole.BACKGROUND } }
+            AssetRole.MAIN_SUBJECT -> available.filter { it.role == AssetRole.MAIN_SUBJECT && it.mediaKind != MediaKind.GIF }
+                .ifEmpty { available.filter { it.role != AssetRole.BACKGROUND } }
         }
         if (pool.isEmpty()) return null
 
@@ -275,13 +296,16 @@ object ProjectAssetsPackStore {
                     at in hintTokens -> score += 2
                 }
             }
-            // Gentle role preference so hero files win hero slots when scores tie
+            // Role & GIF preference so animated GIFs win prop/overlay slots cleanly
             if (asset.role == role && score > 0) {
-                score += 2
+                score += if (role == AssetRole.PROP_OVERLAY) 6 else 2
+            }
+            if (role == AssetRole.PROP_OVERLAY && asset.mediaKind == MediaKind.GIF && score > 0) {
+                score += 8
             }
             // Scene number tag acts as tie-breaker without overriding stronger filename word matches
             if (sceneTag in asset.tags) {
-                score += 4
+                score += if (role == AssetRole.PROP_OVERLAY) 8 else 4
             }
             if (score > bestScore) {
                 bestScore = score
@@ -290,6 +314,156 @@ object ProjectAssetsPackStore {
         }
         return if (bestScore >= 4) best else pool.firstOrNull { sceneTag in it.tags && it.role == role }
             ?: pool.firstOrNull { sceneTag in it.tags }
+    }
+
+    /**
+     * v15.7.1 Narration-Driven GIF & Prop Auto-Assigner:
+     * Scores animated GIFs and PROP_OVERLAY assets from both projectAssets and Studio Vault
+     * directly against each scene's spoken narration (`line`, `headline`, `subline`), automatically
+     * adding or populating a `PROP_OVERLAY` slot synced to the exact spoken word when a scene has
+     * no GIF/prop attached yet.
+     */
+    fun matchNarrationGifOrPropForScene(
+        projectAssets: List<VaultAsset>,
+        vaultGifs: List<VaultAsset>,
+        scene: SceneBeat,
+        sceneNumber: Int,
+        excludeUris: Set<String> = emptySet(),
+        usedAcrossScenes: Set<String> = emptySet()
+    ): VaultAsset? {
+        val candidates = (
+            projectAssets.filter { it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF } +
+            vaultGifs.filter { it.mediaKind == MediaKind.GIF }
+        )
+            .distinctBy { it.uriString }
+            .filterNot { it.uriString in excludeUris }
+        if (candidates.isEmpty()) return null
+
+        val sceneTag = "s$sceneNumber"
+        val narrationText = "${scene.line} ${scene.headline} ${scene.subline}".lowercase()
+        val narrationRaw = narrationText
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 2 && it !in stopWords }
+        val narrationTokens = expandSemanticTokens(narrationRaw)
+
+        var best: VaultAsset? = null
+        var bestScore = 0
+        for (asset in candidates) {
+            val nonSceneTags = asset.tags.filterNot {
+                (it.startsWith("s") && it.drop(1).all(Char::isDigit)) || it.startsWith("scene_")
+            }
+            val labelNorm = asset.label.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").trim()
+            val rawLabelWords = labelNorm.split(Regex("\\s+")).filter { it.length >= 2 && it !in stopWords }
+            val assetTokens = expandSemanticTokens(nonSceneTags + rawLabelWords)
+
+            var narrationScore = 0
+            if (labelNorm.length >= 3 && narrationText.contains(labelNorm)) {
+                narrationScore += 24
+            }
+            for (at in assetTokens) {
+                when {
+                    at in narrationTokens -> narrationScore += 16
+                    narrationTokens.any { nt -> sharesSemanticConcept(at, nt) } -> narrationScore += 6
+                }
+            }
+            val hasSceneTag = sceneTag in asset.tags
+            if (narrationScore == 0 && !hasSceneTag) continue
+
+            var total = narrationScore
+            if (hasSceneTag) total += 12
+            if (asset.mediaKind == MediaKind.GIF) total += 8
+            if (asset.role == AssetRole.PROP_OVERLAY) total += 4
+            // Strongly prefer unused GIFs so every scene gets a fresh visual
+            if (asset.uriString in usedAcrossScenes) total -= 14
+
+            if (total > bestScore) {
+                bestScore = total
+                best = asset
+            }
+        }
+        return if (bestScore >= 6) best else null
+    }
+
+    /**
+     * Ensures every scene with a narration-matched GIF or PROP_OVERLAY asset gets an active
+     * `PROP_OVERLAY` slot automatically (creating one if `LocalScriptBrain` only created
+     * BACKGROUND + MAIN_SUBJECT slots).
+     */
+    fun attachNarrationGifsAndPropsToScenes(
+        scenes: List<SceneBeat>,
+        projectAssets: List<VaultAsset>,
+        vaultAssets: List<VaultAsset> = emptyList()
+    ): Pair<List<SceneBeat>, Int> {
+        val hasPropOrGif = projectAssets.any { it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF } ||
+            vaultAssets.any { it.mediaKind == MediaKind.GIF }
+        if (!hasPropOrGif || scenes.isEmpty()) return scenes to 0
+
+        val vaultGifs = vaultAssets.filter { it.mediaKind == MediaKind.GIF }
+        val usedAcrossScenes = mutableSetOf<String>()
+        var assignedCount = 0
+        var narrativeNum = 0
+
+        val updated = scenes.map { sc ->
+            if (sc.graphicOverlay == com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
+                return@map sc
+            }
+            narrativeNum++
+            val existingProp = sc.assets.firstOrNull {
+                it.role == AssetRole.PROP_OVERLAY && it.importedUri != null && !it.skipped
+            }
+            val existingGif = sc.assets.firstOrNull {
+                it.mediaKind == MediaKind.GIF && it.importedUri != null && !it.skipped
+            }
+            if (existingProp != null || existingGif != null) {
+                (existingProp?.importedUri ?: existingGif?.importedUri)?.toString()?.let { usedAcrossScenes.add(it) }
+                return@map sc
+            }
+
+            val usedInScene = sc.assets.mapNotNull { it.importedUri?.toString() }.toSet()
+            val match = matchNarrationGifOrPropForScene(
+                projectAssets = projectAssets,
+                vaultGifs = vaultGifs,
+                scene = sc,
+                sceneNumber = narrativeNum,
+                excludeUris = usedInScene,
+                usedAcrossScenes = usedAcrossScenes
+            ) ?: return@map sc
+
+            usedAcrossScenes.add(match.uriString)
+            assignedCount++
+            val wordEnterMs = computeSpokenWordEnterDelayMs(match, sc)
+            val emptyPropIdx = sc.assets.indexOfFirst { it.role == AssetRole.PROP_OVERLAY && it.importedUri == null }
+            val newAssets = if (emptyPropIdx >= 0) {
+                sc.assets.mapIndexed { idx, req ->
+                    if (idx == emptyPropIdx) {
+                        req.copy(
+                            promptToUser = match.label,
+                            importedUri = Uri.parse(match.uriString),
+                            mediaKind = match.mediaKind,
+                            fromVault = true,
+                            skipped = false,
+                            enterDelayMs = wordEnterMs
+                        )
+                    } else req
+                }
+            } else {
+                sc.assets + com.sarim.smotion.model.AssetRequirement(
+                    assetId = "s${sc.id}_prop_gif_${match.id.hashCode()}",
+                    sceneId = sc.id,
+                    role = AssetRole.PROP_OVERLAY,
+                    promptToUser = match.label,
+                    mediaHint = if (match.mediaKind == MediaKind.GIF) "motion GIF" else "transparent prop",
+                    importedUri = Uri.parse(match.uriString),
+                    mediaKind = match.mediaKind,
+                    fromVault = true,
+                    skipped = false,
+                    enterDelayMs = wordEnterMs
+                )
+            }
+            sc.copy(assets = newAssets)
+        }
+        return updated to assignedCount
     }
 
     /**

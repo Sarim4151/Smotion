@@ -2497,6 +2497,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     }
                 } else curState.scenes
 
+                if (reboundScenes.isNotEmpty()) {
+                    val (withGifs, gifCount) = ProjectAssetsPackStore.attachNarrationGifsAndPropsToScenes(
+                        scenes = reboundScenes,
+                        projectAssets = res.assets,
+                        vaultAssets = curState.vaultAssets
+                    )
+                    reboundScenes = withGifs
+                    autoBound += gifCount
+                }
                 if (reboundScenes.size >= 2) {
                     val (guardedScenes, _) = VoiceoverAligner.enforceNoRepeatVisuals(reboundScenes, res.assets)
                     reboundScenes = guardedScenes
@@ -2619,12 +2628,18 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 }
             )
         }
+        val (reboundWithGifs, gifBound) = ProjectAssetsPackStore.attachNarrationGifsAndPropsToScenes(
+            scenes = rebound,
+            projectAssets = st.projectAssets,
+            vaultAssets = st.vaultAssets
+        )
+        matched += gifBound
         _ui.update {
             it.copy(
-                scenes = rebound,
+                scenes = reboundWithGifs,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
-                plannerStatus = "🔄 Re-matched $matched scene slot(s) from your project's assets.zip!"
+                plannerStatus = "🔄 Re-matched $matched scene slot(s) (incl. $gifBound GIF/prop overlay(s)) from your project assets!"
             )
         }
         autoSave()
@@ -5665,8 +5680,16 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
 
+                // v15.7.1 Auto-attach narration-matched GIFs & PROP_OVERLAY assets from project pack + Vault
+                val (gifMatchedScenes, gifAutoCount) = ProjectAssetsPackStore.attachNarrationGifsAndPropsToScenes(
+                    scenes = vaultMatched,
+                    projectAssets = projectPack,
+                    vaultAssets = vault
+                )
+                autoMatched += gifAutoCount
+
                 // Layer stack automation: every extra Starter Pack subject the line names becomes its own layer.
-                val layered = vaultMatched.map { sc ->
+                val layered = gifMatchedScenes.map { sc ->
                     val usedUris = sc.assets.mapNotNull { it.importedUri?.toString() }.toSet()
                     val extras = StarterPaperPack.itemsForScript(sc.line)
                         .mapNotNull { item -> vault.firstOrNull { it.label == StarterPaperPack.LABEL_PREFIX + item.name } }
@@ -6221,6 +6244,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             }
             sc.copy(assets = fixedAssets)
         }
+
+        // v15.7.1 Auto-attach narration-matched GIFs & PROP_OVERLAY assets onto scenes missing one
+        val (nonIntroWithGifs, gifRebound) = ProjectAssetsPackStore.attachNarrationGifsAndPropsToScenes(
+            scenes = reboundNonIntro,
+            projectAssets = projectPack,
+            vaultAssets = st.vaultAssets
+        )
+        reboundNonIntro = nonIntroWithGifs
+        reboundAssets += gifRebound
 
         // Prevent back-to-back repeated visuals across non-intro scenes
         var dedupFixes = 0
