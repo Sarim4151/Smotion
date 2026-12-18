@@ -376,6 +376,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         loadCustomStylePresets()
         loadPlaybookPrefs()
         SmotionLogStore.init(application)
+        restoreLastExportedVideo()
         viewModelScope.launch(Dispatchers.IO) {
             val extracted = LocalNeuralVoiceEngine.installBundledVoicesIfNeeded(application)
             if (extracted > 0) {
@@ -7553,6 +7554,94 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 exportedVideoNote = note
             )
         }
+        persistLastExportedVideo(uri, note, _ui.value.lastExportAspectFormat ?: _ui.value.aspectFormat)
+    }
+
+    /**
+     * v15.8.2 Opens any already-exported .mp4 video from device storage/gallery directly inside
+     * Post-Render Studio (Auto-Captions + Direct YouTube Upload) without re-exporting.
+     */
+    fun openExistingVideoInPostRenderStudio(uri: Uri) {
+        val ctx = getApplication<Application>()
+        runCatching {
+            ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val displayName = runCatching {
+                var name: String? = null
+                ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) name = c.getString(idx)
+                    }
+                }
+                name
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: (uri.lastPathSegment ?: "Exported Video.mp4")
+
+            val detectedFormat = runCatching {
+                val mmr = android.media.MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(ctx, uri)
+                    val w = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080
+                    val h = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
+                    val rot = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    val effW = if (rot == 90 || rot == 270) h else w
+                    val effH = if (rot == 90 || rot == 270) w else h
+                    if (effH >= effW) AspectFormat.VERTICAL_9_16 else AspectFormat.HORIZONTAL_16_9
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            }.getOrDefault(_ui.value.aspectFormat)
+
+            val note = "Loaded existing video: $displayName"
+            persistLastExportedVideo(uri, note, detectedFormat)
+            _ui.update {
+                it.copy(
+                    exportedVideoUri = uri,
+                    exportedVideoNote = note,
+                    showPostRenderStudio = true,
+                    lastExportCleanVoiceoverUri = null,
+                    lastExportVoiceoverOffsetMs = 0L,
+                    lastExportedScenes = emptyList(),
+                    lastExportAspectFormat = detectedFormat,
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    private fun persistLastExportedVideo(uri: Uri?, note: String?, format: AspectFormat) {
+        if (uri == null) return
+        val ctx = getApplication<Application>()
+        ctx.getSharedPreferences("smotion_last_export_v1", android.content.Context.MODE_PRIVATE).edit()
+            .putString("uri", uri.toString())
+            .putString("note", note.orEmpty())
+            .putString("format", format.name)
+            .apply()
+    }
+
+    private fun restoreLastExportedVideo() {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val sp = ctx.getSharedPreferences("smotion_last_export_v1", android.content.Context.MODE_PRIVATE)
+            val uriStr = sp.getString("uri", null)?.takeIf { it.isNotBlank() } ?: return@launch
+            val savedUri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return@launch
+            val readable = runCatching {
+                ctx.contentResolver.openFileDescriptor(savedUri, "r")?.use { true } ?: false
+            }.getOrDefault(false)
+            if (!readable) return@launch
+            val savedNote = sp.getString("note", null)?.takeIf { it.isNotBlank() } ?: "Last exported video ready"
+            val savedFmt = sp.getString("format", null)?.let { name ->
+                AspectFormat.entries.firstOrNull { it.name == name }
+            }
+            _ui.update { cur ->
+                if (cur.exportedVideoUri != null) cur else cur.copy(
+                    exportedVideoUri = savedUri,
+                    exportedVideoNote = savedNote,
+                    lastExportAspectFormat = savedFmt ?: cur.lastExportAspectFormat
+                )
+            }
+        }
     }
 
     fun renderFinalVideo() {
@@ -7649,6 +7738,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     }
                 )
                 SmotionLogStore.i("Render", "Export complete: ${res.note}")
+                persistLastExportedVideo(res.savedUri, res.note, state.aspectFormat)
                 _ui.update {
                     it.copy(
                         isRendering = false,
@@ -7767,6 +7857,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     }
                 )
                 SmotionLogStore.i("ShortsExport", "Exported 9:16 Short S${sIdx + 1}–S${eIdx + 1}: ${res.note}")
+                persistLastExportedVideo(res.savedUri, "9:16 Short (Scenes ${sIdx + 1}–${eIdx + 1}) • ${res.note}", AspectFormat.VERTICAL_9_16)
                 _ui.update {
                     it.copy(
                         isRendering = false,

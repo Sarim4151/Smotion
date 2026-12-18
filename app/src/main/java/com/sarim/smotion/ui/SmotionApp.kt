@@ -256,6 +256,10 @@ fun SmotionApp(viewModel: SmotionViewModel) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.setCustomOutroVideo(it) } }
 
+    val existingExportedVideoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.openExistingVideoInPostRenderStudio(it) } }
+
     var pendingAssetsZipProjectId by remember { mutableStateOf<String?>(null) }
     var renamingProjectAsset by remember { mutableStateOf<VaultAsset?>(null) }
     val projectAssetsZipPicker = rememberLauncherForActivityResult(
@@ -466,6 +470,24 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                             onClick = { showLogsDialog = true },
                             leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             label = { Text("Logs (${diagnosticLogs.size})") }
+                        )
+                    }
+                    if (ui.exportedVideoUri != null) {
+                        item {
+                            FilterChip(
+                                selected = true,
+                                onClick = viewModel::openPostRenderStudio,
+                                leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = { Text("Upload Last Export") }
+                            )
+                        }
+                    }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = { existingExportedVideoPicker.launch(arrayOf("video/mp4", "video/*")) },
+                            leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Upload Existing .mp4") }
                         )
                     }
                     item {
@@ -752,6 +774,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onClearCustomOutro = { viewModel.setCustomOutroVideo(null) },
                     onExportShortsClip = viewModel::renderShortsHighlightClip,
                     onOpenPostRenderStudio = viewModel::openPostRenderStudio,
+                    onPickExistingVideoForStudio = { existingExportedVideoPicker.launch(arrayOf("video/mp4", "video/*")) },
                     onToggleRenderCleanForPostCaptions = viewModel::setRenderCleanForPostCaptions
                 )
             }
@@ -6284,6 +6307,7 @@ private fun FinalExportStage(
     onClearCustomOutro: () -> Unit,
     onExportShortsClip: (Int, Int) -> Unit,
     onOpenPostRenderStudio: () -> Unit,
+    onPickExistingVideoForStudio: () -> Unit,
     onToggleRenderCleanForPostCaptions: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -6686,6 +6710,15 @@ private fun FinalExportStage(
                 }
             }
         }
+    }
+
+    OutlinedButton(
+        onClick = onPickExistingVideoForStudio,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Upload / Edit Already Exported Video (.mp4)", fontWeight = FontWeight.SemiBold)
     }
 
     Surface(
