@@ -5,6 +5,8 @@ import com.sarim.smotion.model.SceneBeat
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.log10
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -300,13 +302,16 @@ object StudioVoicePrecisionEngine {
             val targetG = frameGain[f]
             for (i in s until e) {
                 smoothG += 0.008f * (targetG - smoothG)
-                val presenceBoost = -0.06f + 0.16f * smoothG
+                val presenceBoost = -0.04f + 0.07f * smoothG
                 val sample = work[i]
                 lpState += lpAlpha * (sample - lpState)
                 val high = sample - lpState
                 work[i] = (sample + high * presenceBoost) * smoothG
             }
         }
+
+        // 2b. v15.8.1 Split-Band Dynamic De-Esser (tames harsh 's'/'c'/'sh' sibilance hiss without muffling)
+        applySplitBandDeEsser(work, sampleRate, maxReductionDb = 8.5f, isStudio24k = sampleRate >= 23000)
 
         // 3. Soft-knee normalization to -1.5 dBFS (0.84f peak)
         var peak = 0.001f
@@ -339,5 +344,128 @@ object StudioVoicePrecisionEngine {
             estimatedReductionDb = estReductionDb,
             peakGainDb = gainDb
         )
+    }
+
+    /**
+     * v15.8.1 Studio Split-Band Dynamic De-Esser (Pure Kotlin Float32 DSP):
+     * Isolates only the harsh sibilance band (~5.2 kHz - 9.2 kHz, center 6.8 kHz) via a 2nd-order
+     * RBJ biquad bandpass sidechain, detects true fricative bursts ('s', soft 'c', 'sh', 'ch', 'z')
+     * using both absolute level and sibilance-to-body ratio (so vowels & clarity stay untouched),
+     * and smoothly attenuates only the sibilance band up to [maxReductionDb].
+     * Also applies a gentle -2.0 dB high-shelf air smoother above 8.5 kHz for neural TTS vocoders.
+     */
+    fun applySplitBandDeEsser(
+        samples: FloatArray,
+        sampleRate: Int,
+        maxReductionDb: Float = 9.0f,
+        isStudio24k: Boolean = true
+    ) {
+        if (samples.size < 64 || sampleRate < 16000) return
+
+        val nyquist = sampleRate * 0.5
+        // Center frequency in core sibilance hiss zone (clamped safely below Nyquist)
+        val centerHz = 6800.0.coerceAtMost(nyquist * 0.72)
+        val q = 0.85
+        val w0 = 2.0 * PI * centerHz / sampleRate.toDouble()
+        val sn = sin(w0)
+        val cs = cos(w0)
+        val alpha = sn / (2.0 * q)
+
+        // Constant 0 dB peak gain bandpass biquad (isolates ~5.0 kHz - 9.2 kHz cleanly)
+        val a0 = 1.0 + alpha
+        val bpB0 = alpha / a0
+        val bpB1 = 0.0
+        val bpB2 = -alpha / a0
+        val bpA1 = (-2.0 * cs) / a0
+        val bpA2 = (1.0 - alpha) / a0
+
+        // Fast attack (~1.5 ms) to catch the leading hiss of 's'/'c', smooth release (~28 ms)
+        val attackCoeff = exp(-1.0 / (sampleRate * 0.0015)).toFloat()
+        val releaseCoeff = exp(-1.0 / (sampleRate * 0.028)).toFloat()
+        val bodyCoeff = exp(-1.0 / (sampleRate * 0.022)).toFloat()
+
+        val minBandGain = 10.0.pow(-maxReductionDb.coerceIn(2f, 14f).toDouble() / 20.0).toFloat()
+        val absThresh = 0.026f
+        val ratioThresh = 0.22f
+
+        var x1 = 0.0
+        var x2 = 0.0
+        var y1 = 0.0
+        var y2 = 0.0
+
+        var envSib = 0f
+        var envBody = 0.001f
+        var smoothGain = 1f
+
+        for (i in samples.indices) {
+            val x0 = samples[i].toDouble()
+            val sib = (bpB0 * x0 + bpB1 * x1 + bpB2 * x2 - bpA1 * y1 - bpA2 * y2).toFloat()
+            x2 = x1
+            x1 = x0
+            y2 = y1
+            y1 = sib.toDouble()
+
+            val absSib = abs(sib)
+            val absFull = abs(samples[i])
+
+            envSib = if (absSib > envSib) {
+                attackCoeff * envSib + (1f - attackCoeff) * absSib
+            } else {
+                releaseCoeff * envSib + (1f - releaseCoeff) * absSib
+            }
+            envBody = bodyCoeff * envBody + (1f - bodyCoeff) * absFull
+
+            val sibRatio = envSib / (envBody + 0.0015f)
+            val targetGain = if (envSib > absThresh && sibRatio > ratioThresh) {
+                val excessAbs = ((envSib - absThresh) / 0.09f).coerceIn(0f, 1f)
+                val excessRatio = ((sibRatio - ratioThresh) / 0.45f).coerceIn(0f, 1f)
+                val severity = (excessAbs * 0.55f + excessRatio * 0.45f).coerceIn(0f, 1f)
+                1f - severity * (1f - minBandGain)
+            } else {
+                1f
+            }
+
+            smoothGain = if (targetGain < smoothGain) {
+                attackCoeff * smoothGain + (1f - attackCoeff) * targetGain
+            } else {
+                releaseCoeff * smoothGain + (1f - releaseCoeff) * targetGain
+            }
+
+            // Split-band attenuation: remove only the excess sibilance band energy
+            samples[i] = samples[i] - (1f - smoothGain) * sib
+        }
+
+        // Gentle -2.2 dB high-shelf air smoother above 8.5 kHz for 24 kHz+ neural TTS vocoder fizz
+        if (isStudio24k && sampleRate >= 22050) {
+            val shelfHz = 8500.0.coerceAtMost(nyquist * 0.80)
+            val gainDb = -2.2
+            val aLin = 10.0.pow(gainDb / 40.0)
+            val sw0 = 2.0 * PI * shelfHz / sampleRate.toDouble()
+            val scs = cos(sw0)
+            val ssn = sin(sw0)
+            val sAlpha = ssn / 2.0 * sqrt((aLin + 1.0 / aLin) * (1.0 / 0.75 - 1.0) + 2.0)
+            val twoSqrtAAlpha = 2.0 * sqrt(aLin) * sAlpha
+
+            val sa0 = (aLin + 1.0) - (aLin - 1.0) * scs + twoSqrtAAlpha
+            val sb0 = (aLin * ((aLin + 1.0) + (aLin - 1.0) * scs + twoSqrtAAlpha)) / sa0
+            val sb1 = (-2.0 * aLin * ((aLin - 1.0) + (aLin + 1.0) * scs)) / sa0
+            val sb2 = (aLin * ((aLin + 1.0) + (aLin - 1.0) * scs - twoSqrtAAlpha)) / sa0
+            val sa1 = (2.0 * ((aLin - 1.0) - (aLin + 1.0) * scs)) / sa0
+            val sa2 = ((aLin + 1.0) - (aLin - 1.0) * scs - twoSqrtAAlpha) / sa0
+
+            var sx1 = 0.0
+            var sx2 = 0.0
+            var sy1 = 0.0
+            var sy2 = 0.0
+            for (i in samples.indices) {
+                val sx0 = samples[i].toDouble()
+                val sy0 = sb0 * sx0 + sb1 * sx1 + sb2 * sx2 - sa1 * sy1 - sa2 * sy2
+                sx2 = sx1
+                sx1 = sx0
+                sy2 = sy1
+                sy1 = sy0
+                samples[i] = sy0.toFloat()
+            }
+        }
     }
 }

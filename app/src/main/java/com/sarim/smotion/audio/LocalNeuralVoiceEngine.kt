@@ -1438,6 +1438,14 @@ object LocalNeuralVoiceEngine {
             samples[i] = body + warmOut * warmMix
         }
 
+        // v15.8.1 Studio Split-Band Dynamic De-Esser (eliminates harsh 's'/'c'/'sh' hissing on Kokoro & Piper TTS)
+        StudioVoicePrecisionEngine.applySplitBandDeEsser(
+            samples = samples,
+            sampleRate = sampleRate,
+            maxReductionDb = if (isStudio24k) 9.5f else 8.0f,
+            isStudio24k = isStudio24k
+        )
+
         var peak = 0.001f
         for (s in samples) {
             val a = abs(s)
