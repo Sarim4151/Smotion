@@ -752,9 +752,9 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
             "just", "than", "then", "they", "them", "there", "here", "only", "very", "more", "most",
             "even", "also", "like", "make", "made", "does", "dont", "cant", "will", "were", "because"
         )
-        val words = line.replace(Regex("[^A-Za-z0-9\s'-]"), " ")
+        val words = line.replace(Regex("[^A-Za-z0-9\\s'-]"), " ")
             .trim()
-            .split(Regex("\s+"))
+            .split(Regex("\\s+"))
             .filter { it.isNotBlank() }
         val contentWords = words.filter { it.length >= 3 && it.lowercase() !in stop }
 

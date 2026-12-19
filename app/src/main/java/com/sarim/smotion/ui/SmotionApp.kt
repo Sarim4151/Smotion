@@ -3440,7 +3440,7 @@ private fun SceneDirectorStage(
                                         )
                                     }
                                 } else {
-                                    val toks = scene.line.trim().split(Regex("\s+")).filter { it.isNotBlank() }.take(24)
+                                    val toks = scene.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.take(24)
                                     val step = if (toks.isNotEmpty()) sceneDurMs / toks.size else sceneDurMs
                                     toks.mapIndexed { wIdx, w ->
                                         Triple(w, wIdx * step, ((wIdx + 1) * step).coerceAtMost(sceneDurMs))

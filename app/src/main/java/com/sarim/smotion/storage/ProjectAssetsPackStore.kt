@@ -322,10 +322,10 @@ object ProjectAssetsPackStore {
      */
     private fun extractBeatOrderKey(asset: VaultAsset): Int {
         val uriName = asset.uriString.substringAfterLast('/').substringBeforeLast('.').lowercase()
-        val propNum = Regex("(?:prop|beat|gif|overlay)[_\-\s]?0*(\d{1,2})").find(uriName)
+        val propNum = Regex("(?:prop|beat|gif|overlay)[_\\-\\s]?0*(\\d{1,2})").find(uriName)
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
         if (propNum != null) return propNum
-        val labelLeading = Regex("^0*(\d{1,2})\b").find(asset.label.trim())
+        val labelLeading = Regex("^0*(\\d{1,2})\\b").find(asset.label.trim())
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
         if (labelLeading != null) return labelLeading
         return 999
@@ -359,8 +359,8 @@ object ProjectAssetsPackStore {
         val sceneTagAlt = "scene_$sceneNumber"
         val narrationText = "${scene.line} ${scene.headline} ${scene.graphicCalloutText}".lowercase()
         val narrationRaw = narrationText
-            .replace(Regex("[^a-z0-9\s]"), " ")
-            .split(Regex("\s+"))
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
             .filter { it.length >= 2 && it !in stopWords }
         val narrationTokens = expandSemanticTokens(narrationRaw)
 
@@ -410,14 +410,14 @@ object ProjectAssetsPackStore {
             val nonSceneTags = asset.tags.filterNot {
                 (it.startsWith("s") && it.drop(1).all(Char::isDigit)) ||
                     it.startsWith("scene_") ||
-                    it.matches(Regex("^0*\d{1,2}$"))
+                    it.matches(Regex("^0*\\d{1,2}$"))
             }
             val labelNorm = asset.label.lowercase()
-                .replace(Regex("^0*\d{1,2}\s+"), "")
-                .replace(Regex("[^a-z0-9\s]"), " ")
+                .replace(Regex("^0*\\d{1,2}\\s+"), "")
+                .replace(Regex("[^a-z0-9\\s]"), " ")
                 .trim()
-            val rawLabelWords = labelNorm.split(Regex("\s+"))
-                .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\d{1,2}$")) }
+            val rawLabelWords = labelNorm.split(Regex("\\s+"))
+                .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\\d{1,2}$")) }
             val assetTokens = expandSemanticTokens(nonSceneTags + rawLabelWords)
 
             var narrationScore = 0
@@ -503,7 +503,7 @@ object ProjectAssetsPackStore {
     ): List<VaultAsset> {
         val candidates = (
             projectAssets.filter { it.role == AssetRole.MAIN_SUBJECT } +
-            vaultAssets.filter { it.role == AssetRole.MAIN_SUBJECT && it.mediaKind == MediaKind.IMAGE }
+            vaultAssets.filter { it.role == AssetRole.MAIN_SUBJECT && (it.mediaKind == MediaKind.IMAGE || it.mediaKind == MediaKind.GIF) }
         )
             .distinctBy { it.uriString }
             .filterNot { it.uriString in excludeUris }
@@ -513,8 +513,8 @@ object ProjectAssetsPackStore {
         val sceneTagAlt = "scene_$sceneNumber"
         val narrationText = "${scene.line} ${scene.headline} ${scene.graphicCalloutText}".lowercase()
         val narrationRaw = narrationText
-            .replace(Regex("[^a-z0-9\s]"), " ")
-            .split(Regex("\s+"))
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
             .filter { it.length >= 2 && it !in stopWords }
         val narrationTokens = expandSemanticTokens(narrationRaw)
 
@@ -561,14 +561,14 @@ object ProjectAssetsPackStore {
             val nonSceneTags = asset.tags.filterNot {
                 (it.startsWith("s") && it.drop(1).all(Char::isDigit)) ||
                     it.startsWith("scene_") ||
-                    it.matches(Regex("^0*\d{1,2}$"))
+                    it.matches(Regex("^0*\\d{1,2}$"))
             }
             val labelNorm = asset.label.lowercase()
-                .replace(Regex("^0*\d{1,2}\s+"), "")
-                .replace(Regex("[^a-z0-9\s]"), " ")
+                .replace(Regex("^0*\\d{1,2}\\s+"), "")
+                .replace(Regex("[^a-z0-9\\s]"), " ")
                 .trim()
-            val rawLabelWords = labelNorm.split(Regex("\s+"))
-                .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\d{1,2}$")) }
+            val rawLabelWords = labelNorm.split(Regex("\\s+"))
+                .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\\d{1,2}$")) }
             val assetTokens = expandSemanticTokens(nonSceneTags + rawLabelWords)
 
             var narrationScore = 0
@@ -872,15 +872,15 @@ object ProjectAssetsPackStore {
             prevEnter = spaced
         }
 
-        // For 3+ props, apply a clean 2-slot relay exit (prop i exits when prop i+2 enters)
+        // v16.0.1: Strict 1-at-a-time Prop Relay (prop i automatically hides right when prop i+1 appears, +80ms handoff)
         val orderedAfterSpacing = sortedByTime.map { it.first to (finalEnters[it.first] ?: it.second) }
         val finalExits = mutableMapOf<Int, Long>()
-        if (orderedAfterSpacing.size >= 3) {
+        if (orderedAfterSpacing.size >= 2) {
             for (i in orderedAfterSpacing.indices) {
                 val (assetIdx, enterMs) = orderedAfterSpacing[i]
-                val exitTarget = if (i + 2 < orderedAfterSpacing.size) {
-                    (orderedAfterSpacing[i + 2].second + 140L)
-                        .coerceAtLeast(enterMs + 480L)
+                val exitTarget = if (i + 1 < orderedAfterSpacing.size) {
+                    (orderedAfterSpacing[i + 1].second + 80L)
+                        .coerceAtLeast(enterMs + 300L)
                         .coerceAtMost(sceneDur)
                 } else {
                     -1L
@@ -907,13 +907,13 @@ object ProjectAssetsPackStore {
             ?.substringBeforeLast('.')
             .orEmpty()
         val rawText = "$uriName ${asset.promptToUser}".lowercase()
-            .replace(Regex("[^a-z0-9\s]"), " ")
-            .split(Regex("\s+"))
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
             .filter {
                 it.length >= 2 &&
                     it !in stopWords &&
                     !(it.startsWith("s") && it.drop(1).all(Char::isDigit)) &&
-                    !it.matches(Regex("^0*\d{1,2}$")) &&
+                    !it.matches(Regex("^0*\\d{1,2}$")) &&
                     it != "prop" && it != "gif" && it != "overlay" && it != "beat"
             }
         val assetTokens = expandSemanticTokens(rawText)
@@ -962,13 +962,13 @@ object ProjectAssetsPackStore {
         val nonSceneTags = asset.tags.filterNot {
             (it.startsWith("s") && it.drop(1).all(Char::isDigit)) ||
                 it.startsWith("scene_") ||
-                it.matches(Regex("^0*\d{1,2}$"))
+                it.matches(Regex("^0*\\d{1,2}$"))
         }
         val labelWords = asset.label.lowercase()
-            .replace(Regex("^0*\d{1,2}\s+"), "")
-            .replace(Regex("[^a-z0-9\s]"), " ")
-            .split(Regex("\s+"))
-            .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\d{1,2}$")) }
+            .replace(Regex("^0*\\d{1,2}\\s+"), "")
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\\d{1,2}$")) }
         val assetTokens = expandSemanticTokens(nonSceneTags + labelWords)
 
         var bestWordStartMs: Long? = null
