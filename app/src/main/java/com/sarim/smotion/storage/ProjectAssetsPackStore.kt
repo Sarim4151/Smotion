@@ -627,7 +627,6 @@ object ProjectAssetsPackStore {
             a.role == AssetRole.MAIN_SUBJECT && a.importedUri != null && !a.skipped
         }
         if (heroIndices.size <= 1) {
-            // Single hero: stay full scene (clear stale relay exit if it had one)
             if (heroIndices.size == 1) {
                 val hIdx = heroIndices.first()
                 val a = scene.assets[hIdx]
@@ -642,44 +641,53 @@ object ProjectAssetsPackStore {
 
         val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
         val count = heroIndices.size
-        val stepMs = (sceneDur / count.coerceAtLeast(1)).coerceAtLeast(380L)
+        val speechStartRel = scene.words.firstOrNull()?.let { (it.startMs - scene.startMs).coerceIn(0L, sceneDur / 4) } ?: 0L
+        val speechEndRel = scene.words.lastOrNull()?.let { (it.endMs - scene.startMs).coerceIn(sceneDur / 2, sceneDur) } ?: sceneDur
+        val speechSpan = (speechEndRel - speechStartRel).coerceAtLeast(800L)
+        val minGapMs = (speechSpan / (count + 1)).coerceIn(550L, 900L)
 
-        // Hero #1 enters immediately at 0ms so the scene never opens blank;
-        // subsequent heroes snap to their exact spoken word or even sequential beat slots.
+        // Hero #1 opens at 0ms; subsequent heroes snap RIGHT ON their spoken word (monotonic order)
+        // or spread evenly across the actual spoken word span — never popping early!
+        var lastWordIdx = -1
         val rawDelays = heroIndices.mapIndexed { orderIdx, assetIdx ->
             val asset = scene.assets[assetIdx]
             val enterMs = if (orderIdx == 0) {
                 0L
             } else {
-                val wordHit = computeExactWordHitDelayMs(asset, scene)
-                val evenFallback = (orderIdx * stepMs).coerceAtMost((sceneDur - 420L).coerceAtLeast(320L))
-                (wordHit ?: evenFallback).coerceIn(280L, (sceneDur - 380L).coerceAtLeast(280L))
+                val hit = computeMonotonicWordHit(asset, scene, minWordIndex = lastWordIdx + 1)
+                if (hit != null) {
+                    lastWordIdx = hit.first
+                    hit.second
+                } else {
+                    val frac = orderIdx.toFloat() / count.toFloat()
+                    (speechStartRel + (speechSpan * frac).toLong())
+                        .coerceIn(minGapMs, (sceneDur - 450L).coerceAtLeast(minGapMs))
+                }
             }
             assetIdx to enterMs
         }
 
-        // Guarantee strictly sequential order with at least 360ms visibility per hero
         val sortedByTime = rawDelays.sortedBy { it.second }
         val finalEnters = mutableMapOf<Int, Long>()
-        var prevEnter = -400L
+        var prevEnter = -1000L
         for ((assetIdx, t) in sortedByTime) {
             val spaced = if (prevEnter < 0L) {
                 0L
-            } else if (t < prevEnter + 360L) {
-                (prevEnter + 360L).coerceAtMost((sceneDur - 320L).coerceAtLeast(prevEnter + 220L))
+            } else if (t < prevEnter + 550L) {
+                (prevEnter + 550L).coerceAtMost((sceneDur - 350L).coerceAtLeast(prevEnter + 300L))
             } else t
             finalEnters[assetIdx] = spaced
             prevEnter = spaced
         }
 
-        // Automatic Hero-to-Hero Relay Exit: Hero i disappears right as Hero i+1 enters (+80ms smooth cross-handoff)
+        // v16.0.3: Hero i stays 100% solid until Hero i+1 enters, then dissolves over 140ms (nextEnter + 140ms)
         val ordered = sortedByTime.map { it.first to (finalEnters[it.first] ?: it.second) }
         val finalExits = mutableMapOf<Int, Long>()
         for (i in ordered.indices) {
             val (assetIdx, enterMs) = ordered[i]
             finalExits[assetIdx] = if (i + 1 < ordered.size) {
-                (ordered[i + 1].second + 80L)
-                    .coerceAtLeast(enterMs + 360L)
+                (ordered[i + 1].second + 140L)
+                    .coerceAtLeast(enterMs + 600L)
                     .coerceAtMost(sceneDur)
             } else {
                 -1L
@@ -852,38 +860,63 @@ object ProjectAssetsPackStore {
 
         val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(1000L)
         val count = propIndices.size
-        val stepMs = ((sceneDur * 0.80f) / count.coerceAtLeast(1)).toLong().coerceAtLeast(280L)
+        val speechStartRel = scene.words.firstOrNull()?.let { (it.startMs - scene.startMs).coerceIn(0L, sceneDur / 4) } ?: (sceneDur * 0.06f).toLong()
+        val speechEndRel = scene.words.lastOrNull()?.let { (it.endMs - scene.startMs).coerceIn(sceneDur / 2, sceneDur) } ?: (sceneDur * 0.94f).toLong()
+        val speechSpan = (speechEndRel - speechStartRel).coerceAtLeast(800L)
 
-        // Compute word-matched enter delay for each prop, or even beat slot if no direct word hit
-        val rawDelays = propIndices.mapIndexed { orderIdx, assetIdx ->
+        // Pass 1: Find exact monotonic spoken-word hits for each prop in beat order
+        var lastWordIdx = -1
+        val wordHits = propIndices.map { assetIdx ->
             val asset = scene.assets[assetIdx]
-            val wordHit = computeExactWordHitDelayMs(asset, scene)
-            val evenFallback = (sceneDur * 0.04f).toLong() + orderIdx * stepMs
-            val chosen = (wordHit ?: evenFallback).coerceIn(0L, (sceneDur - 350L).coerceAtLeast(0L))
-            assetIdx to chosen
-        }.toMutableList()
+            val hit = computeMonotonicWordHit(asset, scene, minWordIndex = lastWordIdx + 1)
+            if (hit != null) {
+                lastWordIdx = hit.first
+                assetIdx to hit.second
+            } else {
+                assetIdx to null
+            }
+        }
 
-        // Ensure strictly non-overlapping sequential spacing (min 260ms gap between consecutive pops)
-        val sortedByTime = rawDelays.sortedBy { it.second }.toMutableList()
+        // Pass 2: For any prop without an exact word hit, interpolate cleanly between neighboring
+        // word hits (or spread evenly across the real spoken word span [speechStartRel..speechEndRel])
+        val resolvedDelays = wordHits.mapIndexed { orderIdx, (assetIdx, hitMs) ->
+            val chosen = if (hitMs != null) {
+                hitMs
+            } else {
+                val prevAnchorIdx = (orderIdx - 1 downTo 0).firstOrNull { wordHits[it].second != null }
+                val nextAnchorIdx = (orderIdx + 1 until count).firstOrNull { wordHits[it].second != null }
+                val startT = if (prevAnchorIdx != null) wordHits[prevAnchorIdx].second!! else speechStartRel
+                val endT = if (nextAnchorIdx != null) wordHits[nextAnchorIdx].second!! else speechEndRel
+                val spanSteps = ((nextAnchorIdx ?: count) - (prevAnchorIdx ?: -1)).coerceAtLeast(1)
+                val stepInSpan = orderIdx - (prevAnchorIdx ?: -1)
+                (startT + ((endT - startT) * stepInSpan) / spanSteps)
+                    .coerceIn(speechStartRel, (sceneDur - 380L).coerceAtLeast(speechStartRel))
+            }
+            assetIdx to chosen.coerceIn(0L, (sceneDur - 350L).coerceAtLeast(0L))
+        }
+
+        // Pass 3: Enforce comfortable readability gap (min 450ms between consecutive prop pops)
+        val sortedByTime = resolvedDelays.sortedBy { it.second }
+        val minPropGap = ((speechSpan / count.coerceAtLeast(1)).coerceIn(380L, 520L))
         val finalEnters = mutableMapOf<Int, Long>()
-        var prevEnter = -300L
+        var prevEnter = -1000L
         for ((assetIdx, t) in sortedByTime) {
-            val spaced = if (t < prevEnter + 260L) {
-                (prevEnter + 260L).coerceAtMost((sceneDur - 320L).coerceAtLeast(0L))
+            val spaced = if (prevEnter >= 0L && t < prevEnter + minPropGap) {
+                (prevEnter + minPropGap).coerceAtMost((sceneDur - 320L).coerceAtLeast(prevEnter + 260L))
             } else t
             finalEnters[assetIdx] = spaced
             prevEnter = spaced
         }
 
-        // v16.0.1: Strict 1-at-a-time Prop Relay (prop i automatically hides right when prop i+1 appears, +80ms handoff)
+        // v16.0.3: Prop i stays 100% solid until Prop i+1 enters on its word, then dissolves over 140ms (nextEnter + 140ms)
         val orderedAfterSpacing = sortedByTime.map { it.first to (finalEnters[it.first] ?: it.second) }
         val finalExits = mutableMapOf<Int, Long>()
         if (orderedAfterSpacing.size >= 2) {
             for (i in orderedAfterSpacing.indices) {
                 val (assetIdx, enterMs) = orderedAfterSpacing[i]
                 val exitTarget = if (i + 1 < orderedAfterSpacing.size) {
-                    (orderedAfterSpacing[i + 1].second + 80L)
-                        .coerceAtLeast(enterMs + 300L)
+                    (orderedAfterSpacing[i + 1].second + 140L)
+                        .coerceAtLeast(enterMs + 500L)
                         .coerceAtMost(sceneDur)
                 } else {
                     -1L
@@ -902,47 +935,69 @@ object ProjectAssetsPackStore {
         return scene.copy(assets = updatedAssets)
     }
 
-    private fun computeExactWordHitDelayMs(asset: com.sarim.smotion.model.AssetRequirement, scene: SceneBeat): Long? {
+    /**
+     * v16.0.3 Monotonic Exact Spoken-Word Matcher:
+     * Matches an asset's meaningful tokens against `scene.words` starting from `minWordIndex`
+     * (so beat 3 never jumps back to word 1!), snapping RIGHT ON `cw.startMs` (zero early pre-roll).
+     * Returns `(matchedWordIndex, relStartMs)` or `null` when no confident word match exists.
+     */
+    private fun computeMonotonicWordHit(
+        asset: com.sarim.smotion.model.AssetRequirement,
+        scene: SceneBeat,
+        minWordIndex: Int = 0
+    ): Pair<Int, Long>? {
         if (scene.words.isEmpty()) return null
         val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(800L)
         val uriName = asset.importedUri?.lastPathSegment
             ?.substringAfterLast('/')
             ?.substringBeforeLast('.')
             .orEmpty()
-        val rawText = "$uriName ${asset.promptToUser}".lowercase()
+        // Strip leading scene/beat numbers like s01, prop, 01, hero, 02 while keeping meaningful numbers like 200, 20000
+        val rawTokens = "$uriName ${asset.promptToUser}".lowercase()
             .replace(Regex("[^a-z0-9\\s]"), " ")
             .split(Regex("\\s+"))
             .filter {
                 it.length >= 2 &&
                     it !in stopWords &&
                     !(it.startsWith("s") && it.drop(1).all(Char::isDigit)) &&
-                    !it.matches(Regex("^0*\\d{1,2}$")) &&
-                    it != "prop" && it != "gif" && it != "overlay" && it != "beat"
+                    !it.matches(Regex("^0\\d$")) &&
+                    it != "prop" && it != "hero" && it != "subject" && it != "gif" && it != "overlay" && it != "beat"
             }
-        val assetTokens = expandSemanticTokens(rawText)
-        if (assetTokens.isEmpty()) return null
+        if (rawTokens.isEmpty()) return null
+        val assetTokens = expandSemanticTokens(rawTokens)
 
-        var bestWordStartMs: Long? = null
-        var bestWordScore = 0
-        for (cw in scene.words) {
-            val wToks = expandSemanticTokens(listOf(cw.word))
-            if (wToks.isEmpty()) continue
-            var wScore = 0
-            for (wt in wToks) {
-                if (wt in assetTokens) {
-                    wScore += 6
-                } else if (assetTokens.any { at -> sharesSemanticConcept(wt, at) }) {
-                    wScore += 3
+        fun scanRange(startIdx: Int): Pair<Int, Long>? {
+            var bestIdx = -1
+            var bestScore = 0
+            for (wIdx in startIdx.coerceIn(0, scene.words.size) until scene.words.size) {
+                val cw = scene.words[wIdx]
+                val wClean = cw.word.lowercase().replace(Regex("[^a-z0-9]"), "")
+                if (wClean.length < 2) continue
+                val wToks = expandSemanticTokens(listOf(wClean))
+                var wScore = 0
+                if (wClean in rawTokens) wScore += 12
+                else if (wClean.length >= 4 && rawTokens.any { rt -> rt.length >= 4 && (wClean.startsWith(rt) || rt.startsWith(wClean)) }) wScore += 9
+                for (wt in wToks) {
+                    if (wt in assetTokens) wScore += 6
+                }
+                if (wScore > bestScore) {
+                    bestScore = wScore
+                    bestIdx = wIdx
                 }
             }
-            if (wScore > bestWordScore) {
-                bestWordScore = wScore
-                bestWordStartMs = cw.startMs
+            if (bestIdx >= 0 && bestScore >= 6) {
+                val relMs = (scene.words[bestIdx].startMs - scene.startMs)
+                    .coerceIn(0L, (sceneDur - 300L).coerceAtLeast(0L))
+                return bestIdx to relMs
             }
+            return null
         }
-        return if (bestWordStartMs != null && bestWordScore >= 3) {
-            (bestWordStartMs - scene.startMs - 120L).coerceIn(0L, (sceneDur - 350L).coerceAtLeast(0L))
-        } else null
+
+        return scanRange(minWordIndex) ?: if (minWordIndex > 0) scanRange(0) else null
+    }
+
+    private fun computeExactWordHitDelayMs(asset: com.sarim.smotion.model.AssetRequirement, scene: SceneBeat): Long? {
+        return computeMonotonicWordHit(asset, scene, 0)?.second
     }
 
     /**
@@ -959,33 +1014,33 @@ object ProjectAssetsPackStore {
         if (asset.role == AssetRole.BACKGROUND) return -1L
         val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(800L)
         if (scene.words.isEmpty()) {
-            return if (asset.role == AssetRole.PROP_OVERLAY) (sceneDur * 0.35f).toLong().coerceAtMost(sceneDur - 400L) else 0L
+            return if (asset.role == AssetRole.PROP_OVERLAY) (sceneDur * 0.25f).toLong().coerceAtMost(sceneDur - 400L) else 0L
         }
 
         val nonSceneTags = asset.tags.filterNot {
             (it.startsWith("s") && it.drop(1).all(Char::isDigit)) ||
                 it.startsWith("scene_") ||
-                it.matches(Regex("^0*\\d{1,2}$"))
+                it.matches(Regex("^0\\d$"))
         }
         val labelWords = asset.label.lowercase()
             .replace(Regex("^0*\\d{1,2}\\s+"), "")
             .replace(Regex("[^a-z0-9\\s]"), " ")
             .split(Regex("\\s+"))
-            .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\\d{1,2}$")) }
-        val assetTokens = expandSemanticTokens(nonSceneTags + labelWords)
+            .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0\\d$")) }
+        val rawTokens = (nonSceneTags + labelWords).distinct()
+        val assetTokens = expandSemanticTokens(rawTokens)
 
         var bestWordStartMs: Long? = null
         var bestWordScore = 0
         for (cw in scene.words) {
-            val wToks = expandSemanticTokens(listOf(cw.word))
-            if (wToks.isEmpty()) continue
+            val wClean = cw.word.lowercase().replace(Regex("[^a-z0-9]"), "")
+            if (wClean.length < 2) continue
+            val wToks = expandSemanticTokens(listOf(wClean))
             var wScore = 0
+            if (wClean in rawTokens) wScore += 12
+            else if (wClean.length >= 4 && rawTokens.any { rt -> rt.length >= 4 && (wClean.startsWith(rt) || rt.startsWith(wClean)) }) wScore += 9
             for (wt in wToks) {
-                if (wt in assetTokens) {
-                    wScore += 6
-                } else if (assetTokens.any { at -> sharesSemanticConcept(wt, at) }) {
-                    wScore += 3
-                }
+                if (wt in assetTokens) wScore += 6
             }
             if (wScore > bestWordScore) {
                 bestWordScore = wScore
@@ -993,12 +1048,13 @@ object ProjectAssetsPackStore {
             }
         }
 
-        if (bestWordStartMs != null && bestWordScore >= 3) {
-            val relMs = (bestWordStartMs - scene.startMs - 120L).coerceAtLeast(0L)
-            return relMs.coerceAtMost((sceneDur - 350L).coerceAtLeast(0L))
+        if (bestWordStartMs != null && bestWordScore >= 6) {
+            // v16.0.3: Zero early pre-roll — appear RIGHT when the actual spoken word starts!
+            val relMs = (bestWordStartMs - scene.startMs).coerceAtLeast(0L)
+            return relMs.coerceAtMost((sceneDur - 300L).coerceAtLeast(0L))
         }
         return if (asset.role == AssetRole.PROP_OVERLAY) {
-            (sceneDur * 0.35f).toLong().coerceIn(250L, (sceneDur - 350L).coerceAtLeast(250L))
+            (sceneDur * 0.25f).toLong().coerceIn(250L, (sceneDur - 350L).coerceAtLeast(250L))
         } else {
             0L
         }

@@ -636,9 +636,14 @@ object VoiceoverAligner {
                 )
             }
         }
-        if (introEntries.isEmpty()) return@withContext alignedSpoken
+        val retimedSpoken = alignedSpoken.map { sc ->
+            com.sarim.smotion.storage.ProjectAssetsPackStore.retimeScenePropsSequentially(
+                com.sarim.smotion.storage.ProjectAssetsPackStore.retimeSceneHeroesRelay(sc)
+            )
+        }
+        if (introEntries.isEmpty()) return@withContext retimedSpoken
 
-        val combined = alignedSpoken.toMutableList()
+        val combined = retimedSpoken.toMutableList()
         for ((origIdx, intro) in introEntries.sortedBy { it.first }) {
             combined.add(origIdx.coerceIn(0, combined.size), intro)
         }
