@@ -694,8 +694,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 )
             } else item
         }
-        val nextUnresolved = updatedAssets.indexOfFirst { !it.isResolved }.let { if (it >= 0) it else slotIdx }
-        updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets), nextUnresolved)
+        // v15.9.0: Stay on the selected layer when replacing an existing asset so users can audition multiple assets in 1 tap
+        val wasAlreadyLoaded = scene.assets[slotIdx].importedUri != null
+        val nextSlot = if (wasAlreadyLoaded) slotIdx else updatedAssets.indexOfFirst { !it.isResolved }.let { if (it >= 0) it else slotIdx }
+        updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets), nextSlot)
     }
 
 

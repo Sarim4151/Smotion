@@ -121,6 +121,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -140,6 +141,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sarim.smotion.model.AspectFormat
 import com.sarim.smotion.model.AssetRole
@@ -2774,7 +2776,25 @@ private fun SceneDirectorStage(
     var fixFeedback by remember(scene.id) { mutableStateOf("") }
     var saveAsLesson by remember { mutableStateOf(true) }
     var showManualEditor by remember { mutableStateOf(false) }
-    var touchTarget by remember(scene.id) { mutableStateOf("SUBJECT") }
+    var touchTarget by remember(scene.id) {
+        val initSlot = scene.assets.getOrNull(ui.activeAssetSlotIndex)
+        mutableStateOf(initSlot?.let { "ASSET:${it.assetId}" } ?: "SUBJECT")
+    }
+    var showQuickTimingFx by remember(scene.id) { mutableStateOf(false) }
+    var quickAssetSource by remember { mutableStateOf("ZIP") }
+    var quickAssetRoleFilter by remember { mutableStateOf<AssetRole?>(null) }
+    LaunchedEffect(scene.id, ui.activeAssetSlotIndex) {
+        val slot = scene.assets.getOrNull(ui.activeAssetSlotIndex)
+        if (slot != null &&
+            !touchTarget.startsWith("TXT:") &&
+            !touchTarget.startsWith("ANN:") &&
+            touchTarget != "HEADLINE" &&
+            touchTarget != "CAPTIONS" &&
+            touchTarget != "COMIC_BUBBLE"
+        ) {
+            touchTarget = "ASSET:${slot.assetId}"
+        }
+    }
     // 0 = Sleek Default (gives ~55%+ height to editing options below), 1 = Mini (~72% for options), 2 = Tall Preview
     var previewSizeMode by remember { mutableStateOf(0) }
     var rippleEditMode by remember { mutableStateOf(false) }
@@ -2932,6 +2952,18 @@ private fun SceneDirectorStage(
                                 )
                                 if (hitKey != null) {
                                     touchTarget = hitKey
+                                    if (hitKey.startsWith("ASSET:")) {
+                                        val hitId = hitKey.removePrefix("ASSET:")
+                                        val hitIdx = scene.assets.indexOfFirst { it.assetId == hitId }
+                                        if (hitIdx >= 0 && hitIdx != ui.activeAssetSlotIndex) {
+                                            onSelectAssetSlot(hitIdx)
+                                        }
+                                    } else if (hitKey == "SUBJECT") {
+                                        val mainIdx = scene.assets.indexOfFirst { it.role == AssetRole.MAIN_SUBJECT }
+                                        if (mainIdx >= 0 && mainIdx != ui.activeAssetSlotIndex) {
+                                            onSelectAssetSlot(mainIdx)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -3034,210 +3066,132 @@ private fun SceneDirectorStage(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                // v11.9.0 + v12.0.0 Quick 1-Tap Layer Target Bar & Per-Asset Entrance/Exit Timing + Spoken-Word Sync
-                val importedSceneAssets = scene.assets.filter { it.importedUri != null }
+                // v15.9.0 DIRECT LAYER SELECTOR BAR (always visible right below the video renderer!)
                 val hasComicBubble = scene.style.comicBubbleText.isNotBlank() ||
                     scene.graphicOverlay == VoxGraphicOverlay.COMIC_SPEECH_BUBBLE ||
                     (scene.guidedComicPanelPan && scene.style.comicAutoQuoteBubble)
-                if (importedSceneAssets.isNotEmpty() || hasComicBubble) {
-                    if (importedSceneAssets.size > 1 || hasComicBubble) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            item {
-                                Text("Tap/Move:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            itemsIndexed(importedSceneAssets) { aIdx, asset ->
-                                val k = "ASSET:${asset.assetId}"
-                                val icon = when (asset.mediaKind) {
-                                    MediaKind.GIF -> "🎞️"
-                                    MediaKind.VIDEO_CLIP -> "🎬"
-                                    else -> "🖼️"
-                                }
-                                val sel = touchTarget == k || (aIdx == 0 && touchTarget == "SUBJECT" && asset.role == AssetRole.MAIN_SUBJECT)
-                                FilterChip(
-                                    selected = sel,
-                                    onClick = { touchTarget = k },
-                                    label = { Text("$icon #${aIdx + 1}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                )
-                            }
-                            if (hasComicBubble) {
-                                item {
-                                    FilterChip(
-                                        selected = touchTarget == "COMIC_BUBBLE",
-                                        onClick = { touchTarget = "COMIC_BUBBLE" },
-                                        label = { Text("💬 Bubble", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                    )
-                                }
-                            }
-                        }
+                val isNonAssetTarget = touchTarget == "COMIC_BUBBLE" ||
+                    touchTarget == "HEADLINE" ||
+                    touchTarget == "CAPTIONS" ||
+                    touchTarget.startsWith("TXT:") ||
+                    touchTarget.startsWith("ANN:")
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    item {
+                        Text(
+                            "Layers:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
-                    val selectedAsset = when {
-                        touchTarget.startsWith("ASSET:") -> {
-                            val aid = touchTarget.removePrefix("ASSET:")
-                            importedSceneAssets.firstOrNull { it.assetId == aid }
+                    itemsIndexed(scene.assets) { idx, asset ->
+                        val k = "ASSET:${asset.assetId}"
+                        val isSel = !isNonAssetTarget && (
+                            idx == ui.activeAssetSlotIndex ||
+                                touchTarget == k
+                            )
+                        val roleCountBefore = scene.assets.take(idx).count { it.role == asset.role }
+                        val shortRole = when (asset.role) {
+                            AssetRole.BACKGROUND -> if (roleCountBefore == 0) "BG" else "BG ${roleCountBefore + 1}"
+                            AssetRole.MAIN_SUBJECT -> if (roleCountBefore == 0) "Hero" else "Hero ${roleCountBefore + 1}"
+                            AssetRole.PROP_OVERLAY -> "Prop ${roleCountBefore + 1}"
                         }
-                        touchTarget == "SUBJECT" -> importedSceneAssets.firstOrNull { it.role == AssetRole.MAIN_SUBJECT } ?: importedSceneAssets.firstOrNull()
-                        else -> null
-                    }
-                    if (selectedAsset != null) {
-                        val sceneDurMs = (scene.endMs - scene.startMs).coerceAtLeast(500L)
-                        val playheadMs = (ui.previewProgress * sceneDurMs).toLong().coerceIn(0L, sceneDurMs)
-                        val inLabel = if (selectedAsset.enterDelayMs >= 0L) String.format("%.1fs", selectedAsset.enterDelayMs / 1000f) else "Auto"
-                        val outLabel = if (selectedAsset.exitAtMs > 0L) String.format("%.1fs", selectedAsset.exitAtMs / 1000f) else "End"
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
+                        val kindIcon = when {
+                            asset.importedUri == null -> "➕"
+                            asset.mediaKind == MediaKind.GIF -> "🎞️"
+                            asset.mediaKind == MediaKind.VIDEO_CLIP -> "🎬"
+                            else -> "🖼️"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                width = if (isSel) 1.6.dp else 1.dp,
+                                color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier.clickable {
+                                onSelectAssetSlot(idx)
+                                touchTarget = k
+                            }
                         ) {
-                            item {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (asset.importedUri != null && asset.mediaKind != MediaKind.VIDEO_CLIP) {
+                                    VaultThumb(asset.importedUri.toString(), size = 22.dp)
+                                } else {
+                                    Text(kindIcon, style = MaterialTheme.typography.labelSmall)
+                                }
                                 Text(
-                                    "⏱ $inLabel→$outLabel",
+                                    text = "${idx + 1}.$shortRole",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
-                            }
-                            item {
-                                ElevatedAssistChip(
-                                    onClick = {
-                                        onSetAssetTiming(selectedAsset.assetId, playheadMs, selectedAsset.exitAtMs)
-                                    },
-                                    label = { Text("In @ now", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                )
-                            }
-                            item {
-                                ElevatedAssistChip(
-                                    onClick = {
-                                        val clampedOut = playheadMs.coerceAtLeast((selectedAsset.enterDelayMs.coerceAtLeast(0L)) + 250L)
-                                        onSetAssetTiming(selectedAsset.assetId, selectedAsset.enterDelayMs, clampedOut)
-                                    },
-                                    label = { Text("Out @ now", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                )
-                            }
-                            if (selectedAsset.enterDelayMs >= 0L || selectedAsset.exitAtMs > 0L) {
-                                item {
-                                    ElevatedAssistChip(
-                                        onClick = { onSetAssetTiming(selectedAsset.assetId, -1L, -1L) },
-                                        label = { Text("Full", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                    )
-                                }
-                            }
-                            if (scene.words.isNotEmpty()) {
-                                item {
-                                    Text("Pop on word:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                itemsIndexed(scene.words.take(16)) { _, cw ->
-                                    val relMs = (cw.startMs - scene.startMs).coerceAtLeast(0L)
-                                    val isWordSelected = selectedAsset.enterDelayMs >= 0L && kotlin.math.abs(selectedAsset.enterDelayMs - relMs) <= 80L
-                                    FilterChip(
-                                        selected = isWordSelected,
-                                        onClick = { onSetAssetTiming(selectedAsset.assetId, relMs, selectedAsset.exitAtMs) },
-                                        label = { Text(cw.word.take(12), style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                    )
-                                }
                             }
                         }
-                        // v12.2.0 1-Tap Remove BG, Die-Cut Edge Style & 2-3 Frame Pose Swap Strip
-                        val posePicker = rememberLauncherForActivityResult(
-                            contract = ActivityResultContracts.OpenDocument()
-                        ) { pickedUri ->
-                            if (pickedUri != null) {
-                                onAddAltPoseFrame(selectedAsset.assetId, pickedUri)
-                            }
-                        }
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (scene.graphicOverlay != VoxGraphicOverlay.NONE || scene.boardSurface != BoardSurface.NONE || scene.scienceDiagram != ScienceDiagramType.NONE) {
-                                item {
-                                    ElevatedAssistChip(
-                                        onClick = {
-                                            onManualEdit(null, null, null, VoxGraphicOverlay.NONE, null, null, null, null, null)
-                                            onEditBoardAndDiagram(BoardSurface.NONE, null, ScienceDiagramType.NONE, null, null)
-                                            onUpdateSceneStyle(false) { st -> st.copy(hideAutoProp = true) }
-                                        },
-                                        label = { Text("✕ Clear Graphic", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                    )
-                                }
-                            }
-                            item {
-                                ElevatedAssistChip(
-                                    onClick = { onRemoveBgForAsset(selectedAsset.assetId) },
-                                    label = { Text("✂️ Remove BG", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                )
-                            }
-                            val edgeOpts = listOf(
-                                "CLEAN_ALPHA" to "Clean",
-                                "THIN_WHITE_DIECUT" to "White Cut",
-                                "TORN_PAPER" to "Torn"
-                            )
-                            items(edgeOpts) { (edgeKey, edgeLbl) ->
-                                FilterChip(
-                                    selected = selectedAsset.cutoutEdgeStyle == edgeKey,
-                                    onClick = { onSetAssetEdgeStyle(selectedAsset.assetId, edgeKey) },
-                                    label = { Text(edgeLbl, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                )
-                            }
-                            if (selectedAsset.role != AssetRole.BACKGROUND) {
-                                items(com.sarim.smotion.model.AssetAnimationStyle.entries) { animOpt ->
-                                    FilterChip(
-                                        selected = selectedAsset.assetAnimation.equals(animOpt.key, ignoreCase = true),
-                                        onClick = { onSetAssetAnimation(selectedAsset.assetId, animOpt.key) },
-                                        label = { Text("✨ ${animOpt.label}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                    )
-                                }
-                            }
-                            item {
-                                ElevatedAssistChip(
-                                    onClick = { posePicker.launch(arrayOf("image/*")) },
-                                    label = {
-                                        val poseCount = selectedAsset.altFrameUris.size
-                                        Text(
-                                            if (poseCount > 0) "🎭 +Pose (${poseCount + 1})" else "🎭 +Pose",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1
-                                        )
-                                    }
-                                )
-                            }
-                            if (selectedAsset.altFrameUris.isNotEmpty()) {
-                                item {
-                                    ElevatedAssistChip(
-                                        onClick = { onClearAltPoseFrames(selectedAsset.assetId) },
-                                        label = { Text("Reset Poses", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                    )
-                                }
-                            }
-                            if (!scene.style.hideAutoProp && scene.graphicOverlay == VoxGraphicOverlay.NONE && scene.boardSurface == BoardSurface.NONE && scene.scienceDiagram == ScienceDiagramType.NONE) {
-                                item {
-                                    ElevatedAssistChip(
-                                        onClick = {
-                                            onUpdateSceneStyle(false) { st -> st.copy(hideAutoProp = true) }
-                                        },
-                                        label = { Text("✕ Hide Auto-Prop", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                                    )
-                                }
-                            }
-                        }
-                    } else if (!scene.style.hideAutoProp || scene.graphicOverlay != VoxGraphicOverlay.NONE || scene.boardSurface != BoardSurface.NONE || scene.scienceDiagram != ScienceDiagramType.NONE) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ElevatedAssistChip(
-                                onClick = {
-                                    onManualEdit(null, null, null, VoxGraphicOverlay.NONE, null, null, null, null, null)
-                                    onEditBoardAndDiagram(BoardSurface.NONE, null, ScienceDiagramType.NONE, null, null)
-                                    onUpdateSceneStyle(false) { st -> st.copy(hideAutoProp = true) }
-                                },
-                                label = { Text("✕ Remove Auto-Graphic", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                    }
+                    if (hasComicBubble) {
+                        item {
+                            FilterChip(
+                                selected = touchTarget == "COMIC_BUBBLE",
+                                onClick = { touchTarget = "COMIC_BUBBLE" },
+                                label = { Text("💬 Bubble", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                             )
                         }
+                    }
+                    if (scene.style.showHeadline) {
+                        item {
+                            FilterChip(
+                                selected = touchTarget == "HEADLINE",
+                                onClick = { touchTarget = "HEADLINE" },
+                                label = { Text("📰 Title", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                            )
+                        }
+                    }
+                    if (scene.style.showCaptions && scene.words.isNotEmpty()) {
+                        item {
+                            FilterChip(
+                                selected = touchTarget == "CAPTIONS",
+                                onClick = { touchTarget = "CAPTIONS" },
+                                label = { Text("💬 Subs", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                            )
+                        }
+                    }
+                    itemsIndexed(scene.customTextOverlays) { tIdx, ov ->
+                        val k = "TXT:${ov.id}"
+                        FilterChip(
+                            selected = touchTarget == k,
+                            onClick = { touchTarget = k },
+                            label = { Text("🏷️ T${tIdx + 1}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                        )
+                    }
+                    itemsIndexed(scene.customAnnotations) { anIdx, ann ->
+                        val k = "ANN:${ann.id}"
+                        FilterChip(
+                            selected = touchTarget == k,
+                            onClick = { touchTarget = k },
+                            label = { Text("🖊️ D${anIdx + 1}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                        )
+                    }
+                    item {
+                        ElevatedAssistChip(
+                            onClick = onAddManualProp,
+                            label = { Text("+ Prop", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                        )
+                    }
+                    item {
+                        ElevatedAssistChip(
+                            onClick = onAddSubjectLayer,
+                            label = { Text("+ Hero", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                        )
                     }
                 }
                 if (ui.scenes.isNotEmpty() && previewSizeMode != 1) {
@@ -3260,6 +3214,418 @@ private fun SceneDirectorStage(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // v15.9.0 INSTANT LAYER ASSET DOCK (directly below the video renderer & layer bar for 1-tap asset swapping!)
+            activeSlot?.let { slot ->
+                val slotRoleLabel = when (slot.role) {
+                    AssetRole.BACKGROUND -> "Background"
+                    AssetRole.MAIN_SUBJECT -> "Hero Subject"
+                    AssetRole.PROP_OVERLAY -> "Prop / GIF"
+                }
+                val slotStatus = when {
+                    slot.importedUri != null -> slot.mediaKind.label
+                    slot.skipped -> "Skipped"
+                    else -> "Empty"
+                }
+                val hasZipAssets = ui.projectAssets.isNotEmpty()
+                val hasVaultAssets = ui.vaultAssets.isNotEmpty()
+                val effectiveSource = when {
+                    quickAssetSource == "ZIP" && hasZipAssets -> "ZIP"
+                    quickAssetSource == "VAULT" && hasVaultAssets -> "VAULT"
+                    hasZipAssets -> "ZIP"
+                    hasVaultAssets -> "VAULT"
+                    else -> "NONE"
+                }
+                val shelfPool = when (effectiveSource) {
+                    "ZIP" -> ui.projectAssets
+                    "VAULT" -> ui.vaultAssets
+                    else -> emptyList()
+                }
+                val filteredShelf = shelfPool.filter { item ->
+                    quickAssetRoleFilter == null || item.role == quickAssetRoleFilter
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.52f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // Row 1: Selected Layer Summary + Quick Z-Order / Remove BG / Delete
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (slot.importedUri != null && slot.mediaKind != MediaKind.VIDEO_CLIP) {
+                                    VaultThumb(slot.importedUri.toString(), size = 30.dp)
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Layer #${ui.activeAssetSlotIndex + 1} • $slotRoleLabel ($slotStatus)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (slot.promptToUser.isNotBlank()) {
+                                        Text(
+                                            text = slot.promptToUser,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (ui.activeAssetSlotIndex > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.clickable { onMoveLayer(-1) }
+                                    ) {
+                                        Text("◀", modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                if (ui.activeAssetSlotIndex < scene.assets.lastIndex) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.clickable { onMoveLayer(1) }
+                                    ) {
+                                        Text("▶", modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                if (scene.assets.size > 1) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                                        modifier = Modifier.clickable { onRemoveSlot(ui.activeAssetSlotIndex) }
+                                    ) {
+                                        Text("🗑", modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Row 2: 1-Tap Change Asset Action Buttons
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item {
+                                FilledTonalButton(
+                                    onClick = onPickMedia,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text(
+                                        if (slot.importedUri != null) "📁 Replace" else "📁 Pick Media",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (slot.importedUri != null && slot.role != AssetRole.BACKGROUND) {
+                                item {
+                                    ElevatedAssistChip(
+                                        onClick = { onRemoveBgForAsset(slot.assetId) },
+                                        label = { Text("✂️ Remove BG", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                            }
+                            item {
+                                ElevatedAssistChip(
+                                    onClick = onSearchFreeMedia,
+                                    enabled = !ui.isSearchingFreeMedia,
+                                    label = {
+                                        Text(
+                                            if (ui.isSearchingFreeMedia) "Searching..." else "🔍 Free Media",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1
+                                        )
+                                    }
+                                )
+                            }
+                            item {
+                                ElevatedAssistChip(
+                                    onClick = onGenerateAiImage,
+                                    enabled = !ui.isGeneratingAiImage && !ui.isEnhancingAiPrompt,
+                                    label = {
+                                        Text(
+                                            if (ui.isGeneratingAiImage) "Generating..." else "✨ AI Art",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1
+                                        )
+                                    }
+                                )
+                            }
+                            item {
+                                ElevatedAssistChip(
+                                    onClick = onOpenVault,
+                                    label = { Text("🗂️ Vault (${ui.vaultAssets.size})", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                )
+                            }
+                            if (slot.importedUri != null) {
+                                item {
+                                    FilterChip(
+                                        selected = showQuickTimingFx,
+                                        onClick = { showQuickTimingFx = !showQuickTimingFx },
+                                        label = { Text("⏱ Timing & FX", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Optional Expandable Per-Layer Timing, Cutout Edge & Animation Controls
+                        if (showQuickTimingFx && slot.importedUri != null) {
+                            val sceneDurMs = (scene.endMs - scene.startMs).coerceAtLeast(500L)
+                            val relPlayheadMs = (ui.previewProgress * sceneDurMs).toLong().coerceIn(0L, sceneDurMs)
+                            val inLabel = if (slot.enterDelayMs >= 0L) String.format("%.1fs", slot.enterDelayMs / 1000f) else "Auto"
+                            val outLabel = if (slot.exitAtMs > 0L) String.format("%.1fs", slot.exitAtMs / 1000f) else "End"
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                item {
+                                    Text(
+                                        "⏱ $inLabel→$outLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                item {
+                                    ElevatedAssistChip(
+                                        onClick = { onSetAssetTiming(slot.assetId, relPlayheadMs, slot.exitAtMs) },
+                                        label = { Text("In @ now", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                                item {
+                                    ElevatedAssistChip(
+                                        onClick = {
+                                            val clampedOut = relPlayheadMs.coerceAtLeast((slot.enterDelayMs.coerceAtLeast(0L)) + 250L)
+                                            onSetAssetTiming(slot.assetId, slot.enterDelayMs, clampedOut)
+                                        },
+                                        label = { Text("Out @ now", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                                if (slot.enterDelayMs >= 0L || slot.exitAtMs > 0L) {
+                                    item {
+                                        ElevatedAssistChip(
+                                            onClick = { onSetAssetTiming(slot.assetId, -1L, -1L) },
+                                            label = { Text("Full", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                                if (scene.words.isNotEmpty()) {
+                                    item {
+                                        Text("Word:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    itemsIndexed(scene.words.take(16)) { _, cw ->
+                                        val relMs = (cw.startMs - scene.startMs).coerceAtLeast(0L)
+                                        val isWordSelected = slot.enterDelayMs >= 0L && kotlin.math.abs(slot.enterDelayMs - relMs) <= 80L
+                                        FilterChip(
+                                            selected = isWordSelected,
+                                            onClick = { onSetAssetTiming(slot.assetId, relMs, slot.exitAtMs) },
+                                            label = { Text(cw.word.take(12), style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                            }
+                            val posePicker = rememberLauncherForActivityResult(
+                                contract = ActivityResultContracts.OpenDocument()
+                            ) { pickedUri ->
+                                if (pickedUri != null) {
+                                    onAddAltPoseFrame(slot.assetId, pickedUri)
+                                }
+                            }
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                val edgeOpts = listOf(
+                                    "CLEAN_ALPHA" to "Clean",
+                                    "THIN_WHITE_DIECUT" to "White Cut",
+                                    "TORN_PAPER" to "Torn"
+                                )
+                                items(edgeOpts) { (edgeKey, edgeLbl) ->
+                                    FilterChip(
+                                        selected = slot.cutoutEdgeStyle == edgeKey,
+                                        onClick = { onSetAssetEdgeStyle(slot.assetId, edgeKey) },
+                                        label = { Text(edgeLbl, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                                if (slot.role != AssetRole.BACKGROUND) {
+                                    items(com.sarim.smotion.model.AssetAnimationStyle.entries) { animOpt ->
+                                        FilterChip(
+                                            selected = slot.assetAnimation.equals(animOpt.key, ignoreCase = true),
+                                            onClick = { onSetAssetAnimation(slot.assetId, animOpt.key) },
+                                            label = { Text("✨ ${animOpt.label}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                                item {
+                                    ElevatedAssistChip(
+                                        onClick = { posePicker.launch(arrayOf("image/*")) },
+                                        label = {
+                                            val poseCount = slot.altFrameUris.size
+                                            Text(
+                                                if (poseCount > 0) "🎭 +Pose (${poseCount + 1})" else "🎭 +Pose",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    )
+                                }
+                                if (slot.altFrameUris.isNotEmpty()) {
+                                    item {
+                                        ElevatedAssistChip(
+                                            onClick = { onClearAltPoseFrames(slot.assetId) },
+                                            label = { Text("Reset Poses", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Row 3: 1-Tap Visual Asset Shelf (Project ZIP + Vault) right below the layer selector!
+                        if (hasZipAssets || hasVaultAssets) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (hasZipAssets) {
+                                    item {
+                                        FilterChip(
+                                            selected = effectiveSource == "ZIP",
+                                            onClick = { quickAssetSource = "ZIP" },
+                                            label = { Text("📦 ZIP (${ui.projectAssets.size})", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                                if (hasVaultAssets) {
+                                    item {
+                                        FilterChip(
+                                            selected = effectiveSource == "VAULT",
+                                            onClick = { quickAssetSource = "VAULT" },
+                                            label = { Text("🗂️ Vault (${ui.vaultAssets.size})", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = quickAssetRoleFilter == null,
+                                        onClick = { quickAssetRoleFilter = null },
+                                        label = { Text("All", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                                items(AssetRole.entries) { rOpt ->
+                                    val rLbl = when (rOpt) {
+                                        AssetRole.BACKGROUND -> "BG"
+                                        AssetRole.MAIN_SUBJECT -> "Hero"
+                                        AssetRole.PROP_OVERLAY -> "Prop"
+                                    }
+                                    FilterChip(
+                                        selected = quickAssetRoleFilter == rOpt,
+                                        onClick = { quickAssetRoleFilter = if (quickAssetRoleFilter == rOpt) null else rOpt },
+                                        label = { Text(rLbl, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    )
+                                }
+                                if (effectiveSource == "ZIP") {
+                                    item {
+                                        TextButton(
+                                            onClick = onRematchProjectZip,
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                        ) {
+                                            Text("🔄 Re-Match", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (filteredShelf.isNotEmpty()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(filteredShelf, key = { it.id }) { pa ->
+                                        val isCurrentOnLayer = slot.importedUri?.toString() == pa.uriString
+                                        val paRoleTag = when (pa.role) {
+                                            AssetRole.BACKGROUND -> "BG"
+                                            AssetRole.MAIN_SUBJECT -> "Hero"
+                                            AssetRole.PROP_OVERLAY -> "Prop"
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isCurrentOnLayer) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(
+                                                width = if (isCurrentOnLayer) 1.8.dp else 1.dp,
+                                                color = if (isCurrentOnLayer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier.clickable { onApplyProjectZipAsset(pa) }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .width(86.dp)
+                                                    .padding(5.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                if (pa.mediaKind != MediaKind.VIDEO_CLIP) {
+                                                    VaultThumb(pa.uriString, size = 48.dp)
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text("🎬", style = MaterialTheme.typography.titleMedium)
+                                                    }
+                                                }
+                                                Text(
+                                                    text = pa.label.take(14),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (isCurrentOnLayer) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = if (isCurrentOnLayer) "✓ On Layer" else paRoleTag,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isCurrentOnLayer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    "No assets match this role filter — tap All to view every asset.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Single compact Scene Picker Strip (no duplicate scene row!)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                 itemsIndexed(ui.scenes) { idx, sc ->
@@ -3357,58 +3723,6 @@ private fun SceneDirectorStage(
                         onClick = { onSetTransition(trans) },
                         label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                     )
-                }
-            }
-
-            // v10.48 1-TAP PROJECT assets.zip VISUAL SWAP BAR (in Scene Director)
-            if (ui.projectAssets.isNotEmpty()) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "📦 Project ZIP (${ui.projectAssets.size}) — Tap to Assign",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            TextButton(
-                                onClick = onRematchProjectZip,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text("🔄 Re-Match All", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(ui.projectAssets) { pa ->
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.clickable { onApplyProjectZipAsset(pa) }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        if (pa.mediaKind == MediaKind.IMAGE) {
-                                            VaultThumb(pa.uriString)
-                                        }
-                                        Column {
-                                            Text(pa.label.take(18), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-                                            Text("Tap → Scene ${scene.id}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
@@ -7180,7 +7494,7 @@ private fun ApiKeyLinkInputField(
 
 /** Small vault thumbnail, decoded off the main thread at 160 px (cheap on 6 GB RAM). */
 @Composable
-private fun VaultThumb(uriString: String) {
+private fun VaultThumb(uriString: String, size: Dp = 56.dp) {
     val ctx = LocalContext.current
     val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, uriString) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -7189,9 +7503,10 @@ private fun VaultThumb(uriString: String) {
     }
     Box(
         Modifier
-            .size(56.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surface)
+            .size(size)
+            .clip(RoundedCornerShape(if (size < 32.dp) 5.dp else 8.dp))
+            .background(MaterialTheme.colorScheme.surface),
+        contentAlignment = Alignment.Center
     ) {
         bmp?.let {
             Image(bitmap = it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
