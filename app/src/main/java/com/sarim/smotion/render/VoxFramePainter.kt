@@ -1279,9 +1279,13 @@ class VoxFramePainter(
             val pScaleX = (basePScale * propPose.scaleX).coerceAtLeast(0.05f)
             val pScaleY = (basePScale * propPose.scaleY).coerceAtLeast(0.05f)
             val pScaleRef = min(pScaleX, pScaleY).coerceAtLeast(0.25f)
-            val anchorX = (if (idx % 2 == 0) propContainer.right - targetProp * 0.45f else propContainer.left + targetProp * 0.45f) + pUserDx + propPose.tx
-            val anchorY = (if (idx % 2 == 0) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f) + pUserDy + propPose.ty
-            val pRot = (if (idx % 2 == 0) 5f else -6f) + propPose.rotDeg + wiggleDeg * 1.25f + pUserRot
+            // v15.9.1: 4-corner quadrant alternation (TR -> BL -> TL -> BR) so multi-prop beats stay balanced
+            val quad = idx % 4
+            val isRightSide = (quad == 0 || quad == 3)
+            val isTopSide = (quad == 0 || quad == 2)
+            val anchorX = (if (isRightSide) propContainer.right - targetProp * 0.45f else propContainer.left + targetProp * 0.45f) + pUserDx + propPose.tx
+            val anchorY = (if (isTopSide) propContainer.top + targetProp * 0.45f else propContainer.bottom - targetProp * 0.45f) + pUserDy + propPose.ty
+            val pRot = (if (isRightSide) 5f else -6f) + propPose.rotDeg + wiggleDeg * 1.25f + pUserRot
 
             val (bx, by, br) = if (retentionMotion && !isAeMode) RetentionMotionKit.boil(posterStep, scene.id * 13 + idx + 5, unit) else Triple(0f, 0f, 0f)
             canvas.save()

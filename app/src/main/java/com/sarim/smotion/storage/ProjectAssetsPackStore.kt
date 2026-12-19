@@ -317,11 +317,157 @@ object ProjectAssetsPackStore {
     }
 
     /**
-     * v15.7.1 Narration-Driven GIF & Prop Auto-Assigner:
-     * Scores animated GIFs and PROP_OVERLAY assets from both projectAssets and Studio Vault
-     * directly against each scene's spoken narration (`line`, `headline`, `subline`), automatically
-     * adding or populating a `PROP_OVERLAY` slot synced to the exact spoken word when a scene has
-     * no GIF/prop attached yet.
+     * Extracts a leading beat/prop sequence index (e.g., "01", "02", "prop_03") for natural ordering
+     * of multi-prop scene packs like `s01_prop_01_hearing.gif` .. `s01_prop_05_frequencies.gif`.
+     */
+    private fun extractBeatOrderKey(asset: VaultAsset): Int {
+        val uriName = asset.uriString.substringAfterLast('/').substringBeforeLast('.').lowercase()
+        val propNum = Regex("(?:prop|beat|gif|overlay)[_\-\s]?0*(\d{1,2})").find(uriName)
+            ?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (propNum != null) return propNum
+        val labelLeading = Regex("^0*(\d{1,2})\b").find(asset.label.trim())
+            ?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (labelLeading != null) return labelLeading
+        return 999
+    }
+
+    /**
+     * v15.9.1 Multi-Prop Narration-Driven GIF & Prop Auto-Assigner:
+     * Returns ALL matching props/GIFs needed for a scene according to its spoken words and
+     * explicit scene-tagged pack assets (never capped at 1 prop!).
+     *  - Tier 1: All explicit scene-tagged props (`s01_prop_01`, `s01_prop_02`, ...) in beat order (up to 8).
+     *  - Tier 2: Additional distinct narration/word-matched props scaled to the scene's spoken word count.
+     */
+    fun matchAllNarrationGifsAndPropsForScene(
+        projectAssets: List<VaultAsset>,
+        vaultGifs: List<VaultAsset>,
+        scene: SceneBeat,
+        sceneNumber: Int,
+        excludeUris: Set<String> = emptySet(),
+        usedAcrossScenes: Set<String> = emptySet(),
+        maxPropsCap: Int = 8
+    ): List<VaultAsset> {
+        val candidates = (
+            projectAssets.filter { it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF } +
+            vaultGifs.filter { it.mediaKind == MediaKind.GIF }
+        )
+            .distinctBy { it.uriString }
+            .filterNot { it.uriString in excludeUris }
+        if (candidates.isEmpty()) return emptyList()
+
+        val sceneTag = "s$sceneNumber"
+        val sceneTagAlt = "scene_$sceneNumber"
+        val narrationText = "${scene.line} ${scene.headline} ${scene.graphicCalloutText}".lowercase()
+        val narrationRaw = narrationText
+            .replace(Regex("[^a-z0-9\s]"), " ")
+            .split(Regex("\s+"))
+            .filter { it.length >= 2 && it !in stopWords }
+        val narrationTokens = expandSemanticTokens(narrationRaw)
+
+        // Tier 1: Explicit scene-tagged props/GIFs from this project's ZIP (e.g. s01_prop_01..05)
+        val explicitSceneProps = candidates
+            .filter { sceneTag in it.tags || sceneTagAlt in it.tags }
+            .sortedWith(compareBy<VaultAsset>({ extractBeatOrderKey(it) }, { it.label.lowercase() }))
+
+        val selected = mutableListOf<VaultAsset>()
+        val selectedUris = mutableSetOf<String>()
+        for (ep in explicitSceneProps) {
+            if (selected.size >= maxPropsCap) break
+            if (selectedUris.add(ep.uriString)) {
+                selected.add(ep)
+            }
+        }
+
+        // Dynamic word-driven target count: ~1 prop per 2-3 meaningful spoken words (min 2, max 6)
+        val distinctContentWords = narrationRaw.distinct().size
+        val wordDrivenTarget = when {
+            distinctContentWords >= 12 -> 6
+            distinctContentWords >= 9 -> 5
+            distinctContentWords >= 6 -> 4
+            distinctContentWords >= 4 -> 3
+            distinctContentWords >= 2 -> 2
+            else -> 1
+        }.coerceAtMost(maxPropsCap)
+
+        // If explicit scene-tagged props already meet or exceed the word-driven target, return them in exact beat order
+        if (selected.size >= wordDrivenTarget) {
+            return selected
+        }
+
+        // Tier 2: Score remaining candidates against distinct spoken words in this scene
+        data class ScoredProp(val asset: VaultAsset, val score: Int, val matchedWords: Set<String>)
+        val scored = mutableListOf<ScoredProp>()
+
+        for (asset in candidates) {
+            if (asset.uriString in selectedUris) continue
+            // Skip assets explicitly tagged for a DIFFERENT scene so we don't steal s05's props into s01
+            val otherSceneTag = asset.tags.any { t ->
+                (t.startsWith("s") && t.drop(1).all(Char::isDigit) && t != sceneTag) ||
+                    (t.startsWith("scene_") && t != sceneTagAlt)
+            }
+            if (otherSceneTag) continue
+
+            val nonSceneTags = asset.tags.filterNot {
+                (it.startsWith("s") && it.drop(1).all(Char::isDigit)) ||
+                    it.startsWith("scene_") ||
+                    it.matches(Regex("^0*\d{1,2}$"))
+            }
+            val labelNorm = asset.label.lowercase()
+                .replace(Regex("^0*\d{1,2}\s+"), "")
+                .replace(Regex("[^a-z0-9\s]"), " ")
+                .trim()
+            val rawLabelWords = labelNorm.split(Regex("\s+"))
+                .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\d{1,2}$")) }
+            val assetTokens = expandSemanticTokens(nonSceneTags + rawLabelWords)
+
+            var narrationScore = 0
+            val matchedWords = mutableSetOf<String>()
+            if (labelNorm.length >= 3 && narrationText.contains(labelNorm)) {
+                narrationScore += 24
+                matchedWords.add(labelNorm)
+            }
+            for (at in assetTokens) {
+                when {
+                    at in narrationTokens -> {
+                        narrationScore += 16
+                        matchedWords.add(at)
+                    }
+                    narrationTokens.any { nt -> sharesSemanticConcept(at, nt) } -> {
+                        narrationScore += 6
+                        narrationTokens.firstOrNull { nt -> sharesSemanticConcept(at, nt) }?.let { matchedWords.add(it) }
+                    }
+                }
+            }
+            if (narrationScore == 0) continue
+
+            var total = narrationScore
+            if (asset.mediaKind == MediaKind.GIF) total += 8
+            if (asset.role == AssetRole.PROP_OVERLAY) total += 4
+            if (asset.uriString in usedAcrossScenes) total -= 14
+
+            if (total >= 6) {
+                scored.add(ScoredProp(asset, total, matchedWords))
+            }
+        }
+
+        scored.sortByDescending { it.score }
+        val coveredWords = mutableSetOf<String>()
+        for (cand in scored) {
+            if (selected.size >= wordDrivenTarget) break
+            // Prefer props that cover a NEW spoken word in the sentence
+            val addsNewWord = cand.matchedWords.isEmpty() || cand.matchedWords.any { it !in coveredWords }
+            if (!addsNewWord && selected.size >= 2) continue
+            if (selectedUris.add(cand.asset.uriString)) {
+                selected.add(cand.asset)
+                coveredWords.addAll(cand.matchedWords)
+            }
+        }
+
+        return selected
+    }
+
+    /**
+     * Backward-compatible single-best matcher delegating to [matchAllNarrationGifsAndPropsForScene].
      */
     fun matchNarrationGifOrPropForScene(
         projectAssets: List<VaultAsset>,
@@ -330,65 +476,21 @@ object ProjectAssetsPackStore {
         sceneNumber: Int,
         excludeUris: Set<String> = emptySet(),
         usedAcrossScenes: Set<String> = emptySet()
-    ): VaultAsset? {
-        val candidates = (
-            projectAssets.filter { it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF } +
-            vaultGifs.filter { it.mediaKind == MediaKind.GIF }
-        )
-            .distinctBy { it.uriString }
-            .filterNot { it.uriString in excludeUris }
-        if (candidates.isEmpty()) return null
-
-        val sceneTag = "s$sceneNumber"
-        val narrationText = "${scene.line} ${scene.headline} ${scene.graphicCalloutText}".lowercase()
-        val narrationRaw = narrationText
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .split(Regex("\\s+"))
-            .filter { it.length >= 2 && it !in stopWords }
-        val narrationTokens = expandSemanticTokens(narrationRaw)
-
-        var best: VaultAsset? = null
-        var bestScore = 0
-        for (asset in candidates) {
-            val nonSceneTags = asset.tags.filterNot {
-                (it.startsWith("s") && it.drop(1).all(Char::isDigit)) || it.startsWith("scene_")
-            }
-            val labelNorm = asset.label.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").trim()
-            val rawLabelWords = labelNorm.split(Regex("\\s+")).filter { it.length >= 2 && it !in stopWords }
-            val assetTokens = expandSemanticTokens(nonSceneTags + rawLabelWords)
-
-            var narrationScore = 0
-            if (labelNorm.length >= 3 && narrationText.contains(labelNorm)) {
-                narrationScore += 24
-            }
-            for (at in assetTokens) {
-                when {
-                    at in narrationTokens -> narrationScore += 16
-                    narrationTokens.any { nt -> sharesSemanticConcept(at, nt) } -> narrationScore += 6
-                }
-            }
-            val hasSceneTag = sceneTag in asset.tags
-            if (narrationScore == 0 && !hasSceneTag) continue
-
-            var total = narrationScore
-            if (hasSceneTag) total += 12
-            if (asset.mediaKind == MediaKind.GIF) total += 8
-            if (asset.role == AssetRole.PROP_OVERLAY) total += 4
-            // Strongly prefer unused GIFs so every scene gets a fresh visual
-            if (asset.uriString in usedAcrossScenes) total -= 14
-
-            if (total > bestScore) {
-                bestScore = total
-                best = asset
-            }
-        }
-        return if (bestScore >= 6) best else null
-    }
+    ): VaultAsset? = matchAllNarrationGifsAndPropsForScene(
+        projectAssets = projectAssets,
+        vaultGifs = vaultGifs,
+        scene = scene,
+        sceneNumber = sceneNumber,
+        excludeUris = excludeUris,
+        usedAcrossScenes = usedAcrossScenes,
+        maxPropsCap = 1
+    ).firstOrNull()
 
     /**
-     * Ensures every scene with a narration-matched GIF or PROP_OVERLAY asset gets an active
-     * `PROP_OVERLAY` slot automatically (creating one if `LocalScriptBrain` only created
-     * BACKGROUND + MAIN_SUBJECT slots).
+     * v15.9.1 Multi-Prop Word-Driven Scene Attacher:
+     * Attaches AS MANY matching GIFs/props as each scene needs according to its spoken words
+     * and scene-tagged pack assets, then sequentially times them across the sentence with a clean
+     * 2-slot relay exit so multiple props animate crisply without piling up.
      */
     fun attachNarrationGifsAndPropsToScenes(
         scenes: List<SceneBeat>,
@@ -409,87 +511,161 @@ object ProjectAssetsPackStore {
                 return@map sc
             }
             narrativeNum++
-            val existingProp = sc.assets.firstOrNull {
+
+            val existingProps = sc.assets.filter {
                 it.role == AssetRole.PROP_OVERLAY && it.importedUri != null && !it.skipped
             }
-            val existingGif = sc.assets.firstOrNull {
-                it.mediaKind == MediaKind.GIF && it.importedUri != null && !it.skipped
-            }
-            if (existingProp != null || existingGif != null) {
-                (existingProp?.importedUri ?: existingGif?.importedUri)?.toString()?.let { usedAcrossScenes.add(it) }
-                return@map sc
-            }
+            existingProps.forEach { it.importedUri?.toString()?.let(usedAcrossScenes::add) }
 
-            val usedInScene = sc.assets.mapNotNull { it.importedUri?.toString() }.toSet()
-            val match = matchNarrationGifOrPropForScene(
+            val usedInScene = sc.assets.mapNotNull { it.importedUri?.toString() }.toMutableSet()
+            val matches = matchAllNarrationGifsAndPropsForScene(
                 projectAssets = projectAssets,
                 vaultGifs = vaultGifs,
                 scene = sc,
                 sceneNumber = narrativeNum,
                 excludeUris = usedInScene,
-                usedAcrossScenes = usedAcrossScenes
-            ) ?: return@map sc
+                usedAcrossScenes = usedAcrossScenes,
+                maxPropsCap = (8 - existingProps.size).coerceAtLeast(0)
+            )
+            if (matches.isEmpty()) {
+                return@map if (existingProps.size >= 2) retimeScenePropsSequentially(sc) else sc
+            }
 
-            usedAcrossScenes.add(match.uriString)
-            assignedCount++
-            val wordEnterMs = computeSpokenWordEnterDelayMs(match, sc)
-            val emptyPropIdx = sc.assets.indexOfFirst { it.role == AssetRole.PROP_OVERLAY && it.importedUri == null }
-            val newAssets = if (emptyPropIdx >= 0) {
-                sc.assets.mapIndexed { idx, req ->
-                    if (idx == emptyPropIdx) {
-                        req.copy(
+            val mutableAssets = sc.assets.toMutableList()
+            for (match in matches) {
+                usedInScene.add(match.uriString)
+                usedAcrossScenes.add(match.uriString)
+                assignedCount++
+                val wordEnterMs = computeSpokenWordEnterDelayMs(match, sc)
+                val emptyPropIdx = mutableAssets.indexOfFirst { it.role == AssetRole.PROP_OVERLAY && it.importedUri == null }
+                if (emptyPropIdx >= 0) {
+                    mutableAssets[emptyPropIdx] = mutableAssets[emptyPropIdx].copy(
+                        promptToUser = match.label,
+                        importedUri = Uri.parse(match.uriString),
+                        mediaKind = match.mediaKind,
+                        fromVault = true,
+                        skipped = false,
+                        enterDelayMs = wordEnterMs
+                    )
+                } else {
+                    mutableAssets.add(
+                        com.sarim.smotion.model.AssetRequirement(
+                            assetId = "s${sc.id}_prop_${mutableAssets.size}_${match.id.hashCode()}",
+                            sceneId = sc.id,
+                            role = AssetRole.PROP_OVERLAY,
                             promptToUser = match.label,
+                            mediaHint = if (match.mediaKind == MediaKind.GIF) "motion GIF" else "transparent prop",
                             importedUri = Uri.parse(match.uriString),
                             mediaKind = match.mediaKind,
                             fromVault = true,
                             skipped = false,
                             enterDelayMs = wordEnterMs
                         )
-                    } else req
+                    )
                 }
-            } else {
-                sc.assets + com.sarim.smotion.model.AssetRequirement(
-                    assetId = "s${sc.id}_prop_gif_${match.id.hashCode()}",
-                    sceneId = sc.id,
-                    role = AssetRole.PROP_OVERLAY,
-                    promptToUser = match.label,
-                    mediaHint = if (match.mediaKind == MediaKind.GIF) "motion GIF" else "transparent prop",
-                    importedUri = Uri.parse(match.uriString),
-                    mediaKind = match.mediaKind,
-                    fromVault = true,
-                    skipped = false,
-                    enterDelayMs = wordEnterMs
-                )
             }
-            sc.copy(assets = newAssets)
+            retimeScenePropsSequentially(sc.copy(assets = mutableAssets))
         }
         return updated to assignedCount
     }
 
     /**
-     * v13.2.0 Spoken-Word Enter-Timing Engine:
-     * Scans `scene.words` (voiceover-aligned word timestamps) to find the exact millisecond
-     * when the word matching [asset] is spoken in the narration, returning `enterDelayMs`
-     * with a 120ms anticipation pre-roll so the sticker pops right on the spoken word.
+     * v15.9.1 Sequential Multi-Prop Timing & 2-Slot Relay Engine:
+     * Syncs all loaded `PROP_OVERLAY` layers in a scene to their exact spoken word timestamps
+     * (falling back to even beat distribution across the scene duration), prevents simultaneous
+     * overlap collisions, and sets a crisp 2-slot relay `exitAtMs` when a scene has 3+ props so
+     * every beat pops cleanly without cluttering the frame.
      */
-    /**
-     * v13.2.2 Re-syncs an already-assigned scene asset slot to real speech-aligned `scene.words`
-     * timestamps (e.g., when the voiceover is generated or imported AFTER the asset ZIP).
-     */
-    fun computeSpokenWordEnterDelayMsForSlot(asset: com.sarim.smotion.model.AssetRequirement, scene: SceneBeat): Long {
-        if (asset.role == AssetRole.BACKGROUND) return -1L
+    fun retimeScenePropsSequentially(scene: SceneBeat): SceneBeat {
+        val propIndices = scene.assets.indices.filter { idx ->
+            val a = scene.assets[idx]
+            a.role == AssetRole.PROP_OVERLAY && a.importedUri != null && !a.skipped
+        }
+        if (propIndices.size <= 1) {
+            if (propIndices.size == 1 && scene.words.isNotEmpty()) {
+                val pIdx = propIndices.first()
+                val a = scene.assets[pIdx]
+                val d = computeSpokenWordEnterDelayMsForSlot(a, scene)
+                if (d >= 0L && d != a.enterDelayMs) {
+                    val copy = scene.assets.toMutableList()
+                    copy[pIdx] = a.copy(enterDelayMs = d)
+                    return scene.copy(assets = copy)
+                }
+            }
+            return scene
+        }
+
+        val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(1000L)
+        val count = propIndices.size
+        val stepMs = ((sceneDur * 0.80f) / count.coerceAtLeast(1)).toLong().coerceAtLeast(280L)
+
+        // Compute word-matched enter delay for each prop, or even beat slot if no direct word hit
+        val rawDelays = propIndices.mapIndexed { orderIdx, assetIdx ->
+            val asset = scene.assets[assetIdx]
+            val wordHit = computeExactWordHitDelayMs(asset, scene)
+            val evenFallback = (sceneDur * 0.04f).toLong() + orderIdx * stepMs
+            val chosen = (wordHit ?: evenFallback).coerceIn(0L, (sceneDur - 350L).coerceAtLeast(0L))
+            assetIdx to chosen
+        }.toMutableList()
+
+        // Ensure strictly non-overlapping sequential spacing (min 260ms gap between consecutive pops)
+        val sortedByTime = rawDelays.sortedBy { it.second }.toMutableList()
+        val finalEnters = mutableMapOf<Int, Long>()
+        var prevEnter = -300L
+        for ((assetIdx, t) in sortedByTime) {
+            val spaced = if (t < prevEnter + 260L) {
+                (prevEnter + 260L).coerceAtMost((sceneDur - 320L).coerceAtLeast(0L))
+            } else t
+            finalEnters[assetIdx] = spaced
+            prevEnter = spaced
+        }
+
+        // For 3+ props, apply a clean 2-slot relay exit (prop i exits when prop i+2 enters)
+        val orderedAfterSpacing = sortedByTime.map { it.first to (finalEnters[it.first] ?: it.second) }
+        val finalExits = mutableMapOf<Int, Long>()
+        if (orderedAfterSpacing.size >= 3) {
+            for (i in orderedAfterSpacing.indices) {
+                val (assetIdx, enterMs) = orderedAfterSpacing[i]
+                val exitTarget = if (i + 2 < orderedAfterSpacing.size) {
+                    (orderedAfterSpacing[i + 2].second + 140L)
+                        .coerceAtLeast(enterMs + 480L)
+                        .coerceAtMost(sceneDur)
+                } else {
+                    -1L
+                }
+                finalExits[assetIdx] = exitTarget
+            }
+        }
+
+        val updatedAssets = scene.assets.mapIndexed { idx, a ->
+            val newEnter = finalEnters[idx]
+            if (newEnter != null) {
+                val newExit = finalExits[idx] ?: a.exitAtMs
+                a.copy(enterDelayMs = newEnter, exitAtMs = newExit)
+            } else a
+        }
+        return scene.copy(assets = updatedAssets)
+    }
+
+    private fun computeExactWordHitDelayMs(asset: com.sarim.smotion.model.AssetRequirement, scene: SceneBeat): Long? {
+        if (scene.words.isEmpty()) return null
         val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(800L)
-        if (scene.words.isEmpty()) return asset.enterDelayMs
         val uriName = asset.importedUri?.lastPathSegment
             ?.substringAfterLast('/')
             ?.substringBeforeLast('.')
             .orEmpty()
         val rawText = "$uriName ${asset.promptToUser}".lowercase()
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .split(Regex("\\s+"))
-            .filter { it.length >= 2 && it !in stopWords && !(it.startsWith("s") && it.drop(1).all(Char::isDigit)) }
+            .replace(Regex("[^a-z0-9\s]"), " ")
+            .split(Regex("\s+"))
+            .filter {
+                it.length >= 2 &&
+                    it !in stopWords &&
+                    !(it.startsWith("s") && it.drop(1).all(Char::isDigit)) &&
+                    !it.matches(Regex("^0*\d{1,2}$")) &&
+                    it != "prop" && it != "gif" && it != "overlay" && it != "beat"
+            }
         val assetTokens = expandSemanticTokens(rawText)
-        if (assetTokens.isEmpty()) return asset.enterDelayMs
+        if (assetTokens.isEmpty()) return null
 
         var bestWordStartMs: Long? = null
         var bestWordScore = 0
@@ -511,9 +687,17 @@ object ProjectAssetsPackStore {
         }
         return if (bestWordStartMs != null && bestWordScore >= 3) {
             (bestWordStartMs - scene.startMs - 120L).coerceIn(0L, (sceneDur - 350L).coerceAtLeast(0L))
-        } else {
-            asset.enterDelayMs
-        }
+        } else null
+    }
+
+    /**
+     * v13.2.2 Re-syncs an already-assigned scene asset slot to real speech-aligned `scene.words`
+     * timestamps (e.g., when the voiceover is generated or imported AFTER the asset ZIP).
+     */
+    fun computeSpokenWordEnterDelayMsForSlot(asset: com.sarim.smotion.model.AssetRequirement, scene: SceneBeat): Long {
+        if (asset.role == AssetRole.BACKGROUND) return -1L
+        if (scene.words.isEmpty()) return asset.enterDelayMs
+        return computeExactWordHitDelayMs(asset, scene) ?: asset.enterDelayMs
     }
 
     fun computeSpokenWordEnterDelayMs(asset: VaultAsset, scene: SceneBeat): Long {
@@ -524,11 +708,15 @@ object ProjectAssetsPackStore {
         }
 
         val nonSceneTags = asset.tags.filterNot {
-            (it.startsWith("s") && it.drop(1).all(Char::isDigit)) || it.startsWith("scene_")
+            (it.startsWith("s") && it.drop(1).all(Char::isDigit)) ||
+                it.startsWith("scene_") ||
+                it.matches(Regex("^0*\d{1,2}$"))
         }
         val labelWords = asset.label.lowercase()
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .split(Regex("\\s+"))
+            .replace(Regex("^0*\d{1,2}\s+"), "")
+            .replace(Regex("[^a-z0-9\s]"), " ")
+            .split(Regex("\s+"))
+            .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\d{1,2}$")) }
         val assetTokens = expandSemanticTokens(nonSceneTags + labelWords)
 
         var bestWordStartMs: Long? = null
@@ -554,7 +742,6 @@ object ProjectAssetsPackStore {
             val relMs = (bestWordStartMs - scene.startMs - 120L).coerceAtLeast(0L)
             return relMs.coerceAtMost((sceneDur - 350L).coerceAtLeast(0L))
         }
-        // Clean default: Main Subject enters immediately; Prop enters smoothly ~35% into the scene
         return if (asset.role == AssetRole.PROP_OVERLAY) {
             (sceneDur * 0.35f).toLong().coerceIn(250L, (sceneDur - 350L).coerceAtLeast(250L))
         } else {

@@ -8043,8 +8043,11 @@ private fun computePreviewLayerBox(
             val aid = targetKey.removePrefix("ASSET:")
             val asset = imported.firstOrNull { it.assetId == aid } ?: return null
             val idx = imported.indexOfFirst { it.assetId == aid }.coerceAtLeast(1)
+            val propIdx = imported.filter { it.role == AssetRole.PROP_OVERLAY }
+                .indexOfFirst { it.assetId == aid }.coerceAtLeast(0)
+            val quad = propIdx % 4
             val defaultCx = if (asset.role == AssetRole.PROP_OVERLAY) {
-                if (idx % 2 == 0) 0.76f else 0.24f
+                if (quad == 0 || quad == 3) 0.76f else 0.24f
             } else {
                 when (idx % 3) {
                     1 -> 0.74f
@@ -8052,7 +8055,9 @@ private fun computePreviewLayerBox(
                     else -> 0.52f
                 }
             }
-            val defaultCy = if (asset.role == AssetRole.PROP_OVERLAY) 0.34f else 0.56f
+            val defaultCy = if (asset.role == AssetRole.PROP_OVERLAY) {
+                if (quad == 0 || quad == 2) 0.30f else 0.70f
+            } else 0.56f
             val cx = defaultCx + asset.offsetX * 0.45f
             val cy = defaultCy + asset.offsetY * 0.45f
             val s = asset.scale.coerceIn(0.25f, 3.0f)
