@@ -3428,17 +3428,81 @@ private fun SceneDirectorStage(
                                         )
                                     }
                                 }
+                            }
+                            // v15.9.2 Appear ("In on word") & Disappear ("Out on word") word-synced timing strips
+                            val timingWords = remember(scene.id, scene.words, scene.line, sceneDurMs) {
                                 if (scene.words.isNotEmpty()) {
-                                    item {
-                                        Text("Word:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    scene.words.take(24).map { cw ->
+                                        Triple(
+                                            cw.word,
+                                            (cw.startMs - scene.startMs).coerceIn(0L, sceneDurMs),
+                                            (cw.endMs - scene.startMs).coerceIn(0L, sceneDurMs)
+                                        )
                                     }
-                                    itemsIndexed(scene.words.take(16)) { _, cw ->
-                                        val relMs = (cw.startMs - scene.startMs).coerceAtLeast(0L)
-                                        val isWordSelected = slot.enterDelayMs >= 0L && kotlin.math.abs(slot.enterDelayMs - relMs) <= 80L
+                                } else {
+                                    val toks = scene.line.trim().split(Regex("\s+")).filter { it.isNotBlank() }.take(24)
+                                    val step = if (toks.isNotEmpty()) sceneDurMs / toks.size else sceneDurMs
+                                    toks.mapIndexed { wIdx, w ->
+                                        Triple(w, wIdx * step, ((wIdx + 1) * step).coerceAtMost(sceneDurMs))
+                                    }
+                                }
+                            }
+                            if (timingWords.isNotEmpty()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    item {
+                                        Text(
+                                            "▶ In word:",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    itemsIndexed(timingWords) { _, (wText, relStartMs, _) ->
+                                        val isInSelected = slot.enterDelayMs >= 0L && kotlin.math.abs(slot.enterDelayMs - relStartMs) <= 100L
                                         FilterChip(
-                                            selected = isWordSelected,
-                                            onClick = { onSetAssetTiming(slot.assetId, relMs, slot.exitAtMs) },
-                                            label = { Text(cw.word.take(12), style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                            selected = isInSelected,
+                                            onClick = {
+                                                val safeExit = if (slot.exitAtMs > 0L && slot.exitAtMs <= relStartMs + 200L) -1L else slot.exitAtMs
+                                                onSetAssetTiming(slot.assetId, relStartMs, safeExit)
+                                            },
+                                            label = { Text(wText.take(12), style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    item {
+                                        Text(
+                                            "⏹ Out word:",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = slot.exitAtMs <= 0L,
+                                            onClick = { onSetAssetTiming(slot.assetId, slot.enterDelayMs, -1L) },
+                                            label = { Text("Scene End", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                        )
+                                    }
+                                    itemsIndexed(timingWords) { _, (wText, _, relEndMs) ->
+                                        val isOutSelected = slot.exitAtMs > 0L && kotlin.math.abs(slot.exitAtMs - relEndMs) <= 120L
+                                        FilterChip(
+                                            selected = isOutSelected,
+                                            onClick = {
+                                                val minOut = (slot.enterDelayMs.coerceAtLeast(0L)) + 250L
+                                                val clampedOut = relEndMs.coerceAtLeast(minOut).coerceAtMost(sceneDurMs)
+                                                onSetAssetTiming(slot.assetId, slot.enterDelayMs, clampedOut)
+                                            },
+                                            label = { Text(wText.take(12), style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                                         )
                                     }
                                 }
