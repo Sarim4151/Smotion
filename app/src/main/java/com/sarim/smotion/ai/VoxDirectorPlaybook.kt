@@ -15,7 +15,7 @@ import com.sarim.smotion.model.StoryAct
 import com.sarim.smotion.model.VoxGraphicOverlay
 
 /**
- * v15.4.0 Smotion Master Motion-Graphics Director Playbook.
+ * v16.0.0 Smotion Master Motion-Graphics Director Playbook (Multi-Hero Word-Visual Relay Edition).
  *
  * Powers both the local on-device LLM and the deterministic Script AI Director with:
  * - 6 Selectable Director Modes (Auto-Smart, Viral Shorts Hyper, Comic Action, Vox Deep-Dive,
@@ -746,23 +746,58 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
     fun inferExpertAssets(line: String, headline: String): List<LlmAssetPayload> {
         val surroundings = inferExpertSurroundings(line)
         val cleanSubject = headline.ifBlank { line.take(36) }
-        return listOf(
+        val stop = setOf(
+            "the", "and", "for", "with", "that", "this", "from", "into", "your", "their", "about",
+            "what", "when", "where", "which", "would", "could", "should", "have", "been", "being",
+            "just", "than", "then", "they", "them", "there", "here", "only", "very", "more", "most",
+            "even", "also", "like", "make", "made", "does", "dont", "cant", "will", "were", "because"
+        )
+        val words = line.replace(Regex("[^A-Za-z0-9\s'-]"), " ")
+            .trim()
+            .split(Regex("\s+"))
+            .filter { it.isNotBlank() }
+        val contentWords = words.filter { it.length >= 3 && it.lowercase() !in stop }
+
+        // v16.0.0 Multi-Hero Word-Visual Relay: generate 2-4 visual hero beats according to scene length
+        // so spoken concepts are visualized as full Hero illustrations instead of text-only props.
+        val heroBeatCount = when {
+            contentWords.size >= 9 -> 4
+            contentWords.size >= 6 -> 3
+            contentWords.size >= 3 -> 2
+            else -> 1
+        }
+        val chunkSize = (words.size.toFloat() / heroBeatCount).coerceAtLeast(1f)
+        val assets = mutableListOf(
             LlmAssetPayload(
                 role = "background",
                 promptToUser = "Background for '$cleanSubject': $surroundings",
                 mediaHint = "photo or video clip"
-            ),
-            LlmAssetPayload(
-                role = "main_subject",
-                promptToUser = "Main hero visual/diagram for '$cleanSubject'",
-                mediaHint = "photo or PNG cutout"
-            ),
+            )
+        )
+        for (h in 0 until heroBeatCount) {
+            val startIdx = (h * chunkSize).toInt().coerceIn(0, words.lastIndex.coerceAtLeast(0))
+            val endIdx = (((h + 1) * chunkSize).toInt()).coerceIn(startIdx + 1, words.size.coerceAtLeast(1))
+            val phrase = if (words.isNotEmpty()) words.subList(startIdx, endIdx).joinToString(" ").take(44) else cleanSubject
+            assets.add(
+                LlmAssetPayload(
+                    role = "main_subject",
+                    promptToUser = if (heroBeatCount == 1) {
+                        "Main hero visual for '$cleanSubject'"
+                    } else {
+                        "Hero ${h + 1} visual for: $phrase"
+                    },
+                    mediaHint = "illustrated PNG cutout or photo"
+                )
+            )
+        }
+        assets.add(
             LlmAssetPayload(
                 role = "prop_overlay",
-                promptToUser = "Accent prop, scientific icon, or reaction GIF for '$cleanSubject'",
+                promptToUser = "Optional accent icon or reaction GIF for '$cleanSubject'",
                 mediaHint = "motion GIF or sticker"
             )
         )
+        return assets
     }
 
     fun inferBoardWriting(line: String): Pair<String, List<String>> {
@@ -1397,12 +1432,15 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
                         }
                     } else asset.assetAnimation
                     usedAssetAnims.add(chosenAnim)
+                    val sceneDurMs = (sc.endMs - sc.startMs).coerceAtLeast(1200L)
+                    val totalHeroesInScene = sc.assets.count { it.role == AssetRole.MAIN_SUBJECT && !it.skipped }
                     val staggeredDelay = if (asset.enterDelayMs >= 0L) {
                         asset.enterDelayMs
                     } else {
                         when (asset.role) {
                             AssetRole.MAIN_SUBJECT -> {
-                                val d = if (extraHeroOrder == 0) 0L else (220L * extraHeroOrder).coerceAtMost(660L)
+                                val heroStep = if (totalHeroesInScene > 1) (sceneDurMs / totalHeroesInScene) else 0L
+                                val d = if (extraHeroOrder == 0) 0L else (heroStep * extraHeroOrder).coerceAtMost((sceneDurMs - 380L).coerceAtLeast(0L))
                                 extraHeroOrder++
                                 d
                             }
@@ -1420,6 +1458,30 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
                     )
                 }
             }
+            // v16.0.0 Automatic Hero Relay: when 2+ MAIN_SUBJECT heroes exist in a scene,
+            // each hero automatically exits right as the next hero enters (80ms crisp handoff).
+            val heroIndices = choreographedAssets.indices.filter { hi ->
+                val a = choreographedAssets[hi]
+                a.role == AssetRole.MAIN_SUBJECT && !a.skipped
+            }
+            val relayedAssets = if (heroIndices.size >= 2) {
+                val sortedHeroes = heroIndices.sortedBy { choreographedAssets[it].enterDelayMs.coerceAtLeast(0L) }
+                val exitByIdx = mutableMapOf<Int, Long>()
+                for (hi in sortedHeroes.indices) {
+                    val curIdx = sortedHeroes[hi]
+                    val curEnter = choreographedAssets[curIdx].enterDelayMs.coerceAtLeast(0L)
+                    exitByIdx[curIdx] = if (hi + 1 < sortedHeroes.size) {
+                        val nextEnter = choreographedAssets[sortedHeroes[hi + 1]].enterDelayMs.coerceAtLeast(curEnter + 320L)
+                        nextEnter + 80L
+                    } else {
+                        -1L
+                    }
+                }
+                choreographedAssets.mapIndexed { aIdx, a ->
+                    val autoExit = exitByIdx[aIdx]
+                    if (autoExit != null) a.copy(exitAtMs = autoExit) else a
+                }
+            } else choreographedAssets
 
             val finalSfx = if (sc.sfxCue == SceneSfxCue.AUTO) {
                 val sfxKey = if (effectiveComic) {
@@ -1462,7 +1524,7 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
                 boardSurface = finalBoard,
                 guidedComicPanelPan = if (effectiveComic) true else sc.guidedComicPanelPan,
                 enableImpactShake = sc.enableImpactShake || (effectiveHyper && intensity >= 9) || (effectiveComic && intensity >= 9),
-                assets = choreographedAssets,
+                assets = relayedAssets,
                 style = retentionStyle,
                 techniqueNote = "${pacingRole.badge} ($intensity/10) • ${directorMode.badge}: ${animKey.replace('_', ' ')} + ${finalTransition.label} + ${usedAssetAnims.size} anim asset(s)"
             )

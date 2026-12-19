@@ -1114,18 +1114,28 @@ class VoxFramePainter(
             }
         }
 
-        // 4B. Layer stack: every extra MAIN_SUBJECT layer (slot order = z-order) lands in front of the hero,
-        // staggered, with its own depth parallax and bob — e.g. "Zeus vs Poseidon" or person + object.
-        if (heroRect != null && mainBmp != null) {
-            val extras = layers.filter { it.role == AssetRole.MAIN_SUBJECT }.drop(1)
+        // 4B. Layer stack: supports BOTH Automatic Multi-Hero Relay (v16.0.0 — each incoming hero takes
+        // full center stage as the previous hero exits!) AND classic staggered side-by-side stacking.
+        if (heroRect != null) {
+            val allMainLayers = layers.filter { it.role == AssetRole.MAIN_SUBJECT }
+            val extras = allMainLayers.drop(1)
+            val firstHeroCfg = allMainLayers.firstOrNull()?.let { l -> scene.assets.firstOrNull { it.assetId == l.assetId } }
+            val isHeroRelay = extras.isNotEmpty() && (
+                (firstHeroCfg?.exitAtMs ?: -1L) > 0L ||
+                    extras.any { l -> (scene.assets.firstOrNull { it.assetId == l.assetId }?.exitAtMs ?: -1L) > 0L }
+                )
             val spots = listOf(
                 0.20f to 0.66f, 0.80f to 0.66f, 0.22f to 0.30f, 0.78f to 0.30f,
                 0.50f to 0.24f, 0.50f to 0.76f, 0.14f to 0.48f, 0.86f to 0.48f
             )
-            val scaleFactor = when {
-                extras.size <= 2 -> 0.52f
-                extras.size <= 5 -> 0.42f
-                else -> 0.34f
+            val scaleFactor = if (isHeroRelay) {
+                0.90f
+            } else {
+                when {
+                    extras.size <= 2 -> 0.52f
+                    extras.size <= 5 -> 0.42f
+                    else -> 0.34f
+                }
             }
             extras.forEachIndexed { i, layer ->
                 val bmp = layer.frameAt(elapsed) ?: return@forEachIndexed
@@ -1149,9 +1159,9 @@ class VoxFramePainter(
                 val userRot = assetCfg?.rotationDeg ?: 0f
                 val baseSpot = spots[i % spots.size]
                 val ring = i / spots.size
-                val fx = (baseSpot.first + (if (ring % 2 == 1) 0.06f else -0.04f) * ring).coerceIn(0.10f, 0.90f)
-                val fy = (baseSpot.second + (if (ring % 2 == 1) -0.05f else 0.05f) * ring).coerceIn(0.18f, 0.84f)
-                val sideSign = if (fx < 0.5f) -1f else 1f
+                val fx = if (isHeroRelay) 0.50f else (baseSpot.first + (if (ring % 2 == 1) 0.06f else -0.04f) * ring).coerceIn(0.10f, 0.90f)
+                val fy = if (isHeroRelay) 0.50f else (baseSpot.second + (if (ring % 2 == 1) -0.05f else 0.05f) * ring).coerceIn(0.18f, 0.84f)
+                val sideSign = if (isHeroRelay) (if (i % 2 == 0) 1f else -1f) else (if (fx < 0.5f) -1f else 1f)
                 val pose = AssetAnimationEngine.computePose(
                     styleKey = assetCfg?.assetAnimation ?: "AUTO",
                     role = AssetRole.MAIN_SUBJECT,
@@ -1171,7 +1181,7 @@ class VoxFramePainter(
                 val scX = (baseSc * pose.scaleX).coerceAtLeast(0.05f)
                 val scY = (baseSc * pose.scaleY).coerceAtLeast(0.05f)
                 val scRef = min(scX, scY).coerceAtLeast(0.25f)
-                val depth = (progress - 0.5f) * (28f + 16f * i) * unit
+                val depth = if (isHeroRelay) 0f else (progress - 0.5f) * (28f + 16f * i) * unit
                 val (bx, by, br) = if (retentionMotion && !isAeMode) RetentionMotionKit.boil(posterStep, scene.id * 7 + i + 1, unit) else Triple(0f, 0f, 0f)
                 canvas.save()
                 canvas.clipRect(layout.stageRect)
@@ -1179,7 +1189,8 @@ class VoxFramePainter(
                     heroRect.left + heroRect.width() * fx + depth + bx + userDx + pose.tx,
                     heroRect.top + heroRect.height() * fy + by + userDy + pose.ty
                 )
-                canvas.rotate((if (i % 2 == 0) -4f else 4f) + pose.rotDeg + wiggleDeg * 1.1f + br + userRot)
+                val baseTilt = if (isHeroRelay) 0f else (if (i % 2 == 0) -4f else 4f)
+                canvas.rotate(baseTilt + pose.rotDeg + wiggleDeg * (if (isHeroRelay) 0.7f else 1.1f) + br + userRot)
                 canvas.scale(scX, scY)
                 val drawPaint = (if (isAeMode || scene.style.aeSubjectColorMatch) CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex) else Paint(bitmapPaint)).apply {
                     alpha = (pose.alpha * 255f).toInt().coerceIn(0, 255)

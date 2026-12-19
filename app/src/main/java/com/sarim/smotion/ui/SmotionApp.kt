@@ -8110,22 +8110,28 @@ private fun computePreviewLayerBox(
             val propIdx = imported.filter { it.role == AssetRole.PROP_OVERLAY }
                 .indexOfFirst { it.assetId == aid }.coerceAtLeast(0)
             val quad = propIdx % 4
-            val defaultCx = if (asset.role == AssetRole.PROP_OVERLAY) {
-                if (quad == 0 || quad == 3) 0.76f else 0.24f
-            } else {
-                when (idx % 3) {
+            val isHeroRelay = asset.role == AssetRole.MAIN_SUBJECT && (
+                (primaryMain?.exitAtMs ?: -1L) > 0L || asset.exitAtMs > 0L
+                )
+            val defaultCx = when {
+                isHeroRelay -> 0.50f
+                asset.role == AssetRole.PROP_OVERLAY -> if (quad == 0 || quad == 3) 0.76f else 0.24f
+                else -> when (idx % 3) {
                     1 -> 0.74f
                     2 -> 0.26f
                     else -> 0.52f
                 }
             }
-            val defaultCy = if (asset.role == AssetRole.PROP_OVERLAY) {
-                if (quad == 0 || quad == 2) 0.30f else 0.70f
-            } else 0.56f
+            val defaultCy = when {
+                isHeroRelay -> 0.52f
+                asset.role == AssetRole.PROP_OVERLAY -> if (quad == 0 || quad == 2) 0.30f else 0.70f
+                else -> 0.56f
+            }
             val cx = defaultCx + asset.offsetX * 0.45f
             val cy = defaultCy + asset.offsetY * 0.45f
             val s = asset.scale.coerceIn(0.25f, 3.0f)
-            boxAround(cx, cy, 0.26f * s, 0.28f * s)
+            if (isHeroRelay) boxAround(cx, cy, 0.44f * s, 0.48f * s)
+            else boxAround(cx, cy, 0.26f * s, 0.28f * s)
         }
         else -> null
     }

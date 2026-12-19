@@ -487,6 +487,212 @@ object ProjectAssetsPackStore {
     ).firstOrNull()
 
     /**
+     * v16.0.0 Multi-Hero Word-Driven Visual Matcher:
+     * Finds ALL visual `MAIN_SUBJECT` hero assets needed for a scene according to its spoken words
+     * and explicit scene-tagged hero files (`s01_hero_01_...png`, `s01_hero_02_...png`, etc.).
+     * Visualizes key words with real Hero illustrations instead of falling back to text-only props.
+     */
+    fun matchAllHeroesForScene(
+        projectAssets: List<VaultAsset>,
+        vaultAssets: List<VaultAsset>,
+        scene: SceneBeat,
+        sceneNumber: Int,
+        excludeUris: Set<String> = emptySet(),
+        usedAcrossScenes: Set<String> = emptySet(),
+        maxHeroesCap: Int = 8
+    ): List<VaultAsset> {
+        val candidates = (
+            projectAssets.filter { it.role == AssetRole.MAIN_SUBJECT } +
+            vaultAssets.filter { it.role == AssetRole.MAIN_SUBJECT && it.mediaKind == MediaKind.IMAGE }
+        )
+            .distinctBy { it.uriString }
+            .filterNot { it.uriString in excludeUris }
+        if (candidates.isEmpty()) return emptyList()
+
+        val sceneTag = "s$sceneNumber"
+        val sceneTagAlt = "scene_$sceneNumber"
+        val narrationText = "${scene.line} ${scene.headline} ${scene.graphicCalloutText}".lowercase()
+        val narrationRaw = narrationText
+            .replace(Regex("[^a-z0-9\s]"), " ")
+            .split(Regex("\s+"))
+            .filter { it.length >= 2 && it !in stopWords }
+        val narrationTokens = expandSemanticTokens(narrationRaw)
+
+        // Tier 1: All explicit scene-tagged Hero visuals (e.g. s01_hero_01..s01_hero_05) in exact beat order
+        val explicitSceneHeroes = candidates
+            .filter { sceneTag in it.tags || sceneTagAlt in it.tags }
+            .sortedWith(compareBy<VaultAsset>({ extractBeatOrderKey(it) }, { it.label.lowercase() }))
+
+        val selected = mutableListOf<VaultAsset>()
+        val selectedUris = mutableSetOf<String>()
+        for (eh in explicitSceneHeroes) {
+            if (selected.size >= maxHeroesCap) break
+            if (selectedUris.add(eh.uriString)) {
+                selected.add(eh)
+            }
+        }
+
+        // Scale hero count dynamically to the scene's distinct spoken content words (2..6 heroes)
+        val distinctContentWords = narrationRaw.distinct().size
+        val wordDrivenHeroTarget = when {
+            distinctContentWords >= 11 -> 5
+            distinctContentWords >= 8 -> 4
+            distinctContentWords >= 5 -> 3
+            distinctContentWords >= 2 -> 2
+            else -> 1
+        }.coerceAtMost(maxHeroesCap)
+
+        if (selected.size >= wordDrivenHeroTarget) {
+            return selected
+        }
+
+        // Tier 2: Score untagged / Vault visual heroes against distinct spoken words in this scene
+        data class ScoredHero(val asset: VaultAsset, val score: Int, val matchedWords: Set<String>)
+        val scored = mutableListOf<ScoredHero>()
+
+        for (asset in candidates) {
+            if (asset.uriString in selectedUris) continue
+            val otherSceneTag = asset.tags.any { t ->
+                (t.startsWith("s") && t.drop(1).all(Char::isDigit) && t != sceneTag) ||
+                    (t.startsWith("scene_") && t != sceneTagAlt)
+            }
+            if (otherSceneTag) continue
+
+            val nonSceneTags = asset.tags.filterNot {
+                (it.startsWith("s") && it.drop(1).all(Char::isDigit)) ||
+                    it.startsWith("scene_") ||
+                    it.matches(Regex("^0*\d{1,2}$"))
+            }
+            val labelNorm = asset.label.lowercase()
+                .replace(Regex("^0*\d{1,2}\s+"), "")
+                .replace(Regex("[^a-z0-9\s]"), " ")
+                .trim()
+            val rawLabelWords = labelNorm.split(Regex("\s+"))
+                .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\d{1,2}$")) }
+            val assetTokens = expandSemanticTokens(nonSceneTags + rawLabelWords)
+
+            var narrationScore = 0
+            val matchedWords = mutableSetOf<String>()
+            if (labelNorm.length >= 3 && narrationText.contains(labelNorm)) {
+                narrationScore += 24
+                matchedWords.add(labelNorm)
+            }
+            for (at in assetTokens) {
+                when {
+                    at in narrationTokens -> {
+                        narrationScore += 16
+                        matchedWords.add(at)
+                    }
+                    narrationTokens.any { nt -> sharesSemanticConcept(at, nt) } -> {
+                        narrationScore += 6
+                        narrationTokens.firstOrNull { nt -> sharesSemanticConcept(at, nt) }?.let { matchedWords.add(it) }
+                    }
+                }
+            }
+            if (narrationScore == 0) continue
+
+            var total = narrationScore
+            if (asset.uriString in usedAcrossScenes) total -= 14
+            if (total >= 8) {
+                scored.add(ScoredHero(asset, total, matchedWords))
+            }
+        }
+
+        scored.sortByDescending { it.score }
+        val coveredWords = mutableSetOf<String>()
+        for (cand in scored) {
+            if (selected.size >= wordDrivenHeroTarget) break
+            val addsNewWord = cand.matchedWords.isEmpty() || cand.matchedWords.any { it !in coveredWords }
+            if (!addsNewWord && selected.size >= 1) continue
+            if (selectedUris.add(cand.asset.uriString)) {
+                selected.add(cand.asset)
+                coveredWords.addAll(cand.matchedWords)
+            }
+        }
+        return selected
+    }
+
+    /**
+     * v16.0.0 Automatic Hero Relay Timing Engine:
+     * When a scene has 2+ `MAIN_SUBJECT` hero visuals, snaps each hero to its exact spoken word
+     * (or evenly spaced visual beats across the scene duration) and AUTOMATICALLY sets each hero's
+     * `exitAtMs` so Hero N disappears right as Hero N+1 arrives (crisp 80ms visual handoff).
+     */
+    fun retimeSceneHeroesRelay(scene: SceneBeat): SceneBeat {
+        val heroIndices = scene.assets.indices.filter { idx ->
+            val a = scene.assets[idx]
+            a.role == AssetRole.MAIN_SUBJECT && a.importedUri != null && !a.skipped
+        }
+        if (heroIndices.size <= 1) {
+            // Single hero: stay full scene (clear stale relay exit if it had one)
+            if (heroIndices.size == 1) {
+                val hIdx = heroIndices.first()
+                val a = scene.assets[hIdx]
+                if (a.exitAtMs > 0L) {
+                    val copy = scene.assets.toMutableList()
+                    copy[hIdx] = a.copy(exitAtMs = -1L)
+                    return scene.copy(assets = copy)
+                }
+            }
+            return scene
+        }
+
+        val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
+        val count = heroIndices.size
+        val stepMs = (sceneDur / count.coerceAtLeast(1)).coerceAtLeast(380L)
+
+        // Hero #1 enters immediately at 0ms so the scene never opens blank;
+        // subsequent heroes snap to their exact spoken word or even sequential beat slots.
+        val rawDelays = heroIndices.mapIndexed { orderIdx, assetIdx ->
+            val asset = scene.assets[assetIdx]
+            val enterMs = if (orderIdx == 0) {
+                0L
+            } else {
+                val wordHit = computeExactWordHitDelayMs(asset, scene)
+                val evenFallback = (orderIdx * stepMs).coerceAtMost((sceneDur - 420L).coerceAtLeast(320L))
+                (wordHit ?: evenFallback).coerceIn(280L, (sceneDur - 380L).coerceAtLeast(280L))
+            }
+            assetIdx to enterMs
+        }
+
+        // Guarantee strictly sequential order with at least 360ms visibility per hero
+        val sortedByTime = rawDelays.sortedBy { it.second }
+        val finalEnters = mutableMapOf<Int, Long>()
+        var prevEnter = -400L
+        for ((assetIdx, t) in sortedByTime) {
+            val spaced = if (prevEnter < 0L) {
+                0L
+            } else if (t < prevEnter + 360L) {
+                (prevEnter + 360L).coerceAtMost((sceneDur - 320L).coerceAtLeast(prevEnter + 220L))
+            } else t
+            finalEnters[assetIdx] = spaced
+            prevEnter = spaced
+        }
+
+        // Automatic Hero-to-Hero Relay Exit: Hero i disappears right as Hero i+1 enters (+80ms smooth cross-handoff)
+        val ordered = sortedByTime.map { it.first to (finalEnters[it.first] ?: it.second) }
+        val finalExits = mutableMapOf<Int, Long>()
+        for (i in ordered.indices) {
+            val (assetIdx, enterMs) = ordered[i]
+            finalExits[assetIdx] = if (i + 1 < ordered.size) {
+                (ordered[i + 1].second + 80L)
+                    .coerceAtLeast(enterMs + 360L)
+                    .coerceAtMost(sceneDur)
+            } else {
+                -1L
+            }
+        }
+
+        val updatedAssets = scene.assets.mapIndexed { idx, a ->
+            val newEnter = finalEnters[idx]
+            if (newEnter != null) {
+                a.copy(enterDelayMs = newEnter, exitAtMs = finalExits[idx] ?: -1L)
+            } else a
+        }
+        return scene.copy(assets = updatedAssets)
+    }
+
+    /**
      * v15.9.1 Multi-Prop Word-Driven Scene Attacher:
      * Attaches AS MANY matching GIFs/props as each scene needs according to its spoken words
      * and scene-tagged pack assets, then sequentially times them across the sentence with a clean
@@ -497,9 +703,10 @@ object ProjectAssetsPackStore {
         projectAssets: List<VaultAsset>,
         vaultAssets: List<VaultAsset> = emptyList()
     ): Pair<List<SceneBeat>, Int> {
-        val hasPropOrGif = projectAssets.any { it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF } ||
-            vaultAssets.any { it.mediaKind == MediaKind.GIF }
-        if (!hasPropOrGif || scenes.isEmpty()) return scenes to 0
+        val hasAnyAttachable = projectAssets.any {
+            it.role == AssetRole.MAIN_SUBJECT || it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF
+        } || vaultAssets.any { it.role == AssetRole.MAIN_SUBJECT || it.mediaKind == MediaKind.GIF }
+        if (!hasAnyAttachable || scenes.isEmpty()) return scenes to 0
 
         val vaultGifs = vaultAssets.filter { it.mediaKind == MediaKind.GIF }
         val usedAcrossScenes = mutableSetOf<String>()
@@ -512,12 +719,62 @@ object ProjectAssetsPackStore {
             }
             narrativeNum++
 
-            val existingProps = sc.assets.filter {
+            val mutableAssets = sc.assets.toMutableList()
+            val usedInScene = mutableAssets.mapNotNull { it.importedUri?.toString() }.toMutableSet()
+
+            // Step A (v16.0.0): Attach ALL word-driven & scene-tagged MAIN_SUBJECT Heroes in beat order
+            val existingHeroes = mutableAssets.filter {
+                it.role == AssetRole.MAIN_SUBJECT && it.importedUri != null && !it.skipped
+            }
+            existingHeroes.forEach { it.importedUri?.toString()?.let(usedAcrossScenes::add) }
+            val heroMatches = matchAllHeroesForScene(
+                projectAssets = projectAssets,
+                vaultAssets = vaultAssets,
+                scene = sc,
+                sceneNumber = narrativeNum,
+                excludeUris = usedInScene,
+                usedAcrossScenes = usedAcrossScenes,
+                maxHeroesCap = (8 - existingHeroes.size).coerceAtLeast(0)
+            )
+            for (hMatch in heroMatches) {
+                usedInScene.add(hMatch.uriString)
+                usedAcrossScenes.add(hMatch.uriString)
+                assignedCount++
+                val wordEnterMs = computeSpokenWordEnterDelayMs(hMatch, sc)
+                val emptyHeroIdx = mutableAssets.indexOfFirst { it.role == AssetRole.MAIN_SUBJECT && it.importedUri == null }
+                if (emptyHeroIdx >= 0) {
+                    mutableAssets[emptyHeroIdx] = mutableAssets[emptyHeroIdx].copy(
+                        promptToUser = hMatch.label,
+                        importedUri = Uri.parse(hMatch.uriString),
+                        mediaKind = hMatch.mediaKind,
+                        fromVault = true,
+                        skipped = false,
+                        enterDelayMs = wordEnterMs
+                    )
+                } else {
+                    mutableAssets.add(
+                        com.sarim.smotion.model.AssetRequirement(
+                            assetId = "s${sc.id}_hero_${mutableAssets.size}_${hMatch.id.hashCode()}",
+                            sceneId = sc.id,
+                            role = AssetRole.MAIN_SUBJECT,
+                            promptToUser = hMatch.label,
+                            mediaHint = "illustrated PNG cutout or photo",
+                            importedUri = Uri.parse(hMatch.uriString),
+                            mediaKind = hMatch.mediaKind,
+                            fromVault = true,
+                            skipped = false,
+                            enterDelayMs = wordEnterMs
+                        )
+                    )
+                }
+            }
+
+            // Step B: Attach word-driven & scene-tagged PROP_OVERLAY accent props/GIFs
+            val existingProps = mutableAssets.filter {
                 it.role == AssetRole.PROP_OVERLAY && it.importedUri != null && !it.skipped
             }
             existingProps.forEach { it.importedUri?.toString()?.let(usedAcrossScenes::add) }
 
-            val usedInScene = sc.assets.mapNotNull { it.importedUri?.toString() }.toMutableSet()
             val matches = matchAllNarrationGifsAndPropsForScene(
                 projectAssets = projectAssets,
                 vaultGifs = vaultGifs,
@@ -527,11 +784,6 @@ object ProjectAssetsPackStore {
                 usedAcrossScenes = usedAcrossScenes,
                 maxPropsCap = (8 - existingProps.size).coerceAtLeast(0)
             )
-            if (matches.isEmpty()) {
-                return@map if (existingProps.size >= 2) retimeScenePropsSequentially(sc) else sc
-            }
-
-            val mutableAssets = sc.assets.toMutableList()
             for (match in matches) {
                 usedInScene.add(match.uriString)
                 usedAcrossScenes.add(match.uriString)
@@ -564,7 +816,7 @@ object ProjectAssetsPackStore {
                     )
                 }
             }
-            retimeScenePropsSequentially(sc.copy(assets = mutableAssets))
+            retimeScenePropsSequentially(retimeSceneHeroesRelay(sc.copy(assets = mutableAssets)))
         }
         return updated to assignedCount
     }

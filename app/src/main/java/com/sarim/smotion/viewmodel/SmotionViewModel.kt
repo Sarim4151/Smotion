@@ -853,14 +853,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 binMs = analysis.binMs
                             )
                         )
-                        // v15.9.1: Automatically re-time hero & all multi-props sequentially to real spoken-word timestamps
-                        val retimedAssets = alignedScene.assets.map { a ->
-                            if (a.importedUri != null && a.role == AssetRole.MAIN_SUBJECT && a.exitAtMs < 0L) {
-                                val wordDelay = ProjectAssetsPackStore.computeSpokenWordEnterDelayMsForSlot(a, alignedScene)
-                                if (wordDelay >= 0L) a.copy(enterDelayMs = wordDelay) else a
-                            } else a
-                        }
-                        ProjectAssetsPackStore.retimeScenePropsSequentially(alignedScene.copy(assets = retimedAssets))
+                        // v16.0.0: Automatically re-time all multi-heroes (automatic relay handoff) & all multi-props to spoken words
+                        val heroRelayed = ProjectAssetsPackStore.retimeSceneHeroesRelay(alignedScene)
+                        ProjectAssetsPackStore.retimeScenePropsSequentially(heroRelayed)
                     }
                 } else st.scenes
                 st.copy(
