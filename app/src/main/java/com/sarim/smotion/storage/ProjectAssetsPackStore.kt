@@ -251,11 +251,13 @@ object ProjectAssetsPackStore {
 
         // v15.7.1: For BACKGROUND strictly use BACKGROUND; for PROP_OVERLAY prefer PROP_OVERLAY/GIFs
         // first so animated GIFs aren't stolen by hero PNGs; for MAIN_SUBJECT exclude GIFs if static heroes exist.
+        // v16.0.2: Accept both PNG and animated GIF heroes for MAIN_SUBJECT, sorted by beat order so hero_01 wins slot #1
         val pool = when (role) {
             AssetRole.BACKGROUND -> available.filter { it.role == AssetRole.BACKGROUND }
             AssetRole.PROP_OVERLAY -> available.filter { it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF }
                 .ifEmpty { available.filter { it.role != AssetRole.BACKGROUND } }
-            AssetRole.MAIN_SUBJECT -> available.filter { it.role == AssetRole.MAIN_SUBJECT && it.mediaKind != MediaKind.GIF }
+            AssetRole.MAIN_SUBJECT -> available.filter { it.role == AssetRole.MAIN_SUBJECT }
+                .sortedWith(compareBy<VaultAsset>({ extractBeatOrderKey(it) }, { it.label.lowercase() }))
                 .ifEmpty { available.filter { it.role != AssetRole.BACKGROUND } }
         }
         if (pool.isEmpty()) return null
@@ -303,9 +305,10 @@ object ProjectAssetsPackStore {
             if (role == AssetRole.PROP_OVERLAY && asset.mediaKind == MediaKind.GIF && score > 0) {
                 score += 8
             }
-            // Scene number tag acts as tie-breaker without overriding stronger filename word matches
+            // Scene number tag acts as strong anchor; beat #1 gets priority for slot #1 so hero_01 lands first
             if (sceneTag in asset.tags) {
-                score += if (role == AssetRole.PROP_OVERLAY) 8 else 4
+                score += if (role == AssetRole.PROP_OVERLAY) 8 else 10
+                if (extractBeatOrderKey(asset) == 1) score += 6
             }
             if (score > bestScore) {
                 bestScore = score
@@ -322,7 +325,7 @@ object ProjectAssetsPackStore {
      */
     private fun extractBeatOrderKey(asset: VaultAsset): Int {
         val uriName = asset.uriString.substringAfterLast('/').substringBeforeLast('.').lowercase()
-        val propNum = Regex("(?:prop|beat|gif|overlay)[_\\-\\s]?0*(\\d{1,2})").find(uriName)
+        val propNum = Regex("(?:hero|subject|prop|beat|gif|overlay)[_\\-\\s]?0*(\\d{1,2})").find(uriName)
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
         if (propNum != null) return propNum
         val labelLeading = Regex("^0*(\\d{1,2})\\b").find(asset.label.trim())

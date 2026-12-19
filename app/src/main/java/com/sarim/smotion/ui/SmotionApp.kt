@@ -126,6 +126,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -2933,6 +2934,7 @@ private fun SceneDirectorStage(
                     2 -> if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 232.dp else 184.dp
                     else -> if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 156.dp else 134.dp
                 }
+                val livePreviewProgress by rememberUpdatedState(ui.previewProgress)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2942,13 +2944,16 @@ private fun SceneDirectorStage(
                         .pointerInput(scene.id, scene.assets, scene.style, scene.customTextOverlays, scene.customAnnotations, ui.aspectFormat) {
                             detectTapGestures { tapOffset ->
                                 val vidAspect = if (ui.aspectFormat == AspectFormat.VERTICAL_9_16) 9f / 16f else 16f / 9f
+                                val curSceneDurMs = (scene.endMs - scene.startMs).coerceAtLeast(500L)
+                                val curElapsedMs = (livePreviewProgress.coerceIn(0f, 1f) * curSceneDurMs).toLong()
                                 val hitKey = hitTestPreviewLayer(
                                     tapX = tapOffset.x,
                                     tapY = tapOffset.y,
                                     boxW = size.width.toFloat(),
                                     boxH = size.height.toFloat(),
                                     videoAspect = vidAspect,
-                                    scene = scene
+                                    scene = scene,
+                                    elapsedMs = curElapsedMs
                                 )
                                 if (hitKey != null) {
                                     touchTarget = hitKey
@@ -8143,9 +8148,10 @@ private fun hitTestPreviewLayer(
     boxW: Float,
     boxH: Float,
     videoAspect: Float,
-    scene: SceneBeat
+    scene: SceneBeat,
+    elapsedMs: Long = 0L
 ): String? {
-    // Check top-most layers first: custom text overlays -> annotations -> secondary assets/GIFs -> headline -> captions -> primary subject
+    // v16.0.2 Playhead-aware hit-test: only select assets actually visible at elapsedMs (critical for Hero & Prop Relay!)
     val candidates = mutableListOf<String>()
     scene.customTextOverlays.asReversed().forEach { candidates.add("TXT:${it.id}") }
     scene.customAnnotations.asReversed().forEach { candidates.add("ANN:${it.id}") }
@@ -8155,23 +8161,30 @@ private fun hitTestPreviewLayer(
     ) {
         candidates.add("COMIC_BUBBLE")
     }
-    val imported = scene.assets.filter { it.importedUri != null }
-    val primaryMainId = imported.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }?.assetId
-    imported.asReversed().forEach { asset ->
-        if (asset.assetId != primaryMainId) {
-            candidates.add("ASSET:${asset.assetId}")
-        }
+    val imported = scene.assets.filter { it.importedUri != null && !it.skipped }
+    fun isVisibleNow(a: com.sarim.smotion.model.AssetRequirement): Boolean {
+        if (a.role == AssetRole.BACKGROUND) return false
+        val enterAt = a.enterDelayMs.takeIf { it >= 0L } ?: 0L
+        val exitAt = a.exitAtMs
+        return elapsedMs >= enterAt && (exitAt <= enterAt || elapsedMs <= exitAt)
     }
+    val visibleAssets = imported.filter { isVisibleNow(it) }
+    val primaryMain = imported.firstOrNull { it.role == AssetRole.MAIN_SUBJECT }
+    val primaryMainId = primaryMain?.assetId
+    // Check visible props first, then visible secondary heroes, then visible primary hero
+    visibleAssets.filter { it.role == AssetRole.PROP_OVERLAY }.asReversed().forEach { candidates.add("ASSET:${it.assetId}") }
+    visibleAssets.filter { it.role == AssetRole.MAIN_SUBJECT && it.assetId != primaryMainId }.asReversed().forEach { candidates.add("ASSET:${it.assetId}") }
     if (scene.style.showHeadline) candidates.add("HEADLINE")
     if (scene.style.showCaptions && scene.words.isNotEmpty()) candidates.add("CAPTIONS")
-    if (primaryMainId != null) {
-        candidates.add("ASSET:$primaryMainId")
-    } else {
-        candidates.add("SUBJECT")
+    if (primaryMain != null && isVisibleNow(primaryMain)) {
+        candidates.add("ASSET:${primaryMain.assetId}")
+    } else if (visibleAssets.isEmpty()) {
+        candidates.add(primaryMainId?.let { "ASSET:$it" } ?: "SUBJECT")
     }
     for (key in candidates) {
         val box = computePreviewLayerBox(key, boxW, boxH, videoAspect, scene) ?: continue
         if (box.contains(tapX, tapY)) return key
     }
-    return primaryMainId?.let { "ASSET:$it" } ?: "SUBJECT"
+    val fallbackVisibleHero = visibleAssets.lastOrNull { it.role == AssetRole.MAIN_SUBJECT }
+    return fallbackVisibleHero?.let { "ASSET:${it.assetId}" } ?: primaryMainId?.let { "ASSET:$it" } ?: "SUBJECT"
 }

@@ -1138,7 +1138,6 @@ class VoxFramePainter(
                 }
             }
             extras.forEachIndexed { i, layer ->
-                val bmp = layer.frameAt(elapsed) ?: return@forEachIndexed
                 val assetCfg = scene.assets.firstOrNull { it.assetId == layer.assetId }
                 val defaultEnterAt = if (retentionMotion) RetentionMotionKit.onBeat(scene.startMs, 220L * ((i % 6) + 1), beatGrid) else 220L * ((i % 6) + 1)
                 val enterAt = if (assetCfg != null && assetCfg.enterDelayMs >= 0L) assetCfg.enterDelayMs else defaultEnterAt
@@ -1150,6 +1149,8 @@ class VoxFramePainter(
                 } else 1f
                 if (exitFactor <= 0.01f) return@forEachIndexed
                 val extraElapsed = (elapsed - enterAt).coerceAtLeast(0L)
+                // v16.0.2: Sample GIF Hero frames using extraElapsed so animated GIF Heroes start cleanly from frame 0 on entry
+                val bmp = layer.frameAt(extraElapsed) ?: return@forEachIndexed
                 val extraSpeech = sampleSpeechEnergy(timeMs)
                 val extraBeat = RetentionMotionKit.beatPulse(timeMs, beatGrid)
                 val target = min(heroRect.width(), heroRect.height()) * scaleFactor

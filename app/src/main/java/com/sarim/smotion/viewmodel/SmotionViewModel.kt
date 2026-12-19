@@ -2606,8 +2606,21 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         var matched = 0
         val rebound = st.scenes.map { sc ->
             val usedInScene = mutableSetOf<String>()
+            // v16.0.2: Strip stale auto-attached extra hero/prop slots before re-matching so repeated Re-Match stays clean
+            var keptPrimaryHero = false
+            val baseSlots = sc.assets.filter { req ->
+                when {
+                    req.role == AssetRole.BACKGROUND -> true
+                    !req.fromVault && req.importedUri != null -> true
+                    req.role == AssetRole.MAIN_SUBJECT && !keptPrimaryHero -> {
+                        keptPrimaryHero = true
+                        true
+                    }
+                    else -> false
+                }
+            }.ifEmpty { sc.assets.take(2) }
             sc.copy(
-                assets = sc.assets.map { req ->
+                assets = baseSlots.map { req ->
                     val hit = ProjectAssetsPackStore.matchProjectAssetForScene(
                         projectAssets = st.projectAssets,
                         sceneId = sc.id,
