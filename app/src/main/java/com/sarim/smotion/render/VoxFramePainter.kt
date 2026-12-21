@@ -89,7 +89,7 @@ class VoxFramePainter(
         alpha = 185
     }
     private val headlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (theme == VoxTheme.EDITORIAL_DARK) Color.BLACK else theme.inkHex
+        color = if (!theme.isLight) Color.BLACK else theme.inkHex
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
@@ -378,6 +378,18 @@ class VoxFramePainter(
                 }
                 y += step
             }
+        } else if (ExplainerStyleBackdropRenderer.isExplainerTheme(theme)) {
+            ExplainerStyleBackdropRenderer.drawBackdrop(
+                canvas = target,
+                width = width,
+                height = height,
+                theme = theme,
+                scene = scene,
+                sceneIndex = sceneIndex,
+                progress = progress,
+                elapsedMs = effElapsed,
+                unit = unit
+            )
         } else if (isAeMode) {
             CinematicEditorialAeEngine.drawCinemaEditorialBackdrop(
                 canvas = target,
@@ -521,8 +533,23 @@ class VoxFramePainter(
             unit = unit
         )
 
-        // v10.36 Stop-Motion Paper Grain Boil (~7 fps) & Ambient Desk Dust Motes (skipped in smooth AE mode)
-        if (!isAeMode && !isComicStoryMode) TornPaperMotionRenderer.drawStopMotionPaperGrainAndDust(
+        // v16.1.0 Explainer Style signature framing/HUD/spotlight accent (works with or without custom bgBitmap)
+        if (ExplainerStyleBackdropRenderer.isExplainerTheme(theme)) {
+            ExplainerStyleBackdropRenderer.drawStyleFrameAccent(
+                canvas = canvas,
+                width = width,
+                height = height,
+                theme = theme,
+                scene = scene,
+                sceneIndex = sceneIndex,
+                progress = progress,
+                elapsedMs = elapsed,
+                unit = unit
+            )
+        }
+
+        // v10.36 Stop-Motion Paper Grain Boil (~7 fps) & Ambient Desk Dust Motes (skipped in smooth AE & digital explainer modes)
+        if (!isAeMode && !isComicStoryMode && !ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(theme)) TornPaperMotionRenderer.drawStopMotionPaperGrainAndDust(
             canvas = canvas,
             width = width,
             height = height,

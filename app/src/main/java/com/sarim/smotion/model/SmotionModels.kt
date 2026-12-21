@@ -440,6 +440,94 @@ enum class EpisodeStylePreset(
         secondaryTransition = SceneTransitionType.TORN_PAPER_ZIGZAG_SHRED,
         defaultMotion = MotionPreset.TORN_PAPER_CUTOUT_JITTER,
         paperFoleyEnabled = true
+    ),
+    KURZGESAGT_COSMOS(
+        key = "kurzgesagt_cosmos",
+        label = "Kurzgesagt Cosmos",
+        theme = VoxTheme.KURZGESAGT_COSMOS,
+        colorGrade = CinemaColorGrade.ORIGINAL,
+        captionStyle = CaptionStylePreset.HORMOZI_BOLD_POP,
+        primaryTransition = SceneTransitionType.CROSSFADE,
+        secondaryTransition = SceneTransitionType.WHIP_PAN_SLIDE,
+        defaultMotion = MotionPreset.POP_IN,
+        paperFoleyEnabled = false
+    ),
+    LEMMINO_MYSTERY(
+        key = "lemmino_mystery",
+        label = "LEMMiNO Mystery",
+        theme = VoxTheme.LEMMINO_DOSSIER,
+        colorGrade = CinemaColorGrade.COLD_NORDIC_MYSTERY,
+        captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
+        primaryTransition = SceneTransitionType.DIP_TO_BLACK,
+        secondaryTransition = SceneTransitionType.CROSSFADE,
+        defaultMotion = MotionPreset.KEN_BURNS,
+        paperFoleyEnabled = false
+    ),
+    EVIDENCE_BOARD(
+        key = "evidence_board",
+        label = "Evidence Board",
+        theme = VoxTheme.EVIDENCE_BOARD,
+        colorGrade = CinemaColorGrade.WARM_1970S_ARCHIVAL,
+        captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
+        primaryTransition = SceneTransitionType.TORN_PAPER_PINHOLE_TEAR,
+        secondaryTransition = SceneTransitionType.WHIP_PAN_SLIDE,
+        defaultMotion = MotionPreset.SLIDE_TAPE,
+        paperFoleyEnabled = true
+    ),
+    MATH_MATRIX_3B1B(
+        key = "math_matrix_3b1b",
+        label = "3Blue1Brown Math",
+        theme = VoxTheme.MATH_MATRIX_3B1B,
+        colorGrade = CinemaColorGrade.ORIGINAL,
+        captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
+        primaryTransition = SceneTransitionType.CROSSFADE,
+        secondaryTransition = SceneTransitionType.HARD_CUT,
+        defaultMotion = MotionPreset.POP_IN,
+        paperFoleyEnabled = false
+    ),
+    SWISS_GRID_STOMP(
+        key = "swiss_grid_stomp",
+        label = "Swiss Grid Stomp",
+        theme = VoxTheme.SWISS_GRID_STOMP,
+        colorGrade = CinemaColorGrade.ORIGINAL,
+        captionStyle = CaptionStylePreset.HORMOZI_BOLD_POP,
+        primaryTransition = SceneTransitionType.WHIP_PAN_SLIDE,
+        secondaryTransition = SceneTransitionType.HARD_CUT,
+        defaultMotion = MotionPreset.POP_IN,
+        paperFoleyEnabled = false
+    ),
+    INDUSTRIAL_GLITCH_HUD(
+        key = "industrial_glitch_hud",
+        label = "Industrial Glitch HUD",
+        theme = VoxTheme.INDUSTRIAL_GLITCH_HUD,
+        colorGrade = CinemaColorGrade.TEAL_ORANGE_CINEMA,
+        captionStyle = CaptionStylePreset.VOX_CLASSIC_BAR,
+        primaryTransition = SceneTransitionType.HARD_CUT,
+        secondaryTransition = SceneTransitionType.WHIP_PAN_SLIDE,
+        defaultMotion = MotionPreset.GRID_SHATTER_3D,
+        paperFoleyEnabled = false
+    ),
+    STORYBOOK_PAPERCUT(
+        key = "storybook_papercut",
+        label = "Storybook Paper-Cut",
+        theme = VoxTheme.STORYBOOK_PAPERCUT,
+        colorGrade = CinemaColorGrade.WARM_1970S_ARCHIVAL,
+        captionStyle = CaptionStylePreset.VOX_CLASSIC_BAR,
+        primaryTransition = SceneTransitionType.TORN_PAPER_PAGE_PEEL,
+        secondaryTransition = SceneTransitionType.CROSSFADE,
+        defaultMotion = MotionPreset.POPUP_BOOK_FOLD,
+        paperFoleyEnabled = true
+    ),
+    TOPO_SPOTLIGHT_MAP(
+        key = "topo_spotlight_map",
+        label = "Topographic Map",
+        theme = VoxTheme.TOPO_SPOTLIGHT_MAP,
+        colorGrade = CinemaColorGrade.COLD_NORDIC_MYSTERY,
+        captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
+        primaryTransition = SceneTransitionType.WHIP_PAN_SLIDE,
+        secondaryTransition = SceneTransitionType.CROSSFADE,
+        defaultMotion = MotionPreset.KEN_BURNS,
+        paperFoleyEnabled = false
     )
 }
 
@@ -874,6 +962,70 @@ enum class VoxTheme(
         accentHex = 0xFFFACC15.toInt(),
         inkHex = 0xFFFFFFFF.toInt(),
         captionBgHex = 0xFF111827.toInt()
+    ),
+    KURZGESAGT_COSMOS(
+        label = "Kurzgesagt Cosmos",
+        bgHex = 0xFF0E0B29.toInt(),
+        paperGridHex = 0xFF231D54.toInt(),
+        accentHex = 0xFF00E5FF.toInt(),
+        inkHex = 0xFFFFFFFF.toInt(),
+        captionBgHex = 0xFF070518.toInt()
+    ),
+    LEMMINO_DOSSIER(
+        label = "LEMMiNO Mystery",
+        bgHex = 0xFF090B0E.toInt(),
+        paperGridHex = 0xFF1A1F28.toInt(),
+        accentHex = 0xFFE11D48.toInt(),
+        inkHex = 0xFFF1F5F9.toInt(),
+        captionBgHex = 0xFF040507.toInt()
+    ),
+    EVIDENCE_BOARD(
+        label = "Evidence Board",
+        bgHex = 0xFF1C1613.toInt(),
+        paperGridHex = 0xFF332822.toInt(),
+        accentHex = 0xFFDC2626.toInt(),
+        inkHex = 0xFFFAF5EE.toInt(),
+        captionBgHex = 0xFF0E0B09.toInt()
+    ),
+    MATH_MATRIX_3B1B(
+        label = "3Blue1Brown Math",
+        bgHex = 0xFF0C1017.toInt(),
+        paperGridHex = 0xFF1C2738.toInt(),
+        accentHex = 0xFF58C4DD.toInt(),
+        inkHex = 0xFFF8FAFC.toInt(),
+        captionBgHex = 0xFF06080C.toInt()
+    ),
+    SWISS_GRID_STOMP(
+        label = "Swiss Grid Stomp",
+        bgHex = 0xFFF2F0EA.toInt(),
+        paperGridHex = 0xFFD4CFC4.toInt(),
+        accentHex = 0xFFFF4500.toInt(),
+        inkHex = 0xFF111111.toInt(),
+        captionBgHex = 0xFF111111.toInt()
+    ),
+    INDUSTRIAL_GLITCH_HUD(
+        label = "Industrial Glitch HUD",
+        bgHex = 0xFF0A0C0F.toInt(),
+        paperGridHex = 0xFF1B2028.toInt(),
+        accentHex = 0xFFFACC15.toInt(),
+        inkHex = 0xFFF8FAFC.toInt(),
+        captionBgHex = 0xFF050608.toInt()
+    ),
+    STORYBOOK_PAPERCUT(
+        label = "Storybook Paper-Cut",
+        bgHex = 0xFFF6ECDC.toInt(),
+        paperGridHex = 0xFFE3D3B8.toInt(),
+        accentHex = 0xFFE07A5F.toInt(),
+        inkHex = 0xFF2B2D42.toInt(),
+        captionBgHex = 0xFF2B2D42.toInt()
+    ),
+    TOPO_SPOTLIGHT_MAP(
+        label = "Topographic Map",
+        bgHex = 0xFF0D141C.toInt(),
+        paperGridHex = 0xFF1E2D3D.toInt(),
+        accentHex = 0xFFF59E0B.toInt(),
+        inkHex = 0xFFF8FAFC.toInt(),
+        captionBgHex = 0xFF070B10.toInt()
     );
 
     val isLight: Boolean
@@ -903,8 +1055,8 @@ enum class CreatorStylePreset(
     ),
     INVESTIGATIVE_MAP(
         label = "Investigative Map",
-        subtitle = "Dark cartography + amber routes + sharp zoom",
-        theme = VoxTheme.EDITORIAL_DARK,
+        subtitle = "Dark topographic contours + golden spotlight + amber routes",
+        theme = VoxTheme.TOPO_SPOTLIGHT_MAP,
         posterize12Fps = false,
         filmGrain = true
     ),
@@ -941,6 +1093,55 @@ enum class CreatorStylePreset(
         subtitle = "Smooth 30fps • 3-plane bokeh • glowing behind-text • light leaks",
         theme = VoxTheme.EDITORIAL_DARK,
         posterize12Fps = false,
+        filmGrain = true
+    ),
+    KURZGESAGT_COSMOS(
+        label = "Kurzgesagt Cosmos",
+        subtitle = "Flat vector cosmos • glowing orbital rings • neon cyan & coral",
+        theme = VoxTheme.KURZGESAGT_COSMOS,
+        posterize12Fps = false,
+        filmGrain = false
+    ),
+    LEMMINO_MYSTERY(
+        label = "LEMMiNO Mystery",
+        subtitle = "Obsidian dossier grid • crimson brackets • slow suspense",
+        theme = VoxTheme.LEMMINO_DOSSIER,
+        posterize12Fps = false,
+        filmGrain = true
+    ),
+    EVIDENCE_BOARD(
+        label = "Evidence Board",
+        subtitle = "Dark corkboard • sweeping tungsten lamp • red-string pins",
+        theme = VoxTheme.EVIDENCE_BOARD,
+        posterize12Fps = true,
+        filmGrain = true
+    ),
+    MATH_MATRIX_3B1B(
+        label = "3Blue1Brown Math",
+        subtitle = "Blackboard Cartesian grid • glowing teal axes • gold wave",
+        theme = VoxTheme.MATH_MATRIX_3B1B,
+        posterize12Fps = false,
+        filmGrain = false
+    ),
+    SWISS_GRID_STOMP(
+        label = "Swiss Grid Stomp",
+        subtitle = "Exposed modular grid • International Orange slabs • kinetic type",
+        theme = VoxTheme.SWISS_GRID_STOMP,
+        posterize12Fps = false,
+        filmGrain = false
+    ),
+    INDUSTRIAL_GLITCH_HUD(
+        label = "Industrial Glitch HUD",
+        subtitle = "Carbon telemetry frame • hazard yellow • CRT scanlines",
+        theme = VoxTheme.INDUSTRIAL_GLITCH_HUD,
+        posterize12Fps = false,
+        filmGrain = true
+    ),
+    STORYBOOK_PAPERCUT(
+        label = "Storybook Paper-Cut",
+        subtitle = "Layered warm paper hills • soft depth shadows • drifting pollen",
+        theme = VoxTheme.STORYBOOK_PAPERCUT,
+        posterize12Fps = true,
         filmGrain = true
     )
 }
@@ -990,6 +1191,42 @@ enum class ChannelProfilePreset(
         stylePreset = CreatorStylePreset.CINEMATIC_AE_EDITORIAL,
         isComic = false,
         isAe = true
+    ),
+    KURZGESAGT_SCIENCE(
+        label = "Kurzgesagt Science",
+        theme = VoxTheme.KURZGESAGT_COSMOS,
+        captionStyle = CaptionStylePreset.HORMOZI_BOLD_POP,
+        aspectFormat = AspectFormat.VERTICAL_9_16,
+        stylePreset = CreatorStylePreset.KURZGESAGT_COSMOS,
+        isComic = false,
+        isAe = false
+    ),
+    LEMMINO_MYSTERY_DOC(
+        label = "LEMMiNO Mystery",
+        theme = VoxTheme.LEMMINO_DOSSIER,
+        captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
+        aspectFormat = AspectFormat.HORIZONTAL_16_9,
+        stylePreset = CreatorStylePreset.LEMMINO_MYSTERY,
+        isComic = false,
+        isAe = false
+    ),
+    SWISS_SHORTS_STOMP(
+        label = "Swiss Grid Shorts",
+        theme = VoxTheme.SWISS_GRID_STOMP,
+        captionStyle = CaptionStylePreset.HORMOZI_BOLD_POP,
+        aspectFormat = AspectFormat.VERTICAL_9_16,
+        stylePreset = CreatorStylePreset.SWISS_GRID_STOMP,
+        isComic = false,
+        isAe = false
+    ),
+    DARK_TECH_HUD(
+        label = "Dark Tech HUD",
+        theme = VoxTheme.INDUSTRIAL_GLITCH_HUD,
+        captionStyle = CaptionStylePreset.VOX_CLASSIC_BAR,
+        aspectFormat = AspectFormat.VERTICAL_9_16,
+        stylePreset = CreatorStylePreset.INDUSTRIAL_GLITCH_HUD,
+        isComic = false,
+        isAe = false
     )
 }
 
