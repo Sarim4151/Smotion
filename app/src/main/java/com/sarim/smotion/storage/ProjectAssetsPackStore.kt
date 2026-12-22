@@ -632,13 +632,13 @@ object ProjectAssetsPackStore {
             ?.substringBeforeLast('.')
             ?.lowercase()
             .orEmpty()
-        val uriNum = Regex("(?:hero|subject|prop|beat|gif|overlay)[_\-\s]?0*(\d{1,2})").find(uriName)
+        val uriNum = Regex("""(?:hero|subject|prop|beat|gif|overlay)[_\-\s]?0*(\d{1,2})""").find(uriName)
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
         if (uriNum != null) return uriNum
-        val promptNum = Regex("(?:hero|subject|prop|beat|gif|overlay)[_\-\s]?0*(\d{1,2})").find(asset.promptToUser.lowercase())
+        val promptNum = Regex("""(?:hero|subject|prop|beat|gif|overlay)[_\-\s]?0*(\d{1,2})""").find(asset.promptToUser.lowercase())
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
         if (promptNum != null) return promptNum
-        val labelLeading = Regex("^0*(\d{1,2})\b").find(asset.promptToUser.trim())
+        val labelLeading = Regex("""^0*(\d{1,2})\b""").find(asset.promptToUser.trim())
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
         if (labelLeading != null) return labelLeading
         return 999
