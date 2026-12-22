@@ -516,6 +516,38 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    private fun creatorPresetForTheme(theme: VoxTheme): CreatorStylePreset? = when (theme) {
+        VoxTheme.KURZGESAGT_COSMOS -> CreatorStylePreset.KURZGESAGT_COSMOS
+        VoxTheme.LEMMINO_DOSSIER -> CreatorStylePreset.LEMMINO_MYSTERY
+        VoxTheme.EVIDENCE_BOARD -> CreatorStylePreset.EVIDENCE_BOARD
+        VoxTheme.MATH_MATRIX_3B1B -> CreatorStylePreset.MATH_MATRIX_3B1B
+        VoxTheme.SWISS_GRID_STOMP -> CreatorStylePreset.SWISS_GRID_STOMP
+        VoxTheme.INDUSTRIAL_GLITCH_HUD -> CreatorStylePreset.INDUSTRIAL_GLITCH_HUD
+        VoxTheme.STORYBOOK_PAPERCUT -> CreatorStylePreset.STORYBOOK_PAPERCUT
+        VoxTheme.TOPO_SPOTLIGHT_MAP -> CreatorStylePreset.INVESTIGATIVE_MAP
+        VoxTheme.COMIC_POP -> CreatorStylePreset.COMIC_SUPERHERO
+        VoxTheme.MYTHOLOGY_GOLD -> CreatorStylePreset.MYTH_AND_LEGEND
+        VoxTheme.COBALT_ZINE -> CreatorStylePreset.SCIENCE_BLUEPRINT
+        VoxTheme.VOX_YELLOW -> CreatorStylePreset.VOX_CLASSIC
+        VoxTheme.NEWSPRINT_RED -> CreatorStylePreset.DOCUMENTARY_NOIR
+        else -> null
+    }
+
+    private fun detectRequestedStyleFromAiPrompt(feedback: String): CreatorStylePreset? {
+        val f = feedback.lowercase()
+        return when {
+            f.contains("kurzgesagt") || f.contains("cosmos style") || f.contains("space style") -> CreatorStylePreset.KURZGESAGT_COSMOS
+            f.contains("lemmino") || f.contains("mystery dossier") -> CreatorStylePreset.LEMMINO_MYSTERY
+            f.contains("evidence board") || f.contains("magnates") || f.contains("red string") -> CreatorStylePreset.EVIDENCE_BOARD
+            f.contains("3blue1brown") || f.contains("3b1b") || f.contains("math matrix") -> CreatorStylePreset.MATH_MATRIX_3B1B
+            f.contains("swiss grid") || f.contains("type stomp") -> CreatorStylePreset.SWISS_GRID_STOMP
+            f.contains("glitch hud") || f.contains("industrial hud") || f.contains("coldfusion") -> CreatorStylePreset.INDUSTRIAL_GLITCH_HUD
+            f.contains("storybook") || f.contains("ted-ed") || f.contains("ted ed") -> CreatorStylePreset.STORYBOOK_PAPERCUT
+            f.contains("topographic") || f.contains("johnny harris") || f.contains("wendover") -> CreatorStylePreset.INVESTIGATIVE_MAP
+            else -> null
+        }
+    }
+
     fun selectStylePreset(preset: CreatorStylePreset) {
         val isAe = preset == CreatorStylePreset.CINEMATIC_AE_EDITORIAL
         val aeTransitions = listOf(
@@ -5898,6 +5930,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 !cur.equals("Untitled", ignoreCase = true)
                         } ?: result.plan.title,
                         theme = autoTpl?.theme ?: it.theme,
+                        stylePreset = autoTpl?.theme?.let { t -> creatorPresetForTheme(t) } ?: it.stylePreset,
                         colorGrade = autoTpl?.colorGrade ?: it.colorGrade,
                         captionStyle = autoTpl?.captionStyle ?: it.captionStyle,
                         posterize12Fps = autoTpl?.posterize12Fps ?: it.posterize12Fps,
@@ -6377,11 +6410,31 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         } else reboundNonIntro
 
         // Run Topic & Script-Aware Paper AI (respecting CLEAN_ALPHA cutouts, hideAutoProp & AE Editorial mode)
-        val directedNonIntro = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(
+        val rawDirectedNonIntro = com.sarim.smotion.ai.VoxDirectorPlaybook.directEntireTimelineWithScriptAi(
             scenes = preparedNonIntro,
             fullScript = st.scriptText,
             directorMode = st.playbookDirectorMode
         )
+        // v16.1.4 Keep smooth digital Explainer styles crisp & 60fps after Auto-Direct runs
+        val directedNonIntro = if (ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(st.theme)) {
+            rawDirectedNonIntro.mapIndexed { idx, sc ->
+                val cleanTr = if (com.sarim.smotion.render.TornPaperMotionRenderer.isTornTransition(sc.transitionType)) {
+                    if (idx % 2 == 0) SceneTransitionType.CROSSFADE else SceneTransitionType.WHIP_PAN_SLIDE
+                } else sc.transitionType
+                sc.copy(
+                    transitionType = cleanTr,
+                    assets = sc.assets.map { a ->
+                        if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
+                    },
+                    style = sc.style.copy(
+                        stopMotionFps = 0,
+                        stopMotionPaperCycle = false,
+                        paperDioramaPreset = "NONE",
+                        polaroidPinboardString = false
+                    )
+                )
+            }
+        } else rawDirectedNonIntro
 
         // Rebuild full scene list & refresh any saved Editorial Montage Intro (full title + freshly harvested assets)
         val fullProjectTitle = st.projectTitle.trim().take(120)
@@ -7420,6 +7473,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     assets = mergedAssets,
                     approved = false
                 )
+                val requestedStyle = detectRequestedStyleFromAiPrompt(feedback)
                 val list = _ui.value.scenes.toMutableList()
                 list[sIdx] = revised
                 _ui.update {
@@ -7428,8 +7482,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         scenes = list,
                         activeAssetSlotIndex = 0,
                         lessons = updatedLessons,
-                        plannerStatus = fix.note
+                        plannerStatus = if (requestedStyle != null) "${fix.note} • Switched style to ${requestedStyle.label}" else fix.note
                     )
+                }
+                if (requestedStyle != null) {
+                    selectStylePreset(requestedStyle)
                 }
                 autoSave()
                 refreshLivePreview()
