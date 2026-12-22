@@ -11,6 +11,7 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.VoxGraphicOverlay
 import java.util.Locale
@@ -820,4 +821,173 @@ object PostRenderAutoCaptionEngine {
         val millis = clamped % 1_000L
         return String.format(Locale.US, "%02d:%02d:%02d,%03d", hours, mins, secs, millis)
     }
+
+    data class VoiceoverWordSyncResult(
+        val scenes: List<SceneBeat>,
+        val matchedWordCount: Int,
+        val totalWordCount: Int,
+        val asrWordCount: Int,
+        val error: String? = null
+    )
+
+    /**
+     * v16.2.0 True Neural Spoken-Word Aligner:
+     * Uses the bundled offline Sherpa-ONNX Zipformer int8 ASR model to actually LISTEN to the
+     * voiceover track, detect the exact millisecond every word is spoken, and lock every
+     * SceneBeat's `words` (and sentence boundaries) onto real spoken audio timestamps!
+     */
+    suspend fun alignScenesToVoiceoverWithAsr(
+        context: Context,
+        voiceoverUri: Uri,
+        scenes: List<SceneBeat>,
+        voiceoverOffsetMs: Long = 0L,
+        allowModelDownload: Boolean = true,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): VoiceoverWordSyncResult = withContext(Dispatchers.Default) {
+        if (scenes.isEmpty()) {
+            return@withContext VoiceoverWordSyncResult(scenes, 0, 0, 0, "No scenes to sync.")
+        }
+        if (!allowModelDownload && !isModelReady(context)) {
+            return@withContext VoiceoverWordSyncResult(scenes, 0, 0, 0, "Offline ASR model not downloaded yet.")
+        }
+        val res = transcribeRenderedVideo(
+            context = context,
+            videoUri = voiceoverUri,
+            cleanVoiceoverUri = voiceoverUri,
+            scenes = scenes,
+            voiceoverOffsetMs = voiceoverOffsetMs,
+            wordsPerCue = 5,
+            onProgress = onProgress
+        )
+        if (res.error != null) {
+            return@withContext VoiceoverWordSyncResult(scenes, 0, 0, 0, res.error)
+        }
+        val asrWords = res.cues.flatMap { it.words }.sortedBy { it.startMs }
+        if (asrWords.isEmpty()) {
+            return@withContext VoiceoverWordSyncResult(scenes, 0, 0, 0, "No spoken words detected in voiceover.")
+        }
+
+        fun normWord(raw: String): String =
+            raw.lowercase(Locale.US).replace(Regex("""[^a-z0-9]"""), "")
+
+        fun wordsMatch(a: String, b: String): Boolean {
+            if (a.isEmpty() || b.isEmpty()) return false
+            if (a == b) return true
+            if (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))) return true
+            if (a.length >= 5 && b.length >= 5 && a.take(4) == b.take(4)) return true
+            return false
+        }
+
+        var asrCursor = 0
+        var totalWords = 0
+        var matchedWords = 0
+
+        val syncedScenes = scenes.map { sc ->
+            if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) return@map sc
+            val rawTokens = sc.line.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
+            if (rawTokens.isEmpty()) return@map sc
+            totalWords += rawTokens.size
+
+            val matched = arrayOfNulls<TimedWord>(rawTokens.size)
+            val lookAheadLimit = (asrWords.size - asrCursor).coerceAtMost(rawTokens.size * 3 + 14)
+
+            for (wIdx in rawTokens.indices) {
+                val target = normWord(rawTokens[wIdx])
+                if (target.isEmpty()) continue
+                // Search forward monotonically in a local window around asrCursor
+                val maxSearch = (asrCursor + 12).coerceAtMost(asrWords.size)
+                var foundAt = -1
+                for (aIdx in asrCursor until maxSearch) {
+                    if (wordsMatch(target, normWord(asrWords[aIdx].word))) {
+                        foundAt = aIdx
+                        break
+                    }
+                }
+                // Fallback slightly wider search only for longer content words (len >= 5)
+                if (foundAt < 0 && target.length >= 5) {
+                    val wideEnd = (asrCursor + lookAheadLimit).coerceAtMost(asrWords.size)
+                    for (aIdx in asrCursor until wideEnd) {
+                        if (wordsMatch(target, normWord(asrWords[aIdx].word))) {
+                            foundAt = aIdx
+                            break
+                        }
+                    }
+                }
+                if (foundAt >= 0) {
+                    matched[wIdx] = asrWords[foundAt]
+                    asrCursor = foundAt + 1
+                    matchedWords++
+                }
+            }
+
+            // Interpolate any un-matched filler words strictly between nearest ASR-anchored neighbors
+            val firstAnchorIdx = matched.indexOfFirst { it != null }
+            val lastAnchorIdx = matched.indexOfLast { it != null }
+            if (firstAnchorIdx < 0) {
+                // No ASR hit in this scene — preserve existing words
+                return@map sc
+            }
+
+            val sceneStartRef = minOf(sc.startMs, matched[firstAnchorIdx]!!.startMs)
+            val sceneEndRef = maxOf(sc.endMs, matched[lastAnchorIdx]!!.endMs)
+            val newWords = rawTokens.mapIndexed { wIdx, tok ->
+                val direct = matched[wIdx]
+                if (direct != null) {
+                    CaptionWord(
+                        word = tok,
+                        startMs = direct.startMs,
+                        endMs = direct.endMs.coerceAtLeast(direct.startMs + 80L)
+                    )
+                } else {
+                    val prevIdx = (wIdx - 1 downTo 0).firstOrNull { matched[it] != null }
+                    val nextIdx = (wIdx + 1 until rawTokens.size).firstOrNull { matched[it] != null }
+                    val spanStart = if (prevIdx != null) matched[prevIdx]!!.endMs else sceneStartRef
+                    val spanEnd = if (nextIdx != null) matched[nextIdx]!!.startMs else sceneEndRef
+                    val steps = ((nextIdx ?: rawTokens.size) - (prevIdx ?: -1)).coerceAtLeast(1)
+                    val step = (wIdx - (prevIdx ?: -1)).coerceIn(0, steps)
+                    val safeSpan = (spanEnd - spanStart).coerceAtLeast(steps * 70L)
+                    val estStart = spanStart + (safeSpan * (step - 1).coerceAtLeast(0)) / steps
+                    val estEnd = (spanStart + (safeSpan * step) / steps).coerceAtLeast(estStart + 80L)
+                    CaptionWord(word = tok, startMs = estStart, endMs = estEnd)
+                }
+            }
+
+            // Keep scene boundaries comfortably enclosing the real ASR-aligned words
+            val firstWordStart = newWords.first().startMs
+            val lastWordEnd = newWords.last().endMs
+            val updatedStart = minOf(sc.startMs, firstWordStart).coerceAtLeast(0L)
+            val updatedEnd = maxOf(sc.endMs, lastWordEnd + 180L).coerceAtLeast(updatedStart + 500L)
+            sc.copy(
+                startMs = updatedStart,
+                endMs = updatedEnd,
+                words = newWords
+            )
+        }
+
+        // Enforce monotonic non-overlapping scene boundaries while preserving real ASR word timestamps
+        val continuousScenes = syncedScenes.mapIndexed { idx, sc ->
+            if (idx == 0) sc
+            else {
+                val prevEnd = syncedScenes[idx - 1].endMs
+                val firstW = sc.words.firstOrNull()?.startMs
+                val cleanStart = if (firstW != null && firstW >= prevEnd - 80L) {
+                    firstW.coerceAtLeast(prevEnd)
+                } else {
+                    maxOf(sc.startMs, prevEnd)
+                }
+                val cleanEnd = maxOf(sc.endMs, cleanStart + 500L)
+                sc.copy(startMs = cleanStart, endMs = cleanEnd)
+            }
+        }
+
+        SmotionLogStore.i(TAG, "v16.2.0 Neural Word-Sync: matched $matchedWords/$totalWords script words across ${asrWords.size} ASR words")
+        VoiceoverWordSyncResult(
+            scenes = continuousScenes,
+            matchedWordCount = matchedWords,
+            totalWordCount = totalWords,
+            asrWordCount = asrWords.size,
+            error = null
+        )
+    }
+
 }

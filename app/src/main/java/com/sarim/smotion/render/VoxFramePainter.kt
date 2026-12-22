@@ -758,9 +758,11 @@ class VoxFramePainter(
             val primaryHeroCfg = primaryHeroLayer?.let { l -> scene.assets.firstOrNull { it.assetId == l.assetId } }
             val heroEnterAt = primaryHeroCfg?.enterDelayMs?.takeIf { it >= 0L } ?: 0L
             val heroExitAt = primaryHeroCfg?.exitAtMs ?: -1L
-            val heroVisible = elapsed >= heroEnterAt && (heroExitAt <= heroEnterAt || elapsed <= heroExitAt)
-            val heroExitFactor = if (heroExitAt > heroEnterAt && elapsed > heroExitAt - 220L) {
-                val rawT = ((heroExitAt - elapsed).toFloat() / 220f).coerceIn(0f, 1f)
+            // v16.2.0: exitAtMs is the exact start of a slow 900ms background dissolve while incoming hero pops ABOVE
+            val heroBgFadeMs = 900L
+            val heroVisible = elapsed >= heroEnterAt && (heroExitAt <= heroEnterAt || elapsed <= heroExitAt + heroBgFadeMs)
+            val heroExitFactor = if (heroExitAt > heroEnterAt && elapsed > heroExitAt) {
+                val rawT = (1f - ((elapsed - heroExitAt).toFloat() / heroBgFadeMs.toFloat())).coerceIn(0f, 1f)
                 rawT * rawT * (3f - 2f * rawT)
             } else 1f
             val heroElapsed = (elapsed - heroEnterAt).coerceAtLeast(0L)
@@ -1052,10 +1054,19 @@ class VoxFramePainter(
                     canvas.translate(px, py)
                     canvas.scale(pScale, pScale)
                 }
-                val heroDrawPaint = if (isAeMode || scene.style.aeSubjectColorMatch) {
+                // v16.2.0: Gently recede Primary Hero into background during slow dissolve
+                if (heroExitFactor < 0.999f) {
+                    val recedeScale = 0.86f + 0.14f * heroExitFactor
+                    val recedeDy = (1f - heroExitFactor) * 14f * unit
+                    canvas.translate(0f, recedeDy)
+                    canvas.scale(recedeScale, recedeScale)
+                }
+                val heroDrawPaint = (if (isAeMode || scene.style.aeSubjectColorMatch) {
                     CinematicEditorialAeEngine.createSubjectCohesionPaint(sceneIndex)
                 } else {
-                    bitmapPaint
+                    Paint(bitmapPaint)
+                }).apply {
+                    alpha = (heroExitFactor * 255f).toInt().coerceIn(0, 255)
                 }
                 if (scene.animation == MotionPreset.GRID_SHATTER_3D) {
                     MotionGraphicsFxEngine.draw3dGridShatter(
@@ -1171,21 +1182,32 @@ class VoxFramePainter(
                     else -> 0.34f
                 }
             }
-            extras.forEachIndexed { i, layer ->
+            val extraBgFadeMs = 900L
+            // v16.2.0 Strict Z-Order: exiting heroes ALWAYS draw first (receding slowly in background),
+            // active/incoming heroes ALWAYS draw ABOVE at the exact spoken word!
+            val orderedExtras = extras.mapIndexed { idxOrig, layer -> idxOrig to layer }
+                .sortedWith(compareBy<Pair<Int, DecodedMediaLayer>> { (idxOrig, layer) ->
+                    val cfg = scene.assets.firstOrNull { it.assetId == layer.assetId }
+                    val ent = if (cfg != null && cfg.enterDelayMs >= 0L) cfg.enterDelayMs else 220L * ((idxOrig % 6) + 1)
+                    val ext = cfg?.exitAtMs ?: -1L
+                    val isExiting = ext > ent && elapsed > ext
+                    if (isExiting) 0 else 1
+                }.thenBy { it.first })
+            orderedExtras.forEach { (i, layer) ->
                 val assetCfg = scene.assets.firstOrNull { it.assetId == layer.assetId }
                 val defaultEnterAt = if (retentionMotion) RetentionMotionKit.onBeat(scene.startMs, 220L * ((i % 6) + 1), beatGrid) else 220L * ((i % 6) + 1)
                 val enterAt = if (assetCfg != null && assetCfg.enterDelayMs >= 0L) assetCfg.enterDelayMs else defaultEnterAt
                 val exitAt = assetCfg?.exitAtMs ?: -1L
-                if (elapsed < enterAt) return@forEachIndexed
-                if (exitAt > enterAt && elapsed > exitAt) return@forEachIndexed
-                val exitFactor = if (exitAt > enterAt && elapsed > exitAt - 220L) {
-                    val rawT = ((exitAt - elapsed).toFloat() / 220f).coerceIn(0f, 1f)
+                if (elapsed < enterAt) return@forEach
+                if (exitAt > enterAt && elapsed > exitAt + extraBgFadeMs) return@forEach
+                val exitFactor = if (exitAt > enterAt && elapsed > exitAt) {
+                    val rawT = (1f - ((elapsed - exitAt).toFloat() / extraBgFadeMs.toFloat())).coerceIn(0f, 1f)
                     rawT * rawT * (3f - 2f * rawT)
                 } else 1f
-                if (exitFactor <= 0.01f) return@forEachIndexed
+                if (exitFactor <= 0.01f) return@forEach
                 val extraElapsed = (elapsed - enterAt).coerceAtLeast(0L)
                 // v16.0.2: Sample GIF Hero frames using extraElapsed so animated GIF Heroes start cleanly from frame 0 on entry
-                val bmp = layer.frameAt(extraElapsed) ?: return@forEachIndexed
+                val bmp = layer.frameAt(extraElapsed) ?: return@forEach
                 val extraSpeech = sampleSpeechEnergy(timeMs)
                 val extraBeat = RetentionMotionKit.beatPulse(timeMs, beatGrid)
                 val target = min(heroRect.width(), heroRect.height()) * scaleFactor
@@ -1286,20 +1308,29 @@ class VoxFramePainter(
         val propLayers = layers.filter { it.role == AssetRole.PROP_OVERLAY }
         val propAssets = scene.assets.filter { it.role == AssetRole.PROP_OVERLAY }
         val propContainer = heroRect ?: layout.stageRect
-        propLayers.forEachIndexed { idx, propLayer ->
+        val propBgFadeMs = 900L
+        val orderedProps = propLayers.mapIndexed { idxOrig, layer -> idxOrig to layer }
+            .sortedWith(compareBy<Pair<Int, DecodedMediaLayer>> { (idxOrig, layer) ->
+                val cfg = scene.assets.firstOrNull { it.assetId == layer.assetId } ?: propAssets.getOrNull(idxOrig)
+                val del = if (cfg != null && cfg.enterDelayMs >= 0L) cfg.enterDelayMs else 0L
+                val ext = cfg?.exitAtMs ?: -1L
+                val isExiting = ext > del && elapsed > ext
+                if (isExiting) 0 else 1
+            }.thenBy { it.first })
+        orderedProps.forEach { (idx, propLayer) ->
             val propCfg = scene.assets.firstOrNull { it.assetId == propLayer.assetId } ?: propAssets.getOrNull(idx)
             val propDelay = if (propCfg != null && propCfg.enterDelayMs >= 0L) propCfg.enterDelayMs else 0L
             val propExitAt = propCfg?.exitAtMs ?: -1L
-            if (elapsed < propDelay) return@forEachIndexed
-            if (propExitAt > propDelay && elapsed > propExitAt) return@forEachIndexed
-            // v16.1.5: Slow, smooth 600ms prop dissolve so props never vanish abruptly when the next prop arrives
-            val propExitFactor = if (propExitAt > propDelay && elapsed > propExitAt - 600L) {
-                val rawT = ((propExitAt - elapsed).toFloat() / 600f).coerceIn(0f, 1f)
+            if (elapsed < propDelay) return@forEach
+            if (propExitAt > propDelay && elapsed > propExitAt + propBgFadeMs) return@forEach
+            // v16.2.0: Slow 900ms background dissolve AFTER propExitAt while newer props arrive ABOVE
+            val propExitFactor = if (propExitAt > propDelay && elapsed > propExitAt) {
+                val rawT = (1f - ((elapsed - propExitAt).toFloat() / propBgFadeMs.toFloat())).coerceIn(0f, 1f)
                 rawT * rawT * (3f - 2f * rawT)
             } else 1f
-            if (propExitFactor <= 0.01f) return@forEachIndexed
+            if (propExitFactor <= 0.01f) return@forEach
             val propElapsed = (elapsed - propDelay).coerceAtLeast(0L)
-            val propBmp = propLayer.frameAt(propElapsed) ?: return@forEachIndexed
+            val propBmp = propLayer.frameAt(propElapsed) ?: return@forEach
             val propSpeech = sampleSpeechEnergy(timeMs)
             val propBeat = RetentionMotionKit.beatPulse(timeMs, beatGrid)
             val targetProp = min(propContainer.width(), propContainer.height()) *

@@ -166,10 +166,20 @@ object VoiceoverWaveformExtractor {
         val activeBins = (startBin..endBin).filter { envelope[it] >= 0.14f }
         if (activeBins.size < 2) return words
 
-        val totalWeight = words.sumOf { max(2, it.word.length) }.toFloat().coerceAtLeast(1f)
+        fun wordWeight(tok: String): Float {
+            val syl = StudioVoicePrecisionEngine.countSyllables(tok).toFloat()
+            val pauseBonus = when {
+                tok.endsWith(".") || tok.endsWith("!") || tok.endsWith("?") -> 1.8f
+                tok.endsWith("—") || tok.endsWith("–") || tok.endsWith(";") || tok.endsWith(":") -> 1.5f
+                tok.endsWith(",") -> 1.1f
+                else -> 0f
+            }
+            return (syl * 1.15f + (tok.length * 0.12f) + pauseBonus).coerceAtLeast(1.2f)
+        }
+        val totalWeight = words.sumOf { wordWeight(it.word).toDouble() }.toFloat().coerceAtLeast(1f)
         var accWeight = 0f
         return words.map { w ->
-            val weight = max(2, w.word.length).toFloat()
+            val weight = wordWeight(w.word)
             val f0 = (accWeight / totalWeight).coerceIn(0f, 0.99f)
             accWeight += weight
             val f1 = (accWeight / totalWeight).coerceIn(f0 + 0.01f, 1f)

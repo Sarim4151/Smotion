@@ -644,7 +644,7 @@ object ProjectAssetsPackStore {
         return 999
     }
 
-    fun retimeSceneHeroesRelay(scene: SceneBeat): SceneBeat {
+    fun retimeSceneHeroesRelay(scene: SceneBeat, lockedAssetIds: Set<String> = emptySet()): SceneBeat {
         val rawHeroIndices = scene.assets.indices.filter { idx ->
             val a = scene.assets[idx]
             a.role == AssetRole.MAIN_SUBJECT && a.importedUri != null && !a.skipped
@@ -714,14 +714,15 @@ object ProjectAssetsPackStore {
             prevEnter = spaced
         }
 
-        // v16.1.5: Hero i stays 100% solid until Hero i+1 enters on its word, then smoothly dissolves over 220ms
+        // v16.2.0: Hero i stays 100% solid until Hero i+1 enters on its exact word (`nextEnter`),
+        // then drops into the background and dissolves slowly over 900ms while Hero i+1 pops ABOVE it!
         val ordered = sortedByTime.map { it.first to (finalEnters[it.first] ?: it.second) }
         val finalExits = mutableMapOf<Int, Long>()
         for (i in ordered.indices) {
             val (assetIdx, enterMs) = ordered[i]
             finalExits[assetIdx] = if (i + 1 < ordered.size) {
-                (ordered[i + 1].second + 220L)
-                    .coerceAtLeast(enterMs + 340L)
+                ordered[i + 1].second
+                    .coerceAtLeast(enterMs + 220L)
                     .coerceAtMost(sceneDur)
             } else {
                 -1L
@@ -729,6 +730,7 @@ object ProjectAssetsPackStore {
         }
 
         val updatedAssets = scene.assets.mapIndexed { idx, a ->
+            if (a.assetId in lockedAssetIds) return@mapIndexed a
             val newEnter = finalEnters[idx]
             if (newEnter != null) {
                 a.copy(enterDelayMs = newEnter, exitAtMs = finalExits[idx] ?: -1L)
@@ -873,7 +875,7 @@ object ProjectAssetsPackStore {
      * overlap collisions, and sets a crisp 2-slot relay `exitAtMs` when a scene has 3+ props so
      * every beat pops cleanly without cluttering the frame.
      */
-    fun retimeScenePropsSequentially(scene: SceneBeat): SceneBeat {
+    fun retimeScenePropsSequentially(scene: SceneBeat, lockedAssetIds: Set<String> = emptySet()): SceneBeat {
         val propIndices = scene.assets.indices.filter { idx ->
             val a = scene.assets[idx]
             a.role == AssetRole.PROP_OVERLAY && a.importedUri != null && !a.skipped
@@ -942,17 +944,17 @@ object ProjectAssetsPackStore {
             prevEnter = spaced
         }
 
-        // v16.1.5 Slow Graceful Prop Disappearance:
-        // Never remove Prop i immediately when Prop i+1 arrives — let it linger ~450ms in its corner
-        // alongside the new prop and then fade out slowly over 600ms (nextEnter + 1050ms)!
+        // v16.2.0 Background Slow-Dissolve Prop Relay:
+        // Prop i stays 100% solid for 400ms alongside Prop i+1, then drops into the background
+        // and dissolves slowly over 900ms while Prop i+1 shines ABOVE it!
         val orderedAfterSpacing = sortedByTime.map { it.first to (finalEnters[it.first] ?: it.second) }
         val finalExits = mutableMapOf<Int, Long>()
         if (orderedAfterSpacing.size >= 2) {
             for (i in orderedAfterSpacing.indices) {
                 val (assetIdx, enterMs) = orderedAfterSpacing[i]
                 val exitTarget = if (i + 1 < orderedAfterSpacing.size) {
-                    (orderedAfterSpacing[i + 1].second + 1050L)
-                        .coerceAtLeast(enterMs + 1300L)
+                    (orderedAfterSpacing[i + 1].second + 400L)
+                        .coerceAtLeast(enterMs + 700L)
                         .coerceAtMost(sceneDur)
                 } else {
                     -1L
@@ -962,6 +964,7 @@ object ProjectAssetsPackStore {
         }
 
         val updatedAssets = scene.assets.mapIndexed { idx, a ->
+            if (a.assetId in lockedAssetIds) return@mapIndexed a
             val newEnter = finalEnters[idx]
             if (newEnter != null) {
                 val newExit = finalExits[idx] ?: a.exitAtMs

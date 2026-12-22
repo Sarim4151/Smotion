@@ -2752,6 +2752,7 @@ private fun SceneDirectorStage(
     onToggleAutoSyncOnVoImport: (Boolean) -> Unit,
     onResyncToAudio: () -> Unit,
     onTrimVoiceoverSilence: () -> Unit,
+    onSyncWordsWithNeuralAsr: () -> Unit = {},
     onExtractVideoAudio: () -> Unit,
     onBeatSyncCuts: () -> Unit,
     onAutoClipViralShort: () -> Unit,
@@ -3437,7 +3438,7 @@ private fun SceneDirectorStage(
                             // v15.9.2 Appear ("In on word") & Disappear ("Out on word") word-synced timing strips
                             val timingWords = remember(scene.id, scene.words, scene.line, sceneDurMs) {
                                 if (scene.words.isNotEmpty()) {
-                                    scene.words.take(24).map { cw ->
+                                    scene.words.take(40).map { cw ->
                                         Triple(
                                             cw.word,
                                             (cw.startMs - scene.startMs).coerceIn(0L, sceneDurMs),
@@ -3445,7 +3446,7 @@ private fun SceneDirectorStage(
                                         )
                                     }
                                 } else {
-                                    val toks = scene.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.take(24)
+                                    val toks = scene.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.take(40)
                                     val step = if (toks.isNotEmpty()) sceneDurMs / toks.size else sceneDurMs
                                     toks.mapIndexed { wIdx, w ->
                                         Triple(w, wIdx * step, ((wIdx + 1) * step).coerceAtMost(sceneDurMs))
@@ -3503,7 +3504,7 @@ private fun SceneDirectorStage(
                                         FilterChip(
                                             selected = isOutSelected,
                                             onClick = {
-                                                val minOut = (slot.enterDelayMs.coerceAtLeast(0L)) + 250L
+                                                val minOut = (slot.enterDelayMs.coerceAtLeast(0L)) + 180L
                                                 val clampedOut = relEndMs.coerceAtLeast(minOut).coerceAtMost(sceneDurMs)
                                                 onSetAssetTiming(slot.assetId, slot.enterDelayMs, clampedOut)
                                             },
@@ -3986,6 +3987,13 @@ private fun SceneDirectorStage(
 
                     // Row 5b: v11.1 Universal Creator Power Tools (Auto BGM, Silence Trim, Video->Audio, Beat-Sync, Auto-Shorts)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        item {
+                            FilledTonalButton(
+                                onClick = onSyncWordsWithNeuralAsr,
+                                enabled = ui.voiceoverUri != null && ui.scenes.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("🎙️ AI Word-Sync", style = MaterialTheme.typography.labelSmall) }
+                        }
                         item {
                             FilledTonalButton(
                                 onClick = onAutoPickTopicBgm,
@@ -7999,6 +8007,7 @@ private fun SceneDirectorStageHost(
                     onToggleAutoSyncOnVoImport = viewModel::toggleAutoSyncOnVoiceoverImport,
                     onResyncToAudio = viewModel::resyncExistingScenesToCurrentVoiceover,
                     onTrimVoiceoverSilence = viewModel::trimVoiceoverDeadAir,
+                    onSyncWordsWithNeuralAsr = { viewModel.syncTimelineWordsWithNeuralAsr(allowDownload = true) },
                     onExtractVideoAudio = onExtractVideoAudio,
                     onBeatSyncCuts = viewModel::snapScenesToBgmBeats,
                     onAutoClipViralShort = viewModel::autoClipBestViralShort,

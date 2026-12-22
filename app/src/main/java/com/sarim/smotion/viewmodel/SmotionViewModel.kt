@@ -342,6 +342,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private var lastTimedVoiceUri: Uri? = null
     private val redoStack = ArrayDeque<List<SceneBeat>>()
 
+    // v16.2.0: Protects user's manual In/Out word timings from being overwritten by auto-retiming
+    private val manualTimedAssetIds = mutableSetOf<String>()
+
     private val _ui = MutableStateFlow(
         SmotionUiState(
             lessons = memoryStore.loadLessons(),
@@ -906,6 +909,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         viewModelScope.launch {
             val analysis = VoiceoverWaveformExtractor.analyzeVoiceover(ctx, uri, barCount = 96, binMs = 100)
+            val locked = manualTimedAssetIds.toSet()
             _ui.update { st ->
                 val syncedScenes = if (st.scenes.isNotEmpty() && analysis.speechEnvelope.isNotEmpty()) {
                     st.scenes.map { sc ->
@@ -918,9 +922,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 binMs = analysis.binMs
                             )
                         )
-                        // v16.0.0: Automatically re-time all multi-heroes (automatic relay handoff) & all multi-props to spoken words
-                        val heroRelayed = ProjectAssetsPackStore.retimeSceneHeroesRelay(alignedScene)
-                        ProjectAssetsPackStore.retimeScenePropsSequentially(heroRelayed)
+                        val heroRelayed = ProjectAssetsPackStore.retimeSceneHeroesRelay(alignedScene, locked)
+                        ProjectAssetsPackStore.retimeScenePropsSequentially(heroRelayed, locked)
                     }
                 } else st.scenes
                 st.copy(
@@ -930,6 +933,59 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     scenes = syncedScenes
                 )
             }
+            refreshLivePreview()
+
+            // v16.2.0: If offline Sherpa-ONNX Neural ASR model is already downloaded, automatically
+            // upgrade word timestamps to true neural spoken-word recognition in the background!
+            if (uri != null && _ui.value.scenes.isNotEmpty() && com.sarim.smotion.audio.PostRenderAutoCaptionEngine.isModelReady(ctx)) {
+                syncTimelineWordsWithNeuralAsr(allowDownload = false)
+            }
+        }
+    }
+
+    /**
+     * v16.2.0 1-Tap Offline Neural AI Word-Sync:
+     * Runs Sherpa-ONNX Zipformer ASR on the voiceover so Smotion hears the exact millisecond
+     * every spoken word starts/ends, then locks every Hero & Prop onto its exact spoken word!
+     */
+    fun syncTimelineWordsWithNeuralAsr(allowDownload: Boolean = true) {
+        val st = _ui.value
+        val voUri = st.voiceoverUri
+        if (voUri == null || st.scenes.isEmpty()) {
+            _ui.update { it.copy(plannerStatus = "Import or generate a voiceover first to run AI Word-Sync.") }
+            return
+        }
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _ui.update { it.copy(plannerStatus = "🎙️ AI Word-Sync: Listening to voiceover...") }
+            val asrRes = com.sarim.smotion.audio.PostRenderAutoCaptionEngine.alignScenesToVoiceoverWithAsr(
+                context = ctx,
+                voiceoverUri = voUri,
+                scenes = _ui.value.scenes,
+                voiceoverOffsetMs = _ui.value.lastExportVoiceoverOffsetMs,
+                allowModelDownload = allowDownload,
+                onProgress = { _, msg ->
+                    _ui.update { it.copy(plannerStatus = "🎙️ $msg") }
+                }
+            )
+            if (asrRes.error != null) {
+                if (allowDownload) {
+                    _ui.update { it.copy(plannerStatus = "AI Word-Sync: ${asrRes.error}") }
+                }
+                return@launch
+            }
+            val locked = manualTimedAssetIds.toSet()
+            val retimed = asrRes.scenes.map { sc ->
+                val h = ProjectAssetsPackStore.retimeSceneHeroesRelay(sc, locked)
+                ProjectAssetsPackStore.retimeScenePropsSequentially(h, locked)
+            }
+            _ui.update { cur ->
+                cur.copy(
+                    scenes = retimed,
+                    plannerStatus = "🎙️ AI Word-Sync locked ${asrRes.matchedWordCount}/${asrRes.totalWordCount} exact spoken words!"
+                )
+            }
+            autoSave()
             refreshLivePreview()
         }
     }
@@ -6775,10 +6831,26 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val st = _ui.value
         val scene = st.scenes.getOrNull(st.activeSceneIndex) ?: return
         val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(600L)
-        val safeEnter = if (enterDelayMs < 0L) -1L else enterDelayMs.coerceIn(0L, sceneDur - 200L)
-        val safeExit = if (exitAtMs < 0L) -1L else exitAtMs.coerceIn((safeEnter.coerceAtLeast(0L) + 250L), sceneDur)
+        val prevAsset = scene.assets.firstOrNull { it.assetId == assetId }
+        val safeEnter = if (enterDelayMs < 0L) -1L else enterDelayMs.coerceIn(0L, sceneDur - 120L)
+        val safeExit = if (exitAtMs < 0L) -1L else exitAtMs.coerceIn((safeEnter.coerceAtLeast(0L) + 180L), sceneDur)
+        if (safeEnter < 0L && safeExit < 0L) {
+            manualTimedAssetIds.remove(assetId)
+        } else {
+            manualTimedAssetIds.add(assetId)
+        }
         val updatedAssets = scene.assets.map { a ->
             if (a.assetId == assetId) a.copy(enterDelayMs = safeEnter, exitAtMs = safeExit) else a
+        }
+        val focusMs = when {
+            prevAsset != null && safeEnter != prevAsset.enterDelayMs && safeEnter >= 0L -> safeEnter
+            prevAsset != null && safeExit != prevAsset.exitAtMs && safeExit > 0L -> safeExit
+            safeEnter >= 0L -> safeEnter
+            else -> null
+        }
+        if (focusMs != null) {
+            val newProg = (focusMs.toFloat() / sceneDur.toFloat()).coerceIn(0f, 0.99f)
+            _ui.update { it.copy(previewProgress = newProg) }
         }
         updateSceneAt(st.activeSceneIndex, scene.copy(assets = updatedAssets))
     }
