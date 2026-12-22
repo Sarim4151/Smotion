@@ -71,6 +71,7 @@ import com.sarim.smotion.render.ComicAndMangaOverlaysRenderer
 import com.sarim.smotion.render.ComicPageGenerator
 import com.sarim.smotion.render.DecodedMediaLayer
 import com.sarim.smotion.render.MediaLayerDecoder
+import com.sarim.smotion.render.ExplainerStyleBackdropRenderer
 import com.sarim.smotion.render.VoxFramePainter
 import com.sarim.smotion.render.VoxVideoRenderer
 import com.sarim.smotion.model.CreatorStylePreset
@@ -567,7 +568,20 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             )
                         )
                     } else {
-                        sc
+                        val isSmoothDigital = ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(preset.theme)
+                        sc.copy(
+                            assets = if (isSmoothDigital) {
+                                sc.assets.map { a ->
+                                    if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
+                                }
+                            } else sc.assets,
+                            style = sc.style.copy(
+                                stopMotionFps = if (preset.posterize12Fps) 12 else 0,
+                                stopMotionPaperCycle = if (isSmoothDigital) false else sc.style.stopMotionPaperCycle,
+                                paperDioramaPreset = if (ExplainerStyleBackdropRenderer.isExplainerTheme(preset.theme)) "NONE" else sc.style.paperDioramaPreset,
+                                polaroidPinboardString = if (isSmoothDigital) false else sc.style.polaroidPinboardString
+                            )
+                        )
                     }
                 }
             } else st.scenes
@@ -589,13 +603,32 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun applyDocumentaryTemplate(template: AutoTemplatePresetEngine.DocumentaryTemplate) {
-        _ui.update {
-            it.copy(
+        val isSmoothDigital = ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(template.theme)
+        val isExplainer = ExplainerStyleBackdropRenderer.isExplainerTheme(template.theme)
+        _ui.update { st ->
+            val updatedScenes = st.scenes.map { sc ->
+                sc.copy(
+                    assets = if (isSmoothDigital) {
+                        sc.assets.map { a ->
+                            if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
+                        }
+                    } else sc.assets,
+                    style = sc.style.copy(
+                        cinematicAeMode = false,
+                        stopMotionFps = if (template.posterize12Fps) 12 else 0,
+                        stopMotionPaperCycle = if (isSmoothDigital) false else sc.style.stopMotionPaperCycle,
+                        paperDioramaPreset = if (isExplainer) "NONE" else sc.style.paperDioramaPreset
+                    )
+                )
+            }
+            st.copy(
                 theme = template.theme,
                 colorGrade = template.colorGrade,
                 captionStyle = template.captionStyle,
                 posterize12Fps = template.posterize12Fps,
                 filmGrainVignette = template.filmGrain,
+                enablePaperTearHook = if (isSmoothDigital || template.id == "comic_panel_pop") false else st.enablePaperTearHook,
+                scenes = updatedScenes,
                 activeAutoTemplateName = template.label,
                 plannerStatus = "Applied template: ${template.label} (${template.badge})"
             )
@@ -3100,15 +3133,24 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
 
     /** v14.7.0 1-Tap Channel Profile Preset Switcher (updates Theme, Captions, Aspect, Guided-View & Styles together). */
     fun applyChannelProfilePreset(preset: com.sarim.smotion.model.ChannelProfilePreset) {
+        val isSmoothDigital = ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(preset.theme)
+        val isExplainer = ExplainerStyleBackdropRenderer.isExplainerTheme(preset.theme)
+        val targetFps = if (preset.isComic || preset.isAe || !preset.stylePreset.posterize12Fps) 0 else 12
         _ui.update { st ->
             val updatedScenes = st.scenes.map { sc ->
                 sc.copy(
                     guidedComicPanelPan = preset.isComic,
+                    assets = if (isSmoothDigital) {
+                        sc.assets.map { a ->
+                            if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
+                        }
+                    } else sc.assets,
                     style = sc.style.copy(
-                        pureCutoutMode = !preset.isComic && !preset.isAe,
+                        pureCutoutMode = !preset.isComic && !preset.isAe && !isExplainer,
                         hideAutoProp = preset.isComic || sc.assets.any { it.importedUri != null },
-                        stopMotionFps = if (preset.isComic || preset.isAe) 0 else 12,
-                        paperDioramaPreset = if (preset.isComic) "NONE" else sc.style.paperDioramaPreset,
+                        stopMotionFps = targetFps,
+                        stopMotionPaperCycle = if (isSmoothDigital || preset.isComic || preset.isAe) false else sc.style.stopMotionPaperCycle,
+                        paperDioramaPreset = if (preset.isComic || isExplainer) "NONE" else sc.style.paperDioramaPreset,
                         cinematicAeMode = preset.isAe,
                         aeForegroundBokeh = preset.isAe,
                         comicPanelSwitchSfx = preset.isComic,
@@ -3121,11 +3163,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 captionStyle = preset.captionStyle,
                 aspectFormat = preset.aspectFormat,
                 stylePreset = preset.stylePreset,
+                posterize12Fps = preset.stylePreset.posterize12Fps,
+                filmGrainVignette = preset.stylePreset.filmGrain,
+                enablePaperTearHook = if (preset.isComic || isSmoothDigital) false else st.enablePaperTearHook,
                 scenes = updatedScenes,
                 comicToolStatus = "Applied ${preset.label} preset to all ${updatedScenes.size} scenes!"
             )
         }
         refreshLivePreview()
+        autoSave()
     }
 
     fun toggleGuidedComicPanelPan(enabled: Boolean) {
@@ -3383,20 +3429,38 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
      */
     fun applyEpisodeStylePreset(preset: EpisodeStylePreset) {
         val currentScenes = _ui.value.scenes
+        val isSmoothDigital = ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(preset.theme)
+        val isExplainer = ExplainerStyleBackdropRenderer.isExplainerTheme(preset.theme)
         val updatedScenes = currentScenes.mapIndexed { idx, s ->
             val tr = when {
-                idx == 0 -> if (_ui.value.enablePaperTearHook) preset.primaryTransition else SceneTransitionType.DIP_TO_BLACK
+                idx == 0 -> if (_ui.value.enablePaperTearHook && preset.paperFoleyEnabled) preset.primaryTransition else SceneTransitionType.DIP_TO_BLACK
                 idx % 2 == 1 -> preset.primaryTransition
                 else -> preset.secondaryTransition
             }
-            s.copy(transitionType = tr, animation = preset.defaultMotion)
+            s.copy(
+                transitionType = tr,
+                animation = preset.defaultMotion,
+                assets = if (isSmoothDigital) {
+                    s.assets.map { a ->
+                        if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
+                    }
+                } else s.assets,
+                style = s.style.copy(
+                    cinematicAeMode = false,
+                    stopMotionFps = if (preset.paperFoleyEnabled) 12 else 0,
+                    stopMotionPaperCycle = if (isSmoothDigital) false else s.style.stopMotionPaperCycle,
+                    paperDioramaPreset = if (isExplainer) "NONE" else s.style.paperDioramaPreset
+                )
+            )
         }
         _ui.update {
             it.copy(
                 theme = preset.theme,
                 colorGrade = preset.colorGrade,
                 captionStyle = preset.captionStyle,
+                posterize12Fps = preset.paperFoleyEnabled,
                 smartPaperFoleyEnabled = preset.paperFoleyEnabled,
+                enablePaperTearHook = if (isSmoothDigital) false else it.enablePaperTearHook,
                 scenes = updatedScenes,
                 generalToolStatus = if (currentScenes.isEmpty())
                     "Preset saved: ${preset.label} (generate scenes to preview)"
@@ -5777,6 +5841,18 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 stopMotionFps = 0
                             )
                         )
+                    } else if (autoTpl != null && ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(autoTpl.theme)) {
+                        s2.copy(
+                            assets = s2.assets.map { a ->
+                                if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
+                            },
+                            style = s2.style.copy(
+                                stopMotionFps = 0,
+                                stopMotionPaperCycle = false,
+                                paperDioramaPreset = "NONE",
+                                polaroidPinboardString = false
+                            )
+                        )
                     } else s2
                 }
 
@@ -5826,7 +5902,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         captionStyle = autoTpl?.captionStyle ?: it.captionStyle,
                         posterize12Fps = autoTpl?.posterize12Fps ?: it.posterize12Fps,
                         filmGrainVignette = autoTpl?.filmGrain ?: it.filmGrainVignette,
-                        enablePaperTearHook = if (autoTpl?.id == "comic_panel_pop") false else it.enablePaperTearHook,
+                        enablePaperTearHook = if (autoTpl?.id == "comic_panel_pop" || (autoTpl != null && ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(autoTpl.theme))) false else it.enablePaperTearHook,
                         activeAutoTemplateName = autoTpl?.label ?: it.activeAutoTemplateName,
                         voiceoverUri = activeVoiceUri,
                         voiceoverName = activeVoiceName,

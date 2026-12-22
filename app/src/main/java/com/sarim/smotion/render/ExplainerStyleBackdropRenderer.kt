@@ -492,7 +492,7 @@ object ExplainerStyleBackdropRenderer {
         for (i in 0..samples) {
             val t = i / samples.toFloat()
             val x = t * w
-            val y = cy + sin((t * 2.5f * PI + sec * 0.9f + sceneIndex).toDouble()).toFloat() * amp
+            val y = cy + sin(t * 2.5f * PI + sec * 0.9f + sceneIndex).toFloat() * amp
             if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
         }
         canvas.drawPath(wavePath, waveP)

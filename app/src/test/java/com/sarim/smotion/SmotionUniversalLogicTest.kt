@@ -9,7 +9,9 @@ import com.sarim.smotion.model.AssetRole
 import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.render.VoxVideoRenderer
+import com.sarim.smotion.ai.AutoTemplatePresetEngine
 import com.sarim.smotion.model.EpisodeStylePreset
+import com.sarim.smotion.model.VoxTheme
 import com.sarim.smotion.model.MediaKind
 import com.sarim.smotion.model.MotionPreset
 import com.sarim.smotion.model.SceneTransitionType
@@ -1304,5 +1306,29 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertEquals(0, comicStyle.stopMotionFps)
         assertFalse(comicStyle.polaroidPinboardString)
         assertFalse(comicStyle.waxSealStamp)
+    }
+
+    @Test
+    fun autoTemplatePresetEngineDetectsNewExplainerStyles() {
+        assertEquals(
+            VoxTheme.KURZGESAGT_COSMOS,
+            AutoTemplatePresetEngine.detectBestTemplate("A black hole and neutron star in the galaxy.", true).theme
+        )
+        assertEquals(
+            VoxTheme.MATH_MATRIX_3B1B,
+            AutoTemplatePresetEngine.detectBestTemplate("How a transformer neural matrix and vector gradient work in calculus.", false).theme
+        )
+        assertEquals(
+            VoxTheme.EVIDENCE_BOARD,
+            AutoTemplatePresetEngine.detectBestTemplate("The FBI detective uncovered classified heist evidence and a prime suspect.", false).theme
+        )
+        assertEquals(
+            VoxTheme.TOPO_SPOTLIGHT_MAP,
+            AutoTemplatePresetEngine.detectBestTemplate("Geopolitics of the shipping strait, oil canal, and border territory map.", false).theme
+        )
+        assertEquals(
+            VoxTheme.INDUSTRIAL_GLITCH_HUD,
+            AutoTemplatePresetEngine.detectBestTemplate("How a silicon GPU chip and semiconductor server power AI robots.", true).theme
+        )
     }
 }

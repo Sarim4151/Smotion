@@ -296,7 +296,7 @@ class VoxFramePainter(
             scene.graphicOverlay == VoxGraphicOverlay.COMIC_PANEL_PAN ||
             scene.graphicOverlay == VoxGraphicOverlay.COMIC_SPEECH_BUBBLE
         val pureCutout = !isComicStoryMode && (scene.style.pureCutoutMode || isAeMode)
-        val smFps = if (isAeMode || isComicStoryMode) 0 else scene.style.stopMotionFps
+        val smFps = if (isAeMode || isComicStoryMode || ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(theme)) 0 else scene.style.stopMotionFps
         val effElapsed = MotionGraphicsFxEngine.posterizeTimeMs(elapsed, smFps)
         fun drawBackgroundTo(target: Canvas) {
         if (bgBitmap != null) {
@@ -467,8 +467,12 @@ class VoxFramePainter(
             }
         }
 
+        val isExplainer = ExplainerStyleBackdropRenderer.isExplainerTheme(theme)
+        val isSmoothExplainer = ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(theme)
+
         // v13.7.0 Fixed layer order: draw tactile paper cycle, shadowbox tunnel & diorama ABOVE backdrop so they are never overwritten!
-        if (scene.style.stopMotionPaperCycle) {
+        // v16.1.3 Skip paper cycle & diorama clutter on smooth digital / Explainer themes so procedural styles stay crisp.
+        if (scene.style.stopMotionPaperCycle && !isSmoothExplainer) {
             MotionGraphicsFxEngine.drawStopMotionPaperCycle(
                 canvas = canvas,
                 width = width,
@@ -479,7 +483,7 @@ class VoxFramePainter(
                 seed = scene.id + sceneIndex * 11
             )
         }
-        if (scene.style.paperShadowboxTunnel) {
+        if (scene.style.paperShadowboxTunnel && !isSmoothExplainer) {
             MotionGraphicsFxEngine.drawPaperShadowboxTunnel(
                 canvas = canvas,
                 width = width,
@@ -489,7 +493,7 @@ class VoxFramePainter(
                 unit = unit
             )
         }
-        if (bgBitmap == null && !pureCutout && scene.style.paperDioramaPreset != "NONE") {
+        if (bgBitmap == null && !pureCutout && !isExplainer && scene.style.paperDioramaPreset != "NONE") {
             MotionGraphicsFxEngine.drawPaperDioramaLayers(
                 canvas = canvas,
                 width = width,
@@ -504,8 +508,8 @@ class VoxFramePainter(
             )
         }
 
-        // v10.20 Rich multi-template ambient documentary atmosphere (skipped in Pure Cutout Mode for clean paper look)
-        if (!pureCutout) {
+        // v10.20 Rich multi-template ambient documentary atmosphere (skipped in Pure Cutout & Explainer modes)
+        if (!pureCutout && !isExplainer) {
             DynamicSceneTemplatesRenderer.drawSceneAtmosphere(
                 canvas = canvas,
                 width = width,
@@ -521,17 +525,19 @@ class VoxFramePainter(
             )
         }
 
-        // v10.25 Offline animated paper, ink & 35mm film overlay texture pack
-        OfflineOverlayTextureEngine.drawOverlay(
-            canvas = canvas,
-            width = width,
-            height = height,
-            theme = theme,
-            scene = scene,
-            template = visualTemplate,
-            elapsedMs = elapsed,
-            unit = unit
-        )
+        // v10.25 Offline animated paper, ink & 35mm film overlay texture pack (skipped on crisp digital Explainer styles)
+        if (!isSmoothExplainer) {
+            OfflineOverlayTextureEngine.drawOverlay(
+                canvas = canvas,
+                width = width,
+                height = height,
+                theme = theme,
+                scene = scene,
+                template = visualTemplate,
+                elapsedMs = elapsed,
+                unit = unit
+            )
+        }
 
         // v16.1.0 Explainer Style signature framing/HUD/spotlight accent (works with or without custom bgBitmap)
         if (ExplainerStyleBackdropRenderer.isExplainerTheme(theme)) {
@@ -558,8 +564,8 @@ class VoxFramePainter(
             seed = scene.id + sceneIndex * 19
         )
 
-        // v10.25 Offline historical, science & documentary vector emblem stamp (skipped in Pure Cutout Mode)
-        if (!pureCutout) {
+        // v10.25 Offline historical, science & documentary vector emblem stamp (skipped in Pure Cutout & Explainer modes)
+        if (!pureCutout && !isExplainer) {
             OfflineVectorSymbolLibrary.drawSceneEmblem(
                 canvas = canvas,
                 width = width,
