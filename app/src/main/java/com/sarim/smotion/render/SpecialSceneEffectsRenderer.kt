@@ -218,7 +218,7 @@ object SpecialSceneEffectsRenderer {
         )
 
         val inkBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 5f * unit }
-        val activeGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFACC15.toInt(); style = Paint.Style.STROKE; strokeWidth = 9f * unit }
+        val activeGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD8FFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = 4f * unit }
         val boldTf = customTypeface?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC)
 
         panels.forEachIndexed { idx, (rect, bgCol, label) ->

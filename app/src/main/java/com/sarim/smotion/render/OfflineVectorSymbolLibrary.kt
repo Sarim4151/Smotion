@@ -61,7 +61,7 @@ object OfflineVectorSymbolLibrary {
         return when {
             text.contains("sail") || text.contains("ship") || text.contains("voyage") || text.contains("ocean") || text.contains("sea") -> SymbolId.SHIP
             text.contains("map") || text.contains("route") || text.contains("island") || text.contains("journey") || text.contains("expedition") -> SymbolId.COMPASS
-            text.contains("clue") || text.contains("evidence") || text.contains("search") || text.contains("investigat") || text.contains("detect") -> SymbolId.MAGNIFIER
+            text.contains("clue") || text.contains("evidence") || text.contains("search") || text.contains("investigat") || text.contains("detect") -> SymbolId.LIGHTBULB
             text.contains("carved") || text.contains("secret") || text.contains("classified") || text.contains("hidden") || text.contains("file") -> SymbolId.REDACTED
             text.contains("war") || text.contains("battle") || text.contains("attack") || text.contains("army") || text.contains("conquer") -> SymbolId.SWORDS
             text.contains("king") || text.contains("queen") || text.contains("empire") || text.contains("pharaoh") || text.contains("throne") -> SymbolId.CROWN

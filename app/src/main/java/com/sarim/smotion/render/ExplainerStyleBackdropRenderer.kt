@@ -111,26 +111,7 @@ object ExplainerStyleBackdropRenderer {
                 canvas.drawRect(pad, pad - 8f * unit, pad + (w - pad * 2f) * progress.coerceIn(0f, 1f), pad - 5f * unit, barP)
             }
             VoxTheme.INDUSTRIAL_GLITCH_HUD -> {
-                val pad = 28f * unit
-                val cut = 22f * unit
-                val framePath = Path().apply {
-                    moveTo(pad + cut, pad)
-                    lineTo(w - pad - cut, pad)
-                    lineTo(w - pad, pad + cut)
-                    lineTo(w - pad, h - pad - cut)
-                    lineTo(w - pad - cut, h - pad)
-                    lineTo(pad + cut, h - pad)
-                    lineTo(pad, h - pad - cut)
-                    lineTo(pad, pad + cut)
-                    close()
-                }
-                val frameP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0x66FACC15.toInt()
-                    style = Paint.Style.STROKE
-                    strokeWidth = 2.2f * unit
-                }
-                canvas.drawPath(framePath, frameP)
-                // Crisp subtle scanlines
+                // v16.2.1: Removed yellow outer border frame; keep clean subtle scanlines only
                 val scanP = Paint().apply { color = 0x0EFFFFFF }
                 val step = (8f * unit).coerceAtLeast(5f)
                 var y = 0f
@@ -138,12 +119,6 @@ object ExplainerStyleBackdropRenderer {
                     canvas.drawRect(0f, y, w, y + 1.5f * unit, scanP)
                     y += step
                 }
-                // Telemetry corner pulse dot
-                val pulse = (0.45f + 0.55f * sin(sec * 5.0f)).coerceIn(0f, 1f)
-                val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb((pulse * 220).toInt(), 250, 204, 21)
-                }
-                canvas.drawCircle(pad + 18f * unit, pad + 18f * unit, 5f * unit, dotP)
             }
             VoxTheme.SWISS_GRID_STOMP -> {
                 val pad = 28f * unit

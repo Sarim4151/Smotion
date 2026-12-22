@@ -1945,7 +1945,15 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             pushUndoSnapshot(st.scenes)
         }
         val updatedScenes = st.scenes.map { sc ->
-            sc.copy(style = sc.style.copy(showHeadline = enabled))
+            sc.copy(
+                style = sc.style.copy(
+                    showHeadline = enabled,
+                    textBehindSubject = if (enabled) sc.style.textBehindSubject else false,
+                    maskedWipeHeadline = if (enabled) sc.style.maskedWipeHeadline else false,
+                    ransomNoteHeadline = if (enabled) sc.style.ransomNoteHeadline else false,
+                    aeGlowingEditorialType = if (enabled) sc.style.aeGlowingEditorialType else false
+                )
+            )
         }
         _ui.update {
             it.copy(
@@ -4987,7 +4995,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     subjectOffsetY = -0.04f,
                     subjectScale = 1.10f,
                     showCaptions = true,
-                    showHeadline = true
+                    showHeadline = st.globalHeadlinesEnabled,
+                    textBehindSubject = if (st.globalHeadlinesEnabled) scene.style.textBehindSubject else false
                 )
             )
         }
@@ -5758,17 +5767,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         previousTemplates = usedSemanticTemplates
                     )
                     usedSemanticTemplates.add(dir.visualTemplate)
-                    val autoAnns = if (dir.intent == ScriptSemanticDirector.NarrativeIntent.SINGLE_CLUE_FOCUS && sc.customAnnotations.isEmpty()) {
-                        listOf(
-                            CustomAnnotationOverlay(
-                                id = "clue_circle_${sc.id}",
-                                kind = "CIRCLE",
-                                startX = 0.34f, startY = 0.36f, endX = 0.66f, endY = 0.60f,
-                                colorHex = 0xFFD32F2F.toInt(),
-                                delayMs = 360L
-                            )
-                        )
-                    } else sc.customAnnotations
+                    // v16.2.1: Never auto-inject red scribble circles
+                    val autoAnns = sc.customAnnotations
                     val domainOverlayPack = when (semanticProfile.domain) {
                         ScriptSemanticDirector.ScriptDomain.DEEP_SCIENCE -> "ARCHIVAL_GRID_BLUEPRINT"
                         ScriptSemanticDirector.ScriptDomain.MYTHOLOGY_LORE -> "PAPER_GRAIN_VIGNETTE"
@@ -5778,8 +5778,14 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         ScriptSemanticDirector.ScriptDomain.GEOPOLITICS_ECONOMICS -> "INK_BLEED_BORDER"
                         else -> "AUTO"
                     }
+                    val hlOn = state.globalHeadlinesEnabled
                     sc.copy(
                         style = sc.style.copy(
+                            showHeadline = hlOn,
+                            textBehindSubject = if (hlOn) sc.style.textBehindSubject else false,
+                            aeGlowingEditorialType = if (hlOn) sc.style.aeGlowingEditorialType else false,
+                            scribbleCallout = false,
+                            magnifyingGlassLoupe = false,
                             visualTemplate = if (sc.style.visualTemplate == "AUTO") dir.visualTemplate else sc.style.visualTemplate,
                             emphasizedWords = sc.style.emphasizedWords.ifBlank { dir.emphasizedWords },
                             mapRouteSpec = sc.style.mapRouteSpec.ifBlank { dir.mapRouteSpec },
@@ -6725,38 +6731,32 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     fun autoSplitLongScenes(maxDurationMs: Long = 5000L) {
         val st = _ui.value
         if (st.scenes.isEmpty()) return
-        val breakConjunctions = setOf("and", "but", "because", "so", "while", "when", "until", "then", "which")
         var current = st.scenes
         var splitsDone = 0
 
-        // Multi-pass (up to 4 passes) so even 12-16s scenes split cleanly into <= 5s beats
+        // v16.2.1: Strictly split ONLY at real sentence boundaries (.!?।) — never chop a single sentence into 1-2s fragments!
         repeat(4) {
             var passSplits = 0
             val nextPass = mutableListOf<SceneBeat>()
             for (sc in current) {
                 val dur = sc.endMs - sc.startMs
-                val tokens = sc.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-                if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO || dur <= maxDurationMs || tokens.size < 6) {
+                val sentences = sc.line.trim()
+                    .split(Regex("""(?<=[.!?।])\s+"""))
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO || dur <= maxDurationMs || sentences.size < 2) {
                     nextPass += sc
                     continue
                 }
-                val mid = tokens.size / 2
-                val searchRange = (mid - 3).coerceAtLeast(2)..(mid + 3).coerceAtMost(tokens.size - 2)
-                var splitAt = mid
-                for (i in searchRange) {
-                    val prev = tokens[i - 1]
-                    val cur = tokens[i].lowercase()
-                    if (prev.endsWith(",") || prev.endsWith(";") || prev.endsWith("—") || prev.endsWith(".") || cur in breakConjunctions) {
-                        splitAt = i
-                        break
-                    }
-                }
-                val leftLine = tokens.subList(0, splitAt).joinToString(" ").trim()
-                val rightLine = tokens.subList(splitAt, tokens.size).joinToString(" ").trim()
+                val halfSent = (sentences.size / 2).coerceAtLeast(1)
+                val leftLine = sentences.take(halfSent).joinToString(" ").trim()
+                val rightLine = sentences.drop(halfSent).joinToString(" ").trim()
                 if (leftLine.isBlank() || rightLine.isBlank()) {
                     nextPass += sc
                     continue
                 }
+                val tokens = sc.line.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
+                val splitAt = leftLine.split(Regex("""\s+""")).count { it.isNotBlank() }.coerceIn(1, (tokens.size - 1).coerceAtLeast(1))
 
                 // Prefer exact voice-synced word timestamp when available so we never cut mid-word
                 val wordAnchorMs = if (sc.words.size >= tokens.size && splitAt in sc.words.indices) {

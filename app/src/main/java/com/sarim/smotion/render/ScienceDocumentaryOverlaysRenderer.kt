@@ -147,7 +147,7 @@ object ScienceDocumentaryOverlaysRenderer {
             VoxGraphicOverlay.DATA_LINE_CHART -> drawDataLineChart(canvas, bounds, scene, progress, accentHex, unit)
             VoxGraphicOverlay.DATA_DONUT_CHART -> drawDataDonutChart(canvas, bounds, scene, progress, accentHex, unit)
             VoxGraphicOverlay.SCALE_MAGNITUDE_RULER -> drawScaleMagnitudeRuler(canvas, bounds, scene, progress, accentHex, unit)
-            VoxGraphicOverlay.MAGNIFIER_LOUPE -> drawMagnifierLoupe(canvas, bounds, progress, accentHex, unit)
+            VoxGraphicOverlay.MAGNIFIER_LOUPE -> Unit // v16.2.1: Magnifier loupe disabled
             VoxGraphicOverlay.VERDICT_STAMP_CARD -> drawVerdictStampCard(canvas, bounds, scene, progress, accentHex, unit)
             VoxGraphicOverlay.SCIENTIST_BIO_DOSSIER -> drawScientistBioDossier(canvas, bounds, scene, progress, accentHex, unit)
             VoxGraphicOverlay.YEAR_SCRUBBER_RULER -> drawYearScrubberRuler(canvas, bounds, scene, progress, accentHex, unit)

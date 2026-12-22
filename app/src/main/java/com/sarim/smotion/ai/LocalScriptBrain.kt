@@ -540,12 +540,50 @@ class LocalScriptBrain(private val context: Context) {
     }
 
     private fun splitScriptIntoSentences(script: String): List<String> {
-        val rawLines = script
-            .replace("\r\n", "\n")
-            .split(Regex("(?<=[.!?।])\\s+|\\n+"))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        return if (rawLines.isEmpty()) listOf(script.trim()) else rawLines
+        // v16.2.1: Strictly divide by real sentences — protect abbreviations & decimals,
+        // join soft line-wraps inside a sentence, and merge tiny 1-3 word orphan fragments.
+        val normalized = script.replace("\r\n", "\n").trim()
+        if (normalized.isEmpty()) return emptyList()
+
+        val paragraphs = normalized.split(Regex("""\n\s*\n+""")).map { para ->
+            val lines = para.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            lines.joinToString(" ").trim()
+        }.filter { it.isNotEmpty() }
+
+        val abbrevRegex = Regex("""\b(Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr|vs|etc|No|Inc|Ltd|e\.g|i\.e|U\.S|U\.K|a\.m|p\.m)\.""", RegexOption.IGNORE_CASE)
+        val decimalRegex = Regex("""(\d)\.(\d)""")
+        val rawSentences = mutableListOf<String>()
+        for (para in paragraphs) {
+            val safe = abbrevRegex.replace(para) { it.value.dropLast(1) + "\uE000" }
+                .let { decimalRegex.replace(it) { m -> "${m.groupValues[1]}\uE000${m.groupValues[2]}" } }
+            val parts = safe.split(Regex("""(?<=[.!?।])\s+"""))
+                .map { it.replace('\uE000', '.').trim() }
+                .filter { it.isNotEmpty() }
+            rawSentences.addAll(parts)
+        }
+
+        if (rawSentences.size <= 1) return if (rawSentences.isEmpty()) listOf(normalized) else rawSentences
+
+        // Merge ultra-short (<4 words, e.g. "Wait." or "Right?") orphan fragments into neighbor so no 1-2s micro-scenes appear
+        val merged = mutableListOf<String>()
+        var i = 0
+        while (i < rawSentences.size) {
+            val cur = rawSentences[i]
+            val wordCount = cur.split(Regex("""\s+""")).count { it.isNotBlank() }
+            if (wordCount < 4) {
+                if (i + 1 < rawSentences.size) {
+                    rawSentences[i + 1] = "$cur ${rawSentences[i + 1]}"
+                } else if (merged.isNotEmpty()) {
+                    merged[merged.lastIndex] = "${merged.last()} $cur"
+                } else {
+                    merged.add(cur)
+                }
+            } else {
+                merged.add(cur)
+            }
+            i++
+        }
+        return if (merged.isEmpty()) listOf(normalized) else merged
     }
 
     private fun ensureEngine(modelPath: String): Engine? {

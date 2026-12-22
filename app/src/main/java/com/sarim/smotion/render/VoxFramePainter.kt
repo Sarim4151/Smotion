@@ -643,7 +643,7 @@ class VoxFramePainter(
         val marginX = layout.marginX
 
         // 2 & 3. Vintage Torn-Newspaper Masthead Headline + Top-Right Circular Channel Seal (NO debug "SCENE X/Y"!)
-        val titleSheetHero = collageLook == CollageMotionKit.Look.TITLE_CARD && mainBmp == null && showProceduralProp
+        val titleSheetHero = scene.style.showHeadline && collageLook == CollageMotionKit.Look.TITLE_CARD && mainBmp == null && showProceduralProp
         if (scene.style.showHeadline && (isAeMode || scene.style.aeGlowingEditorialType)) {
             CinematicEditorialAeEngine.drawAeBehindSubjectTypography(
                 canvas = canvas,
@@ -716,8 +716,8 @@ class VoxFramePainter(
                 )
             }
             canvas.restore()
-            // v10.36 Word-Synced Hand-Drawn Highlighter & Red-Pen Editorial Marks
-            TornPaperMotionRenderer.drawWordSyncedEditorialMarks(
+            // v16.2.1: Red-pen scribble editorial marks disabled for clean frames
+            if (false) TornPaperMotionRenderer.drawWordSyncedEditorialMarks(
                 canvas = canvas,
                 width = width,
                 headerTop = layout.headerTop,
@@ -1001,7 +1001,7 @@ class VoxFramePainter(
                     RetentionMotionKit.boil(posterStep, scene.id, unit)
                 } else Triple(0f, 0f, 0f)
                 // v12.3.0 Text Behind Subject (AE Glowing Behind-Subject Typography is drawn earlier so it works with or without hero)
-                if (!isAeMode && !scene.style.aeGlowingEditorialType && scene.style.textBehindSubject) {
+                if (scene.style.showHeadline && !isAeMode && !scene.style.aeGlowingEditorialType && scene.style.textBehindSubject) {
                     MotionGraphicsFxEngine.drawTextBehindSubject(
                         canvas = canvas,
                         rawText = scene.headline.ifBlank { scene.line.take(26) },
@@ -1417,8 +1417,8 @@ class VoxFramePainter(
             }
         }
 
-        // v12.1.0 Vox Highlighter Sweep & Hand-Drawn Marker/Chalk Callouts + Halftone & 35mm Film Dust
-        if (scene.style.highlightSweep || scene.style.scribbleCallout) {
+        // v16.2.1: Scribble callouts disabled globally; keep clean highlighter sweep only when enabled
+        if (scene.style.highlightSweep) {
             MotionGraphicsFxEngine.drawHighlighterAndScribble(
                 canvas = canvas,
                 width = width,
@@ -1428,7 +1428,7 @@ class VoxFramePainter(
                 stopMotionFps = smFps,
                 accentHex = theme.accentHex,
                 highlightSweep = scene.style.highlightSweep,
-                scribbleCallout = scene.style.scribbleCallout,
+                scribbleCallout = false,
                 unit = unit,
                 seed = scene.id + sceneIndex * 19
             )
@@ -1447,7 +1447,8 @@ class VoxFramePainter(
                 seed = scene.id + sceneIndex * 23
             )
         }
-        if (scene.style.magnifyingGlassLoupe) {
+        // v16.2.1: Magnifying glass loupe disabled globally for distraction-free frames
+        if (false && scene.style.magnifyingGlassLoupe) {
             MotionGraphicsFxEngine.drawMagnifyingGlassLoupe(
                 canvas = canvas,
                 heroBmp = mainBmp,

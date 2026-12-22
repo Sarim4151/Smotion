@@ -240,8 +240,14 @@ fun PlaybookStudioDialog(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Black
                                 )
+                                val sheetCtx = androidx.compose.ui.platform.LocalContext.current
+                                val liveVersion = remember(sheetCtx) {
+                                    "v" + (runCatching {
+                                        sheetCtx.packageManager.getPackageInfo(sheetCtx.packageName, 0).versionName
+                                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "16.2.1")
+                                }
                                 Text(
-                                    "v15.8.0 • ${auditReport.detectedDomain.label} • Score ${auditReport.totalScore}/100 (${auditReport.grade})",
+                                    "$liveVersion • ${auditReport.detectedDomain.label} • Score ${auditReport.totalScore}/100 (${auditReport.grade})",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

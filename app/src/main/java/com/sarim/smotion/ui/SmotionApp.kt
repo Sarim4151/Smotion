@@ -302,8 +302,13 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                             ) {
+                                val liveAppVersion = remember(hostContext) {
+                                    "v" + (runCatching {
+                                        hostContext.packageManager.getPackageInfo(hostContext.packageName, 0).versionName
+                                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "16.2.1")
+                                }
                                 Text(
-                                    text = "v15.8.0",
+                                    text = liveAppVersion,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,

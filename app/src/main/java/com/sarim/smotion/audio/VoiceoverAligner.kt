@@ -101,20 +101,22 @@ object VoiceoverAligner {
         val boundaries = mutableListOf<Long>()
         boundaries.add(0L)
         val effectiveEnd = endAnchorMs.coerceIn((startAnchorMs + n * 550L).coerceAtMost(totalDurationMs), totalDurationMs)
+        val minSceneFloorMs = ((effectiveEnd - startAnchorMs).coerceAtLeast(550L) / n.coerceAtLeast(1))
+            .coerceIn(750L, 1800L)
         var currentAnchorMs = startAnchorMs.coerceIn(0L, effectiveEnd)
         var remainingWeight = weights.sum().coerceAtLeast(1.0)
 
         for (i in 0 until n - 1) {
             val w = weights[i].coerceAtLeast(1.0)
             val frac = (w / remainingWeight).coerceIn(0.0, 1.0)
-            val remainingAudioMs = (effectiveEnd - currentAnchorMs).coerceAtLeast(550L)
+            val remainingAudioMs = (effectiveEnd - currentAnchorMs).coerceAtLeast(minSceneFloorMs)
             val targetMs = currentAnchorMs + (remainingAudioMs * frac).toLong()
             val windowMs = (remainingAudioMs * frac * 0.45).toLong().coerceIn(900L, 2200L)
             val snappedMs = snapToBestPause(targetMs, pauses, windowMs)
 
             val prev = boundaries.last()
-            val minAllowed = prev + 550L
-            val maxAllowed = (effectiveEnd - (n - 1 - i) * 550L).coerceAtLeast(minAllowed)
+            val minAllowed = prev + minSceneFloorMs
+            val maxAllowed = (effectiveEnd - (n - 1 - i) * minSceneFloorMs).coerceAtLeast(minAllowed)
             val chosen = snappedMs.coerceIn(minAllowed, maxAllowed)
             boundaries.add(chosen)
 
@@ -777,33 +779,37 @@ object VoiceoverAligner {
             com.sarim.smotion.model.CameraMotionPreset.ZOOM_OUT,
             com.sarim.smotion.model.CameraMotionPreset.PAN_RIGHT_LEFT
         )
+        // v16.2.1: Strictly split ONLY at real sentence boundaries (.!?।) — never chop a single sentence mid-sentence!
         scenes.forEach { sc ->
             val dur = (sc.endMs - sc.startMs).coerceAtLeast(500L)
-            if (dur <= maxSceneMs || sc.graphicOverlay == com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
+            val sentences = sc.line.trim()
+                .split(Regex("""(?<=[.!?।])\s+"""))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (dur <= maxSceneMs || sentences.size < 2 || sc.graphicOverlay == com.sarim.smotion.model.VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) {
                 out += sc
             } else {
-                val parts = ((dur + maxSceneMs - 1L) / maxSceneMs).toInt().coerceIn(2, 4)
+                val parts = sentences.size.coerceAtMost(4)
                 splitCount++
-                val words = sc.line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-                val stepMs = dur / parts
-                for (p in 0 until parts) {
-                    val pStart = sc.startMs + stepMs * p
-                    val pEnd = if (p == parts - 1) sc.endMs else (sc.startMs + stepMs * (p + 1)).coerceAtLeast(pStart + 500L)
-                    val wStart = (words.size * p) / parts
-                    val wEnd = if (p == parts - 1) words.size else ((words.size * (p + 1)) / parts).coerceAtLeast(wStart)
-                    val pLine = if (words.size >= parts && wEnd > wStart) {
-                        words.subList(wStart, wEnd).joinToString(" ")
-                    } else sc.line
-                    val pWords = buildWordTimings(pLine, pStart, pEnd)
+                val totalWords = sentences.sumOf { s -> s.split(Regex("""\s+""")).count { it.isNotBlank() } }.coerceAtLeast(1)
+                var curStart = sc.startMs
+                val groupSize = (sentences.size + parts - 1) / parts
+                val groups = sentences.chunked(groupSize)
+                groups.forEachIndexed { p, grp ->
+                    val pLine = grp.joinToString(" ")
+                    val gWords = pLine.split(Regex("""\s+""")).count { it.isNotBlank() }.coerceAtLeast(1)
+                    val pEnd = if (p == groups.lastIndex) sc.endMs else (curStart + (dur * gWords) / totalWords).coerceAtLeast(curStart + 1000L).coerceAtMost(sc.endMs - 500L)
+                    val pWords = buildWordTimings(pLine, curStart, pEnd)
                     val altCam = if (p == 0) sc.cameraMotion else camCycle[(sc.id + p) % camCycle.size]
                     out += sc.copy(
                         line = pLine,
-                        startMs = pStart,
+                        startMs = curStart,
                         endMs = pEnd,
                         words = pWords,
                         cameraMotion = altCam,
                         approved = false
                     )
+                    curStart = pEnd
                 }
             }
         }

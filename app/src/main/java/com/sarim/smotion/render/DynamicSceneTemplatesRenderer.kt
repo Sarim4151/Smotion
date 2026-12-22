@@ -493,13 +493,9 @@ object DynamicSceneTemplatesRenderer {
                 canvas.drawRect(-r, -r, r, r, sheenP)
                 canvas.restore()
 
-                // Double brass spyglass rim + rotating degree ticks
+                // v16.2.1: Clean neutral paper rim (no yellow/gold border)
                 canvas.drawCircle(0f, 0f, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; strokeWidth = 11f * strokeUnit; color = Color.rgb(212, 168, 78)
-                })
-                canvas.drawCircle(0f, 0f, r + 9f * strokeUnit, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; strokeWidth = 2.5f * strokeUnit; color = Color.argb(160, 245, 224, 170)
-                    pathEffect = DashPathEffect(floatArrayOf(14f * strokeUnit, 10f * strokeUnit), (elapsedMs / 40f))
+                    style = Paint.Style.STROKE; strokeWidth = 3.5f * strokeUnit; color = Color.argb(195, 246, 243, 236)
                 })
             }
 
@@ -526,11 +522,9 @@ object DynamicSceneTemplatesRenderer {
                 ProPaperMotionKit.drawFocusRackBitmap(canvas, bmp, -halfW, -halfH, elapsedMs, basePaint)
                 canvas.restore()
 
+                // v16.2.1: Clean neutral off-white paper edge (no yellow accent border)
                 canvas.drawPath(oct, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; strokeWidth = 7f * strokeUnit; color = accentHex
-                })
-                canvas.drawPath(oct, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; strokeWidth = 2.2f * strokeUnit; color = Color.rgb(248, 242, 226)
+                    style = Paint.Style.STROKE; strokeWidth = 3.2f * strokeUnit; color = Color.argb(200, 246, 243, 236)
                 })
             }
 
@@ -555,11 +549,9 @@ object DynamicSceneTemplatesRenderer {
                 ProPaperMotionKit.drawFocusRackBitmap(canvas, bmp, -halfW, -halfH, elapsedMs, basePaint)
                 canvas.restore()
 
+                // v16.2.1: Clean subtle paper edge (no yellow/gold border)
                 canvas.drawPath(arch, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; strokeWidth = 8f * strokeUnit; color = Color.rgb(235, 224, 198)
-                })
-                canvas.drawPath(arch, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; strokeWidth = 2.5f * strokeUnit; color = Color.rgb(198, 152, 68)
+                    style = Paint.Style.STROKE; strokeWidth = 3.2f * strokeUnit; color = Color.argb(190, 244, 240, 232)
                 })
             }
 
