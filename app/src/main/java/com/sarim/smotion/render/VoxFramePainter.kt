@@ -759,8 +759,9 @@ class VoxFramePainter(
             val heroEnterAt = primaryHeroCfg?.enterDelayMs?.takeIf { it >= 0L } ?: 0L
             val heroExitAt = primaryHeroCfg?.exitAtMs ?: -1L
             val heroVisible = elapsed >= heroEnterAt && (heroExitAt <= heroEnterAt || elapsed <= heroExitAt)
-            val heroExitFactor = if (heroExitAt > heroEnterAt && elapsed > heroExitAt - 140L) {
-                ((heroExitAt - elapsed).toFloat() / 140f).coerceIn(0f, 1f)
+            val heroExitFactor = if (heroExitAt > heroEnterAt && elapsed > heroExitAt - 220L) {
+                val rawT = ((heroExitAt - elapsed).toFloat() / 220f).coerceIn(0f, 1f)
+                rawT * rawT * (3f - 2f * rawT)
             } else 1f
             val heroElapsed = (elapsed - heroEnterAt).coerceAtLeast(0L)
             if (mainBmp != null && heroVisible && heroExitFactor > 0.01f) {
@@ -1177,8 +1178,9 @@ class VoxFramePainter(
                 val exitAt = assetCfg?.exitAtMs ?: -1L
                 if (elapsed < enterAt) return@forEachIndexed
                 if (exitAt > enterAt && elapsed > exitAt) return@forEachIndexed
-                val exitFactor = if (exitAt > enterAt && elapsed > exitAt - 140L) {
-                    ((exitAt - elapsed).toFloat() / 140f).coerceIn(0f, 1f)
+                val exitFactor = if (exitAt > enterAt && elapsed > exitAt - 220L) {
+                    val rawT = ((exitAt - elapsed).toFloat() / 220f).coerceIn(0f, 1f)
+                    rawT * rawT * (3f - 2f * rawT)
                 } else 1f
                 if (exitFactor <= 0.01f) return@forEachIndexed
                 val extraElapsed = (elapsed - enterAt).coerceAtLeast(0L)
@@ -1290,8 +1292,10 @@ class VoxFramePainter(
             val propExitAt = propCfg?.exitAtMs ?: -1L
             if (elapsed < propDelay) return@forEachIndexed
             if (propExitAt > propDelay && elapsed > propExitAt) return@forEachIndexed
-            val propExitFactor = if (propExitAt > propDelay && elapsed > propExitAt - 140L) {
-                ((propExitAt - elapsed).toFloat() / 140f).coerceIn(0f, 1f)
+            // v16.1.5: Slow, smooth 600ms prop dissolve so props never vanish abruptly when the next prop arrives
+            val propExitFactor = if (propExitAt > propDelay && elapsed > propExitAt - 600L) {
+                val rawT = ((propExitAt - elapsed).toFloat() / 600f).coerceIn(0f, 1f)
+                rawT * rawT * (3f - 2f * rawT)
             } else 1f
             if (propExitFactor <= 0.01f) return@forEachIndexed
             val propElapsed = (elapsed - propDelay).coerceAtLeast(0L)

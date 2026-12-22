@@ -1470,9 +1470,13 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
                 for (hi in sortedHeroes.indices) {
                     val curIdx = sortedHeroes[hi]
                     val curEnter = choreographedAssets[curIdx].enterDelayMs.coerceAtLeast(0L)
+                    val existingExit = choreographedAssets[curIdx].exitAtMs
                     exitByIdx[curIdx] = if (hi + 1 < sortedHeroes.size) {
-                        val nextEnter = choreographedAssets[sortedHeroes[hi + 1]].enterDelayMs.coerceAtLeast(curEnter + 320L)
-                        nextEnter + 80L
+                        if (existingExit > curEnter) existingExit
+                        else {
+                            val nextEnter = choreographedAssets[sortedHeroes[hi + 1]].enterDelayMs.coerceAtLeast(curEnter + 220L)
+                            nextEnter + 220L
+                        }
                     } else {
                         -1L
                     }

@@ -100,8 +100,16 @@ object AssetAnimationEngine {
         val ease = easeOutCubic(t420)
         val spring = springOvershoot(t420)
         val landing = (1f - ease).coerceIn(0f, 1f)
-        val exitScale = (0.62f + 0.38f * exitFactor).coerceIn(0.05f, 1f)
-        val exitSlide = (1f - exitFactor).coerceIn(0f, 1f) * 65f * unit * sideSign
+        val exitScale = if (role == AssetRole.PROP_OVERLAY) {
+            (0.88f + 0.12f * exitFactor).coerceIn(0.10f, 1f)
+        } else {
+            (0.72f + 0.28f * exitFactor).coerceIn(0.05f, 1f)
+        }
+        val exitSlide = if (role == AssetRole.PROP_OVERLAY) {
+            (1f - exitFactor).coerceIn(0f, 1f) * 18f * unit * sideSign
+        } else {
+            (1f - exitFactor).coerceIn(0f, 1f) * 52f * unit * sideSign
+        }
         val phase = assetIndex * 1.65 + sceneIndex * 0.9
         val voiceBoost = 1f + speechEnergy * 0.032f + beatPulse * 0.028f
 
