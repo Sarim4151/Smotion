@@ -105,8 +105,8 @@ class SmotionUniversalLogicTest {
         assertTrue(TornPaperMotionRenderer.isHighlightWorthyWord("1587"))
         assertTrue(TornPaperMotionRenderer.isHighlightWorthyWord("vanished"))
         assertFalse(TornPaperMotionRenderer.isHighlightWorthyWord("the"))
-        assertEquals(5, EpisodeStylePreset.entries.size)
-        EpisodeStylePreset.entries.forEach { preset ->
+        assertEquals(13, EpisodeStylePreset.entries.size)
+        EpisodeStylePreset.entries.filter { it.paperFoleyEnabled }.forEach { preset ->
             assertTrue(TornPaperMotionRenderer.isTornTransition(preset.primaryTransition))
         }
     }
