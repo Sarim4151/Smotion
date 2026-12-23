@@ -244,7 +244,7 @@ fun PlaybookStudioDialog(
                                 val liveVersion = remember(sheetCtx) {
                                     "v" + (runCatching {
                                         sheetCtx.packageManager.getPackageInfo(sheetCtx.packageName, 0).versionName
-                                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "16.2.1")
+                                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "16.2.2")
                                 }
                                 Text(
                                     "$liveVersion • ${auditReport.detectedDomain.label} • Score ${auditReport.totalScore}/100 (${auditReport.grade})",
