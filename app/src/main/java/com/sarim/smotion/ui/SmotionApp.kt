@@ -305,7 +305,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 val liveAppVersion = remember(hostContext) {
                                     "v" + (runCatching {
                                         hostContext.packageManager.getPackageInfo(hostContext.packageName, 0).versionName
-                                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "16.2.2")
+                                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "16.2.3")
                                 }
                                 Text(
                                     text = liveAppVersion,

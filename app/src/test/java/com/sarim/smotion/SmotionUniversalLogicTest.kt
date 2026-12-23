@@ -300,7 +300,7 @@ class SmotionUniversalLogicTest {
             ),
             SceneBeat(
                 id = 2,
-                line = "This is a very long documentary scene explaining every single forensic detail of the hijack across fourteen seconds of narration.",
+                line = "This is a very long documentary scene explaining every single forensic detail of the hijack. Investigators traced the ransom bills across fourteen seconds of narration.",
                 headline = "LONG SCENE",
                 surroundings = "plane",
                 animation = MotionPreset.KEN_BURNS,
@@ -906,7 +906,8 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             sceneIndex = 2,
             totalScenes = 5
         )
-        assertTrue(mysteryStyle.magnifyingGlassLoupe)
+        assertFalse(mysteryStyle.magnifyingGlassLoupe)
+        assertFalse(mysteryStyle.scribbleCallout)
         assertTrue(mysteryStyle.paperShadowboxTunnel)
 
         val saasStyle = com.sarim.smotion.ai.VoxDirectorPlaybook.inferPaperStyleForScript(
