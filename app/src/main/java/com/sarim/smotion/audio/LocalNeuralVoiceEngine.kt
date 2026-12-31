@@ -777,10 +777,11 @@ object LocalNeuralVoiceEngine {
             }
 
             val expressiveSentences = parseScriptIntoExpressiveSentences(scriptText, sentencePauseMs)
+            // v16.3.1: Calm, human documentary pacing (no artificial +3% rush on Piper/Kokoro)
             val baseSpeed = if (pack.arch == EngineArch.PIPER_VITS) {
-                (speed * 1.03f).coerceIn(0.88f, 1.25f)
+                (speed * 0.96f).coerceIn(0.80f, 1.20f)
             } else {
-                (speed * 0.99f).coerceIn(0.85f, 1.20f)
+                (speed * 0.95f).coerceIn(0.80f, 1.18f)
             }
             val expr = expressiveness.coerceIn(0f, 1f)
             val allChunks = mutableListOf<FloatArray>()
@@ -794,11 +795,18 @@ object LocalNeuralVoiceEngine {
 
             SmotionLogStore.i(TAG, "Split script into ${expressiveSentences.size} expressive sentence(s), sid=$sid, baseSpeed=$baseSpeed, emotion=${emotionMode.key}, expr=$expr")
 
+            // v16.3.1: Natural 220ms room-tone lead-in so opening words ("Look at...") never clip or burst in
+            val leadInSamples = (220 * sampleRate) / 1000
+            allChunks += buildNaturalRoomPause(leadInSamples, 7)
+            cumulativeSamples += leadInSamples
+
             for ((idx, expSent) in expressiveSentences.withIndex()) {
                 val sentence = expSent.rawSentence
                 val mood = resolveSentenceMood(sentence, idx, expressiveSentences.size, emotionMode)
                 val delivery = moodDelivery(mood, expr, sentencePauseMs)
-                val sentSpeed = (baseSpeed * delivery.speedMul).coerceIn(0.84f, 1.26f)
+                // Opening hook sentence (idx == 0) gets a slightly more deliberate, authoritative pace
+                val hookPaceMul = if (idx == 0) 0.94f else 1.0f
+                val sentSpeed = (baseSpeed * delivery.speedMul * hookPaceMul).coerceIn(0.78f, 1.22f)
                 onProgress("Synthesizing ${mood.name.lowercase()} delivery (${idx + 1}/${expressiveSentences.size})...")
                 val clauses = expSent.clauses
                 val startMs = (cumulativeSamples * 1000L) / max(1, sampleRate)
@@ -814,6 +822,9 @@ object LocalNeuralVoiceEngine {
                         continue
                     }
                     var rawSamples: FloatArray
+                    // v16.3.1: Short punchy clauses (<= 6 words, e.g. "Look at your hand right now") are slowed 6% so TTS never rushes them
+                    val clauseWords = clause.split(Regex("""\s+""")).count { it.isNotBlank() }
+                    val clauseSpeed = (sentSpeed * if (clauseWords <= 6) 0.94f else 1.0f).coerceIn(0.76f, 1.22f)
                     if (isPhonon && phononDir != null) {
                         val langCode = if (pack.isHindi) "hi" else "en"
                         rawSamples = PhononNativeBridge.synthesizeClause(phononDir, clause, langCode)
@@ -826,8 +837,8 @@ object LocalNeuralVoiceEngine {
                                 rawSamples = PhononNativeBridge.synthesizeClause(phononDir, simplified, langCode)
                             }
                         }
-                        if (rawSamples.isNotEmpty() && abs(sentSpeed - 1f) > 0.02f) {
-                            rawSamples = timeStretchSmooth(rawSamples, sentSpeed)
+                        if (rawSamples.isNotEmpty() && abs(clauseSpeed - 1f) > 0.02f) {
+                            rawSamples = timeStretchSmooth(rawSamples, clauseSpeed)
                         }
                         sampleRate = PhononNativeBridge.SAMPLE_RATE
                     } else {
@@ -835,7 +846,7 @@ object LocalNeuralVoiceEngine {
                         var generated = sherpa.generate(
                             text = clause,
                             sid = sid,
-                            speed = sentSpeed
+                            speed = clauseSpeed
                         )
                         if (generated.samples.isEmpty()) {
                             val simplified = clause.replace(Regex("""[^A-Za-z0-9\u0900-\u097F\s.,!?']"""), " ")
@@ -846,7 +857,7 @@ object LocalNeuralVoiceEngine {
                                 generated = sherpa.generate(
                                     text = simplified,
                                     sid = sid,
-                                    speed = sentSpeed
+                                    speed = clauseSpeed
                                 )
                             }
                         }
@@ -1128,22 +1139,22 @@ object LocalNeuralVoiceEngine {
                 }
                 tok == "⟦ELLIP⟧" -> {
                     pendingText.append(before)
-                    flushClause(460)
+                    flushClause(520)
                 }
                 tok == "⟦DASH⟧" -> {
                     pendingText.append(before)
-                    flushClause(330)
+                    flushClause(440)
                 }
                 tok == ";" || tok == ":" -> {
                     pendingText.append(before).append(tok)
                     val wc = pendingText.toString().trim().split(Regex("""\s+""")).count { it.isNotBlank() }
-                    if (wc >= 2) flushClause(290)
+                    if (wc >= 2) flushClause(340)
                 }
                 tok == "," -> {
                     pendingText.append(before).append(",")
                     val wc = pendingText.toString().trim().split(Regex("""\s+""")).count { it.isNotBlank() }
-                    // Pause at every meaningful comma clause (>= 3 words) so speech breathes naturally
-                    if (wc >= 3) flushClause(210)
+                    // v16.3.1: Pause at meaningful comma clauses (>= 2 words, e.g. "Worse still,", "Now imagine,") for natural breath
+                    if (wc >= 2) flushClause(250)
                 }
             }
         }
@@ -1154,7 +1165,26 @@ object LocalNeuralVoiceEngine {
         if (tail.isNotBlank()) {
             result += ExpressiveClause(text = tail, trailingPauseMs = 0)
         }
-        return result
+        // v16.3.1: Auto-insert a natural 180ms breath inside long unpunctuated clauses (>= 10 words) before contrast/flow pivots
+        val pivotWords = setOf("yet", "but", "because", "until", "before", "while", "instead", "however", "which")
+        val refined = mutableListOf<ExpressiveClause>()
+        for (c in result) {
+            val words = c.text.split(Regex("""\s+""")).filter { it.isNotBlank() }
+            if (words.size >= 10) {
+                val splitIdx = words.indices.firstOrNull { i ->
+                    i in 4..(words.size - 4) && words[i].lowercase().trim(',', '.', ';', ':') in pivotWords
+                }
+                if (splitIdx != null) {
+                    val left = words.subList(0, splitIdx).joinToString(" ")
+                    val right = words.subList(splitIdx, words.size).joinToString(" ")
+                    refined += ExpressiveClause(text = left, trailingPauseMs = 190)
+                    refined += ExpressiveClause(text = right, trailingPauseMs = c.trailingPauseMs)
+                    continue
+                }
+            }
+            refined += c
+        }
+        return refined
     }
 
     private fun sanitizeTextForSpeech(raw: String): String {
@@ -1169,6 +1199,9 @@ object LocalNeuralVoiceEngine {
             .replace("‘", "'")
             .replace("’", "'")
             .replace(Regex("""(\d+(?:\.\d+)?)%"""), "$1 percent")
+            .replace(Regex("""(\d+)-([A-Za-z]+)(?:-([A-Za-z]+))?""")) { m ->
+                listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]).filter { it.isNotBlank() }.joinToString(" ")
+            }
             .replace(Regex("""\b(1[1-9])([0-9]{2})\b""")) { m ->
                 val century = m.groupValues[1].toInt()
                 val yr = m.groupValues[2].toInt()
@@ -1248,7 +1281,7 @@ object LocalNeuralVoiceEngine {
             VoiceEmotionMode.AUTO_ADAPTIVE -> Unit
         }
         val l = sentence.lowercase()
-        val energeticHits = listOf("what if", "imagine", "suddenly", "explode", "instantly", "fastest", "shocking", "never", "wait", "stop", "look", "every single", "crazy", "impossible")
+        val energeticHits = listOf("what if", "imagine", "suddenly", "explode", "instantly", "fastest", "shocking", "never", "every single", "crazy", "impossible")
         val enthusiasticHits = listOf("incredible", "amazing", "breakthrough", "discovered", "revealed", "million", "billion", "revolutionary", "genius", "brilliant", "miracle", "finally", "extraordinary", "transformed", "power")
         val suspenseHits = listOf("vanished", "disappeared", "ghost", "secret", "shadow", "unsolved", "nobody knows", "mystery", "missing", "buried", "dark", "silent", "whisper", "abandoned", "clue", "roanoke", "weird")
         val calmHits = listOf("centuries", "ancient", "quietly", "slowly", "peaceful", "memory", "warm", "gentle", "home", "family", "remember", "ocean", "stars", "forever", "still", "softly")
@@ -1267,11 +1300,11 @@ object LocalNeuralVoiceEngine {
         // v13.2.1: Keep pitchMul = 1.0f so natural neural prosody is preserved without
         // granular OLA comb-filter / metallic artifacts; express emotion cleanly via pacing, pauses & dynamics.
         val target = when (mood) {
-            SentenceMood.ENERGETIC -> MoodDelivery(1.055f, 1.000f, 1.06f, (basePauseMs * 0.74f).toInt())
-            SentenceMood.ENTHUSIASTIC -> MoodDelivery(1.040f, 1.000f, 1.08f, (basePauseMs * 0.84f).toInt())
-            SentenceMood.CALM -> MoodDelivery(0.955f, 1.000f, 0.95f, (basePauseMs * 1.30f).toInt())
-            SentenceMood.SUSPENSE -> MoodDelivery(0.960f, 1.000f, 0.96f, (basePauseMs * 1.40f).toInt())
-            SentenceMood.DOCUMENTARY -> MoodDelivery(1.005f, 1.000f, 1.00f, basePauseMs)
+            SentenceMood.ENERGETIC -> MoodDelivery(1.000f, 1.000f, 1.05f, (basePauseMs * 0.95f).toInt())
+            SentenceMood.ENTHUSIASTIC -> MoodDelivery(0.995f, 1.000f, 1.06f, (basePauseMs * 0.98f).toInt())
+            SentenceMood.CALM -> MoodDelivery(0.945f, 1.000f, 0.96f, (basePauseMs * 1.30f).toInt())
+            SentenceMood.SUSPENSE -> MoodDelivery(0.950f, 1.000f, 0.97f, (basePauseMs * 1.40f).toInt())
+            SentenceMood.DOCUMENTARY -> MoodDelivery(0.985f, 1.000f, 1.00f, (basePauseMs * 1.05f).toInt())
         }
         fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
         return MoodDelivery(

@@ -1347,4 +1347,17 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertEquals(SceneTransitionType.GLOWING_LASER_WIPE, preset.primaryTransition)
         assertFalse(preset.paperFoleyEnabled)
     }
+
+    @Test
+    fun v1631NarratorAutoPausesAtDashCommaAndLongPivots() {
+        val parsed = com.sarim.smotion.audio.LocalNeuralVoiceEngine.parseScriptIntoExpressiveSentences(
+            "Look at your hand right now — you think you see it live, yet your brain shows an 80-millisecond-old recording."
+        )
+        assertEquals(1, parsed.size)
+        val clauses = parsed.first().clauses
+        assertTrue("Expected >= 3 expressive clauses with pauses", clauses.size >= 3)
+        assertTrue("Em-dash clause should have >= 400ms pause", clauses[0].trailingPauseMs >= 400)
+        assertTrue("Comma clause should have >= 230ms pause", clauses[1].trailingPauseMs >= 230)
+        assertTrue("Hyphenated number should be smoothed for speech", clauses.last().text.contains("80 millisecond old"))
+    }
 }
