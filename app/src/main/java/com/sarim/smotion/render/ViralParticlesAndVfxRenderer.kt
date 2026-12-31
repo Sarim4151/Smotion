@@ -241,6 +241,73 @@ object ViralParticlesAndVfxRenderer {
                 ComicAndMangaOverlaysRenderer.drawKirbyKrackleEnergy(canvas, width, height, elapsedMs, unit)
             }
 
+            SceneParticlePreset.CHERRY_PETALS -> {
+                val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                for (i in 0 until 34) {
+                    val depth = 0.55f + (i % 4) * 0.22f
+                    val speedY = (0.085f + (i % 5) * 0.024f) * depth
+                    val speedX = (0.045f + (i % 3) * 0.018f) * depth
+                    val bx = ((i * 193 + 37) % 1000) / 1000f
+                    val by = ((i * 317 + 83) % 1000) / 1000f
+                    val x = ((bx + t * speedX + sin(t * 1.6f + i * 0.9f).toFloat() * 0.045f + 2f) % 1f) * w
+                    val y = ((by + t * speedY) % 1f) * h
+                    val rx = (7.5f + (i % 4) * 2.4f) * unit * depth
+                    val ry = rx * 0.56f
+                    val rot = (t * (42f + (i % 5) * 18f) + i * 47f) % 360f
+                    val tumble = 0.38f + 0.62f * kotlin.math.abs(cos(t * 2.1f + i * 1.3f).toFloat())
+                    val alpha = (145 + (depth * 75).toInt()).coerceIn(120, 232)
+                    p.color = when (i % 3) {
+                        0 -> Color.argb(alpha, 255, 186, 208)
+                        1 -> Color.argb(alpha, 255, 218, 230)
+                        else -> Color.argb(alpha, 248, 154, 186)
+                    }
+                    canvas.save()
+                    canvas.translate(x, y)
+                    canvas.rotate(rot)
+                    canvas.scale(1f, tumble)
+                    canvas.drawOval(RectF(-rx, -ry, rx, ry), p)
+                    canvas.restore()
+                }
+            }
+
+            SceneParticlePreset.FIREFLIES_GLOW -> {
+                // Soft low atmospheric mist veil
+                val mistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        0f, h * 0.68f, 0f, h,
+                        intArrayOf(Color.TRANSPARENT, Color.argb(48, 196, 224, 242), Color.argb(72, 168, 206, 228)),
+                        floatArrayOf(0f, 0.55f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(0f, h * 0.68f, w, h, mistPaint)
+
+                // Warm glowing bobbing fireflies
+                val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                for (i in 0 until 28) {
+                    val bx = ((i * 223 + 41) % 1000) / 1000f
+                    val by = 0.16f + (((i * 359 + 67) % 1000) / 1000f) * 0.74f
+                    val x = ((bx + sin(t * (0.45f + (i % 4) * 0.12f) + i * 1.4f).toFloat() * 0.06f + 1f) % 1f) * w
+                    val y = (by + cos(t * (0.55f + (i % 3) * 0.15f) + i * 2.1f).toFloat() * 0.04f) * h
+                    val pulse = 0.25f + 0.75f * ((sin(t * (2.2f + (i % 5) * 0.45f) + i * 1.7f).toFloat() + 1f) * 0.5f)
+                    val haloR = (14f + (i % 4) * 5.5f) * unit * (0.7f + 0.35f * pulse)
+                    haloPaint.shader = RadialGradient(
+                        x, y, haloR,
+                        intArrayOf(
+                            Color.argb((195 * pulse).toInt(), 255, 222, 118),
+                            Color.argb((85 * pulse).toInt(), 255, 178, 62),
+                            Color.TRANSPARENT
+                        ),
+                        floatArrayOf(0f, 0.42f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(x, y, haloR, haloPaint)
+                    corePaint.color = Color.argb((245 * pulse).toInt(), 255, 250, 224)
+                    canvas.drawCircle(x, y, (2.6f + (i % 3) * 0.9f) * unit, corePaint)
+                }
+            }
+
             else -> Unit
         }
     }
@@ -429,6 +496,93 @@ object ViralParticlesAndVfxRenderer {
 
             SceneVfxPreset.MANGA_SCREENTONE_FX -> {
                 ComicAndMangaOverlaysRenderer.drawMangaScreentoneFx(canvas, width, height, elapsedMs, unit)
+            }
+
+            SceneVfxPreset.VOLUMETRIC_GOD_RAYS -> {
+                val t = elapsedMs / 1000f
+                val srcX = w * 0.14f
+                val srcY = -h * 0.08f
+                // Warm upper-left sun source glow
+                val sunPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = RadialGradient(
+                        srcX, h * 0.04f, max(w, h) * 0.55f,
+                        intArrayOf(Color.argb(92, 255, 236, 176), Color.argb(38, 255, 206, 128), Color.TRANSPARENT),
+                        floatArrayOf(0f, 0.42f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(0f, 0f, w, h, sunPaint)
+
+                // 6 angled volumetric light shafts breathing softly
+                for (i in 0 until 6) {
+                    val drift = sin(t * (0.45f + i * 0.08f) + i * 1.1f).toFloat() * w * 0.025f
+                    val breath = 0.62f + 0.38f * sin(t * (0.85f + i * 0.14f) + i * 1.7f).toFloat()
+                    val topX = srcX + (i - 1.5f) * w * 0.055f + drift * 0.4f
+                    val botX = w * (0.16f + i * 0.17f) + drift
+                    val topHalf = (18f + (i % 3) * 10f) * unit
+                    val botHalf = (68f + (i % 3) * 28f) * unit
+                    val rayPath = Path().apply {
+                        moveTo(topX - topHalf, srcY)
+                        lineTo(topX + topHalf, srcY)
+                        lineTo(botX + botHalf, h * 0.96f)
+                        lineTo(botX - botHalf, h * 0.96f)
+                        close()
+                    }
+                    val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(
+                            topX, 0f, botX, h * 0.92f,
+                            intArrayOf(
+                                Color.argb((66 * breath).toInt(), 255, 242, 198),
+                                Color.argb((34 * breath).toInt(), 255, 218, 146),
+                                Color.TRANSPARENT
+                            ),
+                            floatArrayOf(0f, 0.55f, 1f),
+                            Shader.TileMode.CLAMP
+                        )
+                    }
+                    canvas.drawPath(rayPath, rayPaint)
+                }
+            }
+
+            SceneVfxPreset.CINEMATIC_BLOOM_FINISH -> {
+                val t = elapsedMs / 1000f
+                val pulse = 0.88f + 0.12f * sin(t * 1.2f).toFloat()
+                // Warm golden-hour highlight bloom
+                val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = RadialGradient(
+                        w * 0.52f, h * 0.34f, max(w, h) * 0.62f,
+                        intArrayOf(
+                            Color.argb((64 * pulse).toInt(), 255, 224, 152),
+                            Color.argb((28 * pulse).toInt(), 255, 178, 96),
+                            Color.TRANSPARENT
+                        ),
+                        floatArrayOf(0f, 0.48f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(0f, 0f, w, h, bloomPaint)
+
+                // Filmic teal shadow grade at bottom corners
+                val tealShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        0f, h * 0.58f, 0f, h,
+                        intArrayOf(Color.TRANSPARENT, Color.argb(44, 14, 72, 92)),
+                        null,
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(0f, h * 0.58f, w, h, tealShadow)
+
+                // Soft cinema finish vignette
+                val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = RadialGradient(
+                        w * 0.5f, h * 0.5f, max(w, h) * 0.72f,
+                        intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(115, 6, 8, 14)),
+                        floatArrayOf(0f, 0.62f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(0f, 0f, w, h, vigPaint)
             }
 
             else -> Unit

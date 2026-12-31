@@ -3525,17 +3525,47 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
      */
     fun applyEpisodeStylePreset(preset: EpisodeStylePreset) {
         val currentScenes = _ui.value.scenes
-        val isSmoothDigital = ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(preset.theme)
+        val isStepUpgrade = preset == EpisodeStylePreset.STEP_UPGRADE_SHOWCASE
+        val isSmoothDigital = ExplainerStyleBackdropRenderer.isSmoothDigitalExplainer(preset.theme) || isStepUpgrade
         val isExplainer = ExplainerStyleBackdropRenderer.isExplainerTheme(preset.theme)
+        val fullScriptLower = currentScenes.joinToString(" ") { "${it.headline} ${it.line}" }.lowercase()
+        val prefersPetals = listOf("cherry", "blossom", "petal", "sakura", "flower", "valley", "spring").any { it in fullScriptLower }
+        val total = currentScenes.size.coerceAtLeast(1)
         val updatedScenes = currentScenes.mapIndexed { idx, s ->
-            val tr = when {
-                idx == 0 -> if (_ui.value.enablePaperTearHook && preset.paperFoleyEnabled) preset.primaryTransition else SceneTransitionType.DIP_TO_BLACK
-                idx % 2 == 1 -> preset.primaryTransition
-                else -> preset.secondaryTransition
+            val tr = if (isStepUpgrade) {
+                when {
+                    idx == 0 -> SceneTransitionType.DIP_TO_BLACK
+                    total >= 2 && idx == total - 1 -> SceneTransitionType.BEFORE_AFTER_SPLIT_COMPARE
+                    else -> SceneTransitionType.GLOWING_LASER_WIPE
+                }
+            } else {
+                when {
+                    idx == 0 -> if (_ui.value.enablePaperTearHook && preset.paperFoleyEnabled) preset.primaryTransition else SceneTransitionType.DIP_TO_BLACK
+                    idx % 2 == 1 -> preset.primaryTransition
+                    else -> preset.secondaryTransition
+                }
             }
+            val stepFrac = (idx + 1).toFloat() / total.toFloat()
+            val stepParticles = if (isStepUpgrade) {
+                when {
+                    stepFrac < 0.35f -> SceneParticlePreset.NONE
+                    prefersPetals -> SceneParticlePreset.CHERRY_PETALS
+                    else -> SceneParticlePreset.FIREFLIES_GLOW
+                }
+            } else s.particlePreset
+            val stepVfx = if (isStepUpgrade) {
+                when {
+                    stepFrac < 0.45f -> SceneVfxPreset.NONE
+                    stepFrac < 0.80f -> SceneVfxPreset.VOLUMETRIC_GOD_RAYS
+                    else -> SceneVfxPreset.CINEMATIC_BLOOM_FINISH
+                }
+            } else s.vfxPreset
             s.copy(
                 transitionType = tr,
                 animation = preset.defaultMotion,
+                graphicOverlay = if (isStepUpgrade) VoxGraphicOverlay.STEP_PROGRESS_HUD else s.graphicOverlay,
+                particlePreset = stepParticles,
+                vfxPreset = stepVfx,
                 assets = if (isSmoothDigital) {
                     s.assets.map { a ->
                         if (a.role != AssetRole.BACKGROUND) a.copy(cutoutEdgeStyle = "CLEAN_ALPHA") else a
@@ -3545,7 +3575,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                     cinematicAeMode = false,
                     stopMotionFps = if (preset.paperFoleyEnabled) 12 else 0,
                     stopMotionPaperCycle = if (isSmoothDigital) false else s.style.stopMotionPaperCycle,
-                    paperDioramaPreset = if (isExplainer) "NONE" else s.style.paperDioramaPreset
+                    paperDioramaPreset = if (isExplainer || isStepUpgrade) "NONE" else s.style.paperDioramaPreset
                 )
             )
         }

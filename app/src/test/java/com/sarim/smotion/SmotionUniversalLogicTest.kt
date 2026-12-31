@@ -1332,4 +1332,19 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             AutoTemplatePresetEngine.detectBestTemplate("How a silicon GPU chip and semiconductor server power AI robots.", true).theme
         )
     }
+
+    @Test
+    fun v1630StepUpgradeShowcaseEnumsResolveCleanly() {
+        assertEquals(VoxGraphicOverlay.STEP_PROGRESS_HUD, VoxGraphicOverlay.fromKey("step_progress_hud"))
+        assertEquals(SceneTransitionType.GLOWING_LASER_WIPE, SceneTransitionType.fromKey("glowing_laser_wipe"))
+        assertEquals(SceneTransitionType.BEFORE_AFTER_SPLIT_COMPARE, SceneTransitionType.fromKey("before_after_split_compare"))
+        assertEquals(com.sarim.smotion.model.SceneParticlePreset.CHERRY_PETALS, com.sarim.smotion.model.SceneParticlePreset.fromKey("cherry_petals"))
+        assertEquals(com.sarim.smotion.model.SceneParticlePreset.FIREFLIES_GLOW, com.sarim.smotion.model.SceneParticlePreset.fromKey("fireflies_glow"))
+        assertEquals(com.sarim.smotion.model.SceneVfxPreset.VOLUMETRIC_GOD_RAYS, com.sarim.smotion.model.SceneVfxPreset.fromKey("volumetric_god_rays"))
+        assertEquals(com.sarim.smotion.model.SceneVfxPreset.CINEMATIC_BLOOM_FINISH, com.sarim.smotion.model.SceneVfxPreset.fromKey("cinematic_bloom_finish"))
+        val preset = com.sarim.smotion.model.EpisodeStylePreset.STEP_UPGRADE_SHOWCASE
+        assertEquals("step_upgrade_showcase", preset.key)
+        assertEquals(SceneTransitionType.GLOWING_LASER_WIPE, preset.primaryTransition)
+        assertFalse(preset.paperFoleyEnabled)
+    }
 }

@@ -610,7 +610,8 @@ class VoxFramePainter(
         }
         // Auto paper-map zoom when the line names a place and nothing else claims the overlay slot.
         val autoMapPlace = if (retentionMotion) RetentionMotionKit.autoMapPlace(scene) else null
-        val hasOverlay = effectiveOverlay != VoxGraphicOverlay.NONE || autoMapPlace != null
+        val isStepHudOverlay = effectiveOverlay == VoxGraphicOverlay.STEP_PROGRESS_HUD
+        val hasOverlay = (effectiveOverlay != VoxGraphicOverlay.NONE && !isStepHudOverlay) || autoMapPlace != null
         // v14.5.2 Never stamp procedural paper-cutout icons (e.g. vintage camera) over real backgrounds or Comic Story Mode
         val showProceduralProp = mainBmp == null && bgBitmap == null && !hasBoard && !hasDiagram && !scene.style.hideAutoProp && !isComicStoryMode
         val hasHero = mainBmp != null || showProceduralProp
@@ -1845,7 +1846,23 @@ class VoxFramePainter(
         ProPaperMotionKit.drawAgslLensBeatPass(canvas, width, height, RetentionMotionKit.beatPulse(timeMs, beatGrid))
         ProPaperMotionKit.drawViewfinderHud(canvas, width, height, timeMs, max(totalVideoDurationMs, scene.endMs), unit)
 
-        // v10.34 Scene Cut Transitions (including 13 stop-motion Torn-Paper rips), Global Color Grade & Letterbox
+        // v16.3.0 Floating Step-by-Step Upgrade HUD Card (drawn above scene/VFX, cleanly beneath transitions)
+        if (isStepHudOverlay) {
+            CinemaPolishAndTransitionsRenderer.drawStepProgressHud(
+                canvas = canvas,
+                width = width,
+                height = height,
+                scene = scene,
+                sceneIndex = sceneIndex,
+                totalScenes = totalScenes,
+                elapsedMs = elapsed,
+                accentHex = theme.accentHex,
+                unit = unit,
+                customTypeface = customTypeface
+            )
+        }
+
+        // v10.34 Scene Cut Transitions (including 13 stop-motion Torn-Paper rips & v16.3.0 Laser/Split wipes), Global Color Grade & Letterbox
         CinemaPolishAndTransitionsRenderer.drawSceneTransition(
             canvas = canvas,
             width = width,
@@ -1854,7 +1871,8 @@ class VoxFramePainter(
             elapsedMs = elapsed,
             accentHex = theme.accentHex,
             unit = unit,
-            sceneSeed = scene.id + sceneIndex * 7
+            sceneSeed = scene.id + sceneIndex * 7,
+            prevBackgroundBmp = prevBackgroundBmp
         )
 
         // v10.36.3 3-Second Hook Pattern Interrupt Opener drawn ABOVE Scene 1 cut transition so it is never hidden by DIP_TO_BLACK

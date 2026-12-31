@@ -1,20 +1,26 @@
 package com.sarim.smotion.render
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
-import android.graphics.Shader
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import com.sarim.smotion.model.CameraMotionPreset
 import com.sarim.smotion.model.CaptionStylePreset
 import com.sarim.smotion.model.CinemaColorGrade
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.model.SceneTransitionType
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * v9.6 General Cinema Polish, Color Grading, 2.35:1 Anamorphic Letterbox,
@@ -75,7 +81,8 @@ object CinemaPolishAndTransitionsRenderer {
         elapsedMs: Long,
         accentHex: Int,
         unit: Float,
-        sceneSeed: Int = 1
+        sceneSeed: Int = 1,
+        prevBackgroundBmp: Bitmap? = null
     ) {
         if (transition == SceneTransitionType.PAPER_PORTAL_ZOOM ||
             transition == SceneTransitionType.TORN_WINDOW_PEEK ||
@@ -141,6 +148,18 @@ object CinemaPolishAndTransitionsRenderer {
             SceneTransitionType.AE_WHIP_BLUR_PAN -> {
                 if (elapsedMs in 0L..380L) {
                     CinematicEditorialAeEngine.drawWhipBlurPanTransition(canvas, width, height, elapsedMs, accentHex, unit)
+                }
+                return
+            }
+            SceneTransitionType.GLOWING_LASER_WIPE -> {
+                if (elapsedMs in 0L..580L) {
+                    drawGlowingLaserWipe(canvas, width, height, elapsedMs, accentHex, unit, sceneSeed, prevBackgroundBmp)
+                }
+                return
+            }
+            SceneTransitionType.BEFORE_AFTER_SPLIT_COMPARE -> {
+                if (elapsedMs in 0L..1800L) {
+                    drawBeforeAfterSplitCompare(canvas, width, height, elapsedMs, accentHex, unit, prevBackgroundBmp)
                 }
                 return
             }
@@ -609,5 +628,386 @@ object CinemaPolishAndTransitionsRenderer {
         if (showCaptionScrim) {
             cachedScrimPaint?.let { canvas.drawRect(0f, h * 0.76f, w, h, it) }
         }
+    }
+
+    /**
+     * v16.3.0 Center-crop helper for drawing a previous scene bitmap inside a clipped transition region.
+     */
+    private fun drawCenterCroppedBitmap(canvas: Canvas, bmp: Bitmap, width: Int, height: Int, alpha: Int = 255) {
+        if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return
+        val bw = bmp.width.toFloat()
+        val bh = bmp.height.toFloat()
+        val scale = max(width / bw, height / bh)
+        val sw = width / scale
+        val sh = height / scale
+        val left = ((bw - sw) * 0.5f).toInt().coerceAtLeast(0)
+        val top = ((bh - sh) * 0.5f).toInt().coerceAtLeast(0)
+        val src = Rect(left, top, (left + sw).toInt().coerceAtMost(bmp.width), (top + sh).toInt().coerceAtMost(bmp.height))
+        val dst = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.alpha = alpha.coerceIn(0, 255) }
+        canvas.drawBitmap(bmp, src, dst, p)
+    }
+
+    /**
+     * v16.3.0 Glowing Laser Split-Wipe (viral Step-by-Step AI Upgrade reveal beam).
+     */
+    private fun drawGlowingLaserWipe(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        elapsedMs: Long,
+        accentHex: Int,
+        unit: Float,
+        sceneSeed: Int,
+        prevBackgroundBmp: Bitmap?
+    ) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val rawT = (elapsedMs / 580f).coerceIn(0f, 1f)
+        // Smooth cubic ease-in-out
+        val t = if (rawT < 0.5f) 4f * rawT * rawT * rawT else 1f - (-2f * rawT + 2f) * (-2f * rawT + 2f) * (-2f * rawT + 2f) / 2f
+        val slant = if (sceneSeed % 2 == 0) w * 0.10f else -w * 0.08f
+        val beamXTop = -slant + (w + kotlin.math.abs(slant) * 2f) * t
+        val beamXBot = beamXTop + slant
+
+        // Retreating right side (previous scene or atmospheric veil)
+        val rightPath = Path().apply {
+            moveTo(beamXTop, 0f)
+            lineTo(w + 20f, 0f)
+            lineTo(w + 20f, h)
+            lineTo(beamXBot, h)
+            close()
+        }
+        canvas.save()
+        canvas.clipPath(rightPath)
+        if (prevBackgroundBmp != null && !prevBackgroundBmp.isRecycled) {
+            drawCenterCroppedBitmap(canvas, prevBackgroundBmp, width, height, 255)
+            canvas.drawRect(0f, 0f, w, h, Paint().apply { color = Color.argb(42, 8, 10, 16) })
+        } else {
+            val veilAlpha = ((1f - rawT) * 185f).toInt().coerceIn(0, 190)
+            canvas.drawRect(0f, 0f, w, h, Paint().apply { color = Color.argb(veilAlpha, 10, 12, 20) })
+        }
+        canvas.restore()
+
+        // Beam intensity envelope (fades cleanly at very start and end)
+        val env = (sin(rawT * PI).toFloat()).coerceIn(0f, 1f)
+        val glowHalfW = 74f * unit
+        val midX = (beamXTop + beamXBot) * 0.5f
+        val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                midX - glowHalfW, h * 0.5f,
+                midX + glowHalfW, h * 0.5f,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb((125 * env).toInt(), 255, 190, 76),
+                    Color.argb((220 * env).toInt(), 255, 244, 210),
+                    Color.argb((125 * env).toInt(), 255, 190, 76),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.34f, 0.5f, 0.66f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        val beamQuad = Path().apply {
+            moveTo(beamXTop - glowHalfW, 0f)
+            lineTo(beamXTop + glowHalfW, 0f)
+            lineTo(beamXBot + glowHalfW, h)
+            lineTo(beamXBot - glowHalfW, h)
+            close()
+        }
+        canvas.drawPath(beamQuad, bloomPaint)
+
+        // Inner warm halo
+        val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((195 * env).toInt(), 255, 224, 138)
+            strokeWidth = 14f * unit
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(beamXTop, 0f, beamXBot, h, haloPaint)
+
+        // Hot white laser core
+        val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((255 * env).toInt(), 255, 255, 255)
+            strokeWidth = 4.5f * unit
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(beamXTop, 0f, beamXBot, h, corePaint)
+
+        // Subtle luminous sparks along the sweep edge
+        val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0 until 12) {
+            val fracY = ((i * 0.083f + rawT * 0.35f) % 1f)
+            val sx = beamXTop + (beamXBot - beamXTop) * fracY + sin(i * 2.1 + rawT * 12.0).toFloat() * 14f * unit
+            val sy = fracY * h
+            val sr = (2.2f + (i % 3) * 1.4f) * unit * env
+            sparkPaint.color = Color.argb((210 * env).toInt(), 255, 242, 198)
+            canvas.drawCircle(sx, sy, sr, sparkPaint)
+        }
+    }
+
+    /**
+     * v16.3.0 Before / After Split-Screen Comparison Sweep (iconic finale wipe with AFTER | BEFORE pills).
+     */
+    private fun drawBeforeAfterSplitCompare(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        elapsedMs: Long,
+        accentHex: Int,
+        unit: Float,
+        prevBackgroundBmp: Bitmap?
+    ) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val t = (elapsedMs / 1800f).coerceIn(0f, 1f)
+        // Sweep from 0.14 -> 0.84 -> 0.50 -> exit right cleanly
+        val splitFrac = when {
+            t < 0.45f -> 0.14f + (t / 0.45f) * 0.70f
+            t < 0.78f -> 0.84f - ((t - 0.45f) / 0.33f) * 0.34f
+            else -> 0.50f + ((t - 0.78f) / 0.22f) * 0.56f
+        }.coerceIn(0f, 1.06f)
+        val fadeOut = if (t > 0.82f) (1f - (t - 0.82f) / 0.18f).coerceIn(0f, 1f) else 1f
+        val splitX = w * splitFrac
+
+        // Right side = "BEFORE" (retreating baseline frame)
+        if (splitX < w) {
+            canvas.save()
+            canvas.clipRect(splitX, 0f, w, h)
+            if (prevBackgroundBmp != null && !prevBackgroundBmp.isRecycled) {
+                drawCenterCroppedBitmap(canvas, prevBackgroundBmp, width, height, (255 * fadeOut).toInt())
+                // Slight muted cool baseline tint so upgraded left side pops
+                canvas.drawRect(splitX, 0f, w, h, Paint().apply { color = Color.argb((65 * fadeOut).toInt(), 28, 34, 46) })
+            } else {
+                canvas.drawRect(splitX, 0f, w, h, Paint().apply { color = Color.argb((120 * fadeOut).toInt(), 22, 26, 34) })
+            }
+            canvas.restore()
+        }
+
+        // Glowing vertical divider
+        val glowW = 24f * unit
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                splitX - glowW, 0f, splitX + glowW, 0f,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb((150 * fadeOut).toInt(), 255, 224, 148),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(splitX - glowW, 0f, splitX + glowW, h, glowPaint)
+
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((245 * fadeOut).toInt(), 255, 255, 255)
+            strokeWidth = 3.5f * unit
+        }
+        canvas.drawLine(splitX, 0f, splitX, h, linePaint)
+
+        // Center circular handle badge
+        val handleCy = h * 0.52f
+        val handleR = 24f * unit
+        canvas.drawCircle(splitX, handleCy, handleR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((215 * fadeOut).toInt(), 16, 18, 26)
+        })
+        canvas.drawCircle(splitX, handleCy, handleR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f * unit
+            color = Color.argb((235 * fadeOut).toInt(), 255, 255, 255)
+        })
+        val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((245 * fadeOut).toInt(), 255, 255, 255)
+            textSize = 16f * unit
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("◀ ▶", splitX, handleCy + 6f * unit, arrowPaint)
+
+        // Sleek frosted "AFTER" (left) and "BEFORE" (right) pill labels
+        val pillY = h * 0.22f
+        val pillW = 112f * unit
+        val pillH = 38f * unit
+        val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((205 * fadeOut).toInt(), 14, 16, 22) }
+        val pillBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * unit
+            color = Color.argb((110 * fadeOut).toInt(), 255, 255, 255)
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((245 * fadeOut).toInt(), 255, 255, 255)
+            textSize = (18f * unit).coerceIn(13f, 26f)
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        val afterRect = RectF(splitX - pillW - 14f * unit, pillY, splitX - 14f * unit, pillY + pillH)
+        val beforeRect = RectF(splitX + 14f * unit, pillY, splitX + pillW + 14f * unit, pillY + pillH)
+        if (afterRect.left > 8f * unit) {
+            canvas.drawRoundRect(afterRect, 10f * unit, 10f * unit, pillBg)
+            canvas.drawRoundRect(afterRect, 10f * unit, 10f * unit, pillBorder)
+            canvas.drawText("AFTER", afterRect.centerX(), afterRect.centerY() + 6f * unit, labelPaint)
+        }
+        if (beforeRect.right < w - 8f * unit) {
+            canvas.drawRoundRect(beforeRect, 10f * unit, 10f * unit, pillBg)
+            canvas.drawRoundRect(beforeRect, 10f * unit, 10f * unit, pillBorder)
+            canvas.drawText("BEFORE", beforeRect.centerX(), beforeRect.centerY() + 6f * unit, labelPaint)
+        }
+    }
+
+    /**
+     * v16.3.0 Floating Dark Frosted-Glass Step-by-Step Upgrade HUD Card
+     * ("STEP 01 / 10" + glowing segmented pill progress bar + bold title + crisp subtitle).
+     */
+    fun drawStepProgressHud(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        scene: SceneBeat,
+        sceneIndex: Int,
+        totalScenes: Int,
+        elapsedMs: Long,
+        accentHex: Int,
+        unit: Float,
+        customTypeface: Typeface? = null
+    ) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val safeTotal = totalScenes.coerceAtLeast(1)
+        val stepNum = (sceneIndex + 1).coerceIn(1, safeTotal)
+
+        // Smooth ease-out slide-in during first 340ms
+        val enterT = (elapsedMs / 340f).coerceIn(0f, 1f)
+        val easeOut = 1f - (1f - enterT) * (1f - enterT) * (1f - enterT)
+        val slideY = (1f - easeOut) * (-28f * unit)
+
+        val isLandscape = width > height
+        val cardW = if (isLandscape) (w * 0.40f).coerceIn(360f * unit, 640f * unit) else (w * 0.86f).coerceIn(280f * unit, w - 40f * unit)
+        val padX = 24f * unit
+        val padY = 18f * unit
+
+        val titleText = scene.headline.trim()
+            .ifBlank { scene.graphicCalloutText.trim() }
+            .ifBlank { scene.line.trim().take(42) }
+            .ifBlank { "Step $stepNum Upgrade" }
+        val subtitleText = when {
+            scene.graphicCalloutText.isNotBlank() && !scene.graphicCalloutText.equals(titleText, ignoreCase = true) ->
+                scene.graphicCalloutText.trim()
+            scene.line.isNotBlank() && !scene.line.equals(titleText, ignoreCase = true) ->
+                scene.line.trim().take(64)
+            else -> ""
+        }
+        val hasSubtitle = subtitleText.isNotBlank()
+        val cardH = if (hasSubtitle) 144f * unit else 112f * unit
+
+        val left = if (isLandscape) 42f * unit else (w - cardW) * 0.5f
+        val top = (if (isLandscape) h * 0.06f else h * 0.055f) + slideY
+        val cardRect = RectF(left, top, left + cardW, top + cardH)
+        val cornerR = 18f * unit
+
+        canvas.save()
+        // Soft drop shadow
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((110 * easeOut).toInt(), 0, 0, 0)
+        }
+        canvas.drawRoundRect(
+            RectF(cardRect.left, cardRect.top + 6f * unit, cardRect.right, cardRect.bottom + 8f * unit),
+            cornerR, cornerR, shadowPaint
+        )
+
+        // Dark frosted-glass base gradient
+        val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                cardRect.left, cardRect.top, cardRect.left, cardRect.bottom,
+                intArrayOf(
+                    Color.argb((212 * easeOut).toInt(), 18, 22, 32),
+                    Color.argb((224 * easeOut).toInt(), 10, 12, 18)
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(cardRect, cornerR, cornerR, glassPaint)
+
+        // Luminous glass rim border
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.6f * unit
+            color = Color.argb((88 * easeOut).toInt(), 255, 255, 255)
+        }
+        canvas.drawRoundRect(cardRect, cornerR, cornerR, borderPaint)
+
+        // Row 1: "STEP 01 / 10" badge + subtle live pulse dot
+        val stepStr = "STEP %02d / %02d".format(stepNum, safeTotal)
+        val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((245 * easeOut).toInt(), 255, 206, 92)
+            textSize = (18f * unit).coerceIn(13f, 24f)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
+        val row1Y = cardRect.top + padY + 16f * unit
+        canvas.drawText(stepStr, cardRect.left + padX, row1Y, badgePaint)
+
+        val pulse = 0.65f + 0.35f * sin(elapsedMs / 240.0).toFloat()
+        canvas.drawCircle(
+            cardRect.right - padX - 6f * unit,
+            row1Y - 6f * unit,
+            5f * unit,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb((230 * easeOut * pulse).toInt(), 94, 234, 212)
+            }
+        )
+
+        // Row 2: Segmented glowing pill progress bar
+        val segCount = safeTotal.coerceIn(2, 16)
+        val filledCount = ((stepNum.toFloat() / safeTotal.toFloat()) * segCount).toInt().coerceIn(1, segCount)
+        val barTop = row1Y + 12f * unit
+        val barH = 7f * unit
+        val gap = 5f * unit
+        val availW = cardW - padX * 2f
+        val segW = ((availW - gap * (segCount - 1)) / segCount).coerceAtLeast(6f * unit)
+        val filledPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((245 * easeOut).toInt(), 255, 204, 82)
+        }
+        val glowSegPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((70 * easeOut).toInt(), 255, 204, 82)
+        }
+        val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((54 * easeOut).toInt(), 255, 255, 255)
+        }
+        for (i in 0 until segCount) {
+            val sx = cardRect.left + padX + i * (segW + gap)
+            val segRect = RectF(sx, barTop, sx + segW, barTop + barH)
+            if (i < filledCount) {
+                canvas.drawRoundRect(
+                    RectF(sx - 1.5f * unit, barTop - 2f * unit, sx + segW + 1.5f * unit, barTop + barH + 2f * unit),
+                    barH, barH, glowSegPaint
+                )
+                canvas.drawRoundRect(segRect, barH * 0.5f, barH * 0.5f, filledPaint)
+            } else {
+                canvas.drawRoundRect(segRect, barH * 0.5f, barH * 0.5f, emptyPaint)
+            }
+        }
+
+        // Row 3: Bold keyword title
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((252 * easeOut).toInt(), 255, 255, 255)
+            typeface = customTypeface ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        FrameLayoutEngine.fitTextSize(titlePaint, titleText, availW, 30f * unit, 18f * unit)
+        val safeTitle = FrameLayoutEngine.ellipsizeToFit(titlePaint, titleText, availW)
+        val titleY = barTop + barH + 34f * unit
+        canvas.drawText(safeTitle, cardRect.left + padX, titleY, titlePaint)
+
+        // Row 4: Optional crisp subtitle
+        if (hasSubtitle) {
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb((205 * easeOut).toInt(), 206, 216, 232)
+                typeface = customTypeface ?: Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            }
+            FrameLayoutEngine.fitTextSize(subPaint, subtitleText, availW, 19f * unit, 13f * unit)
+            val safeSub = FrameLayoutEngine.ellipsizeToFit(subPaint, subtitleText, availW)
+            canvas.drawText(safeSub, cardRect.left + padX, titleY + 26f * unit, subPaint)
+        }
+        canvas.restore()
     }
 }

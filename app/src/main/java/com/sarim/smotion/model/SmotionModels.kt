@@ -159,7 +159,8 @@ enum class VoxGraphicOverlay(val key: String, val label: String) {
     AUDIO_SPECTRUM_PULSE("audio_spectrum_pulse", "Live Audio Spectrum Visualizer"),
     PNGTUBER_TALKING_AVATAR("pngtuber_talking_avatar", "PNGTuber Reactive Host Avatar"),
     WHITEBOARD_FLOWCHART("whiteboard_flowchart", "Whiteboard Step Flowchart"),
-    EDITORIAL_MONTAGE_INTRO("editorial_montage_intro", "Asset Montage Intro (Khua Style)");
+    EDITORIAL_MONTAGE_INTRO("editorial_montage_intro", "Asset Montage Intro (Khua Style)"),
+    STEP_PROGRESS_HUD("step_progress_hud", "Step-by-Step Upgrade HUD");
 
     companion object {
         fun fromKey(raw: String): VoxGraphicOverlay {
@@ -272,7 +273,9 @@ enum class SceneParticlePreset(val key: String, val label: String) {
     FLOATING_CURRENCY("floating_currency", "Floating Currency"),
     TARTARUS_ASH_FOG("tartarus_ash_fog", "Tartarus Ash & Fog"),
     DIVINE_GOD_RAYS("divine_god_rays", "Divine Golden God-Rays"),
-    KIRBY_KRACKLE_ENERGY("kirby_krackle_energy", "Kirby Krackle Cosmic Energy");
+    KIRBY_KRACKLE_ENERGY("kirby_krackle_energy", "Kirby Krackle Cosmic Energy"),
+    CHERRY_PETALS("cherry_petals", "Cherry Blossom Petals"),
+    FIREFLIES_GLOW("fireflies_glow", "Glowing Fireflies + Mist");
 
     companion object {
         fun fromKey(raw: String): SceneParticlePreset {
@@ -296,7 +299,9 @@ enum class SceneVfxPreset(val key: String, val label: String) {
     SACRED_RUNE_HALO("sacred_rune_halo", "Sacred Rune / Mandala Halo"),
     BLOOD_MOON_ECLIPSE("blood_moon_eclipse", "Blood-Moon Eclipse"),
     COMIC_INK_SLASH_WIPE("comic_ink_slash_wipe", "Comic Diagonal Ink Slash"),
-    MANGA_SCREENTONE_FX("manga_screentone_fx", "Manga Screentone Twist FX");
+    MANGA_SCREENTONE_FX("manga_screentone_fx", "Manga Screentone Twist FX"),
+    VOLUMETRIC_GOD_RAYS("volumetric_god_rays", "Volumetric God Rays"),
+    CINEMATIC_BLOOM_FINISH("cinematic_bloom_finish", "Cinematic Bloom + Grading");
 
     companion object {
         fun fromKey(raw: String): SceneVfxPreset {
@@ -350,7 +355,9 @@ enum class SceneTransitionType(val key: String, val label: String) {
     AE_LIGHT_LEAK_WIPE("ae_light_leak", "AE Anamorphic Light Leak"),
     AE_RADIAL_SPIN_BLUR("ae_radial_spin", "AE Radial Spin-Zoom Blur"),
     AE_PETAL_FOREGROUND_WIPE("ae_petal_wipe", "AE Light Sweep Wipe"),
-    AE_WHIP_BLUR_PAN("ae_whip_blur", "AE Whip-Pan Motion Blur");
+    AE_WHIP_BLUR_PAN("ae_whip_blur", "AE Whip-Pan Motion Blur"),
+    GLOWING_LASER_WIPE("glowing_laser_wipe", "Glowing Laser Split-Wipe"),
+    BEFORE_AFTER_SPLIT_COMPARE("before_after_split_compare", "Before / After Split-Screen");
 
     companion object {
         fun fromKey(raw: String): SceneTransitionType {
@@ -526,6 +533,17 @@ enum class EpisodeStylePreset(
         captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
         primaryTransition = SceneTransitionType.WHIP_PAN_SLIDE,
         secondaryTransition = SceneTransitionType.CROSSFADE,
+        defaultMotion = MotionPreset.KEN_BURNS,
+        paperFoleyEnabled = false
+    ),
+    STEP_UPGRADE_SHOWCASE(
+        key = "step_upgrade_showcase",
+        label = "Step-Upgrade Showcase",
+        theme = VoxTheme.EDITORIAL_DARK,
+        colorGrade = CinemaColorGrade.TEAL_ORANGE_CINEMA,
+        captionStyle = CaptionStylePreset.DOCUMENTARY_MINIMAL,
+        primaryTransition = SceneTransitionType.GLOWING_LASER_WIPE,
+        secondaryTransition = SceneTransitionType.GLOWING_LASER_WIPE,
         defaultMotion = MotionPreset.KEN_BURNS,
         paperFoleyEnabled = false
     )
