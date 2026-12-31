@@ -107,7 +107,7 @@ class SmotionUniversalLogicTest {
         assertTrue(TornPaperMotionRenderer.isHighlightWorthyWord("1587"))
         assertTrue(TornPaperMotionRenderer.isHighlightWorthyWord("vanished"))
         assertFalse(TornPaperMotionRenderer.isHighlightWorthyWord("the"))
-        assertEquals(13, EpisodeStylePreset.entries.size)
+        assertEquals(14, EpisodeStylePreset.entries.size)
         EpisodeStylePreset.entries.filter { it.paperFoleyEnabled }.forEach { preset ->
             assertTrue(TornPaperMotionRenderer.isTornTransition(preset.primaryTransition))
         }
@@ -396,9 +396,9 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertTrue(parsed[0].clauses.any { it.trailingPauseMs == 800 })
         // Paragraph break adds extra scene-change breath
         assertTrue(parsed[0].trailingSentencePauseMs >= 650)
-        // Sentence 2: protects 1,701 from comma split, splits at em-dash with 330ms beat
+        // Sentence 2: protects 1,701 from comma split, splits at em-dash with 440ms beat
         assertTrue(parsed[1].clauses.any { it.text.contains("1,701") })
-        assertTrue(parsed[1].clauses.any { it.trailingPauseMs == 330 })
+        assertTrue(parsed[1].clauses.any { it.trailingPauseMs == 440 })
     }
 
 
