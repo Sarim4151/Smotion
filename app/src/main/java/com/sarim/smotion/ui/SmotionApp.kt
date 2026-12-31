@@ -730,7 +730,6 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                     onToggleFullAutoPilot = viewModel::toggleFullAutoPilot,
                     onToggleCollageKit = viewModel::toggleCollageKit,
                     onToggleRetentionMotion = viewModel::toggleRetentionMotion,
-                    onDownloadStarterPack = viewModel::downloadStarterPaperPack,
                     onAddVaultAsset = { vaultImportPicker.launch(arrayOf("image/*", "video/*")) },
                     onRenameVaultAsset = { asset -> renamingAsset = asset },
                     onDeleteVaultAsset = viewModel::deleteVaultAsset,
@@ -1420,9 +1419,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
     if (showVaultDialog) {
         var vaultFilterRole by remember { mutableStateOf<AssetRole?>(null) }
         var vaultSearch by remember { mutableStateOf("") }
-        var starterOnly by remember { mutableStateOf(false) }
         val filteredVault = ui.vaultAssets.filter { asset ->
-            (!starterOnly || asset.label.startsWith(com.sarim.smotion.media.StarterPaperPack.LABEL_PREFIX)) &&
             (vaultFilterRole == null || asset.role == vaultFilterRole) &&
                 (vaultSearch.isBlank() || asset.label.contains(vaultSearch, true) || asset.tags.any { it.contains(vaultSearch, true) })
         }
@@ -1465,29 +1462,12 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                 label = { Text("All") }
                             )
                         }
-                        item {
-                            FilterChip(
-                                selected = starterOnly,
-                                onClick = { starterOnly = !starterOnly },
-                                label = { Text("Starter Pack") }
-                            )
-                        }
                         items(AssetRole.entries) { r ->
                             FilterChip(
                                 selected = vaultFilterRole == r,
                                 onClick = { vaultFilterRole = r },
                                 label = { Text(r.label.substringBefore(" ")) }
                             )
-                        }
-                    }
-                    if (starterOnly) {
-                        Text(
-                            "Check each cutout. Bad picture? Tap Swap for the next public-domain match, or delete it.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (ui.isBatchAutoFilling && !ui.generalToolStatus.isNullOrBlank()) {
-                            Text(ui.generalToolStatus.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     if (filteredVault.isEmpty()) {
@@ -1553,13 +1533,6 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                                 ) { Text("Use", style = MaterialTheme.typography.labelMedium) }
                                                 Spacer(Modifier.width(6.dp))
-                                            }
-                                            if (asset.label.startsWith(com.sarim.smotion.media.StarterPaperPack.LABEL_PREFIX)) {
-                                                TextButton(
-                                                    onClick = { viewModel.swapStarterAsset(asset) },
-                                                    enabled = !ui.isBatchAutoFilling,
-                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                                ) { Text("Swap", style = MaterialTheme.typography.labelMedium) }
                                             }
                                             TextButton(
                                                 onClick = { renamingAsset = asset },
@@ -1770,7 +1743,6 @@ private fun SetupStage(
     onToggleFullAutoPilot: (Boolean) -> Unit,
     onToggleCollageKit: (Boolean) -> Unit,
     onToggleRetentionMotion: (Boolean) -> Unit,
-    onDownloadStarterPack: () -> Unit,
     onAddVaultAsset: () -> Unit,
     onRenameVaultAsset: (com.sarim.smotion.model.VaultAsset) -> Unit,
     onDeleteVaultAsset: (String) -> Unit,
@@ -2587,13 +2559,6 @@ private fun SetupStage(
                     )
                 }
                 Switch(checked = ui.retentionMotionEnabled, onCheckedChange = onToggleRetentionMotion)
-            }
-            OutlinedButton(
-                onClick = onDownloadStarterPack,
-                enabled = !ui.isBatchAutoFilling,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (ui.isBatchAutoFilling) "Downloading paper cutouts..." else "Download Starter Paper Pack (${com.sarim.smotion.media.StarterPaperPack.ITEMS.size} named vintage cutouts)")
             }
             if (ui.isBatchAutoFilling && !ui.generalToolStatus.isNullOrBlank()) {
                 Text(ui.generalToolStatus.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

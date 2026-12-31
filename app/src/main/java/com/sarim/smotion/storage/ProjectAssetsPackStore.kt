@@ -346,6 +346,24 @@ object ProjectAssetsPackStore {
      *  - Tier 1: All explicit scene-tagged props (`s01_prop_01`, `s01_prop_02`, ...) in beat order (up to 8).
      *  - Tier 2: Additional distinct narration/word-matched props scaled to the scene's spoken word count.
      */
+    private fun tokenizeNarrationWord(rawWord: String): List<String> {
+        val lower = rawWord.lowercase()
+        val parts = lower.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+        val joined = lower.replace(Regex("[^a-z0-9]"), "")
+        val out = mutableListOf<String>()
+        if (joined.length >= 2) out.add(joined)
+        for (part in parts) {
+            if (part.length >= 2) out.add(part)
+            // Split alphanumeric unit tokens like "80ms" -> "80", "ms"
+            val numUnit = Regex("^(\\d+)([a-z]{2,})$").matchEntire(part)
+            if (numUnit != null) {
+                if (numUnit.groupValues[1].length >= 2) out.add(numUnit.groupValues[1])
+                if (numUnit.groupValues[2].length >= 2) out.add(numUnit.groupValues[2])
+            }
+        }
+        return out.distinct()
+    }
+
     fun matchAllNarrationGifsAndPropsForScene(
         projectAssets: List<VaultAsset>,
         vaultGifs: List<VaultAsset>,
@@ -353,57 +371,45 @@ object ProjectAssetsPackStore {
         sceneNumber: Int,
         excludeUris: Set<String> = emptySet(),
         usedAcrossScenes: Set<String> = emptySet(),
-        maxPropsCap: Int = 8
+        maxPropsCap: Int = 24
     ): List<VaultAsset> {
         val candidates = (
             projectAssets.filter { it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF } +
-            vaultGifs.filter { it.mediaKind == MediaKind.GIF }
+            vaultGifs.filter { it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF }
         )
             .distinctBy { it.uriString }
             .filterNot { it.uriString in excludeUris }
-        if (candidates.isEmpty()) return emptyList()
+        if (candidates.isEmpty() || maxPropsCap <= 0) return emptyList()
 
         val sceneTag = "s$sceneNumber"
         val sceneTagAlt = "scene_$sceneNumber"
         val narrationText = "${scene.line} ${scene.headline} ${scene.graphicCalloutText}".lowercase()
         val narrationRaw = narrationText
-            .replace(Regex("[^a-z0-9\\s]"), " ")
             .split(Regex("\\s+"))
+            .flatMap { tokenizeNarrationWord(it) }
             .filter { it.length >= 2 && it !in stopWords }
         val narrationTokens = expandSemanticTokens(narrationRaw)
 
-        // Tier 1: Explicit scene-tagged props/GIFs from this project's ZIP (e.g. s01_prop_01..05)
+        // Tier 1: ALL explicit scene-tagged props/GIFs from this project's ZIP (e.g. s01_prop_01..NN)
         val explicitSceneProps = candidates
             .filter { sceneTag in it.tags || sceneTagAlt in it.tags }
             .sortedWith(compareBy<VaultAsset>({ extractBeatOrderKey(it) }, { it.label.lowercase() }))
 
         val selected = mutableListOf<VaultAsset>()
         val selectedUris = mutableSetOf<String>()
+        val coveredWords = mutableSetOf<String>()
         for (ep in explicitSceneProps) {
             if (selected.size >= maxPropsCap) break
             if (selectedUris.add(ep.uriString)) {
                 selected.add(ep)
+                val epLabel = ep.label.lowercase().replace(Regex("^0*\\d{1,2}\\s+"), "")
+                coveredWords.addAll(expandSemanticTokens(tokenizeNarrationWord(epLabel)))
             }
         }
+        if (selected.size >= maxPropsCap) return selected
 
-        // Dynamic word-driven target count: ~1 prop per 2-3 meaningful spoken words (min 2, max 6)
-        val distinctContentWords = narrationRaw.distinct().size
-        val wordDrivenTarget = when {
-            distinctContentWords >= 12 -> 6
-            distinctContentWords >= 9 -> 5
-            distinctContentWords >= 6 -> 4
-            distinctContentWords >= 4 -> 3
-            distinctContentWords >= 2 -> 2
-            else -> 1
-        }.coerceAtMost(maxPropsCap)
-
-        // If explicit scene-tagged props already meet or exceed the word-driven target, return them in exact beat order
-        if (selected.size >= wordDrivenTarget) {
-            return selected
-        }
-
-        // Tier 2: Score remaining candidates against distinct spoken words in this scene
-        data class ScoredProp(val asset: VaultAsset, val score: Int, val matchedWords: Set<String>)
+        // Tier 2 (v16.4.0): Identify EVERY remaining spoken word in the scene against ALL available untagged props/GIFs
+        data class ScoredProp(val asset: VaultAsset, val score: Int, val matchedWords: Set<String>, val directHit: Boolean)
         val scored = mutableListOf<ScoredProp>()
 
         for (asset in candidates) {
@@ -425,20 +431,29 @@ object ProjectAssetsPackStore {
                 .replace(Regex("[^a-z0-9\\s]"), " ")
                 .trim()
             val rawLabelWords = labelNorm.split(Regex("\\s+"))
+                .flatMap { tokenizeNarrationWord(it) }
                 .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\\d{1,2}$")) }
             val assetTokens = expandSemanticTokens(nonSceneTags + rawLabelWords)
 
             var narrationScore = 0
+            var directHit = false
             val matchedWords = mutableSetOf<String>()
             if (labelNorm.length >= 3 && narrationText.contains(labelNorm)) {
-                narrationScore += 24
+                narrationScore += 28
+                directHit = true
                 matchedWords.add(labelNorm)
             }
             for (at in assetTokens) {
                 when {
                     at in narrationTokens -> {
-                        narrationScore += 16
+                        narrationScore += 18
+                        directHit = true
                         matchedWords.add(at)
+                    }
+                    at.length >= 4 && narrationTokens.any { nt -> nt.length >= 4 && (nt.startsWith(at) || at.startsWith(nt)) } -> {
+                        narrationScore += 12
+                        directHit = true
+                        narrationTokens.firstOrNull { nt -> nt.length >= 4 && (nt.startsWith(at) || at.startsWith(nt)) }?.let { matchedWords.add(it) }
                     }
                     narrationTokens.any { nt -> sharesSemanticConcept(at, nt) } -> {
                         narrationScore += 6
@@ -449,22 +464,20 @@ object ProjectAssetsPackStore {
             if (narrationScore == 0) continue
 
             var total = narrationScore
-            if (asset.mediaKind == MediaKind.GIF) total += 8
+            if (asset.mediaKind == MediaKind.GIF) total += 6
             if (asset.role == AssetRole.PROP_OVERLAY) total += 4
-            if (asset.uriString in usedAcrossScenes) total -= 14
+            if (asset.uriString in usedAcrossScenes) total -= 10
 
-            if (total >= 6) {
-                scored.add(ScoredProp(asset, total, matchedWords))
+            if (directHit || (selected.isEmpty() && total >= 6)) {
+                scored.add(ScoredProp(asset, total, matchedWords, directHit))
             }
         }
 
-        scored.sortByDescending { it.score }
-        val coveredWords = mutableSetOf<String>()
+        scored.sortWith(compareByDescending<ScoredProp> { it.directHit }.thenByDescending { it.score })
         for (cand in scored) {
-            if (selected.size >= wordDrivenTarget) break
-            // Prefer props that cover a NEW spoken word in the sentence
+            if (selected.size >= maxPropsCap) break
             val addsNewWord = cand.matchedWords.isEmpty() || cand.matchedWords.any { it !in coveredWords }
-            if (!addsNewWord && selected.size >= 2) continue
+            if (!addsNewWord && !cand.directHit) continue
             if (selectedUris.add(cand.asset.uriString)) {
                 selected.add(cand.asset)
                 coveredWords.addAll(cand.matchedWords)
@@ -486,7 +499,7 @@ object ProjectAssetsPackStore {
         usedAcrossScenes: Set<String> = emptySet()
     ): VaultAsset? = matchAllNarrationGifsAndPropsForScene(
         projectAssets = projectAssets,
-        vaultGifs = vaultGifs,
+        vaultGifs = vaultPropsAndGifs,
         scene = scene,
         sceneNumber = sceneNumber,
         excludeUris = excludeUris,
@@ -507,7 +520,7 @@ object ProjectAssetsPackStore {
         sceneNumber: Int,
         excludeUris: Set<String> = emptySet(),
         usedAcrossScenes: Set<String> = emptySet(),
-        maxHeroesCap: Int = 8
+        maxHeroesCap: Int = 24
     ): List<VaultAsset> {
         val candidates = (
             projectAssets.filter { it.role == AssetRole.MAIN_SUBJECT } +
@@ -515,47 +528,37 @@ object ProjectAssetsPackStore {
         )
             .distinctBy { it.uriString }
             .filterNot { it.uriString in excludeUris }
-        if (candidates.isEmpty()) return emptyList()
+        if (candidates.isEmpty() || maxHeroesCap <= 0) return emptyList()
 
         val sceneTag = "s$sceneNumber"
         val sceneTagAlt = "scene_$sceneNumber"
         val narrationText = "${scene.line} ${scene.headline} ${scene.graphicCalloutText}".lowercase()
         val narrationRaw = narrationText
-            .replace(Regex("[^a-z0-9\\s]"), " ")
             .split(Regex("\\s+"))
+            .flatMap { tokenizeNarrationWord(it) }
             .filter { it.length >= 2 && it !in stopWords }
         val narrationTokens = expandSemanticTokens(narrationRaw)
 
-        // Tier 1: All explicit scene-tagged Hero visuals (e.g. s01_hero_01..s01_hero_05) in exact beat order
+        // Tier 1: ALL explicit scene-tagged Hero visuals (e.g. s01_hero_01..s01_hero_NN) in exact beat order
         val explicitSceneHeroes = candidates
             .filter { sceneTag in it.tags || sceneTagAlt in it.tags }
             .sortedWith(compareBy<VaultAsset>({ extractBeatOrderKey(it) }, { it.label.lowercase() }))
 
         val selected = mutableListOf<VaultAsset>()
         val selectedUris = mutableSetOf<String>()
+        val coveredWords = mutableSetOf<String>()
         for (eh in explicitSceneHeroes) {
             if (selected.size >= maxHeroesCap) break
             if (selectedUris.add(eh.uriString)) {
                 selected.add(eh)
+                val ehLabel = eh.label.lowercase().replace(Regex("^0*\\d{1,2}\\s+"), "")
+                coveredWords.addAll(expandSemanticTokens(tokenizeNarrationWord(ehLabel)))
             }
         }
+        if (selected.size >= maxHeroesCap) return selected
 
-        // Scale hero count dynamically to the scene's distinct spoken content words (2..6 heroes)
-        val distinctContentWords = narrationRaw.distinct().size
-        val wordDrivenHeroTarget = when {
-            distinctContentWords >= 11 -> 5
-            distinctContentWords >= 8 -> 4
-            distinctContentWords >= 5 -> 3
-            distinctContentWords >= 2 -> 2
-            else -> 1
-        }.coerceAtMost(maxHeroesCap)
-
-        if (selected.size >= wordDrivenHeroTarget) {
-            return selected
-        }
-
-        // Tier 2: Score untagged / Vault visual heroes against distinct spoken words in this scene
-        data class ScoredHero(val asset: VaultAsset, val score: Int, val matchedWords: Set<String>)
+        // Tier 2 (v16.4.0): Identify EVERY remaining spoken word in the scene against ALL available untagged/Vault heroes
+        data class ScoredHero(val asset: VaultAsset, val score: Int, val matchedWords: Set<String>, val directHit: Boolean)
         val scored = mutableListOf<ScoredHero>()
 
         for (asset in candidates) {
@@ -576,20 +579,29 @@ object ProjectAssetsPackStore {
                 .replace(Regex("[^a-z0-9\\s]"), " ")
                 .trim()
             val rawLabelWords = labelNorm.split(Regex("\\s+"))
+                .flatMap { tokenizeNarrationWord(it) }
                 .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0*\\d{1,2}$")) }
             val assetTokens = expandSemanticTokens(nonSceneTags + rawLabelWords)
 
             var narrationScore = 0
+            var directHit = false
             val matchedWords = mutableSetOf<String>()
             if (labelNorm.length >= 3 && narrationText.contains(labelNorm)) {
-                narrationScore += 24
+                narrationScore += 28
+                directHit = true
                 matchedWords.add(labelNorm)
             }
             for (at in assetTokens) {
                 when {
                     at in narrationTokens -> {
-                        narrationScore += 16
+                        narrationScore += 18
+                        directHit = true
                         matchedWords.add(at)
+                    }
+                    at.length >= 4 && narrationTokens.any { nt -> nt.length >= 4 && (nt.startsWith(at) || at.startsWith(nt)) } -> {
+                        narrationScore += 12
+                        directHit = true
+                        narrationTokens.firstOrNull { nt -> nt.length >= 4 && (nt.startsWith(at) || at.startsWith(nt)) }?.let { matchedWords.add(it) }
                     }
                     narrationTokens.any { nt -> sharesSemanticConcept(at, nt) } -> {
                         narrationScore += 6
@@ -600,18 +612,17 @@ object ProjectAssetsPackStore {
             if (narrationScore == 0) continue
 
             var total = narrationScore
-            if (asset.uriString in usedAcrossScenes) total -= 14
-            if (total >= 8) {
-                scored.add(ScoredHero(asset, total, matchedWords))
+            if (asset.uriString in usedAcrossScenes) total -= 10
+            if (directHit || (selected.isEmpty() && total >= 8)) {
+                scored.add(ScoredHero(asset, total, matchedWords, directHit))
             }
         }
 
-        scored.sortByDescending { it.score }
-        val coveredWords = mutableSetOf<String>()
+        scored.sortWith(compareByDescending<ScoredHero> { it.directHit }.thenByDescending { it.score })
         for (cand in scored) {
-            if (selected.size >= wordDrivenHeroTarget) break
+            if (selected.size >= maxHeroesCap) break
             val addsNewWord = cand.matchedWords.isEmpty() || cand.matchedWords.any { it !in coveredWords }
-            if (!addsNewWord && selected.size >= 1) continue
+            if (!addsNewWord && !cand.directHit) continue
             if (selectedUris.add(cand.asset.uriString)) {
                 selected.add(cand.asset)
                 coveredWords.addAll(cand.matchedWords)
@@ -662,9 +673,13 @@ object ProjectAssetsPackStore {
             return scene
         }
 
-        // v16.1.5: Sort heroes by explicit beat order (hero_01 -> hero_02 -> hero_03) BEFORE word matching
+        // v16.4.0: Sort explicit beat-numbered heroes first (hero_01 -> hero_02), and untagged word-matched heroes by their exact spoken word order
         val heroIndices = rawHeroIndices.sortedWith(
-            compareBy<Int>({ extractAssetReqBeatOrderKey(scene.assets[it]) }, { it })
+            compareBy<Int>(
+                { extractAssetReqBeatOrderKey(scene.assets[it]) },
+                { computeMonotonicWordHit(scene.assets[it], scene, 0)?.first ?: Int.MAX_VALUE },
+                { it }
+            )
         )
 
         val sceneDur = (scene.endMs - scene.startMs).coerceAtLeast(1200L)
@@ -750,12 +765,10 @@ object ProjectAssetsPackStore {
         projectAssets: List<VaultAsset>,
         vaultAssets: List<VaultAsset> = emptyList()
     ): Pair<List<SceneBeat>, Int> {
-        val hasAnyAttachable = projectAssets.any {
-            it.role == AssetRole.MAIN_SUBJECT || it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF
-        } || vaultAssets.any { it.role == AssetRole.MAIN_SUBJECT || it.mediaKind == MediaKind.GIF }
+        val hasAnyAttachable = projectAssets.isNotEmpty() || vaultAssets.isNotEmpty()
         if (!hasAnyAttachable || scenes.isEmpty()) return scenes to 0
 
-        val vaultGifs = vaultAssets.filter { it.mediaKind == MediaKind.GIF }
+        val vaultPropsAndGifs = vaultAssets.filter { it.role == AssetRole.PROP_OVERLAY || it.mediaKind == MediaKind.GIF }
         val usedAcrossScenes = mutableSetOf<String>()
         var assignedCount = 0
         var narrativeNum = 0
@@ -781,7 +794,7 @@ object ProjectAssetsPackStore {
                 sceneNumber = narrativeNum,
                 excludeUris = usedInScene,
                 usedAcrossScenes = usedAcrossScenes,
-                maxHeroesCap = (8 - existingHeroes.size).coerceAtLeast(0)
+                maxHeroesCap = (24 - existingHeroes.size).coerceAtLeast(0)
             )
             for (hMatch in heroMatches) {
                 usedInScene.add(hMatch.uriString)
@@ -829,7 +842,7 @@ object ProjectAssetsPackStore {
                 sceneNumber = narrativeNum,
                 excludeUris = usedInScene,
                 usedAcrossScenes = usedAcrossScenes,
-                maxPropsCap = (8 - existingProps.size).coerceAtLeast(0)
+                maxPropsCap = (24 - existingProps.size).coerceAtLeast(0)
             )
             for (match in matches) {
                 usedInScene.add(match.uriString)
@@ -993,8 +1006,8 @@ object ProjectAssetsPackStore {
             .orEmpty()
         // Strip leading scene/beat numbers like s01, prop, 01, hero, 02 while keeping meaningful numbers like 200, 20000
         val rawTokens = "$uriName ${asset.promptToUser}".lowercase()
-            .replace(Regex("[^a-z0-9\\s]"), " ")
             .split(Regex("\\s+"))
+            .flatMap { tokenizeNarrationWord(it) }
             .filter {
                 it.length >= 2 &&
                     it !in stopWords &&
@@ -1010,12 +1023,14 @@ object ProjectAssetsPackStore {
             var bestScore = 0
             for (wIdx in startIdx.coerceIn(0, scene.words.size) until scene.words.size) {
                 val cw = scene.words[wIdx]
-                val wClean = cw.word.lowercase().replace(Regex("[^a-z0-9]"), "")
-                if (wClean.length < 2) continue
-                val wToks = expandSemanticTokens(listOf(wClean))
+                val wParts = tokenizeNarrationWord(cw.word)
+                if (wParts.isEmpty()) continue
+                val wToks = expandSemanticTokens(wParts)
                 var wScore = 0
-                if (wClean in rawTokens) wScore += 12
-                else if (wClean.length >= 4 && rawTokens.any { rt -> rt.length >= 4 && (wClean.startsWith(rt) || rt.startsWith(wClean)) }) wScore += 9
+                for (wp in wParts) {
+                    if (wp in rawTokens) wScore += 14
+                    else if (wp.length >= 4 && rawTokens.any { rt -> rt.length >= 4 && (wp.startsWith(rt) || rt.startsWith(wp)) }) wScore += 10
+                }
                 for (wt in wToks) {
                     if (wt in assetTokens) wScore += 6
                 }
@@ -1072,12 +1087,14 @@ object ProjectAssetsPackStore {
         var bestWordStartMs: Long? = null
         var bestWordScore = 0
         for (cw in scene.words) {
-            val wClean = cw.word.lowercase().replace(Regex("[^a-z0-9]"), "")
-            if (wClean.length < 2) continue
-            val wToks = expandSemanticTokens(listOf(wClean))
+            val wParts = tokenizeNarrationWord(cw.word)
+            if (wParts.isEmpty()) continue
+            val wToks = expandSemanticTokens(wParts)
             var wScore = 0
-            if (wClean in rawTokens) wScore += 12
-            else if (wClean.length >= 4 && rawTokens.any { rt -> rt.length >= 4 && (wClean.startsWith(rt) || rt.startsWith(wClean)) }) wScore += 9
+            for (wp in wParts) {
+                if (wp in rawTokens) wScore += 14
+                else if (wp.length >= 4 && rawTokens.any { rt -> rt.length >= 4 && (wp.startsWith(rt) || rt.startsWith(wp)) }) wScore += 10
+            }
             for (wt in wToks) {
                 if (wt in assetTokens) wScore += 6
             }

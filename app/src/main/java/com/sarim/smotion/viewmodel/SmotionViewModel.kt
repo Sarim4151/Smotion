@@ -32,7 +32,6 @@ import com.sarim.smotion.media.ResearchPaperAndScienceClient
 import com.sarim.smotion.storage.YouTubeExportHelper
 import com.sarim.smotion.media.NominatimGeoResolver
 import com.sarim.smotion.media.FreeSfxArchiveFetcher
-import com.sarim.smotion.media.StarterPaperPack
 import com.sarim.smotion.model.FreeMediaCandidate
 import com.sarim.smotion.model.StyleBakeOffItem
 import com.sarim.smotion.audio.VoiceoverAligner
@@ -2594,8 +2593,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 val newScript = res.bundledScript?.takeIf { it.isNotBlank() } ?: curState.scriptText
 
                 var autoBound = 0
+                var zipNarrativeNum = 0
                 var reboundScenes = if (curState.scenes.isNotEmpty()) {
                     curState.scenes.map { sc ->
+                        if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) return@map sc
+                        zipNarrativeNum++
                         val usedInScene = mutableSetOf<String>()
                         sc.copy(
                             assets = sc.assets.map { req ->
@@ -2605,7 +2607,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 } else {
                                     val match = ProjectAssetsPackStore.matchProjectAssetForScene(
                                         projectAssets = res.assets,
-                                        sceneId = sc.id,
+                                        sceneId = zipNarrativeNum,
                                         role = req.role,
                                         sceneLine = sc.line,
                                         promptHint = req.promptToUser,
@@ -2730,10 +2732,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
      */
     fun rematchAllScenesFromProjectZip() {
         val st = _ui.value
-        if (st.scenes.isEmpty() || st.projectAssets.isEmpty()) return
+        if (st.scenes.isEmpty() || (st.projectAssets.isEmpty() && st.vaultAssets.isEmpty())) return
         pushUndoSnapshot(st.scenes)
         var matched = 0
+        var rmNarrativeNum = 0
         val rebound = st.scenes.map { sc ->
+            if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) return@map sc
+            rmNarrativeNum++
             val usedInScene = mutableSetOf<String>()
             // v16.0.2: Strip stale auto-attached extra hero/prop slots before re-matching so repeated Re-Match stays clean
             var keptPrimaryHero = false
@@ -2752,12 +2757,12 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 assets = baseSlots.map { req ->
                     val hit = ProjectAssetsPackStore.matchProjectAssetForScene(
                         projectAssets = st.projectAssets,
-                        sceneId = sc.id,
+                        sceneId = rmNarrativeNum,
                         role = req.role,
                         sceneLine = sc.line,
                         promptHint = req.promptToUser,
                         excludeUris = usedInScene
-                    )
+                    ) ?: AssetVaultStore.findBestMatch(st.vaultAssets, req.role, "${sc.line} ${req.promptToUser}", usedInScene)
                     if (hit != null) {
                         usedInScene.add(hit.uriString)
                         matched++
@@ -3819,86 +3824,6 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             out
         }.onFailure { SmotionLogStore.w("AutoFill", "Torn-paper cutout failed for $label; using raw photo", it) }
             .getOrNull()
-    }
-
-    /** Downloads + cuts out + saves Starter Paper Pack items into the Vault as "Starter • name". Returns installed count. */
-    private suspend fun installStarterItems(
-        ctx: Application,
-        items: List<StarterPaperPack.Item>,
-        candidateIndex: Int = 0,
-        onProgress: (String) -> Unit
-    ): Int {
-        val st = _ui.value
-        var installed = 0
-        items.forEachIndexed { i, item ->
-            onProgress("Starter Paper Pack ${i + 1}/${items.size}: ${item.name}...")
-            val ok = runCatching {
-                val best = FreeDocumentaryMediaFetcher.searchOpenversePublicDomain(item.query).getOrNull(candidateIndex)
-                    ?: return@runCatching false
-                val raw = FreeDocumentaryMediaFetcher.downloadToLocalCache(ctx, best) ?: return@runCatching false
-                val bmp = withContext(Dispatchers.IO) { MediaLayerDecoder.decodeScaledBitmap(ctx, raw, 1600) } ?: return@runCatching false
-                val cut = tornCutoutToFile(ctx, bmp, "starter_${item.name}", true, st.autoPngUseAiCutout, st.autoPngSensitivity, item.name.hashCode())
-                bmp.recycle()
-                AssetVaultStore.saveAssetToVault(
-                    context = ctx,
-                    label = StarterPaperPack.LABEL_PREFIX + item.name,
-                    role = AssetRole.MAIN_SUBJECT,
-                    uriString = (cut ?: raw).toString(),
-                    mediaKind = MediaKind.IMAGE,
-                    promptHint = item.keys.joinToString(" ")
-                )
-                StarterPaperPack.markInstalled(ctx, item.name)
-                SmotionLogStore.i("StarterPack", "Installed \"${item.name}\" <- ${best.sourceName} ${best.licenseLabel}: ${best.title.take(40)}")
-                true
-            }.onFailure { SmotionLogStore.w("StarterPack", "Install failed for ${item.name}", it) }.getOrDefault(false)
-            if (ok) installed++ else SmotionLogStore.w("StarterPack", "No public-domain match for \"${item.name}\"")
-        }
-        return installed
-    }
-
-    private val starterSwapCount = mutableMapOf<String, Int>()
-
-    /** Vault review: replace a bad Starter Pack cutout with the next public-domain search hit. */
-    fun swapStarterAsset(asset: VaultAsset) {
-        if (_ui.value.isBatchAutoFilling) return
-        val ctx = getApplication<Application>()
-        val name = asset.label.removePrefix(StarterPaperPack.LABEL_PREFIX)
-        val item = StarterPaperPack.ITEMS.firstOrNull { it.name == name } ?: return
-        val next = (starterSwapCount[name] ?: 0) + 1
-        starterSwapCount[name] = next
-        viewModelScope.launch {
-            _ui.update { it.copy(isBatchAutoFilling = true, generalToolStatus = "Finding another \"$name\" (option ${next + 1})...") }
-            val n = installStarterItems(ctx, listOf(item), candidateIndex = next) { msg -> _ui.update { it.copy(generalToolStatus = msg) } }
-            if (n > 0) AssetVaultStore.removeAsset(ctx, asset.id)
-            _ui.update {
-                it.copy(
-                    isBatchAutoFilling = false,
-                    vaultAssets = AssetVaultStore.loadVault(ctx),
-                    vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
-                    generalToolStatus = if (n > 0) "Swapped \"$name\" for search option ${next + 1}." else "No more public-domain options for \"$name\" — delete it or add your own from Gallery."
-                )
-            }
-        }
-    }
-
-    /** Stage 1 button: install every not-yet-installed Starter Paper Pack item. */
-    fun downloadStarterPaperPack() {
-        if (_ui.value.isBatchAutoFilling) return
-        val ctx = getApplication<Application>()
-        viewModelScope.launch {
-            val done = StarterPaperPack.installedNames(ctx)
-            val todo = StarterPaperPack.ITEMS.filter { it.name !in done }
-            _ui.update { it.copy(isBatchAutoFilling = true, generalToolStatus = "Downloading ${todo.size} named paper cutouts (CC0 / Public Domain)...") }
-            val n = installStarterItems(ctx, todo) { msg -> _ui.update { it.copy(generalToolStatus = msg) } }
-            _ui.update {
-                it.copy(
-                    isBatchAutoFilling = false,
-                    vaultAssets = AssetVaultStore.loadVault(ctx),
-                    vaultStorageMb = AssetVaultStore.computeVaultStorageMb(ctx),
-                    generalToolStatus = "Starter Paper Pack: $n/${todo.size} new named cutouts saved to Vault (${StarterPaperPack.installedNames(ctx).size}/${StarterPaperPack.ITEMS.size} total)."
-                )
-            }
-        }
     }
 
     /** Proper nouns first, then strong long words from the spoken line, e.g. "Earth gravity vanished". */
@@ -5826,18 +5751,13 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                         customAnnotations = autoAnns
                     )
                 }
-                if (state.fullAutoPilotEnabled) {
-                    val have = StarterPaperPack.installedNames(ctx)
-                    // shortcut: max 10 new pack items per run keeps Auto-Pilot fast; the Stage 1 button installs the rest
-                    val needed = StarterPaperPack.itemsForScript(state.scriptText).filter { it.name !in have }.take(10)
-                    if (needed.isNotEmpty()) {
-                        installStarterItems(ctx, needed) { msg -> _ui.update { it.copy(plannerStatus = "Auto-Pilot 3/4: $msg") } }
-                    }
-                }
                 val vault = AssetVaultStore.loadVault(ctx)
                 var autoMatched = 0
                 val projectPack = ProjectAssetsPackStore.loadProjectAssets(ctx, state.activeProjectId)
+                var apNarrativeNum = 0
                 val vaultMatched = rawAligned.map { sc ->
+                    if (sc.graphicOverlay == VoxGraphicOverlay.EDITORIAL_MONTAGE_INTRO) return@map sc
+                    apNarrativeNum++
                     val usedInScene = mutableSetOf<String>()
                     sc.copy(
                         assets = sc.assets.map { req ->
@@ -5845,7 +5765,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 null
                             } else ProjectAssetsPackStore.matchProjectAssetForScene(
                                 projectAssets = projectPack,
-                                sceneId = sc.id,
+                                sceneId = apNarrativeNum,
                                 role = req.role,
                                 sceneLine = sc.line,
                                 promptHint = req.promptToUser,
@@ -5854,8 +5774,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             val match = projectMatch
                                 ?: if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
                                     null
-                                } else AssetVaultStore.findBestMatch(vault, req.role, req.promptToUser)
-                                    ?: StarterPaperPack.matchVaultAsset(vault, req.role, "${sc.line} ${req.promptToUser}")
+                                } else AssetVaultStore.findBestMatch(vault, req.role, "${sc.line} ${req.promptToUser}", usedInScene)
                             if (req.role == AssetRole.BACKGROUND && state.talkingHeadUri != null) {
                                 req.copy(importedUri = state.talkingHeadUri, mediaKind = com.sarim.smotion.model.MediaKind.VIDEO_CLIP)
                             } else if (projectMatch != null) {
@@ -5874,46 +5793,29 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                                 // Paper Collage Studio Look: the procedural paper world IS the background.
                                 req.copy(skipped = true)
                             } else if (match != null) {
+                                usedInScene.add(match.uriString)
                                 autoMatched++
+                                val wordEnterMs = ProjectAssetsPackStore.computeSpokenWordEnterDelayMs(match, sc)
                                 req.copy(
+                                    promptToUser = match.label,
                                     importedUri = Uri.parse(match.uriString),
                                     mediaKind = match.mediaKind,
-                                    fromVault = true
+                                    fromVault = true,
+                                    skipped = false,
+                                    enterDelayMs = wordEnterMs
                                 )
                             } else req
                         }
                     )
                 }
 
-                // v15.7.1 Auto-attach narration-matched GIFs & PROP_OVERLAY assets from project pack + Vault
-                val (gifMatchedScenes, gifAutoCount) = ProjectAssetsPackStore.attachNarrationGifsAndPropsToScenes(
+                // v16.4.0 Auto-attach ALL scene-tagged & word-matched Heroes, Props, and GIFs from project pack + Vault
+                val (layered, gifAutoCount) = ProjectAssetsPackStore.attachNarrationGifsAndPropsToScenes(
                     scenes = vaultMatched,
                     projectAssets = projectPack,
                     vaultAssets = vault
                 )
                 autoMatched += gifAutoCount
-
-                // Layer stack automation: every extra Starter Pack subject the line names becomes its own layer.
-                val layered = gifMatchedScenes.map { sc ->
-                    val usedUris = sc.assets.mapNotNull { it.importedUri?.toString() }.toSet()
-                    val extras = StarterPaperPack.itemsForScript(sc.line)
-                        .mapNotNull { item -> vault.firstOrNull { it.label == StarterPaperPack.LABEL_PREFIX + item.name } }
-                        .filter { it.uriString !in usedUris }
-                        .take(2)
-                        .mapIndexed { i, va ->
-                            AssetRequirement(
-                                assetId = "scene_${sc.id}_layer_${i + 2}",
-                                sceneId = sc.id,
-                                role = AssetRole.MAIN_SUBJECT,
-                                promptToUser = va.label.removePrefix(StarterPaperPack.LABEL_PREFIX),
-                                mediaHint = "photo or PNG cutout",
-                                importedUri = Uri.parse(va.uriString),
-                                mediaKind = va.mediaKind,
-                                fromVault = true
-                            )
-                        }
-                    if (extras.isEmpty()) sc else sc.copy(assets = sc.assets + extras)
-                }
 
                 var autoApiFilled = 0
                 val finalScenes = if (state.fullAutoPilotEnabled) {

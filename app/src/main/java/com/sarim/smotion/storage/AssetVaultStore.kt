@@ -29,12 +29,21 @@ object AssetVaultStore {
         "showing", "style", "editorial", "close", "wide", "shot", "clean"
     )
 
+    private fun isLegacyStarterAsset(label: String): Boolean {
+        val l = label.trim()
+        return l.startsWith("Starter •", ignoreCase = true) || l.startsWith("Starter:", ignoreCase = true)
+    }
+
     fun loadVault(context: Context): List<VaultAsset> {
+        // v16.4.0: Permanently clear any legacy 70-asset Starter Pack prefs & cached cutouts
+        runCatching {
+            context.getSharedPreferences("smotion_starter_pack_v105", Context.MODE_PRIVATE).edit().clear().apply()
+        }
         val file = File(context.filesDir, FILE_NAME)
         if (!file.exists()) return emptyList()
         return runCatching {
             val arr = JSONArray(file.readText(Charsets.UTF_8))
-            buildList {
+            val raw = buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     val tagsArr = o.optJSONArray("tags") ?: JSONArray()
@@ -56,6 +65,13 @@ object AssetVaultStore {
                     )
                 }
             }.filter { it.uriString.isNotBlank() }
+            val legacyStarter = raw.filter { isLegacyStarterAsset(it.label) }
+            if (legacyStarter.isNotEmpty()) {
+                legacyStarter.forEach { deleteLocalFileIfOwned(context, it.uriString) }
+                val cleaned = raw.filterNot { isLegacyStarterAsset(it.label) }
+                persist(context, cleaned)
+                cleaned
+            } else raw
         }.getOrDefault(emptyList())
     }
 
@@ -171,7 +187,8 @@ object AssetVaultStore {
     fun findBestMatch(
         vault: List<VaultAsset>,
         role: AssetRole,
-        prompt: String
+        prompt: String,
+        excludeUris: Set<String> = emptySet()
     ): VaultAsset? {
         if (vault.isEmpty() || prompt.isBlank()) return null
         val promptLower = prompt.lowercase()
@@ -180,19 +197,23 @@ object AssetVaultStore {
         var best: VaultAsset? = null
         var bestScore = 0
         for (asset in vault) {
+            if (asset.uriString in excludeUris) continue
             if (asset.role != role) continue
             var score = 0
             val cleanLabel = asset.label.trim().lowercase()
-                .removePrefix("starter:")
+                .replace(Regex("^0*\\d{1,2}\\s+"), "")
                 .trim()
-            if (cleanLabel.length >= 3 && promptLower.contains(cleanLabel)) {
-                score += 4
+            if (cleanLabel.length >= 2 && Regex("\\b" + Regex.escape(cleanLabel) + "\\b").containsMatchIn(promptLower)) {
+                score += 10
+            } else if (cleanLabel.length >= 4 && promptLower.contains(cleanLabel)) {
+                score += 6
             }
-            for (tag in asset.tags) {
+            val assetTags = (asset.tags + extractTags(cleanLabel)).distinct()
+            for (tag in assetTags) {
                 if (tag in queryTags) {
+                    score += 4
+                } else if (tag.length >= 4 && queryTags.any { it.startsWith(tag) || tag.startsWith(it) }) {
                     score += 2
-                } else if (tag.length >= 4 && queryTags.any { it.contains(tag) || tag.contains(it) }) {
-                    score += 1
                 }
             }
             if (score > bestScore) {
@@ -200,16 +221,16 @@ object AssetVaultStore {
                 best = asset
             }
         }
-        return if (bestScore >= 2) best else null
+        return if (bestScore >= 4) best else null
     }
 
     private fun extractTags(text: String): List<String> {
         return text.lowercase()
             .replace(Regex("""[^a-z0-9\s]"""), " ")
             .split(Regex("""\s+"""))
-            .filter { it.length >= 3 && it !in stopWords }
+            .filter { it.length >= 2 && it !in stopWords }
             .distinct()
-            .take(12)
+            .take(16)
     }
 
     private fun persist(context: Context, list: List<VaultAsset>) {

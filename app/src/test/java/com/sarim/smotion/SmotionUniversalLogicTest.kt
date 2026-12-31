@@ -1360,4 +1360,71 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         assertTrue("Comma clause should have >= 230ms pause", clauses[1].trailingPauseMs >= 230)
         assertTrue("Hyphenated number should be smoothed for speech", clauses.last().text.contains("80 millisecond old"))
     }
+
+    @Test
+    fun v1640EveryWordAutoMatchesAllAvailableAssetsWithoutCaps() {
+        val line = "Look at your hand right now, your brain shows an 80-millisecond-old recording on a ticking clock signal."
+        val words = line.split(Regex("\\s+")).mapIndexed { idx, w ->
+            CaptionWord(word = w, startMs = idx * 350L, endMs = (idx + 1) * 350L)
+        }
+        val scene = SceneBeat(
+            id = 1,
+            line = line,
+            headline = "80MS DELAY",
+            surroundings = "studio",
+            animation = MotionPreset.POP_IN,
+            startMs = 0L,
+            endMs = words.last().endMs + 400L,
+            words = words,
+            assets = listOf(
+                AssetRequirement(
+                    assetId = "s1_bg",
+                    sceneId = 1,
+                    role = AssetRole.BACKGROUND,
+                    promptToUser = "background"
+                )
+            )
+        )
+        val projectAssets = listOf(
+            VaultAsset("h1", "01 Hand", AssetRole.MAIN_SUBJECT, "file:///tmp/s01_hero_01_hand.png", MediaKind.IMAGE, listOf("s1", "scene_1", "hand")),
+            VaultAsset("h2", "02 Brain", AssetRole.MAIN_SUBJECT, "file:///tmp/s01_hero_02_brain.png", MediaKind.IMAGE, listOf("s1", "scene_1", "brain")),
+            VaultAsset("h3", "Recording", AssetRole.MAIN_SUBJECT, "file:///tmp/recording.png", MediaKind.IMAGE, listOf("recording")),
+            VaultAsset("h4", "Clock", AssetRole.MAIN_SUBJECT, "file:///tmp/clock.png", MediaKind.IMAGE, listOf("clock")),
+            VaultAsset("p1", "01 80ms", AssetRole.PROP_OVERLAY, "file:///tmp/s01_prop_01_80ms.gif", MediaKind.GIF, listOf("s1", "scene_1", "80ms"))
+        )
+        val vaultAssets = listOf(
+            VaultAsset("vp1", "Signal", AssetRole.PROP_OVERLAY, "file:///tmp/signal.png", MediaKind.IMAGE, listOf("signal")),
+            VaultAsset("vh1", "Ticking", AssetRole.MAIN_SUBJECT, "file:///tmp/ticking.png", MediaKind.IMAGE, listOf("ticking"))
+        )
+
+        val heroes = com.sarim.smotion.storage.ProjectAssetsPackStore.matchAllHeroesForScene(
+            projectAssets = projectAssets,
+            vaultAssets = vaultAssets,
+            scene = scene,
+            sceneNumber = 1
+        )
+        val props = com.sarim.smotion.storage.ProjectAssetsPackStore.matchAllNarrationGifsAndPropsForScene(
+            projectAssets = projectAssets,
+            vaultGifs = vaultAssets,
+            scene = scene,
+            sceneNumber = 1
+        )
+        val heroLabels = heroes.map { it.label.lowercase() }
+        val propLabels = props.map { it.label.lowercase() }
+        assertEquals("Expected all 5 matching heroes (2 scene-tagged + 3 word-matched incl. Vault)", 5, heroes.size)
+        assertTrue(heroLabels.any { it.contains("hand") })
+        assertTrue(heroLabels.any { it.contains("brain") })
+        assertTrue(heroLabels.any { it.contains("recording") })
+        assertTrue(heroLabels.any { it.contains("clock") })
+        assertTrue(heroLabels.any { it.contains("ticking") })
+
+        assertEquals("Expected both props (1 GIF + 1 static Vault PNG)", 2, props.size)
+        assertTrue(propLabels.any { it.contains("80ms") })
+        assertTrue(propLabels.any { it.contains("signal") })
+
+        // Verify hyphenated compound "80-millisecond-old" snaps the 80ms prop right to word index 10 (3500ms)
+        val prop80ms = props.first { it.label.lowercase().contains("80ms") }
+        val delay80ms = com.sarim.smotion.storage.ProjectAssetsPackStore.computeSpokenWordEnterDelayMs(prop80ms, scene)
+        assertEquals(3500L, delay80ms)
+    }
 }
