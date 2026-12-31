@@ -7,3 +7,4 @@
 -keep class * implements com.sun.jna.** { *; }
 -keep class com.sarim.smotion.audio.PhononNativeBridge$** { *; }
 -dontwarn java.awt.**
+-keep class com.sarim.smotion.nativecore.SmotionRustCore { *; }

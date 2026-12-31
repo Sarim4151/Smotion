@@ -42,7 +42,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             /tmp/xn-ptts-target
-          key: ${{ runner.os }}-phonon-ndk-v1
+            rust_smotion_core/target
+          key: ${{ runner.os }}-phonon-ndk-v2
 
       - name: Build Native Gradium Phonon TTS Library (libptts_ffi.so for arm64-v8a & x86_64)
         run: |
@@ -78,6 +79,22 @@ jobs:
           cp -r android/jniLibs/* "$GITHUB_WORKSPACE/app/src/main/jniLibs/"
           test -s "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libptts_ffi.so"
           ls -lh "$GITHUB_WORKSPACE/app/src/main/jniLibs"/*/libptts_ffi.so
+
+      - name: Build Native Smotion Rust Core (libsmotion_rust.so for arm64-v8a & x86_64)
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ] && [ -d "$ANDROID_NDK_LATEST_HOME" ]; then
+            export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          elif [ -n "${ANDROID_NDK_HOME:-}" ] && [ -d "$ANDROID_NDK_HOME" ]; then
+            export ANDROID_NDK_HOME="$ANDROID_NDK_HOME"
+          elif [ -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" ]; then
+            export ANDROID_NDK_HOME="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk"/* | sort -V | tail -n 1)"
+          fi
+          cd "$GITHUB_WORKSPACE/rust_smotion_core"
+          cargo ndk -t arm64-v8a -t x86_64 -o "$GITHUB_WORKSPACE/app/src/main/jniLibs" build --release
+          test -s "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libsmotion_rust.so"
+          test -s "$GITHUB_WORKSPACE/app/src/main/jniLibs/x86_64/libsmotion_rust.so"
+          ls -lh "$GITHUB_WORKSPACE/app/src/main/jniLibs"/*/libsmotion_rust.so
 
       - name: Bundle Pro Documentary Fonts & Offline Neural TTS Voices (CI-Only, Zero Repo Bloat)
         run: |

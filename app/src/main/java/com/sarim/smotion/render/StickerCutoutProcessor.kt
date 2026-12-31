@@ -287,6 +287,25 @@ object StickerCutoutProcessor {
         val pixels = IntArray(w * h)
         bmp.getPixels(pixels, 0, w, 0, 0, w, h)
 
+        // v16.5.0 Rust Native Core fast-path (BFS + finger eraser + jagged torn-paper contour + shadow in compiled Rust)
+        if (com.sarim.smotion.nativecore.SmotionRustCore.isAvailable) {
+            val pad = max(12, min(w, h) / 28)
+            val rustOut = com.sarim.smotion.nativecore.SmotionRustCore.stripUniformBackdropAndOutline(
+                pixels = pixels,
+                width = w,
+                height = h,
+                sensitivity = sensitivity,
+                jaggedTornEdge = jaggedTornEdge,
+                erasedPoints = erasedPoints,
+                pad = pad
+            )
+            return if (rustOut != null) {
+                Bitmap.createBitmap(rustOut, w + pad * 2, h + pad * 2, Bitmap.Config.ARGB_8888)
+            } else {
+                applyTornPaperCutout(bmp, 11)
+            }
+        }
+
         val ref = pixels[0]
         val r0 = Color.red(ref)
         val g0 = Color.green(ref)

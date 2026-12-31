@@ -1427,4 +1427,23 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
         val delay80ms = com.sarim.smotion.storage.ProjectAssetsPackStore.computeSpokenWordEnterDelayMs(prop80ms, scene)
         assertEquals(3500L, delay80ms)
     }
+
+    @Test
+    fun v1650RustCoreBridgeAndFallbackWorkSafelyOnJvm() {
+        val info = com.sarim.smotion.nativecore.SmotionRustCore.engineInfo()
+        assertTrue(info.isNotBlank())
+        val voice = FloatArray(512) { idx -> if (idx in 100..300) 0.8f else 0f }
+        val bgm = FloatArray(512) { 0.5f }
+        val mixed = com.sarim.smotion.nativecore.SmotionRustCore.mixAndSoftClipPcm(
+            voice = voice,
+            bgm = bgm,
+            voiceGain = 1.0f,
+            bgmGain = 0.4f,
+            duckAmount = 0.6f
+        )
+        assertEquals(512, mixed.size)
+        // Silent voice section should preserve BGM level; active voice section stays safely soft-clipped
+        assertTrue(mixed[20] > 3000)
+        assertTrue(mixed[250] in 15000..32767)
+    }
 }

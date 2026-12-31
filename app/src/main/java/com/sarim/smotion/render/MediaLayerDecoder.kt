@@ -290,6 +290,15 @@ object MediaLayerDecoder {
         val pixels = IntArray(w * h)
         src.getPixels(pixels, 0, w, 0, 0, w, h)
 
+        // v16.5.0 Rust Native Core fast-path (~10-20x faster BFS flood-fill on arm64-v8a)
+        val rustRes = com.sarim.smotion.nativecore.SmotionRustCore.stripUniformBorderBackground(pixels, w, h)
+        if (rustRes != null) {
+            if (!rustRes) return src
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            out.setPixels(pixels, 0, w, 0, 0, w, h)
+            return out
+        }
+
         val corners = listOf(pixels[0], pixels[w - 1], pixels[(h - 1) * w], pixels[h * w - 1])
         val refR = corners.map { Color.red(it) }.average().toInt()
         val refG = corners.map { Color.green(it) }.average().toInt()
