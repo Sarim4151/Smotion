@@ -5590,11 +5590,9 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 if (state.fullAutoPilotEnabled && activeVoiceUri == null) {
                     lastNeuralSentenceRangesMs = emptyList()
                     val selectedExtEngine = state.localTtsEngines.firstOrNull { it.packageName == state.selectedTtsEnginePkg }
-                    val preferNekoOrExt = selectedExtEngine != null && (selectedExtEngine.isNekoSpeak || selectedExtEngine.isSherpaOrNeural)
-
                     // Priority 1: If user explicitly selected NekoSpeak / external neural TTS, honor it first
-                    if (preferNekoOrExt) {
-                        _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating voiceover via ${selectedExtEngine!!.label}...") }
+                    if (selectedExtEngine != null && (selectedExtEngine.isNekoSpeak || selectedExtEngine.isSherpaOrNeural)) {
+                        _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating voiceover via ${selectedExtEngine.label}...") }
                         val extRes = OfflineNarratorDraft.synthesizeDraftWavWithTiming(
                             context = ctx,
                             scriptText = state.scriptText,
@@ -5609,11 +5607,11 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                             lastNeuralSentenceRangesMs = extRes.sentenceRangesMs
                             lastTimedVoiceUri = extWav
                             activeVoiceUri = extWav
-                            activeVoiceName = "Auto ${selectedExtEngine!!.label}"
+                            activeVoiceName = "Auto ${selectedExtEngine.label}"
                             activeVoiceDur = VoiceoverAligner.readAudioDurationMs(ctx, extWav)
                             autoVoiceTag = " • Auto ${selectedExtEngine.label}"
                         } else {
-                            SmotionLogStore.w("AutoPilot", "${selectedExtEngine!!.label} synthesis failed; falling back to built-in neural voice.")
+                            SmotionLogStore.w("AutoPilot", "${selectedExtEngine.label} synthesis failed; falling back to built-in neural voice.")
                         }
                     }
 
@@ -6533,6 +6531,8 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
     private fun playbookPrefs() =
         getApplication<Application>().getSharedPreferences("smotion_playbook_prefs_v15", Context.MODE_PRIVATE)
 
+    private val playbookJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
     private fun loadPlaybookPrefs() {
         runCatching {
             val sp = playbookPrefs()
@@ -6542,8 +6542,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
             val foley = FoleySoundProfile.fromKey(sp.getString("foley_profile", FoleySoundProfile.NO_POP_SOUNDS.key))
             val rawProfiles = sp.getString("saved_profiles_json", null)
             val parsedProfiles = if (!rawProfiles.isNullOrBlank()) {
-                kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-                    .decodeFromString<List<SavedPlaybookProfile>>(rawProfiles)
+                playbookJson.decodeFromString<List<SavedPlaybookProfile>>(rawProfiles)
             } else emptyList()
             _ui.update {
                 it.copy(
@@ -7056,7 +7055,7 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
         val scene = state.scenes.getOrNull(state.activeSceneIndex)
         val slot = scene?.assets?.getOrNull(state.activeAssetSlotIndex)
         val raw = state.aiImagePromptDraft.ifBlank {
-            slot?.promptToUser?.ifBlank { "${scene?.headline ?: ""} ${scene?.surroundings ?: ""}".trim() } ?: ""
+            slot?.promptToUser?.ifBlank { "${scene.headline} ${scene.surroundings}".trim() } ?: ""
         }
         if (raw.isBlank()) return
         viewModelScope.launch {

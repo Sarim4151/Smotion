@@ -24,7 +24,7 @@ object SmotionRustCore {
 
     fun engineInfo(): String {
         return if (isAvailable) {
-            runCatching { nativeEngineInfo() }.getOrDefault("Rust Native Core v16.5.0")
+            runCatching { nativeEngineInfo() }.getOrDefault("Rust Native Core v16.5.1")
         } else {
             "Kotlin JVM Fallback (libsmotion_rust.so not loaded)"
         }

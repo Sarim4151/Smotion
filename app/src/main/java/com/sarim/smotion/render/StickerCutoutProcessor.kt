@@ -157,8 +157,8 @@ object StickerCutoutProcessor {
         for (y in 0 until h) {
             for (x in 0 until w) {
                 if (!fgMask[y * w + x]) continue
-                val jag = (sin((x * 0.27 + y * 0.19 + seed).toDouble()) * 2.2 +
-                    cos((x * 0.13 - y * 0.31).toDouble()) * 1.6).toInt()
+                val jag = (sin(x * 0.27 + y * 0.19 + seed) * 2.2 +
+                    cos(x * 0.13 - y * 0.31) * 1.6).toInt()
                 val r = (baseRadius + jag).coerceIn(3, pad - 2)
                 val r2 = r * r
                 for (dy in -r..r) {
@@ -487,8 +487,8 @@ object StickerCutoutProcessor {
         val stepsX = 28
         val stepsY = 22
         fun wave(idx: Int, salt: Int): Float {
-            val a = sin((idx * 1.9 + seed * 3.1 + salt).toDouble()).toFloat()
-            val b = cos((idx * 4.3 + salt * 2.7).toDouble()).toFloat()
+            val a = sin(idx * 1.9 + seed * 3.1 + salt).toFloat()
+            val b = cos(idx * 4.3 + salt * 2.7).toFloat()
             return (a * 0.6f + b * 0.4f) * jitter
         }
 

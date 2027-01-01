@@ -664,7 +664,7 @@ object ProjectAssetsPackStore {
             if (rawHeroIndices.size == 1) {
                 val hIdx = rawHeroIndices.first()
                 val a = scene.assets[hIdx]
-                if (a.exitAtMs > 0L) {
+                if (a.exitAtMs > 0L && a.assetId !in lockedAssetIds) {
                     val copy = scene.assets.toMutableList()
                     copy[hIdx] = a.copy(exitAtMs = -1L)
                     return scene.copy(assets = copy)
@@ -782,6 +782,35 @@ object ProjectAssetsPackStore {
             val mutableAssets = sc.assets.toMutableList()
             val usedInScene = mutableAssets.mapNotNull { it.importedUri?.toString() }.toMutableSet()
 
+            // Step 0 (v16.5.1): Auto-fill empty BACKGROUND slot from matching projectAssets or vaultAssets
+            val emptyBgIdx = mutableAssets.indexOfFirst {
+                it.role == AssetRole.BACKGROUND && it.importedUri == null && !it.skipped
+            }
+            if (emptyBgIdx >= 0) {
+                val bgCandidates = (projectAssets + vaultAssets)
+                    .filter { it.role == AssetRole.BACKGROUND }
+                    .distinctBy { it.uriString }
+                val bgMatch = matchProjectAssetForScene(
+                    projectAssets = bgCandidates,
+                    sceneId = narrativeNum,
+                    role = AssetRole.BACKGROUND,
+                    sceneLine = "${sc.line} ${sc.surroundings}",
+                    promptHint = mutableAssets[emptyBgIdx].promptToUser,
+                    excludeUris = usedInScene
+                )
+                if (bgMatch != null) {
+                    usedInScene.add(bgMatch.uriString)
+                    assignedCount++
+                    mutableAssets[emptyBgIdx] = mutableAssets[emptyBgIdx].copy(
+                        promptToUser = bgMatch.label,
+                        importedUri = Uri.parse(bgMatch.uriString),
+                        mediaKind = bgMatch.mediaKind,
+                        fromVault = true,
+                        skipped = false
+                    )
+                }
+            }
+
             // Step A (v16.0.0): Attach ALL word-driven & scene-tagged MAIN_SUBJECT Heroes in beat order
             val existingHeroes = mutableAssets.filter {
                 it.role == AssetRole.MAIN_SUBJECT && it.importedUri != null && !it.skipped
@@ -892,13 +921,19 @@ object ProjectAssetsPackStore {
         val propIndices = scene.assets.indices.filter { idx ->
             val a = scene.assets[idx]
             a.role == AssetRole.PROP_OVERLAY && a.importedUri != null && !a.skipped
-        }.sortedWith(compareBy<Int>({ extractAssetReqBeatOrderKey(scene.assets[it]) }, { it }))
+        }.sortedWith(
+            compareBy<Int>(
+                { extractAssetReqBeatOrderKey(scene.assets[it]) },
+                { computeMonotonicWordHit(scene.assets[it], scene, 0)?.first ?: Int.MAX_VALUE },
+                { it }
+            )
+        )
         if (propIndices.size <= 1) {
             if (propIndices.size == 1 && scene.words.isNotEmpty()) {
                 val pIdx = propIndices.first()
                 val a = scene.assets[pIdx]
                 val d = computeSpokenWordEnterDelayMsForSlot(a, scene)
-                if (d >= 0L && d != a.enterDelayMs) {
+                if (d >= 0L && d != a.enterDelayMs && a.assetId !in lockedAssetIds) {
                     val copy = scene.assets.toMutableList()
                     copy[pIdx] = a.copy(enterDelayMs = d)
                     return scene.copy(assets = copy)

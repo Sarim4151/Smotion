@@ -183,7 +183,7 @@ object OfflineOverlayTextureEngine {
             val baseX = ((seed * 53 + i * 163) % 1000) / 1000f
             val baseY = ((seed * 29 + i * 257) % 1000) / 1000f
             val dx = ((baseX + tSec * (0.008f + (i % 4) * 0.003f)) % 1.0f) * w
-            val dy = ((baseY + sin(tSec * 0.6f + i) * 0.015f).toFloat().coerceIn(0f, 1f)) * h
+            val dy = ((baseY + sin(tSec * 0.6f + i) * 0.015f).coerceIn(0f, 1f)) * h
             val r = (1.2f + (i % 3) * 0.9f) * unit
             canvas.drawCircle(dx, dy, r, dustPaint)
         }
@@ -266,7 +266,7 @@ object OfflineOverlayTextureEngine {
             color = Color.argb(110, 212, 175, 92)
             strokeWidth = 1.6f * unit
         }
-        val pulseR = (14f + sin(tSec * 2.0f).toFloat() * 1.6f) * unit
+        val pulseR = (14f + sin(tSec * 2.0f) * 1.6f) * unit
         canvas.drawCircle(cx, cy, pulseR, retPaint)
         canvas.drawLine(cx - 20f * unit, cy, cx + 20f * unit, cy, retPaint)
         canvas.drawLine(cx, cy - 20f * unit, cx, cy + 20f * unit, retPaint)

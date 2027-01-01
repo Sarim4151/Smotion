@@ -156,8 +156,8 @@ object CollageMotionKit {
         spots.forEachIndexed { i, (fx, fy) ->
             val local = ((elapsedMs - 200L - i * 140L) / 1000f).coerceAtLeast(0f)
             if (local <= 0f) return@forEachIndexed
-            val driftX = sin(local * 0.9f + i).toFloat() * 10f * unit
-            val driftY = cos(local * 0.7f + i * 2).toFloat() * 12f * unit
+            val driftX = sin(local * 0.9f + i) * 10f * unit
+            val driftY = cos(local * 0.7f + i * 2) * 12f * unit
             val cx = around.left + around.width() * fx + driftX
             val cy = around.top + around.height() * fy + driftY
             val b = RectF(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)

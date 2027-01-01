@@ -142,7 +142,7 @@ object AssetAnimationEngine {
                 val slamT = easeOutCubic((assetElapsedMs / 240f).coerceIn(0f, 1f))
                 val slamScale = 1.68f - 0.68f * slamT
                 val shake = if (assetElapsedMs in 190L..430L) {
-                    val decay = exp(-(assetElapsedMs - 190f) / 75f).toFloat()
+                    val decay = exp(-(assetElapsedMs - 190f) / 75f)
                     sin((assetElapsedMs - 190f) * 0.09f) * 11f * unit * decay
                 } else 0f
                 tx += shake
@@ -165,7 +165,7 @@ object AssetAnimationEngine {
             }
             "PENDULUM_SWING" -> {
                 val drop = springOvershoot(t420)
-                val dampedSwing = exp(-(assetElapsedMs / 1000f) * 0.85f).toFloat() *
+                val dampedSwing = exp(-(assetElapsedMs / 1000f) * 0.85f) *
                     sin((assetElapsedMs / 1000f) * 6.4f + phase.toFloat()) * 11.5f
                 val idleSway = sin(timeSec * 2.1 + phase).toFloat() * 3.4f
                 ty = -(1f - drop) * 95f * unit + abs(idleSway) * 1.1f * unit
@@ -201,7 +201,7 @@ object AssetAnimationEngine {
             "IMPACT_SHAKE" -> {
                 val pop = springOvershoot(t340)
                 val shake = if (assetElapsedMs in 90L..420L) {
-                    val decay = exp(-(assetElapsedMs - 90f) / 95f).toFloat()
+                    val decay = exp(-(assetElapsedMs - 90f) / 95f)
                     sin((assetElapsedMs - 90f) * 0.11f) * 12f * unit * decay
                 } else 0f
                 val sq = sin(t340 * PI).toFloat() * 0.12f
@@ -255,8 +255,8 @@ object AssetAnimationEngine {
             "HEARTBEAT_PULSE" -> {
                 val pop = springOvershoot(t340)
                 val cycle = ((timeSec * 1.35 + phase * 0.2) % 1.0).toFloat()
-                val lub = exp(-((cycle - 0.15f) * (cycle - 0.15f)) / 0.004f).toFloat() * 0.085f
-                val dub = exp(-((cycle - 0.32f) * (cycle - 0.32f)) / 0.005f).toFloat() * 0.055f
+                val lub = exp(-((cycle - 0.15f) * (cycle - 0.15f)) / 0.004f) * 0.085f
+                val dub = exp(-((cycle - 0.32f) * (cycle - 0.32f)) / 0.005f) * 0.055f
                 val hb = 1f + lub + dub + speechEnergy * 0.035f + beatPulse * 0.04f
                 sx = (0.35f + 0.65f * pop) * hb
                 sy = (0.35f + 0.65f * pop) * hb

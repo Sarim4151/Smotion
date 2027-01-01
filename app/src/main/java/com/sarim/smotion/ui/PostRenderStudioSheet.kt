@@ -41,8 +41,8 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Login
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
@@ -380,7 +380,7 @@ fun PostRenderStudioDialog(
                                 },
                                 enabled = !isBusy
                             ) {
-                                Icon(Icons.Default.OpenInNew, contentDescription = "Open in External Player")
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open in External Player")
                             }
                             IconButton(onClick = onDismiss, enabled = !isBusy) {
                                 Icon(Icons.Default.Close, contentDescription = "Close")
@@ -1746,7 +1746,7 @@ private fun YouTubeUploadTab(
                         enabled = !isUploading && clientId.isNotBlank(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("1-Tap Sign in with Google (PKCE)", fontWeight = FontWeight.Bold)
                     }
@@ -1834,7 +1834,7 @@ private fun YouTubeUploadTab(
                             onClick = { onOpenUploadedUrl(uploadedWatchUrl) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Open Uploaded Video on YouTube")
                         }

@@ -224,10 +224,10 @@ object ComicPanelDetector {
 
         // Pass 2: Slanted/action-bleed comic page with an outer page margin (e.g. diagonal gutters)
         val outer = detected.firstOrNull()
-        val hasOuterComicBorder = outer != null &&
+        if (outer != null &&
             outer.left >= 0.015f && outer.right <= 0.985f &&
             outer.top >= 0.015f && outer.bottom <= 0.985f
-        if (hasOuterComicBorder && outer != null) {
+        ) {
             val isPortrait = origH > origW * 1.2f
             val inferred = if (isPortrait) {
                 val tierH = outer.height() / 3f

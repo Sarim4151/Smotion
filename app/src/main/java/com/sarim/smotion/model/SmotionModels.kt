@@ -58,7 +58,7 @@ data class VaultAsset(
     val uriString: String,
     val mediaKind: MediaKind,
     val tags: List<String>,
-    val addedAtMs: Long
+    val addedAtMs: Long = 0L
 )
 
 enum class AssetRole(val key: String, val label: String) {

@@ -42,7 +42,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.LibraryBooks
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -354,7 +354,7 @@ fun SmotionApp(viewModel: SmotionViewModel) {
                         }
                         IconButton(onClick = { showProjectsDialog = true }, modifier = Modifier.size(36.dp)) {
                             Icon(
-                                Icons.Default.LibraryBooks,
+                                Icons.AutoMirrored.Filled.LibraryBooks,
                                 contentDescription = "Projects Shelf",
                                 modifier = Modifier.size(19.dp),
                                 tint = MaterialTheme.colorScheme.onSurface

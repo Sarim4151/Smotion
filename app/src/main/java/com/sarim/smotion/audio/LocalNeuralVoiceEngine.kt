@@ -591,7 +591,7 @@ object LocalNeuralVoiceEngine {
                         context.contentResolver.openInputStream(uri)?.use { rawIn ->
                             BZip2CompressorInputStream(BufferedInputStream(rawIn)).use { bzis ->
                                 TarArchiveInputStream(bzis).use { tis ->
-                                    var entry = tis.nextTarEntry
+                                    var entry = tis.nextEntry
                                     while (entry != null) {
                                         val cleanName = entry.name.replace("\\", "/").trimStart('/')
                                         if (!cleanName.contains("..") && cleanName.isNotBlank()) {
@@ -606,7 +606,7 @@ object LocalNeuralVoiceEngine {
                                                 }
                                             }
                                         }
-                                        entry = tis.nextTarEntry
+                                        entry = tis.nextEntry
                                     }
                                 }
                             }

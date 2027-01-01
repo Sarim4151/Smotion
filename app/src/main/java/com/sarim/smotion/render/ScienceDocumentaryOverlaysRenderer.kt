@@ -787,7 +787,7 @@ object ScienceDocumentaryOverlaysRenderer {
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentHex }
         val t = elapsedMs / 160f
         for (i in 0 until barCount) {
-            val hFrac = (0.25f + 0.75f * kotlin.math.abs(sin(t + i * 0.55f).toFloat()))
+            val hFrac = (0.25f + 0.75f * kotlin.math.abs(sin(t + i * 0.55f)))
             val bh = (12f + 34f * hFrac) * unit
             val bx = bounds.left + pad + i * (barAreaW / barCount)
             canvas.drawRoundRect(RectF(bx, baseY - bh, bx + barW, baseY), 3f * unit, 3f * unit, barPaint)

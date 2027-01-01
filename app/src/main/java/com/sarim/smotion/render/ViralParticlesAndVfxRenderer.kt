@@ -74,9 +74,9 @@ object ViralParticlesAndVfxRenderer {
                     val baseX = ((i * 197 + 43) % 1000) / 1000f
                     val baseY = ((i * 313 + 71) % 1000) / 1000f
                     val x = ((baseX + t * (0.015f + (i % 4) * 0.006f)) % 1f) * w
-                    val y = ((baseY + sin(t * 0.8f + i).toFloat() * 0.03f + 1f) % 1f) * h
+                    val y = ((baseY + sin(t * 0.8f + i) * 0.03f + 1f) % 1f) * h
                     val r = (2.2f + (i % 4) * 1.3f) * unit
-                    val alpha = (42 + (sin(t * 2f + i).toFloat() * 22).toInt()).coerceIn(18, 95)
+                    val alpha = (42 + (sin(t * 2f + i) * 22).toInt()).coerceIn(18, 95)
                     p.color = Color.argb(alpha, 250, 240, 212)
                     canvas.drawCircle(x, y, r, p)
                 }
@@ -88,7 +88,7 @@ object ViralParticlesAndVfxRenderer {
                     val baseX = ((i * 173 + 29) % 1000) / 1000f
                     val speedY = 0.14f + (i % 5) * 0.045f
                     val yFrac = 1f - (((i * 0.13f) + t * speedY) % 1f)
-                    val x = (baseX + sin(t * 2.4f + i * 1.1f).toFloat() * 0.035f) * w
+                    val x = (baseX + sin(t * 2.4f + i * 1.1f) * 0.035f) * w
                     val y = yFrac * h
                     val r = (2.8f + (i % 4) * 1.6f) * unit * (0.4f + yFrac * 0.6f)
                     val alpha = (yFrac * 215).toInt().coerceIn(30, 220)
@@ -127,7 +127,7 @@ object ViralParticlesAndVfxRenderer {
                     val by = ((i * 389 + 53) % 1000) / 1000f
                     val x = ((bx + t * (0.008f + (i % 3) * 0.004f)) % 1f) * w
                     val y = by * h
-                    val twinkle = (110 + (sin(t * 3.5f + i * 2.1f).toFloat() * 90).toInt()).coerceIn(35, 235)
+                    val twinkle = (110 + (sin(t * 3.5f + i * 2.1f) * 90).toInt()).coerceIn(35, 235)
                     p.color = if (i % 5 == 0) Color.argb(twinkle, 165, 218, 255) else Color.argb(twinkle, 255, 252, 240)
                     canvas.drawCircle(x, y, (1.5f + (i % 3) * 1.1f) * unit, p)
                 }
@@ -161,7 +161,7 @@ object ViralParticlesAndVfxRenderer {
                 }
                 for (i in 0 until 7) {
                     val x = (((i * 0.21f) + t * (0.06f + (i % 3) * 0.025f)) % 1.2f - 0.1f) * w
-                    val y = (((i * 0.31f) + sin(t * 1.1f + i).toFloat() * 0.06f + 1f) % 1f) * h
+                    val y = (((i * 0.31f) + sin(t * 1.1f + i) * 0.06f + 1f) % 1f) * h
                     val pw = (46f + (i % 3) * 18f) * unit
                     val ph = pw * 1.32f
                     canvas.save()
@@ -179,7 +179,7 @@ object ViralParticlesAndVfxRenderer {
                 for (i in 0 until 36) {
                     val bx = ((i * 181 + 37) % 1000) / 1000f
                     val yFrac = (((i * 0.19f) + t * (0.09f + (i % 4) * 0.025f)) % 1f)
-                    val x = (bx + sin(t * 1.6f + i).toFloat() * 0.03f) * w
+                    val x = (bx + sin(t * 1.6f + i) * 0.03f) * w
                     val y = yFrac * h
                     p.color = Color.argb(120 + (i % 3) * 30, 240, 248, 255)
                     canvas.drawCircle(x, y, (2.2f + (i % 4) * 1.2f) * unit, p)
@@ -205,9 +205,9 @@ object ViralParticlesAndVfxRenderer {
                 for (i in 0 until 28) {
                     val bx = ((i * 211 + 61) % 1000) / 1000f
                     val yFrac = 1f - (((i * 0.11f) + t * (0.055f + (i % 4) * 0.02f)) % 1f)
-                    val x = (bx + sin(t * 1.3f + i).toFloat() * 0.025f) * w
+                    val x = (bx + sin(t * 1.3f + i) * 0.025f) * w
                     val y = yFrac * h
-                    val glow = (80 + (sin(t * 3f + i).toFloat() * 55).toInt()).coerceIn(35, 185)
+                    val glow = (80 + (sin(t * 3f + i) * 55).toInt()).coerceIn(35, 185)
                     p.color = Color.argb(glow, 255, 212, 92)
                     canvas.drawCircle(x, y, (3.2f + (i % 3) * 1.8f) * unit, p)
                 }
@@ -222,7 +222,7 @@ object ViralParticlesAndVfxRenderer {
                 for (i in 0 until 12) {
                     val bx = ((i * 263 + 17) % 1000) / 1000f
                     val yFrac = 1f - (((i * 0.19f) + t * (0.08f + (i % 3) * 0.025f)) % 1f)
-                    val x = (bx + sin(t * 1.4f + i).toFloat() * 0.03f) * w
+                    val x = (bx + sin(t * 1.4f + i) * 0.03f) * w
                     val y = yFrac * h
                     p.color = Color.argb(68, 118, 224, 134)
                     canvas.drawText("$", x, y, p)
@@ -249,12 +249,12 @@ object ViralParticlesAndVfxRenderer {
                     val speedX = (0.045f + (i % 3) * 0.018f) * depth
                     val bx = ((i * 193 + 37) % 1000) / 1000f
                     val by = ((i * 317 + 83) % 1000) / 1000f
-                    val x = ((bx + t * speedX + sin(t * 1.6f + i * 0.9f).toFloat() * 0.045f + 2f) % 1f) * w
+                    val x = ((bx + t * speedX + sin(t * 1.6f + i * 0.9f) * 0.045f + 2f) % 1f) * w
                     val y = ((by + t * speedY) % 1f) * h
                     val rx = (7.5f + (i % 4) * 2.4f) * unit * depth
                     val ry = rx * 0.56f
                     val rot = (t * (42f + (i % 5) * 18f) + i * 47f) % 360f
-                    val tumble = 0.38f + 0.62f * kotlin.math.abs(cos(t * 2.1f + i * 1.3f).toFloat())
+                    val tumble = 0.38f + 0.62f * kotlin.math.abs(cos(t * 2.1f + i * 1.3f))
                     val alpha = (145 + (depth * 75).toInt()).coerceIn(120, 232)
                     p.color = when (i % 3) {
                         0 -> Color.argb(alpha, 255, 186, 208)
@@ -288,9 +288,9 @@ object ViralParticlesAndVfxRenderer {
                 for (i in 0 until 28) {
                     val bx = ((i * 223 + 41) % 1000) / 1000f
                     val by = 0.16f + (((i * 359 + 67) % 1000) / 1000f) * 0.74f
-                    val x = ((bx + sin(t * (0.45f + (i % 4) * 0.12f) + i * 1.4f).toFloat() * 0.06f + 1f) % 1f) * w
-                    val y = (by + cos(t * (0.55f + (i % 3) * 0.15f) + i * 2.1f).toFloat() * 0.04f) * h
-                    val pulse = 0.25f + 0.75f * ((sin(t * (2.2f + (i % 5) * 0.45f) + i * 1.7f).toFloat() + 1f) * 0.5f)
+                    val x = ((bx + sin(t * (0.45f + (i % 4) * 0.12f) + i * 1.4f) * 0.06f + 1f) % 1f) * w
+                    val y = (by + cos(t * (0.55f + (i % 3) * 0.15f) + i * 2.1f) * 0.04f) * h
+                    val pulse = 0.25f + 0.75f * ((sin(t * (2.2f + (i % 5) * 0.45f) + i * 1.7f) + 1f) * 0.5f)
                     val haloR = (14f + (i % 4) * 5.5f) * unit * (0.7f + 0.35f * pulse)
                     haloPaint.shader = RadialGradient(
                         x, y, haloR,
@@ -308,7 +308,6 @@ object ViralParticlesAndVfxRenderer {
                 }
             }
 
-            else -> Unit
         }
     }
 
@@ -515,8 +514,8 @@ object ViralParticlesAndVfxRenderer {
 
                 // 6 angled volumetric light shafts breathing softly
                 for (i in 0 until 6) {
-                    val drift = sin(t * (0.45f + i * 0.08f) + i * 1.1f).toFloat() * w * 0.025f
-                    val breath = 0.62f + 0.38f * sin(t * (0.85f + i * 0.14f) + i * 1.7f).toFloat()
+                    val drift = sin(t * (0.45f + i * 0.08f) + i * 1.1f) * w * 0.025f
+                    val breath = 0.62f + 0.38f * sin(t * (0.85f + i * 0.14f) + i * 1.7f)
                     val topX = srcX + (i - 1.5f) * w * 0.055f + drift * 0.4f
                     val botX = w * (0.16f + i * 0.17f) + drift
                     val topHalf = (18f + (i % 3) * 10f) * unit
@@ -546,7 +545,7 @@ object ViralParticlesAndVfxRenderer {
 
             SceneVfxPreset.CINEMATIC_BLOOM_FINISH -> {
                 val t = elapsedMs / 1000f
-                val pulse = 0.88f + 0.12f * sin(t * 1.2f).toFloat()
+                val pulse = 0.88f + 0.12f * sin(t * 1.2f)
                 // Warm golden-hour highlight bloom
                 val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = RadialGradient(
@@ -585,7 +584,6 @@ object ViralParticlesAndVfxRenderer {
                 canvas.drawRect(0f, 0f, w, h, vigPaint)
             }
 
-            else -> Unit
         }
     }
 

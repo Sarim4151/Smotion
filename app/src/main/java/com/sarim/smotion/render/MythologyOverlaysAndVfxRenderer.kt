@@ -67,7 +67,7 @@ object MythologyOverlaysAndVfxRenderer {
             val bx = ((i * 191 + 37) % 1000) / 1000f
             val speed = 0.08f + (i % 5) * 0.025f
             val yFrac = 1f - (((i * 0.17f) + t * speed) % 1f)
-            val x = (bx + sin(t * 1.6f + i).toFloat() * 0.04f) * w
+            val x = (bx + sin(t * 1.6f + i) * 0.04f) * w
             val y = yFrac * h
             val r = (2.5f + (i % 4) * 1.4f) * unit
             val alpha = (yFrac * 180).toInt().coerceIn(25, 185)
@@ -80,10 +80,10 @@ object MythologyOverlaysAndVfxRenderer {
         val w = width.toFloat()
         val h = height.toFloat()
         val t = elapsedMs / 1000f
-        val shimmer = 0.72f + 0.28f * sin(t * 1.8f).toFloat()
+        val shimmer = 0.72f + 0.28f * sin(t * 1.8f)
 
         for (i in 0 until 5) {
-            val rayX = w * (0.12f + i * 0.18f) + sin(t * 0.6f + i).toFloat() * 18f * unit
+            val rayX = w * (0.12f + i * 0.18f) + sin(t * 0.6f + i) * 18f * unit
             val rayW = (82f + (i % 3) * 34f) * unit
             val path = Path().apply {
                 moveTo(rayX, 0f)

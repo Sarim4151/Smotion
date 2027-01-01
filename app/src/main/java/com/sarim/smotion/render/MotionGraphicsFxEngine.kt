@@ -832,7 +832,7 @@ object MotionGraphicsFxEngine {
                     val cycle = ((tSec * 0.42f + i * 0.26f) % 1f)
                     val fade = sin(cycle * PI.toFloat()).coerceIn(0f, 1f)
                     if (fade < 0.05f) continue
-                    val sx = box.centerX() - box.width() * 0.26f + i * (box.width() * 0.16f) + sin(cycle * 5f + i).toFloat() * 14f * unit
+                    val sx = box.centerX() - box.width() * 0.26f + i * (box.width() * 0.16f) + sin(cycle * 5f + i) * 14f * unit
                     val sy = box.centerY() - cycle * (box.height() * 0.58f)
                     val wispR = (14f + 10f * fade) * unit
                     val wisp = Path().apply {

@@ -1388,15 +1388,15 @@ Below deck sat 1,701 oak barrels—and nine were empty!"""
             )
         )
         val projectAssets = listOf(
-            VaultAsset("h1", "01 Hand", AssetRole.MAIN_SUBJECT, "file:///tmp/s01_hero_01_hand.png", MediaKind.IMAGE, listOf("s1", "scene_1", "hand")),
-            VaultAsset("h2", "02 Brain", AssetRole.MAIN_SUBJECT, "file:///tmp/s01_hero_02_brain.png", MediaKind.IMAGE, listOf("s1", "scene_1", "brain")),
-            VaultAsset("h3", "Recording", AssetRole.MAIN_SUBJECT, "file:///tmp/recording.png", MediaKind.IMAGE, listOf("recording")),
-            VaultAsset("h4", "Clock", AssetRole.MAIN_SUBJECT, "file:///tmp/clock.png", MediaKind.IMAGE, listOf("clock")),
-            VaultAsset("p1", "01 80ms", AssetRole.PROP_OVERLAY, "file:///tmp/s01_prop_01_80ms.gif", MediaKind.GIF, listOf("s1", "scene_1", "80ms"))
+            VaultAsset("h1", "01 Hand", AssetRole.MAIN_SUBJECT, "file:///tmp/s01_hero_01_hand.png", MediaKind.IMAGE, listOf("s1", "scene_1", "hand"), addedAtMs = 0L),
+            VaultAsset("h2", "02 Brain", AssetRole.MAIN_SUBJECT, "file:///tmp/s01_hero_02_brain.png", MediaKind.IMAGE, listOf("s1", "scene_1", "brain"), addedAtMs = 0L),
+            VaultAsset("h3", "Recording", AssetRole.MAIN_SUBJECT, "file:///tmp/recording.png", MediaKind.IMAGE, listOf("recording"), addedAtMs = 0L),
+            VaultAsset("h4", "Clock", AssetRole.MAIN_SUBJECT, "file:///tmp/clock.png", MediaKind.IMAGE, listOf("clock"), addedAtMs = 0L),
+            VaultAsset("p1", "01 80ms", AssetRole.PROP_OVERLAY, "file:///tmp/s01_prop_01_80ms.gif", MediaKind.GIF, listOf("s1", "scene_1", "80ms"), addedAtMs = 0L)
         )
         val vaultAssets = listOf(
-            VaultAsset("vp1", "Signal", AssetRole.PROP_OVERLAY, "file:///tmp/signal.png", MediaKind.IMAGE, listOf("signal")),
-            VaultAsset("vh1", "Ticking", AssetRole.MAIN_SUBJECT, "file:///tmp/ticking.png", MediaKind.IMAGE, listOf("ticking"))
+            VaultAsset("vp1", "Signal", AssetRole.PROP_OVERLAY, "file:///tmp/signal.png", MediaKind.IMAGE, listOf("signal"), addedAtMs = 0L),
+            VaultAsset("vh1", "Ticking", AssetRole.MAIN_SUBJECT, "file:///tmp/ticking.png", MediaKind.IMAGE, listOf("ticking"), addedAtMs = 0L)
         )
 
         val heroes = com.sarim.smotion.storage.ProjectAssetsPackStore.matchAllHeroesForScene(

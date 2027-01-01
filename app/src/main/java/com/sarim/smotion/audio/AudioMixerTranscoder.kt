@@ -591,9 +591,13 @@ object AudioMixerTranscoder {
             }
         }
 
-        val pcm16 = ShortArray(totalSamples) { i ->
-            (mix[i].coerceIn(-0.98f, 0.98f) * 32767f).toInt().toShort()
-        }
+        val pcm16 = com.sarim.smotion.nativecore.SmotionRustCore.mixAndSoftClipPcm(
+            voice = mix,
+            bgm = FloatArray(0),
+            voiceGain = 1.0f,
+            bgmGain = 0f,
+            duckAmount = 0f
+        )
         onStatus("Audio 4/4: Encoding master AAC track...")
         return encodeMonoPcmToAac(pcm16)
     }
@@ -1190,9 +1194,13 @@ object AudioMixerTranscoder {
     }
 
     internal fun encodeFloatPcmToAac(pcm: FloatArray): EncodedAacTrack? {
-        val shorts = ShortArray(pcm.size) { i ->
-            (pcm[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-        }
+        val shorts = com.sarim.smotion.nativecore.SmotionRustCore.mixAndSoftClipPcm(
+            voice = pcm,
+            bgm = FloatArray(0),
+            voiceGain = 1.0f,
+            bgmGain = 0f,
+            duckAmount = 0f
+        )
         return encodeMonoPcmToAac(shorts)
     }
 

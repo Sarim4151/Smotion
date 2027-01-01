@@ -461,8 +461,8 @@ object ComicAndMangaOverlaysRenderer {
         for (i in 0 until 28) {
             val baseX = ((i * 193 + 57) % 1000) / 1000f
             val baseY = ((i * 277 + 89) % 1000) / 1000f
-            val x = ((baseX + sin(t * 1.4f + i).toFloat() * 0.04f + 1f) % 1f) * w
-            val y = ((baseY + cos(t * 1.1f + i * 0.8f).toFloat() * 0.04f + 1f) % 1f) * h
+            val x = ((baseX + sin(t * 1.4f + i) * 0.04f + 1f) % 1f) * w
+            val y = ((baseY + cos(t * 1.1f + i * 0.8f) * 0.04f + 1f) % 1f) * h
             val r = (5f + (i % 5) * 3.2f) * unit
             val haloColor = if (i % 2 == 0) Color.argb(175, 255, 58, 198) else Color.argb(175, 52, 224, 255)
             plasmaP.color = haloColor

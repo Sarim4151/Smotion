@@ -635,13 +635,15 @@ object TornPaperArtStudio {
         }
     }
 
+    private val lenientJson = Json { isLenient = true; ignoreUnknownKeys = true }
+
     private fun extractJsonField(raw: String, key: String): String? {
         return runCatching {
             val cleaned = raw.replace(Regex("<think>[\\s\\S]*?</think>"), "")
             val start = cleaned.indexOf('{')
             val end = cleaned.lastIndexOf('}')
             if (start < 0 || end <= start) return null
-            Json { isLenient = true; ignoreUnknownKeys = true }.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            lenientJson.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         }.getOrNull()
     }
 

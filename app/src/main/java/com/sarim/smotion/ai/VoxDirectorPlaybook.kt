@@ -1452,7 +1452,6 @@ Follow these strict editorial motion-graphics rules for EVERY scene:
                                 propOrder++
                                 d
                             }
-                            else -> asset.enterDelayMs
                         }
                     }
                     asset.copy(

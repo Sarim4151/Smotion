@@ -35,7 +35,7 @@ pub extern "system" fn Java_com_sarim_smotion_nativecore_SmotionRustCore_nativeE
     env: JNIEnv<'local>,
     _class: JClass<'local>,
 ) -> JString<'local> {
-    env.new_string("Rust Native Core v16.5.0 (opt-level=3, LTO, NEON)")
+    env.new_string("Rust Native Core v16.5.1 (opt-level=3, LTO, NEON)")
         .expect("Failed to create Java string")
 }
 
