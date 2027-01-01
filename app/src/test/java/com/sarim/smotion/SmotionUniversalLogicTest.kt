@@ -6,6 +6,8 @@ import com.sarim.smotion.audio.LocalNeuralVoiceEngine
 import com.sarim.smotion.audio.OfflineNarratorDraft
 import com.sarim.smotion.audio.PhononNativeBridge
 import com.sarim.smotion.model.AssetRole
+import com.sarim.smotion.model.AssetRequirement
+import com.sarim.smotion.model.VaultAsset
 import com.sarim.smotion.model.CaptionWord
 import com.sarim.smotion.model.SceneBeat
 import com.sarim.smotion.render.VoxVideoRenderer
