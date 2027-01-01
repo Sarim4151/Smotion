@@ -499,7 +499,7 @@ object ProjectAssetsPackStore {
         usedAcrossScenes: Set<String> = emptySet()
     ): VaultAsset? = matchAllNarrationGifsAndPropsForScene(
         projectAssets = projectAssets,
-        vaultGifs = vaultPropsAndGifs,
+        vaultGifs = vaultGifs,
         scene = scene,
         sceneNumber = sceneNumber,
         excludeUris = excludeUris,
@@ -837,7 +837,7 @@ object ProjectAssetsPackStore {
 
             val matches = matchAllNarrationGifsAndPropsForScene(
                 projectAssets = projectAssets,
-                vaultGifs = vaultGifs,
+                vaultGifs = vaultPropsAndGifs,
                 scene = sc,
                 sceneNumber = narrativeNum,
                 excludeUris = usedInScene,
