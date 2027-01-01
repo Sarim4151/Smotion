@@ -1110,11 +1110,13 @@ object ProjectAssetsPackStore {
             (it.startsWith("s") && it.drop(1).all(Char::isDigit)) ||
                 it.startsWith("scene_") ||
                 it.matches(Regex("^0\\d$"))
-        }
+        }.flatMap { tokenizeNarrationWord(it) }
+            .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0\\d$")) }
         val labelWords = asset.label.lowercase()
             .replace(Regex("^0*\\d{1,2}\\s+"), "")
             .replace(Regex("[^a-z0-9\\s]"), " ")
             .split(Regex("\\s+"))
+            .flatMap { tokenizeNarrationWord(it) }
             .filter { it.length >= 2 && it !in stopWords && !it.matches(Regex("^0\\d$")) }
         val rawTokens = (nonSceneTags + labelWords).distinct()
         val assetTokens = expandSemanticTokens(rawTokens)
