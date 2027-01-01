@@ -5590,8 +5590,10 @@ class SmotionViewModel(application: Application) : AndroidViewModel(application)
                 if (state.fullAutoPilotEnabled && activeVoiceUri == null) {
                     lastNeuralSentenceRangesMs = emptyList()
                     val selectedExtEngine = state.localTtsEngines.firstOrNull { it.packageName == state.selectedTtsEnginePkg }
+                    val preferNekoOrExt = selectedExtEngine != null && (selectedExtEngine.isNekoSpeak || selectedExtEngine.isSherpaOrNeural)
+
                     // Priority 1: If user explicitly selected NekoSpeak / external neural TTS, honor it first
-                    if (selectedExtEngine != null && (selectedExtEngine.isNekoSpeak || selectedExtEngine.isSherpaOrNeural)) {
+                    if (preferNekoOrExt) {
                         _ui.update { it.copy(plannerStatus = "Auto-Pilot 1/4: Generating voiceover via ${selectedExtEngine.label}...") }
                         val extRes = OfflineNarratorDraft.synthesizeDraftWavWithTiming(
                             context = ctx,
